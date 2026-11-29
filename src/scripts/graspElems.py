@@ -417,7 +417,7 @@ def run_grasp(program, stdin_text, cwd):
     #   process takes no argument built from them: its arguments are
     #   the checked program path and an open file, and the text itself
     #   reaches the child only through the file descriptor it reads
-    #   (dev/SECURITY_TODO.md, SEC-006).  The newline is pinned so the
+    #   (dev/campaigns/security.md, SEC-006).  The newline is pinned so the
     #   file holds exactly the script that was assembled above.
     answer_path = os.path.join(cwd, f"{program}.answers")
     with open(answer_path, 'w', newline="\n") as answer_file:

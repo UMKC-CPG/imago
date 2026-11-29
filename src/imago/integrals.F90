@@ -4196,7 +4196,7 @@ subroutine gaussOverlapHamPSCF(did,aid)
                   !   phase-factor routines take a single-spin pair
                   !   array, so handing them the whole spin-resolved
                   !   array would alias slab one for every spin and
-                  !   leave spin two zero (DEBUG.md BUG-031).
+                  !   leave spin two zero (dev/campaigns/debug.md BUG-031).
 #ifndef GAMMA
                   call applyPhaseFactors (currentPairHam(:,:,:,q),&
                         & pairXBasisFn12Ham(1:&

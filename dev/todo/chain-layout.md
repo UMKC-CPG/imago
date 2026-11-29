@@ -8,14 +8,15 @@
 > it carries; when a task here repairs one, remove it from that list
 > in the same edit.
 
-- [ ] CL1. Repair the ten comment lines under `src/` that still name
+- [x] CL1. Repair the ten comment lines under `src/` that still name
   the old ledger paths (`dev/DEBUG.md`, `DEBUG.md`,
   `dev/SECURITY_TODO.md`): `src/imago/field.F90`, `integrals.F90`,
   `potentialUpdate.F90` (2), `secularEqn.F90` (3), and
   `src/scripts/expand_manifest.py`, `graspElems.py`, `makegroups.py`.
   Comment text only; the ledgers are now `dev/campaigns/debug.md`
-  and `dev/campaigns/security.md`. Needs the programmer's ruling on
-  whether a comment-only path repair may pass the pseudocode gate.
+  and `dev/campaigns/security.md`. Done 2026-11-29 on the
+  programmer's ruling that a comment-only path repair is outside the
+  pseudocode gate.
 
 - [ ] CL2. Give the two sections numbered PSEUDOCODE 3a distinct
   numbers. First find every citation of "PSEUDOCODE 3a" in `src/`

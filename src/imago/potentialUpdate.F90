@@ -1887,7 +1887,7 @@ end subroutine makeSCFPot
 !   reached working form. We intend to return to this work, so the bodies
 !   are kept here rather than deleted: to reactivate them, delete the two
 !   guard lines and restore the call sites. The decision record is BUG-008
-!   in dev/DEBUG.md.
+!   in dev/campaigns/debug.md.
 ! ==========================================================================
 
 ! Use the method of D. G. Anderson (J. Assoc. Comp. Mach. 12, 547 (1965)) to
@@ -3928,7 +3928,8 @@ subroutine pbe96(rho,rhox,rhoy,rhoz,rhoxx,rhoxy,rhoxz,rhoyy,rhoyz,rhozz,answer)
    ! polarization (|zeta| = 1), a point this path cannot reach, and the
    ! two identical terms cancel to zero for any ETA.  Restoring the general
    ! formula also means re-enabling the commented ETA declaration among the
-   ! correlation locals and assigning it (ledger entry BUG-015 in dev/DEBUG.md).
+   ! correlation locals and assigning it (ledger entry BUG-015 in
+   ! dev/campaigns/debug.md).
    !GZ=((1D0+ETA)**(-1D0/6D0)- &
    !   & (1D0+ETA)**(-1/6D0))/3D0
    GZ=0D0

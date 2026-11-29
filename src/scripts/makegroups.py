@@ -370,7 +370,7 @@ def _numeric_argument(value):
     produced, so its character content is a property of this function
     rather than an inherited property of whatever produced the value --
     a string arriving here cannot pass any character of itself through
-    to the command (dev/SECURITY_TODO.md, SEC-010).
+    to the command (dev/campaigns/security.md, SEC-010).
 
     Integers are rebuilt as integers so the LOEN block keeps the
     spelling it has always had: ``twoj1``, ``twoj2``, ``max_neigh`` and

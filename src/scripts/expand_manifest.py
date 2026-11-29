@@ -545,7 +545,7 @@ def _input_ask(prompt: str, default: str) -> str:
         #   this function validates before anything else sees it, and
         #   naming the stream it comes from makes that plain to every
         #   reader -- human or automated -- without their having to
-        #   know what any shorthand does (dev/SECURITY_TODO.md,
+        #   know what any shorthand does (dev/campaigns/security.md,
         #   SEC-005).
         line = sys.stdin.readline()
         if line == "":

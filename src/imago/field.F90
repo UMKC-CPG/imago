@@ -2249,7 +2249,7 @@ subroutine makeNeutralCoeffs
       !   the QN_m orbitals of one QN_l (see the loop above), and the
       !   k-point weights are positive. That guarantee is what lets a
       !   plain real sqrt stand here; the verification record is
-      !   BUG-007 in dev/DEBUG.md.
+      !   BUG-007 in dev/campaigns/debug.md.
       accumWaveFnCoeffsNeut(:,i) = sqrt(neutralCoeffs(:) &
          & / 2.0_double * kPointWeight(i)/real(spin,double))
 !         accumWaveFnCoeffsPsiWav(:,j+2,i) = &

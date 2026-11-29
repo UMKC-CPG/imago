@@ -837,10 +837,10 @@ subroutine secularEqnPSCF(spinDirection,numStates,numComponents,ol_did,&
    !   eigenvalues stay allocated after the loop because the DOS reads
    !   them; the eigenvector arrays are freed at the end of this
    !   routine -- but only on the LAST spin, so that the second spin
-   !   still finds them allocated (DEBUG.md BUG-030).  The guard was
-   !   copied from secularEqnSCF, whose arrays live on until
-   !   makeValenceRho; the post-SCF path has no makeValenceRho, so it
-   !   frees them itself and the free must match this allocation.
+   !   still finds them allocated (dev/campaigns/debug.md BUG-030).
+   !   The guard was copied from secularEqnSCF, whose arrays live on
+   !   until makeValenceRho; the post-SCF path has no makeValenceRho,
+   !   so it frees them itself and the free must match this allocation.
    if (spinDirection == 1) then
       allocate(energyEigenValues (numStates,numKPoints,spin))
 #ifndef GAMMA
@@ -1049,7 +1049,7 @@ subroutine secularEqnPSCF(spinDirection,numStates,numComponents,ol_did,&
    !   array is allocated and freed on every call.  The eigenvector
    !   array spans all spins and is allocated on the first spin, so it
    !   is freed only on the LAST spin -- otherwise the second spin's
-   !   call would dereference a freed array (DEBUG.md BUG-030).
+   !   call would dereference a freed array (dev/campaigns/debug.md BUG-030).
    deallocate (packedValeVale)
    deallocate (tempPackedValeVale)
 #ifndef GAMMA
@@ -1499,7 +1499,7 @@ subroutine readDataSCF(h,i,numStates,matrixCode,slab)
    !   slab = 1.  Before this argument existed those consumers read
    !   slab 1 while the eigenvectors of spin two were delivered to slab
    !   2, so every spin-polarized result for spin two was wrong or an
-   !   out-of-bounds write (DEBUG.md BUG-028).
+   !   out-of-bounds write (dev/campaigns/debug.md BUG-028).
 
    ! Import necessary data modules.
    use O_AtomicSites, only: valeDim
