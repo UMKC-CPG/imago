@@ -61,9 +61,12 @@ subsections it already has. Do not split earlier: every level of
 index costs a reader one lookup, and a 300-line section spread over
 six files is harder to follow than the same section in one.
 
-The five top-level documents are the exception. They ship already
-split, because on every project that lasted they reached the
-threshold, and starting split means no section ever has to move.
+The five top-level documents are the exception: each is split
+whatever its size, so that a reader finds every one of them organized
+the same way.
+
+A long file with no numbered subsections is one topic. Leave it
+whole rather than cutting it at arbitrary points.
 
 ### What an index holds
 
@@ -115,12 +118,16 @@ promote it into the chain and leave the note as provenance.
 the `.pptx` or `.svg` that produced it). Chain documents may embed
 them; the figure itself specifies nothing.
 
-## Directories to add when a project needs them
+`notes/layout-migration/` holds the cut lists that record exactly
+where each single-file document was cut when this layout was adopted.
+With `.claude/commands/scripts/split_document.py --verify` they let
+anyone confirm that a split moved text without changing it.
 
-These are not shipped as stubs, because a project that does not need
-one is better off without an empty directory inviting it to be
-filled. Each has been earned on an earlier project, so create it from
-the pattern described here rather than reinventing the category.
+## The other directories
+
+Imago has `campaigns/`, `tools/`, and `env/`. It has no `spikes/` or
+`figures/` yet; create one from the pattern described here when it is
+first needed, rather than inventing a new category.
 
 **`campaigns/`** — one ledger per long, bounded hunt through the
 whole code base for one class of problem: `campaigns/debug.md` for

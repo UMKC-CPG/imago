@@ -15,6 +15,41 @@ documents live in `dev/`. Read them in order when starting work:
 start a session and `/refine` to check consistency across the
 chain.
 
+**Every one of these documents is an index.** `dev/VISION.md`,
+`dev/ARCHITECTURE.md`, `dev/DESIGN.md`, `dev/PSEUDOCODE.md`, and
+`dev/TODO.md` each hold a table of sections; the sections
+themselves live one per file in the directory of the same name
+(`dev/vision/`, `dev/architecture/`, `dev/design/`,
+`dev/pseudocode/`, `dev/todo/`). As single files DESIGN and
+PSEUDOCODE had each reached 900 KB, at which point no reader --
+human or machine -- could load one to change a paragraph. Read the
+index to find the section, then read only that file.
+
+**The same rule applies at every depth.** A section file that
+passes roughly 1,500 lines becomes an index itself, over a
+directory of the same name beside it:
+`design/05-initial-potential-db.md` indexes
+`design/05-initial-potential-db/02-toml-schema.md`, which is
+DESIGN 5.2. When a section file contains a `Sections` table, it is
+an index -- follow the table down rather than expecting the content
+in that file. Section numbers and the paths of existing files never
+change when a split happens, so a citation by number ("DESIGN
+6.2.5", "PSEUDOCODE 41.6") always resolves: each component of the
+number is one step down the directory tree.
+
+When you add a section at any depth, create its file AND add its
+row to the index directly above it in the same edit. An index that
+has drifted from its directory is the one failure mode this layout
+introduces, and `/refine` checks for it.
+
+**Do not create a file at the top of `dev/`.** The top holds the
+four chain documents, `TODO.md`, and `README.md`, and nothing else.
+A working note goes in `dev/notes/`, a campaign ledger in
+`dev/campaigns/` (`debug.md`, `performance.md`, `security.md`), and
+a new topic of a chain document in that document's directory.
+`dev/README.md` states the layout rule in full and describes
+everything in `dev/` that is not part of the chain.
+
 ## Chain Discipline: No Code Without Pseudocode
 
 The chain runs downward: VISION -> ARCHITECTURE -> DESIGN ->
@@ -333,8 +368,8 @@ skl/                  Example skeleton input files
 
 ## Security Conventions
 
-**ARCHITECTURE 13 governs this; `dev/SECURITY_TODO.md` is the
-ledger of findings.** Read ARCHITECTURE 13 before writing any
+**ARCHITECTURE 13 governs this; `dev/campaigns/security.md` is
+the ledger of findings.** Read ARCHITECTURE 13 before writing any
 code that reads a file someone else wrote or starts a child
 process. The rules below are the short form; the reasoning,
 and the mistakes that produced each one, are there.

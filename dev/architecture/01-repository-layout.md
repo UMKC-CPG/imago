@@ -26,11 +26,24 @@ src/
   kinds.f90            Shared precision kinds
   constants.f90        Shared physical/mathematical constants
 dev/
-  VISION.md            Goals and principles
-  ARCHITECTURE.md      This document
-  DESIGN.md            Algorithmic design
-  PSEUDOCODE.md        Algorithm specifications
-  TODO.md              Task list by level
+  README.md            The layout rule for this directory; what is
+                       and is not part of the chain
+  VISION.md            Index of the vision sections
+  vision/              Goals and principles, one file per section
+  ARCHITECTURE.md      Index of the architecture sections
+  architecture/        One file per section (this is section 1)
+  DESIGN.md            Index of the design sections
+  design/              Algorithmic design, one file per section; a
+                       large section is a directory of its own
+  PSEUDOCODE.md        Index of the pseudocode sections
+  pseudocode/          Algorithm specifications, likewise
+  TODO.md              Index of the task lists
+  todo/                One list per chain level and per campaign
+  campaigns/           Findings ledgers: debug, performance,
+                       security (not chain levels)
+  notes/               Working notes (never binding)
+  tools/               Analysis programs used on the project
+  env/                 Captured environment specifications
 LICENSE                ECL-2.0, verbatim (1.1)
 LICENSES/              Same text as LICENSES/ECL-2.0.txt, the
                        location the REUSE tooling reads (1.1)

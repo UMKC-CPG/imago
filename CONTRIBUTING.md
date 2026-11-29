@@ -104,7 +104,10 @@ specification defeats the purpose, because nobody reviewed the code
 against it.
 
 The chain itself lives in `dev/`, starting with `dev/VISION.md`, and
-`dev/TODO.md` tracks tasks by level.
+`dev/TODO.md` tracks tasks by level. Each of those documents is an
+index: its sections live one per file in the directory of the same
+name (`dev/design/`, `dev/pseudocode/`, and so on), and
+`dev/README.md` explains the layout.
 
 **`CLAUDE.md` at the repository root is the authoritative statement
 of both the chain discipline and the coding style**, including the
