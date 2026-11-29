@@ -20510,3 +20510,718 @@ ran.
 11. **Results untouched.** Total energy and iteration count of
     a benchmark deck are identical before and after: nothing
     here is on a path that computes.
+
+## 41. Electric Polarization by the Berry-Phase Method
+## (DESIGN 15; ARCHITECTURE 14; VISION Goal 8)
+
+### 41.1 What this codes
+
+The polarization of an insulating crystal: the overlap between
+basis functions at neighbouring k-points (the k-overlap), its
+projection onto the core-orthogonalized valence basis, the
+phase accumulated around each string of k-points, the
+combination of the strings of each direction, and the
+conversion to a polarization vector with the ionic part added.
+
+It is written against an implementation that already exists
+and already runs. Each subsection says which routine it
+governs and whether that routine is new, changed or left
+alone; 41.14 collects what is left alone. Nothing here was
+modelled on another PSEUDOCODE section. Section 40 was
+consulted for the layout of a seam inventory only.
+
+The work is ordered in increments (41.15), each closed by
+checks from DESIGN 15.15 before the next is begun. The first
+increment changes no result at all.
+
+### 41.2 Seam inventory (read at aaf421d)
+
+DESIGN 15.13 lists every quantity with its owner, allocator
+and filler. What this section adds to or changes in each
+place, and three facts found while reading that the code
+must respect:
+
+- `O_KPoints` (`kpoints.f90`) -- gains one module array,
+  `prevKPoint(numKPoints,3)`, and its construction inside
+  `makeMTOPIndexMap` (41.3). `mtopKPMap` is filled by three
+  counters that each run without a break from 1 to
+  `numKPoints`, so string `h` of direction `a` occupies
+  positions `(h-1)*N_a + 1` through `h*N_a` of row `a`. The
+  array is released where `mtopKPMap` is (`kpoints.f90:2608`).
+- `gaussKOverlap` (`integrals3Terms.F90:981`) -- its two atom
+  loops, its lattice loop and its loops over Gaussian
+  exponents are unchanged. Three things change: the range of
+  the second atom loop (41.4), the routine that stores a
+  finished pair (41.4), and the allocation of one new array.
+  It allocates `coreVale` itself (`:1116`) and `ortho3Terms`
+  frees it (`:1525`); the new `valeCoreKO` follows the same
+  two lines.
+- `ortho3Terms` (`integrals3Terms.F90:1450`) -- called by the
+  dipole and momentum integrals with codes 6 and 7 and by the
+  k-overlap with codes 8 and 9. Its body treats one k-point at
+  a time, and 41.6 needs a neighbour's `coreValeOL` slab, so
+  the k-overlap leaves this routine and gets `orthoKOverlap`
+  (41.6, 41.7). Codes 8 and 9 and the `fullFlag` branches
+  they select in `intgOrtho.F90` then have no caller. They
+  are deleted with the second dataset family (41.14), not
+  before, so that the first increments stay small.
+- `saveCurrentPair` (`intgSaving.F90:363`) -- the k-overlap
+  stops calling it. Its `saveFull` argument and the two
+  `...SavingFull` routines then have no caller, and are
+  deleted on the same occasion as above.
+- `coreValeOL(coreDim,valeDim,numKPoints)` -- allocated and
+  filled before the supplementary stage and released after it
+  (`imago.F90:541`, `:984`). All slabs are present throughout
+  `gaussKOverlap` and `orthoKOverlap`.
+- `readDataSCF` / `readDataPSCF` (`secularEqn.F90:1486`,
+  `:1660`) -- unchanged. A call with matrix code `a+2`
+  (or `a+5`) reads the k-overlap of direction `a` at the named
+  k-point into `valeValeKO(:,:,a)` AND the eigenvectors of the
+  named spin at that k-point into the caller's slab. A call
+  with code 0 reads the eigenvectors only. The k-overlap does
+  not depend on spin, so it is read with the first spin
+  channel and the second is read with code 0.
+- **Fact 1: the eigenvector array may not exist on the SCF
+  path.** The solver allocates `valeVale(valeDim,valeDim,
+  spin)` and frees it after the last spin channel
+  (`secularEqn.F90:1057`). The existing polarization routine
+  allocates the array only on the post-SCF path and then
+  assigns to it on both. The stage allocates it whenever it is
+  not allocated (41.8) and frees it only if it allocated it.
+- **Fact 2: the occupations carry the k-point weight.**
+  `electronPopulation` holds weight divided by spin for an
+  occupied state (`populate.F90:361`), not 1 or 2. It is used
+  here only as occupied or not, by comparison with
+  `smallThresh` (1e-8, `constants.f90:52`).
+- **Fact 3: both dataset families are written by one routine
+  called twice** (`imago.F90:528-531`, `:969-975`), the second
+  time with `plusGVariant` true. Both calls go through every
+  change below, so the two families keep holding the same
+  numbers without further care.
+- `O_Verboseness` (`verboseness.f90`) -- two rows appended to
+  the category table, neither in `normal`; `numCategories`
+  raised from 3 to 5; two parameters declared (41.13).
+- `subroutine mtop` (`imago.F90:1580`) -- unchanged in what it
+  calls: it opens the output files, calls `populateStates`
+  and `shiftEnergyEigenValues`, then the polarization stage.
+- Stage stamps 32 (k-overlap integrals) and 33 (polarization)
+  exist in `timeStamps.f90:178-179` and are kept.
+
+### 41.3 The predecessor table
+
+Governs: `makeMTOPIndexMap` (`kpoints.f90`), changed.
+
+```
+# After the three rows of mtopKPMap have been filled:
+
+allocate prevKPoint(numKPoints, 3)
+
+for a in 1..3:
+    N = numAxialKPoints(a)
+    numStrings = numKPoints / N
+    for h in 1..numStrings:
+        base = (h - 1) * N
+        for i in 1..N:
+            k = mtopKPMap(a, base + i)
+            if i == 1:
+                prevKPoint(k, a) = mtopKPMap(a, base + N)
+            else:
+                prevKPoint(k, a) = mtopKPMap(a, base + i - 1)
+```
+
+`prevKPoint(k,a)` is the k-point one step before `k` on its
+string along direction `a`, the first point of a string taking
+the last as its predecessor (DESIGN 15.4). Every k-point lies
+on exactly one string of each direction, so every entry is
+set once. When `N` is 1 a k-point is its own predecessor,
+which is correct: the string is a single link from the point
+back to itself across one reciprocal lattice vector.
+
+### 41.4 The k-overlap, reference form
+
+Governs: `gaussKOverlap` (`integrals3Terms.F90`), changed;
+`saveKOverlapPair` (`intgSaving.F90`), new.
+
+```
+# In gaussKOverlap.  Everything not shown is unchanged.
+
+allocate coreVale  (coreDim, valeDim, numKPoints, 3)
+allocate valeCoreKO(valeDim, coreDim, numKPoints, 3)   # new
+set coreVale, valeCoreKO, valeVale, coreCore to zero
+
+for i in 1..numAtomSites:
+    load atom i as the first atom of the pair
+    for j in 1..numAtomSites:              # was: j from i
+        load atom j as the second atom of the pair
+        ... lattice vector, negligibility tests, lattice loop,
+            exponent loops, primitive integrals, contraction
+            with the radial coefficients, phase factors:
+            all as now.  The result is, for each direction a,
+            currentPair(:, :, k, a) = sum over D of
+                exp(+i k.D) * I_ij(D)          # DESIGN 15.6 (A)
+        for a in 1..3:
+            kPointLatticeOriginShift(currentPair(:,:,:,a), L)
+            saveKOverlapPair(i, j, currentPair(:,:,:,a),
+                    valeVale(:,:,:,a), coreVale(:,:,:,a),
+                    valeCoreKO(:,:,:,a), coreCore(:,:,:,a))
+```
+
+```
+subroutine saveKOverlapPair(i, j, pair, vv, cv, vc, cc):
+    # The rows of pair are the states of atom i and its
+    # columns the states of atom j.  Within each atom the
+    # valence states come first and the core states after
+    # them, which is the order coreValeSaving already relies
+    # on (intgSaving.F90:614).
+
+    nvi, nci = number of valence and core states of atom i
+    nvj, ncj = the same for atom j
+    vi, ci   = cumulative valence and core offsets of atom i
+    vj, cj   = the same for atom j
+
+    for k in 1..numKPoints:
+        vv(vi+1:vi+nvi, vj+1:vj+nvj, k) =
+            pair(1:nvi, 1:nvj, k)
+        if nci > 0:
+            cv(ci+1:ci+nci, vj+1:vj+nvj, k) =
+                pair(nvi+1:nvi+nci, 1:nvj, k)
+        if ncj > 0:
+            vc(vi+1:vi+nvi, cj+1:cj+ncj, k) =
+                pair(1:nvi, nvj+1:nvj+ncj, k)
+        if nci > 0 and ncj > 0:
+            cc(ci+1:ci+nci, cj+1:cj+ncj, k) =
+                pair(nvi+1:nvi+nci, nvj+1:nvj+ncj, k)
+```
+
+Each ordered pair writes its own four blocks and no others.
+Nothing is conjugated or transposed, and no block is written
+twice. The routine takes no flag.
+
+The negligibility tests inside the pair loop depend only on
+the distance between the two atoms and on their elements, so
+the pair (j,i) passes them exactly when (i,j) does.
+
+### 41.5 The k-overlap, half-cost form
+
+Governs: `gaussKOverlap` and `saveKOverlapPair`, a second
+change made after 41.4 is accepted. This is DESIGN 15.6 (B).
+The second atom loop returns to `j` from `i`.
+
+```
+# Inside the lattice loop, where the block over the orbitals
+# of the two atoms, pairXBasisFn12(:,:,a), has just been
+# formed for lattice cell c and direction a:
+
+for a in 1..3:
+    for k in 1..numKPoints:
+        currentPair(:, :, k, a) +=
+            phaseFactor(k, c) * pairXBasisFn12(:, :, a)
+
+        if i != j:
+            p = prevKPoint(k, a)
+            partnerPair(:, :, k, a) +=
+                conjugate(phaseFactor(p, c))
+                * transpose(pairXBasisFn12(:, :, a))
+
+# After the lattice loop:
+
+for a in 1..3:
+    for k in 1..numKPoints:
+        currentPair(:,:,k,a) *= exp(+i * dot(kPoints(:,k), L))
+        if i != j:
+            p = prevKPoint(k, a)
+            partnerPair(:,:,k,a) *=
+                exp(-i * dot(kPoints(:,p), L))
+
+    saveKOverlapPair(i, j, currentPair(:,:,:,a), ...)
+    if i != j:
+        saveKOverlapPair(j, i, partnerPair(:,:,:,a), ...)
+```
+
+`partnerPair` has the shape of `currentPair` with its two
+orbital dimensions exchanged in meaning: its rows are the
+states of atom `j`. The transpose is of the block over
+orbitals and carries no complex conjugation. The phase is the
+conjugate of the PREDECESSOR's phase factor. For `i == j`
+the one block from `currentPair` is complete and nothing more
+is written.
+
+The existing `kPointLatticeOriginShift` skips the
+multiplication when the dot product is below `smallThresh`;
+that shortcut is harmless and may be kept in both
+multiplications.
+
+Accepted only when every element of all four arrays agrees
+with the reference form to rounding (DESIGN 15.15 check 5).
+Until then the reference form is the one in use.
+
+### 41.6 Projecting out the core
+
+Governs: `orthoKOverlap` (`integrals3Terms.F90`), new;
+`projectKOverlap` (`intgOrtho.F90`), new.
+
+```
+subroutine projectKOverlap(vv, cv, vc, cc, olKet, olBra):
+    # vv     (valeDim, valeDim)   in: U^vv   out: T
+    # cv     (coreDim, valeDim)   U^cv
+    # vc     (valeDim, coreDim)   U^vc
+    # cc     (coreDim, coreDim)   U^cc
+    # olKet  (coreDim, valeDim)   O(k),  the filing k-point
+    # olBra  (coreDim, valeDim)   O(k'), its predecessor
+    #
+    # T = U^vv - O(k')^H U^cv - U^vc O(k)
+    #          + O(k')^H U^cc O(k)              DESIGN 15.7
+    #   = U^vv - U^vc O(k)
+    #          - O(k')^H ( U^cv - U^cc O(k) )
+
+    work = cv - matmul(cc, olKet)            # (coreDim,valeDim)
+    vv   = vv - matmul(vc, olKet)
+    vv   = vv - matmul(conjugate_transpose(olBra), work)
+```
+
+The three products are general complex matrix products
+(`zgemm`); none of the matrices is Hermitian and no routine
+that assumes so may be used. No element is set to zero for
+being small: the packed Hermitian path does that
+(`intgOrtho.F90:188`), and here it would alter phases.
+
+```
+subroutine orthoKOverlap(did1, did2, aid, plusGVariant):
+    for k in 1..numKPoints:
+        for a in 1..3:
+            if coreDim != 0:
+                p = prevKPoint(k, a)
+                projectKOverlap(valeVale(:,:,k,a),
+                        coreVale(:,:,k,a), valeCoreKO(:,:,k,a),
+                        coreCore(:,:,k,a),
+                        coreValeOL(:,:,k), coreValeOL(:,:,p))
+            write real part of valeVale(:,:,k,a) to did1(k,a)
+            write imaginary part            to did2(k,a)
+
+    free coreVale, valeCoreKO
+    record completion in the attribute aid, and close it
+```
+
+The dataset writes, the completion attribute and their error
+messages are the ones `ortho3Terms` performs today for codes
+8 and 9 (`integrals3Terms.F90:1616-1663`), moved here
+unchanged. `gaussKOverlap` calls `orthoKOverlap` where it
+calls `ortho3Terms` now.
+
+### 41.7 What the file holds
+
+Unchanged in shape: for each k-point and direction, one
+dataset for the real part and one for the imaginary part of a
+full `valeDim` by `valeDim` matrix. The matrix filed under
+`(k, a)` is T(prevKPoint(k,a), k): rows for the predecessor,
+columns for `k` (DESIGN 15.4). A file written before these
+changes carries the completion attribute and would be reused
+silently with the old, incorrect contents. Such files must be
+regenerated; the checks of 41.15 are always run from a fresh
+directory for this reason.
+
+### 41.8 The polarization stage: set-up and occupations
+
+Governs: `computeMTOPPolarization` (`mtop.F90`), rewritten
+from here through 41.12.
+
+```
+computeIonicMoment(0)              # as now; 41.12 uses it
+
+numStrings(1) = N_2 * N_3
+numStrings(2) = N_1 * N_3
+numStrings(3) = N_1 * N_2
+
+allocatedHere = not allocated(valeVale)
+if allocatedHere:
+    allocate valeVale(valeDim, numStates, spin)   # Fact 1
+allocate valeValeKO(valeDim, valeDim, 3)
+allocate coeffCurr(valeDim, numStates, spin)
+allocate coeffNext(valeDim, numStates, spin)
+
+# Occupations, per spin channel.  electronPopulation is
+# ordered k-point, then spin, then state.
+index = 0
+for k in 1..numKPoints:
+    for s in 1..spin:
+        for n in 1..numStates:
+            index += 1
+            occupied(n, k, s) =
+                electronPopulation(index) > smallThresh
+
+for s in 1..spin:
+    numOcc(s) = number of n with occupied(n, 1, s)
+    for k in 1..numKPoints:
+        for n in 1..numStates:
+            if occupied(n, k, s) != (n <= numOcc(s)):
+                stop, naming k, s, n and numOcc(s): the
+                occupied states are not the same lowest
+                numOcc(s) states at every k-point, so the
+                system is not an insulator on this mesh
+    if numOcc(s) == 0:
+        stop: no occupied states in spin channel s
+```
+
+The test covers both failures the existing code tests for
+separately, and a third it misses: an occupied state above an
+empty one.
+
+### 41.9 One link
+
+Governs: `linkDeterminant` (`mtop.F90`), new; the
+determinant routine of `O_MatrixSubs`, changed.
+
+```
+subroutine linkMatrix(koverlap, coeffBra, coeffKet, nOcc, M):
+    # koverlap (valeDim, valeDim): T, rows bra, columns ket
+    # coeffBra, coeffKet (valeDim, numStates)
+    # M (nOcc, nOcc)
+    work = matmul(koverlap, coeffKet(:, 1:nOcc))
+    M    = matmul(conjugate_transpose(coeffBra(:, 1:nOcc)),
+                  work)
+```
+
+Two `zgemm` calls. The first argument of the second product
+is conjugated and transposed; the k-overlap is neither.
+
+```
+subroutine determinantParts(M, n, argDet, logAbsDet):
+    # Returns the argument of det M and the natural logarithm
+    # of its magnitude, without forming the determinant.
+    LU-factor a copy of M with row exchanges (zgetrf),
+        giving the factor in place and ipiv(1:n)
+    if the factorization reports a zero pivot:
+        stop: singular link (the caller names the k-points)
+    argDet    = 0
+    logAbsDet = 0
+    for i in 1..n:
+        argDet    += atan2(imag(U(i,i)), real(U(i,i)))
+        logAbsDet += log(abs(U(i,i)))
+        if ipiv(i) != i:
+            argDet += pi
+```
+
+`ipiv(i) /= i` marks a row exchange that moved a row, and each
+one changes the sign of the determinant, which is a change of
+pi in its argument. The existing routine in `mtop.F90` returns
+the square of the product of the diagonal and never reaches
+its sign code; the routine of the same name in
+`matrixSubs.F90` factors without row exchanges. Both are
+replaced by this one, which lives in `O_MatrixSubs`
+(ARCHITECTURE 14.3). The determinant as a complex number,
+where forms A and B of 41.10 want it, is
+`exp(logAbsDet) * (cos(argDet), sin(argDet))`.
+
+### 41.10 One string, and the three accumulations
+
+```
+for a in 1..3:
+    N = numAxialKPoints(a)
+    for h in 1..numStrings(a):
+        base = (h - 1) * N
+
+        kFirst = mtopKPMap(a, base + 1)
+        for s in 1..spin:
+            read eigenvectors(s, kFirst), matrix code 0
+        coeffCurr = valeVale(:, 1:numStates, :)
+
+        for s in 1..spin:
+            sumArg(s)  = 0                        # form C
+            prodDet(s) = (1, 0)                   # form B
+            prodM(:,:,s) = identity(numOcc(s))    # form A
+        minLogAbs = 0
+
+        for i in 1..N:
+            kCurr = mtopKPMap(a, base + i)
+            if i < N:
+                kNext = mtopKPMap(a, base + i + 1)
+                code  = a + 2
+            else:
+                kNext = kFirst
+                code  = a + 5     # second family; 41.14
+
+            # k-overlap of this link and eigenvectors at kNext.
+            read (spin 1, kNext) with matrix code `code`
+            if spin == 2:
+                read (spin 2, kNext) with matrix code 0
+            coeffNext = valeVale(:, 1:numStates, :)
+
+            for s in 1..spin:
+                linkMatrix(valeValeKO(:,:,a), coeffCurr(:,:,s),
+                        coeffNext(:,:,s), numOcc(s), M)
+                determinantParts(M, numOcc(s), argDet,
+                        logAbsDet)        # on a zero pivot,
+                                          # name kCurr, kNext
+                sumArg(s)   += argDet                     # C
+                prodDet(s)  *= exp(logAbsDet)
+                               * (cos(argDet), sin(argDet)) # B
+                prodM(:,:,s) = matmul(prodM(:,:,s), M)    # A
+                minLogAbs    = min(minLogAbs, logAbsDet)
+                if links are requested (41.13):
+                    print a, h, i, kCurr, kNext, s,
+                          argDet, exp(logAbsDet), sumArg(s)
+
+            coeffCurr = coeffNext
+
+        for s in 1..spin:
+            phaseC = wrap(-sumArg(s))
+            phaseB = wrap(-atan2(imag(prodDet(s)),
+                                 real(prodDet(s))))
+            determinantParts(prodM(:,:,s), numOcc(s), argA, .)
+            phaseA = wrap(-argA)
+
+            stringPhase(h, s) = phaseC
+            diffA(a, s) = max(diffA(a, s),
+                              abs(wrap(phaseA - phaseC)))
+            diffB(a, s) = max(diffB(a, s),
+                              abs(wrap(phaseB - phaseC)))
+        minDet(a) = min over strings of exp(minLogAbs)
+
+    combine the strings of direction a (41.11)
+```
+
+`wrap(x)` returns `x` reduced by whole multiples of 2 pi into
+the interval from -pi (excluded) to +pi (included).
+
+Each k-point's eigenvectors are read once per string, not
+twice per link: the vectors at `kNext` become `coeffCurr` for
+the next link. A string therefore costs `N` reads of
+eigenvectors and `N` of the k-overlap, plus the first.
+
+On the last link `kNext` is `kFirst`, the eigenvectors read
+are the ordinary ones for `kFirst`, and the k-overlap is read
+from the second dataset family, as the existing code does.
+When that family is removed (41.14) the `else` branch sets
+`code = a + 2` and nothing else changes.
+
+If `prodDet(s)` underflows to zero on a long string, form B
+has no argument; `phaseB` is then reported as unavailable for
+that string and left out of `diffB`. That outcome is itself
+part of what DESIGN 15.15 check 11 is asking.
+
+### 41.11 Combining the strings of one direction
+
+Governs: `combineStrings` (`mtop.F90`), new; replaces
+`getAveragePhase`.
+
+```
+subroutine combineStrings(phase, n, mean, stdDev, low, high,
+        coherence, turns):
+    # phase(1:n): in, as computed, each in (-pi, +pi];
+    #             out, placed on a common turn
+    # turns(1:n): whole turns added to each (an integer)
+
+    x = sum of cos(phase(h)) over h
+    y = sum of sin(phase(h)) over h
+    coherence = sqrt(x*x + y*y) / n
+    centre    = atan2(y, x)
+
+    for h in 1..n:
+        turns(h) = nearest integer to
+                   (centre - phase(h)) / (2 pi)
+        phase(h) = phase(h) + 2 pi * turns(h)
+
+    mean   = sum(phase) / n
+    stdDev = sqrt( sum((phase - mean)**2) / n )
+    low    = min(phase)
+    high   = max(phase)
+```
+
+After the loop every phase lies within pi of the centre. The
+standard deviation divides by `n`, not `n - 1`: the strings
+are the whole mesh, not a sample from a larger population.
+With one string the deviation is zero and the coherence is
+one.
+
+If `x` and `y` are both zero to rounding, the strings are
+spread evenly round the circle and there is no centre.
+`coherence` is then zero, `atan2` returns zero by convention,
+and the result is reported with its coherence like any other;
+no special branch is taken. Nothing in this routine refers to
+the ions (DESIGN 15.9; the ion-based centre recorded there is
+not implemented).
+
+```
+# Back in the direction loop of 41.10, for each spin s:
+
+keep rawPhase(:) = stringPhase(:, s)
+combineStrings(stringPhase(1:numStrings(a), s),
+        numStrings(a), phaseDir(a, s), devDir(a, s),
+        lowDir(a, s), highDir(a, s), cohDir(a, s), turns)
+if strings are requested (41.13):
+    for h in 1..numStrings(a):
+        print a, s, h, the first k-point of string h and its
+              Cartesian coordinates, rawPhase(h), turns(h),
+              stringPhase(h, s)
+```
+
+### 41.12 From phases to the polarization
+
+```
+f = 2 / spin              # electrons per occupied state
+
+for s in 1..spin:
+    elecP(:, s) = 0
+    for a in 1..3:
+        elecP(:, s) -= (f / realCellVolume)
+                       * (phaseDir(a, s) / (2 pi))
+                       * realVectors(:, a)
+
+ionP(:)    = xyzIonMoment(:) / realCellVolume
+totalP(:)  = ionP(:) + sum over s of elecP(:, s)
+
+# The quantum of direction a is Q_a = realVectors(:,a) /
+# realCellVolume.  Express the total as multiples of the
+# three quanta and remove the whole multiples.
+for a in 1..3:
+    fracP(a) = realCellVolume
+               * sum over x of totalP(x) * invRealVectors(x, a)
+    removed(a) = nearest integer to fracP(a)
+    fracP(a)   = fracP(a) - removed(a)
+
+printedP(:) = sum over a of
+              fracP(a) * realVectors(:, a) / realCellVolume
+```
+
+`xyzIonMoment` is the sum over atoms of (nuclear charge less
+core electrons) times Cartesian position, as
+`computeIonicMoment(0)` leaves it; it is not rescaled in
+place as the existing code does, so the module array keeps
+its meaning. `invRealVectors(x,a)` is used exactly as
+`computeIonicMoment` uses it to turn a Cartesian vector into
+components along the lattice directions
+(`atomicSites.f90:238`).
+
+All of these are in electrons per square bohr. One factor,
+`eCharge * 10 / bohrRad**2`, converts each to coulombs per
+square metre for printing.
+
+The factor of two that the existing code carried twice is now
+carried once, in `f`: the determinant is no longer squared
+(41.9).
+
+### 41.13 Output
+
+**Two categories are added to `O_Verboseness`,** neither part
+of `normal`:
+
+```
+VERB_MTOPSTRINGS  "mtopstrings"  the table of strings, and
+                                 the ionic part atom by atom
+VERB_MTOPLINKS    "mtoplinks"    one line per link of every
+                                 string
+```
+
+**Always, in the log (unit 20),** after the direction loop:
+
+```
+for each direction a and spin s:
+    numStrings(a), phaseDir, devDir, lowDir, highDir, cohDir,
+    minDet(a), diffA(a,s), diffB(a,s)
+
+then, labelled line by line:
+    phaseDir(a,s) / (2 pi) for each a and s
+    elecP(:,s) for each s          both units
+    ionP(:)                        both units
+    totalP(:) before reduction     both units
+    removed(a) for each a          whole quanta taken out
+    printedP(:)                    both units
+    Q_a for each a                 both units
+    a statement that the spacing used is e * R_a / V
+```
+
+**On `mtopstrings`:** the rows of 41.11, and for every atom
+its charge (nuclear less core), its Cartesian position and
+the product of the two divided by the cell volume, with the
+running sum, so that `ionP` is seen to be built.
+
+**On `mtoplinks`:** the rows of 41.10.
+
+**The output file (unit 180).** One file, written whether or
+not the run is spin polarized:
+
+```
+electronic, spin 1     3 numbers   e/bohr^2    3 numbers C/m^2
+electronic, spin 2     (spin polarized runs only)
+ionic                  ...
+total, as computed     ...
+total, as printed      ...
+quantum, direction 1   ...
+quantum, direction 2   ...
+quantum, direction 3   ...
+total / quantum        3 numbers, each between -1/2 and +1/2
+```
+
+each line beginning with its label. `subroutine mtop` opens
+unit 181 as well for a spin-polarized run and `imago.py`
+expects it; whether that second file is dropped, or written
+as a copy of the first, is the open question of DESIGN 15.16
+and is settled before this subsection is coded.
+
+Nothing is written to any other unit. Every `write` in the
+existing stage to units 21 through 73, and every unconditional
+diagnostic line to unit 20, is removed.
+
+### 41.14 What stays exactly as it is
+
+- `KOverlap2CIntg` and everything inside the lattice and
+  exponent loops of `gaussKOverlap`.
+- The two calls of `gaussKOverlap` per run and both dataset
+  families, with their creation, opening and closing in the
+  HDF5 integral sections.
+- `readDataSCF`, `readDataPSCF`, `readMatrix`, and matrix
+  codes 3 through 8.
+- `computeIonicMoment`, `mtopKPMap`, `subroutine mtop`,
+  `imago.py`, `makeinput.py`.
+- Every Hermitian consumer of `saveCurrentPair`,
+  `ortho3Terms` and `intgOrtho.F90`.
+
+**Removed later, in one step, once correct results have been
+seen** (DESIGN 15.5): the second dataset family in both HDF5
+sections; the second `gaussKOverlap` call and the
+`plusGVariant` argument; matrix codes 6 through 8; the `else`
+branch of 41.10; the disabled +G forms in `integrals3Terms.F90`
+and `imago.F90`; codes 8 and 9 of `ortho3Terms`; the
+`fullFlag` branches of `intgOrtho.F90`; `saveFull` and the two
+`...SavingFull` routines of `intgSaving.F90`. BUG-010 in
+`dev/DEBUG.md` is closed by that step. Forms A and B of 41.10
+are removed separately, when DESIGN 15.15 check 11 has been
+run and has decided.
+
+### 41.15 Order of work, and checks
+
+Each increment is built and checked before the next is
+started. Every run is made in a fresh directory (41.7).
+
+1. **Predecessor table and determinant routine** (41.3, 41.9).
+   No result changes. Check: `prevKPoint` printed for a small
+   mesh with three different counts agrees with `mtopKPMap`
+   read by eye; the determinant of a few small matrices with
+   known determinants, including ones that force a row
+   exchange, has the right argument and magnitude.
+2. **Reference k-overlap** (41.4). Checks, on the unprojected
+   arrays before 41.6 exists: DESIGN 15.15 check 1 (step set
+   to zero reproduces the overlap integrals), check 2 (first
+   order in the step reproduces the dipole integrals), and
+   check 4 (the diagonal block of an atom away from the
+   origin carries the phase of its position).
+3. **Projection** (41.6). Check: with the step set to zero
+   the projected k-overlap equals the engine's own
+   orthogonalized overlap matrix at each k-point.
+4. **Polarization stage** (41.8 to 41.13). Checks: 3
+   (determinant magnitudes approach one), 6 (the starting
+   point of a string does not matter), 7 (rigid translation),
+   8 (centre of symmetry), 9 (mesh convergence), then 10 (a
+   displacement in KNbO3).
+5. **Half-cost k-overlap** (41.5). Check 5: all four arrays
+   equal to rounding against increment 2 kept as a build
+   option for the comparison, and increment 4's results
+   unchanged.
+6. **Rounding study** (check 11), then the removal of two of
+   the three accumulations.
+7. **The removal step of 41.14.**
+
+Setting the step to zero, which increments 2 and 3 need, is
+a test device and not a feature: a temporary scaling of the
+step passed to `KOverlap2CIntg`, applied in a debug build and
+removed after increment 3.

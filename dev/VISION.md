@@ -30,6 +30,17 @@ so that future calculations can predict a converged operating
 point from past experience and verify it with a small targeted
 flight instead of an exhaustive grid search.
 
+Three further goals have joined those prongs since. A second
+dataspace records what each run cost on the hardware it ran on,
+so that resource requests are predicted instead of guessed. The
+engine is being parallelized, within one large calculation and
+across many small ones. And the electric polarization of
+insulating crystals, computed by the Berry-phase method of the
+modern theory of polarization, is being brought under this
+document chain: an implementation exists that predates the
+chain and does not give correct results, and it is being
+re-specified from the theory rather than patched.
+
 ## Goals
 
 1. **Implement LAT k-point integration.** Offer the Linear
@@ -250,6 +261,75 @@ flight instead of an exhaustive grid search.
    deferred question: its own parallelization must be
    investigated before its packaging is settled, and it does not
    constrain this default.
+8. **Compute the electric polarization of periodic solids by
+   the Berry-phase method.** Offer the macroscopic polarization
+   of an insulating crystal as a standard property, computed by
+   the modern theory of polarization (King-Smith & Vanderbilt,
+   PRB 47, 1651, 1993; Vanderbilt & King-Smith, PRB 48, 4442,
+   1993; Resta, Rev. Mod. Phys. 66, 899, 1994). The need for a
+   special method is itself the physics lesson: under periodic
+   boundary conditions the position operator has no well-defined
+   expectation value, and the dipole moment of a unit cell
+   depends on where the cell boundary is drawn. The electronic
+   polarization is instead a geometric phase accumulated by the
+   occupied states as the wave vector is carried along closed
+   strings across the Brillouin zone. It is the quantity behind
+   ferroelectricity, piezoelectricity, and the Born effective
+   charges, and it matters at the interfaces and grain
+   boundaries that Imago is routinely asked to model.
+
+   **What the result is, and is not.** A polarization obtained
+   this way is defined only up to a quantum -- one electron
+   charge times a lattice vector, divided by the cell volume --
+   so a single calculation yields one member of a lattice of
+   equivalent values, and the observable is the *difference*
+   between two structures connected by a continuous
+   deformation. Imago reports the value together with the
+   quantum and the ionic and electronic parts separately, so
+   that a reader can form such differences without guessing
+   which member was printed.
+
+   **Why this is a goal and not a repair.** An implementation
+   exists (`mtop.F90`, the `-mtop` and `-scfmtop` job types)
+   that predates this document chain and does not give correct
+   results. It is brought under the chain rather than patched:
+   the method is specified from the theory and from the code it
+   must attach to, and the existing implementation is read as
+   evidence of intent, kept only where it is shown to agree
+   with that specification. Three requirements are the starting
+   position, stated here because the method fails silently when
+   any is relaxed without care.
+   First, the matrix of overlaps between basis functions at
+   neighbouring wave vectors is not Hermitian, and no stage
+   that builds, orthogonalizes, stores, or contracts it may
+   assume that it is. Second, Imago is an all-electron code
+   whose valence basis is orthogonalized to the core
+   separately at every wave vector, so the orthogonalization
+   of that matrix must use the core projection belonging to
+   each of its two wave vectors, not one projection for both.
+   Third, no polarization is reported as physics until the
+   pieces have passed checks whose answers are known in
+   advance: the overlap matrix recovering the ordinary overlap
+   as the step shrinks to zero, a rigid translation of the
+   whole crystal leaving the total unchanged, and a
+   centrosymmetric crystal giving zero, each up to the quantum.
+   The first deliverable covers insulators, with and without
+   spin polarization; metals have no polarization of this kind
+   and are refused rather than answered.
+
+   **These requirements are open to adjustment as the work
+   proceeds.** They describe the exact method, and the exact
+   method may prove more expensive than a result needs. Where
+   a reasonable approximation buys real efficiency -- in how
+   the overlap matrix is assembled, in how the core projection
+   is applied, or elsewhere -- it may replace the exact form.
+   The condition is that the change is made deliberately: the
+   approximation is named in DESIGN, its error is measured
+   against the exact form on a system small enough to afford
+   both, and the known-answer checks above still pass. An
+   approximation adopted that way is a decision; the same
+   shortcut left unexamined is the defect this goal exists to
+   remove.
 
 ## Design Principles
 
