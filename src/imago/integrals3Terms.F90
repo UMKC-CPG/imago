@@ -28,6 +28,17 @@ module O_Integrals3Terms
    complex (kind=double), allocatable, dimension (:,:,:)   :: valeCore
    complex (kind=double), allocatable, dimension (:,:,:,:) :: coreVale
    complex (kind=double), allocatable, dimension (:,:,:,:) :: valeVale
+
+   ! The valence-core block of the k-point overlap (the "k-overlap" of
+   !   DESIGN 15.3): valence rows, core columns, for each kpoint and each
+   !   of the three reciprocal axes. Only the k-overlap has this array.
+   !   The dipole and momentum operators are Hermitian, so their
+   !   valence-core block is the conjugate transpose of coreVale and
+   !   never needs to be stored. The k-overlap connects two DIFFERENT
+   !   kpoints and is not Hermitian, so its valence-core block is an
+   !   independent matrix (DESIGN 15.7). It is unrelated to the
+   !   three-index work array valeCore declared above.
+   complex (kind=double), allocatable, dimension (:,:,:,:) :: valeCoreKO
 #else
    real    (kind=double), allocatable, dimension (:,:,:)   :: coreCoreGamma
    real    (kind=double), allocatable, dimension (:,:,:)   :: valeCoreGamma
@@ -1114,15 +1125,41 @@ subroutine gaussKOverlap(valeValeDims,did1,did2,aid,plusGVariant)
    allocate (pairXBasisFn12      (maxNumStates,maxNumStates,3))
 
    allocate (coreVale            (coreDim,valeDim,numKPoints,3))
+   allocate (valeCoreKO          (valeDim,coreDim,numKPoints,3))
    allocate (currentPair         (maxNumStates,maxNumStates,numKPoints,3))
 
 
    ! Initialize key matrices
    coreVale      (:,:,:,:) = 0.0_double
+   valeCoreKO    (:,:,:,:) = 0.0_double
    valeVale      (:,:,:,:) = 0.0_double
    coreCore      (:,:,:,:) = 0.0_double
 
    ! Begin atom-atom overlap loops.
+   !
+   ! WHY BOTH ATOM LOOPS RUN OVER EVERY ATOM (DESIGN 15.6, PSEUDOCODE
+   !   41.4). The other two-centre integral routines visit each pair of
+   !   atoms once, with the second atom index starting at the first, and
+   !   obtain the block for the pair in the opposite order by conjugate
+   !   transposition. That is correct for a Hermitian operator and it is
+   !   NOT correct here. The operator is exp(-i b.r), and the two Bloch
+   !   sums on either side of it belong to two different kpoints: the
+   !   bra to the predecessor of the kpoint the matrix is filed under,
+   !   and the ket to that kpoint itself. Exchanging the two atoms
+   !   exchanges which of them carries the lattice sum and its phase
+   !   factor, and the result is not the conjugate transpose of the
+   !   original block. The simplest demonstration is a single atom at
+   !   position tau with one s orbital: its own diagonal element is
+   !   exp(-i b.tau) times a real number, and a Hermitian matrix cannot
+   !   have a complex diagonal. That phase is where the position of the
+   !   electronic charge enters the polarization, so it must survive.
+   !
+   !   Here, therefore, every ORDERED pair (i,j) is computed from its
+   !   own integrals and stored in its own block, and nothing is
+   !   conjugated, transposed or copied from one block to another. This
+   !   costs twice the integrals of a Hermitian matrix. It is the
+   !   reference form: correct by inspection, and the form against which
+   !   the half-cost alternative of DESIGN 15.6 (B) is to be checked.
    do i = 1, numAtomSites
 
       ! Obtain local copies of key data from larger global data structures for
@@ -1132,8 +1169,10 @@ subroutine gaussKOverlap(valeValeDims,did1,did2,aid,plusGVariant)
             & currentNumAlphas,currentlmIndex,currentlmAlphaIndex,&
             & currentPosition,currentAlphas,currentBasisFns)
 
-      ! Begin a loop over the other atoms in the system
-      do j = i, numAtomSites
+      ! Begin a loop over ALL the atoms in the system for the second atom
+      !   of the pair, including those with an index below i (see the
+      !   explanation above the first atom loop).
+      do j = 1, numAtomSites
 
          ! Obtain local copies of key data from larger global data structures
          !   for the second looped atom.
@@ -1404,16 +1443,18 @@ subroutine gaussKOverlap(valeValeDims,did1,did2,aid,plusGVariant)
          ! At this point all the lattice sums for the current atom pair are
          !   complete.
 
-         ! So now we can arrange the data from this atom into a set of three
-         !   large matrices.  A valence-valence matrix, a core-valence matrix,
-         !   and a core-core matrix.
+         ! So now we can arrange the data from this ordered pair of atoms
+         !   into a set of four large matrices: valence-valence,
+         !   core-valence, valence-core and core-core. Each ordered pair
+         !   fills only its own block of each (see saveKOverlapPair).
 
          do k = 1, 3
             ! Make a correction for the atom 2 lattice origin shift.
             call kPointLatticeOriginShift (currentNumTotalStates,&
                   & currentPair(:,:,:,k),latticeVector)
-            call saveCurrentPair(i,j,numKPoints,currentPair(:,:,:,k),&
-                  & valeVale(:,:,:,k),coreVale(:,:,:,k),coreCore(:,:,:,k),1)
+            call saveKOverlapPair(i,j,currentPair(:,:,:,k),&
+                  & valeVale(:,:,:,k),coreVale(:,:,:,k),&
+                  & valeCoreKO(:,:,:,k),coreCore(:,:,:,k))
          enddo
       enddo ! (Atom loop #2)
    enddo    ! (Atom loop #1)
@@ -1439,6 +1480,14 @@ subroutine gaussKOverlap(valeValeDims,did1,did2,aid,plusGVariant)
    else
       call ortho3Terms(9,valeValeDims,did1,did2,aid)
    endif
+
+   ! Release the valence-core block. ortho3Terms releases coreVale, which
+   !   was allocated beside it above, but has no knowledge of this array:
+   !   it serves the Hermitian integrals too, and they have no such
+   !   block. The core projection that consumes valeCoreKO is the
+   !   two-kpoint form of DESIGN 15.7 (PSEUDOCODE 41.6), and ortho3Terms
+   !   is not that form.
+   deallocate (valeCoreKO)
 
    ! Make a finishing time stamp.
    call timeStampEnd (32)

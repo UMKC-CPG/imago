@@ -720,6 +720,128 @@ subroutine coreCoreSavingFull (kPointCount,valeStateNum,&
 
 end subroutine coreCoreSavingFull
 
+
+! Store the k-point overlap integrals of ONE ORDERED pair of atoms in the
+!   four large matrices that hold them for the whole system (PSEUDOCODE
+!   41.4, DESIGN 15.6 form A).
+!
+! The k-point overlap (the "k-overlap") is the matrix of exp(-i b.r)
+!   between Bloch sums at two neighbouring kpoints. It is NOT Hermitian,
+!   and that single fact is the reason this routine exists beside
+!   saveCurrentPair and looks so much simpler. saveCurrentPair serves
+!   Hermitian operators: it is called once per unordered pair of atoms
+!   and fills the block for the opposite order from the conjugate
+!   transpose. This routine is called once for EVERY ordered pair (i,j),
+!   with i and j each running over all atoms, and it writes exactly the
+!   four blocks that belong to that ordered pair:
+!
+!!     valence(i) rows, valence(j) columns   -> valeVale
+!!     core(i)    rows, valence(j) columns   -> coreVale
+!!     valence(i) rows, core(j)    columns   -> valeCore
+!!     core(i)    rows, core(j)    columns   -> coreCore
+!
+!   Nothing is conjugated, nothing is transposed, and no block is written
+!   twice. In particular the pair (i,i) is stored as computed, and the
+!   pair (j,i) is left for the call that computes it. There is no flag
+!   to select a Hermitian behaviour, by design: a routine that serves
+!   both kinds of matrix is how the Hermitian fill reached this integral
+!   in the first place.
+!
+! Layout of currentPair. Its rows are the states of atom i and its
+!   columns the states of atom j. Within each atom the valence states
+!   come first and the core states follow them. That is the order the
+!   integral routines produce and the order coreValeSaving reads.
+!
+! The valence-core matrix is an argument of its own because for this
+!   operator it is not the conjugate transpose of the core-valence
+!   matrix. The core projection of DESIGN 15.7 needs both.
+subroutine saveKOverlapPair (atom1,atom2,currentPair,valeVale,coreVale,&
+      & valeCore,coreCore)
+
+   ! Import the necessary modules
+   use O_Kinds
+
+   ! Import the necessary data modules
+   use O_KPoints, only: numKPoints
+   use O_AtomicTypes, only: atomTypes, maxNumStates
+   use O_AtomicSites, only: atomSites, valeDim, coreDim
+
+   ! Make sure that there are not accidental variable declarations.
+   implicit none
+
+   ! Define the variables passed to this subroutine.
+   integer, intent(in) :: atom1 ! The atom whose states index the rows.
+   integer, intent(in) :: atom2 ! The atom whose states index the columns.
+   complex (kind=double), dimension (maxNumStates,maxNumStates,&
+         & numKPoints), intent(in) :: currentPair
+   complex (kind=double), dimension (valeDim,valeDim,numKPoints), &
+         & intent(inout) :: valeVale
+   complex (kind=double), dimension (coreDim,valeDim,numKPoints), &
+         & intent(inout) :: coreVale
+   complex (kind=double), dimension (valeDim,coreDim,numKPoints), &
+         & intent(inout) :: valeCore
+   complex (kind=double), dimension (coreDim,coreDim,numKPoints), &
+         & intent(inout) :: coreCore
+
+   ! Define the local variables. The "First" values are the positions
+   !   just BEFORE each atom's first state in the large matrices, so a
+   !   block runs from First+1 to First+Num.
+   integer :: kPointIndex   ! Loop index over the kpoints.
+   integer :: numVale1      ! Number of valence states of atom 1.
+   integer :: numVale2      ! Number of valence states of atom 2.
+   integer :: numCore1      ! Number of core states of atom 1.
+   integer :: numCore2      ! Number of core states of atom 2.
+   integer :: valeFirst1    ! Valence offset of atom 1 in the big matrices.
+   integer :: valeFirst2    ! Valence offset of atom 2 in the big matrices.
+   integer :: coreFirst1    ! Core offset of atom 1 in the big matrices.
+   integer :: coreFirst2    ! Core offset of atom 2 in the big matrices.
+
+   ! Collect the sizes and positions of the two atoms' sets of states.
+   numVale1   = atomTypes(atomSites(atom1)%atomTypeAssn)%numValeStates
+   numVale2   = atomTypes(atomSites(atom2)%atomTypeAssn)%numValeStates
+   numCore1   = atomTypes(atomSites(atom1)%atomTypeAssn)%numCoreStates
+   numCore2   = atomTypes(atomSites(atom2)%atomTypeAssn)%numCoreStates
+   valeFirst1 = atomSites(atom1)%cumulValeStates
+   valeFirst2 = atomSites(atom2)%cumulValeStates
+   coreFirst1 = atomSites(atom1)%cumulCoreStates
+   coreFirst2 = atomSites(atom2)%cumulCoreStates
+
+   do kPointIndex = 1, numKPoints
+
+      ! Valence of atom 1 with valence of atom 2.
+      valeVale(valeFirst1+1:valeFirst1+numVale1,&
+            & valeFirst2+1:valeFirst2+numVale2,kPointIndex) = &
+            & currentPair(1:numVale1,1:numVale2,kPointIndex)
+
+      ! Core of atom 1 with valence of atom 2. The core states of atom 1
+      !   are the rows of currentPair that follow its valence states.
+      if (numCore1 > 0) then
+         coreVale(coreFirst1+1:coreFirst1+numCore1,&
+               & valeFirst2+1:valeFirst2+numVale2,kPointIndex) = &
+               & currentPair(numVale1+1:numVale1+numCore1,1:numVale2,&
+               & kPointIndex)
+      endif
+
+      ! Valence of atom 1 with core of atom 2. The core states of atom 2
+      !   are the columns of currentPair that follow its valence states.
+      if (numCore2 > 0) then
+         valeCore(valeFirst1+1:valeFirst1+numVale1,&
+               & coreFirst2+1:coreFirst2+numCore2,kPointIndex) = &
+               & currentPair(1:numVale1,numVale2+1:numVale2+numCore2,&
+               & kPointIndex)
+      endif
+
+      ! Core of atom 1 with core of atom 2.
+      if ((numCore1 > 0) .and. (numCore2 > 0)) then
+         coreCore(coreFirst1+1:coreFirst1+numCore1,&
+               & coreFirst2+1:coreFirst2+numCore2,kPointIndex) = &
+               & currentPair(numVale1+1:numVale1+numCore1,&
+               & numVale2+1:numVale2+numCore2,kPointIndex)
+      endif
+   enddo
+
+end subroutine saveKOverlapPair
+
 #else
 
 subroutine applyPhaseFactorsGamma (currentPairGamma,pairXBasisFn12,statesDim1,&

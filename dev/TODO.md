@@ -9184,9 +9184,38 @@ next is started.
   row exchanges, an exactly singular matrix and a product that
   underflows. Neither has a caller yet, and the engine itself
   was not rebuilt or run.
-- [ ] M2. The reference form of the k-overlap, every ordered
+- [x] M2. The reference form of the k-overlap, every ordered
   atom pair (PSEUDOCODE 41.4). Closed by DESIGN 15.15 checks
-  1, 2 and 4.
+  1, 2 and 4. DONE 2026-11-28: `gaussKOverlap` loops over
+  every ordered pair, `saveKOverlapPair` in `intgSaving.F90`
+  stores each one, and `valeCoreKO` holds the valence-core
+  block.
+  Checks, all passed. On the primitive integral
+  `KOverlap2CIntg`, for all 256 pairs of angular functions:
+  check 1 to 1e-15, check 2 to 1e-8 (a central difference, so
+  limited by the step), check 4 to 1e-15, and an independent
+  numerical quadrature at two finite steps to 1e-14, which
+  DESIGN's list did not have and which retires the "only the
+  s-s prefactor was read" caveat of DESIGN 15.14. On the
+  assembled matrices, from the file of an `-mtop` run on a
+  hydrogen-only H2 deck (no core, so the file holds the
+  unprojected matrix): the on-site phase is -b.tau to 1e-15
+  on every atom and axis, where the engine before this change
+  gives +b.tau; and transpose(U(k)) equals U(-prev(k)) to
+  2e-15, which is relation (B) of DESIGN 15.6 confirmed
+  numerically from two independently computed atom orders
+  (it failed by 1.4 before). A silicon deck, which has core
+  states, runs through without error.
+  NOT yet right, by design: the polarization itself. The
+  projection (M3) and the stage (M4) are untouched, so a
+  symmetric H2 molecule still reports about -0.5 C/m^2.
+  One interim line: `gaussKOverlap` frees `valeCoreKO` itself
+  after `ortho3Terms`, which neither consumes nor frees it.
+  M3 moves that into `orthoKOverlap` as PSEUDOCODE 41.6 has
+  it.
+  Test material, not in the tree: decks under
+  `jobs/mtop_m2/`, the engine built in `build/mtop-dev` and
+  run through the overlay `jobs/mtop_dev_bin`.
 - [ ] M3. The two-k-point core projection (PSEUDOCODE 41.6,
   41.7). Closed by DESIGN 15.15 check 12.
 - [ ] M4. The polarization stage (PSEUDOCODE 41.8 to 41.13).
