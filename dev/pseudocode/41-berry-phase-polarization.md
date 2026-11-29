@@ -743,7 +743,7 @@ sections; the second `gaussKOverlap` call and the
 branch of 41.10; the disabled +G forms in `integrals3Terms.F90`
 and `imago.F90`; codes 8 and 9 of `ortho3Terms`; the
 `fullFlag` branches of `intgOrtho.F90`. BUG-010 in
-`dev/DEBUG.md` is closed by that step.
+`dev/campaigns/debug.md` is closed by that step.
 
 `saveFull` and the two `...SavingFull` routines of
 `intgSaving.F90` are NOT part of the step. They look like

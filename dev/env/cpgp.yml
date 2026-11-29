@@ -24,7 +24,7 @@
 #     ls $CONDA_PREFIX/include/elpa*                 -> elpa modules
 #     mpifort --version                              -> the conda gfortran
 #
-# See BUILD.md ("Parallel toolchain") and dev/PERFORMANCE.md.
+# See BUILD.md ("Parallel toolchain") and dev/campaigns/performance.md.
 name: cpgp
 channels:
   - conda-forge
@@ -39,7 +39,7 @@ dependencies:
   #   (libmvec: SIMD exp/sin/cos/pow).  glibc 2.28 ships the Fortran
   #   header the compiler pre-includes for it; 2.17 predates the
   #   library.  The electrostatic setup runs 1.7x faster with it
-  #   (PERFORMANCE.md "The two toolchains are not equally fast"), so
+  #   (campaigns/performance.md "The two toolchains are not equally fast"), so
   #   BOTH envs must carry the same sysroot or serial-vs-parallel
   #   timings compare toolchains instead of code.  cpg was raised to
   #   match on 2026-08-25.

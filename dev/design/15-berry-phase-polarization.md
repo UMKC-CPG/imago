@@ -182,7 +182,7 @@ link leads from the last k-point back to the first, and the
 two differ not by one step but by one step minus a whole
 reciprocal lattice vector G. It is natural to ask whether
 that link needs a different matrix, computed with b + G in
-the operator (`dev/DEBUG.md` BUG-010 records the question).
+the operator (`dev/campaigns/debug.md` BUG-010 records the question).
 It does not, and the reason is short.
 
 The state the last link must reach is the one at k_first + G,

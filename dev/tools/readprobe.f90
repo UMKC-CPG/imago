@@ -1,6 +1,6 @@
 ! readprobe -- time the read of ONE named HDF5 dataset, repeatedly.
 !
-! This is the instrument for TODO PF8 (dev/PERFORMANCE.md, "Integral
+! This is the instrument for TODO PF8 (dev/campaigns/performance.md, "Integral
 !   storage layout and read cost"; DESIGN 9.7).  The self-consistency
 !   loop reads every stored integral matrix twice per iteration, and
 !   the open question is what that read actually costs: the work of

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Audit a release-build log against the recorded warning manifest.
 
-The debug campaign (dev/DEBUG.md) drove the audit-build warning
+The debug campaign (dev/campaigns/debug.md) drove the audit-build warning
 count to zero, but gfortran's -Wmaybe-uninitialized family fires
 only at -O2 and above, so the release build permanently shows a
 set of adjudicated-benign warnings the audit build never can.  A
@@ -20,7 +20,7 @@ as 'var.dim[1].stride' or 'var.offset' collapse to the base
 variable 'var', because they all describe the same adjudicated
 site.  Source line numbers are deliberately NOT part of the key:
 they drift with every unrelated edit, and the adjudications in
-dev/DEBUG.md are per-variable, not per-line.  The known limit of
+dev/campaigns/debug.md are per-variable, not per-line.  The known limit of
 this granularity: a genuinely new warning about an
 already-listed variable in the same file is folded into its
 existing group and will not be flagged.
@@ -28,13 +28,13 @@ existing group and will not be flagged.
 The manifest is a committed TSV file, one row per expected group
 per build variant, refreshed deliberately (with --write-manifest)
 only after a change to the expected set has been reviewed and
-recorded in dev/DEBUG.md.
+recorded in dev/campaigns/debug.md.
 """
 
 ## The logs this tool audits are produced by from-clean builds of
 ## the two release variants, each into its OWN log (the two
 ## targets' compile lines interleave under a shared -j log, which
-## makes variant attribution unreliable -- dev/DEBUG.md records
+## makes variant attribution unreliable -- dev/campaigns/debug.md records
 ## the method rule):
 ##
 ##     cd build/base && make clean
@@ -163,7 +163,7 @@ def write_manifest(manifest_path, groups_by_variant):
             "(variant, file,\n"
             "#   warning class, variable) group.  Every row is "
             "an adjudicated\n"
-            "#   entry recorded in dev/DEBUG.md's release-build "
+            "#   entry recorded in dev/campaigns/debug.md's release-build "
             "uninitialized\n"
             "#   tranche or Phase 1 accepted-warning notes.  "
             "Refresh only via\n"

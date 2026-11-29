@@ -20,7 +20,7 @@
 # Fortran engine -- e.g. an AddressSanitizer build for leak hunting, or
 # an audit build with runtime checks and traps -- kept in its own
 # directory under $IMAGO_DIR/envs/<flavor>/bin.  These exist to support
-# the bug-squashing campaign (see dev/DEBUG.md) and, later, profiling
+# the bug-squashing campaign (see dev/campaigns/debug.md) and, later, profiling
 # and parallel-debug builds.
 #
 # Only the compiled Fortran executables differ between flavors; the

@@ -51,7 +51,7 @@ the normal way, with the DEBUG entry left as a pointer.
 
   ```
     676  at the start of Phase 1
-   -187  array temporaries, MOVED to dev/PERFORMANCE.md as HOT-001
+   -187  array temporaries, MOVED to dev/campaigns/performance.md as HOT-001
           rather than fixed -- they are a cost, not a defect
    -373  unused entities removed (imports, locals, whole dead
           "use" statements) across 26 files
@@ -266,7 +266,7 @@ the normal way, with the DEBUG entry left as a pointer.
      matrix and the paragraph above it. PHASE 3 IS AT ITS EXIT
      for the parallelization targets. NEXT = install `9f21e96`
      (both binaries and the scripts), push, then move to
-     `dev/PERFORMANCE.md` PF1 (benchmark decks + baseline). When
+     `dev/campaigns/performance.md` PF1 (benchmark decks + baseline). When
      the campaign resumes here, the queue is H, F, C, D in that
      order, plus I (imago.py dangling-link EEXIST, found during
      the PF1 baselines 2026-08-18; one-line `lexists` fix).**
@@ -446,7 +446,7 @@ without recording whether they are actually reachable here.
 
 `module` is available, so `perf` and others may be loadable; that
 was not chased. The absence of `perf` matters for the performance
-campaign rather than for this one -- see `dev/PERFORMANCE.md`.
+campaign rather than for this one -- see `dev/campaigns/performance.md`.
 
 ### Phase 0a verification record (2026-06-26)
 
@@ -1577,7 +1577,7 @@ variants.
   outstanding `-optc` cells run clean, and one bounded valgrind
   memcheck pass of the plain SCF on both variants (below). The
   Phase 2 "shrunken fan-out" is likewise not a gate: PF4's
-  parallelization-hazard sweep in `dev/PERFORMANCE.md` is the
+  parallelization-hazard sweep in `dev/campaigns/performance.md` is the
   reading pass that matters next and supersedes it.
 - **Verification protocol (2026-08-10):** byte-identity is judged
   between two fresh copies of the KNbO3 job run with the old and

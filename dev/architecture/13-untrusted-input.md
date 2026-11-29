@@ -1,7 +1,7 @@
 ## 13. Untrusted Input and Process Execution
 
 *Settled by the security campaign of 2026-09-07 and 2026-09-22,
-tracked in `dev/SECURITY_TODO.md` -- a ledger of findings rather
+tracked in `dev/campaigns/security.md` -- a ledger of findings rather
 than a level of the chain. No VISION goal or principle drives
 this section: it was forced by an external vulnerability report
 rather than chosen. It belongs in ARCHITECTURE anyway, because

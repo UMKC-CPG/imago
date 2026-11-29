@@ -6,7 +6,7 @@
   the Mulliken projection, redistributed by any unitary mixing
   of a degenerate eigenbasis -- so it is not reproducible across
   machines on symmetric systems (the cross-node KNbO3 31 % of
-  PERFORMANCE.md's "density-of-states recast"; the recast itself
+  campaigns/performance.md's "density-of-states recast"; the recast itself
   is exact, proven bit-identical within a node). Averaging L_j
   over each degenerate set (states within an energy tolerance --
   the same near-degeneracy grouping the tetrahedron and k-point

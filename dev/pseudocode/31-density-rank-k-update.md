@@ -259,7 +259,7 @@ of PA3 and PA4-B -- with `h5diff` on the whole scratch file at
 an ABSOLUTE tolerance, eigenvectors excluded, and the energy and
 iteration traces compared as text. The tolerance is not chosen:
 the largest absolute difference on each accepted deck is
-measured and reported in PERFORMANCE.md, and DESIGN 9.6's
+measured and reported in campaigns/performance.md, and DESIGN 9.6's
 exactness paragraph is amended to carry the number. The
 expectation, from the arithmetic, is a floor at the level of
 double-precision summation reordering (relative 1e-14 or better

@@ -27,7 +27,7 @@
 - [ ] C151. Recompute every stored result keyed on an ODD-count
   k-point mesh after the mesh convention change of 2026-08-16
   (DESIGN 3.9, `k = (m + s)/n` with no `-1/2` offset;
-  `dev/DEBUG.md` BUG-022). Under the old formula an odd-count
+  `dev/campaigns/debug.md` BUG-022). Under the old formula an odd-count
   mesh with shift 0 was Gamma-FREE and with shift 1/2 was
   Gamma-containing; the same keys now name the opposite point
   sets, so their stored numbers no longer describe what the

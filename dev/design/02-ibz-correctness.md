@@ -719,7 +719,7 @@ they named the dataset by the k-point alone inside a
 `do j = 1, spin` loop, so the second spin's `h5dcreate_f`
 collided with the first ("name already exists") and no
 spin-polarized post-SCF run could pass the HDF5 initializer
-(DEBUG.md BUG-029).  The rule is the eigenvector modules':
+(campaigns/debug.md BUG-029).  The rule is the eigenvector modules':
 a dataset whose handle is indexed by spin is named by k-point
 and spin.  The readers reach these datasets through the handle
 array, never by re-formatting the name, so create and open are
@@ -982,7 +982,7 @@ three-centre) and the optical properties -- need only one
 slab and allocate one on the post-SCF path, then read slab 1
 for every spin. The readers still write slab `h`. For spin
 one the two agree; for spin two they do not, and the
-disagreement takes two forms (DEBUG.md BUG-028):
+disagreement takes two forms (campaigns/debug.md BUG-028):
 
 - POST-SCF PATH: the solver freed its array; the consumer's
   one-slab array receives an out-of-bounds write for spin
@@ -1044,7 +1044,7 @@ to return.
 
 This is not a defect and not specific to any build. It
 surfaced as a measurement caution during the DOS recast
-(dev/PERFORMANCE.md, "The density-of-states recast"): on cubic
+(dev/campaigns/performance.md, "The density-of-states recast"): on cubic
 KNbO3 the per-state localization index differed by 31 % of
 peak between two runs on DIFFERENT NODES, while the total DOS
 and the SCF energy were bit-identical. The gauge control (job
@@ -1071,7 +1071,7 @@ energy -- the degenerate-set sum is already the right quantity
 and is already reproducible. So this is recorded as future work
 (TODO), not a fix: nothing is wrong, and the per-state index is
 exactly correct wherever the state is non-degenerate. Until
-then the caveat is the one in PERFORMANCE.md: compare
+then the caveat is the one in campaigns/performance.md: compare
 gauge-dependent outputs within a node, and read localization
 per energy level rather than per individual degenerate state.
 

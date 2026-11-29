@@ -81,7 +81,7 @@ message("CMAKE_EXE_LINKER_FLAGS= ${CMAKE_EXE_LINKER_FLAGS}")
 #
 # These options ADD instrumentation on top of the normal build-type
 #   flags set above.  They exist to support the bug-squashing campaign
-#   documented in dev/DEBUG.md: they produce instrumented binaries for
+#   documented in dev/campaigns/debug.md: they produce instrumented binaries for
 #   runtime leak / uninitialized-value / floating-point hunting without
 #   disturbing the known-good default build.
 #
@@ -107,12 +107,12 @@ message("CMAKE_EXE_LINKER_FLAGS= ${CMAKE_EXE_LINKER_FLAGS}")
 #                      about correctness.  A single sweep emitted 187
 #                      of them against 4 genuine correctness warnings,
 #                      so bundling the two makes the correctness
-#                      warnings unfindable.  See dev/DEBUG.md's
-#                      drive-to-zero doctrine and dev/PERFORMANCE.md.
+#                      warnings unfindable.  See dev/campaigns/debug.md's
+#                      drive-to-zero doctrine and dev/campaigns/performance.md.
 #   IMAGO_SANITIZE   select a sanitizer: none, address, undefined, leak
 #
 # Two further options serve the PERFORMANCE campaign
-#   (dev/PERFORMANCE.md) rather than the bug hunt.  They are meant to
+#   (dev/campaigns/performance.md) rather than the bug hunt.  They are meant to
 #   be combined with the Release build type, so that what is measured
 #   is the production code path at production optimization:
 #   IMAGO_PROFILE    keep debug symbols and frame pointers in an

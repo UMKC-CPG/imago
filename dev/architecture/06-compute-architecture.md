@@ -1,6 +1,6 @@
 ## 6. Compute Architecture Direction
 
-> **Measured on imago 2026-08-18/19** (`dev/PERFORMANCE.md`,
+> **Measured on imago 2026-08-18/19** (`dev/campaigns/performance.md`,
 > "Baseline" and "Coarse time map"; the record of the numbers lives
 > there, this section carries only what they decide). Two operations
 > account for 72-86 % of every run above toy size: the ONE-TIME
@@ -98,7 +98,7 @@ three-centre integrals second, the larger gain but a kernel
 rewrite in the 6.2 shape; the electrostatic setup and the
 rest only after those two, when they become the floor. The
 reasoning, the memory limits, and the regime where offload
-does not pay at all are in `dev/PERFORMANCE.md` ("GPU
+does not pay at all are in `dev/campaigns/performance.md` ("GPU
 prospects").
 
 ### 6.4 Reference: Prior Vectorized Integrals
@@ -183,7 +183,7 @@ that order:
   terms across one axis of the process grid, pair blocks across
   the other) was a DESIGN 9 decision resting on one measurement,
   the per-term and per-pair cost distributions on the medium
-  decks (PERFORMANCE.md "PA1 cost distributions"). DECIDED
+  decks (campaigns/performance.md "PA1 cost distributions"). DECIDED
   2026-08-18, BY TERM (DESIGN 9.5): per-term costs are mild and
   monotone in the alpha exponent (max/mean 1.5-1.6), and on
   multi-k-point cells most of the stage is the per-term
@@ -310,7 +310,7 @@ cannot trade ranks for threads between phases. Yet the phases
 pull opposite ways under one fixed split: the setup integrals,
 the electrostatic setup and the eigensolve all want ranks (the
 solve is thread-proof -- 16 OpenBLAS threads bought ZHEGV four
-percent, PERFORMANCE.md "PA4-A"), while the one phase that
+percent, campaigns/performance.md "PA4-A"), while the one phase that
 wanted threads was the valence-density build, whose rank-k
 recast (DESIGN 9.6, PSEUDOCODE 31) speeds up under threaded
 BLAS. Serving both at once is impossible with a fixed split,
@@ -460,7 +460,7 @@ run, and what it left as stubs is where the time is.
 ### 6.8 Measured Cost Structure (2026-08-18)
 
 The record -- decks, environment, repeats, the per-operation
-tables -- is `dev/PERFORMANCE.md` ("Benchmark deck set", "Baseline",
+tables -- is `dev/campaigns/performance.md` ("Benchmark deck set", "Baseline",
 "Coarse time map"); it is produced by `dev/tools/timemap.py` from
 the operation stamps every run already writes. This section keeps
 only the shape of the result, because the shape is what the

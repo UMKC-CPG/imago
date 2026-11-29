@@ -58,7 +58,7 @@ the chunk rule does not quietly break it.
 
 **THIRD: whether the cost is inflation or the storage is NOT
 yet decided, and the arithmetic says so.** The stored volumes
-are measured (PERFORMANCE.md "Integral storage layout and read
+are measured (campaigns/performance.md "Integral storage layout and read
 cost"): on the 4-k-point medium cell the assembly's 64 datasets
 per k-point are 1.345 GB uncompressed and 0.185 GB on disk,
 compressing 7.3-fold; on the 1296-atom real cell the density

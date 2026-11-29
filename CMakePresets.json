@@ -30,7 +30,7 @@
       "name": "gfortran-audit",
       "inherits": "gfortran-base",
       "displayName": "gfortran: audit (checks + FP traps + SNaN + warnings)",
-      "description": "Debug plus the static/runtime bug-hunting set: runtime checks, floating-point exception traps, signaling-NaN initialization, and the extra warning set. For the bug-squashing campaign (dev/DEBUG.md).",
+      "description": "Debug plus the static/runtime bug-hunting set: runtime checks, floating-point exception traps, signaling-NaN initialization, and the extra warning set. For the bug-squashing campaign (dev/campaigns/debug.md).",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "IMAGO_CHECKS": "ON",
@@ -43,7 +43,7 @@
       "name": "gfortran-asan",
       "inherits": "gfortran-base",
       "displayName": "gfortran: asan (AddressSanitizer + leak detection)",
-      "description": "Debug plus AddressSanitizer (which includes LeakSanitizer at exit on Linux) and runtime checks. For runtime memory-error and leak hunting (dev/DEBUG.md Phase 3).",
+      "description": "Debug plus AddressSanitizer (which includes LeakSanitizer at exit on Linux) and runtime checks. For runtime memory-error and leak hunting (dev/campaigns/debug.md Phase 3).",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "IMAGO_CHECKS": "ON",
@@ -54,7 +54,7 @@
       "name": "gfortran-profile",
       "inherits": "gfortran-base",
       "displayName": "gfortran: profile (release code + symbols for callgrind/perf)",
-      "description": "Release (-O3) plus debug symbols and frame pointers only. The generated code is the production code, so wall-clock baselines taken with it are representative; the symbols let callgrind (and perf, if it ever appears) attribute cost to routines and lines. For the performance campaign (dev/PERFORMANCE.md).",
+      "description": "Release (-O3) plus debug symbols and frame pointers only. The generated code is the production code, so wall-clock baselines taken with it are representative; the symbols let callgrind (and perf, if it ever appears) attribute cost to routines and lines. For the performance campaign (dev/campaigns/performance.md).",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "IMAGO_PROFILE": "ON"

@@ -41,12 +41,12 @@
   re-ask, via `_ask_until_valid` with the `_as_atom_site` and
   `_as_system_type` converters, and every reply is normalized by
   `clean_answer` on the way in.  Landed as the SEC-005
-  remediation (`dev/SECURITY_TODO.md`), which needed the same
+  remediation (`dev/campaigns/security.md`), which needed the same
   validation for a different reason.  Original entry:
   Harden the two interactive prompts in
   `src/scripts/expand_manifest.py` so a slip of the finger
   does not discard a curation session.  Found 2026-09-07
-  while tracing the SEC-005 report (`dev/SECURITY_TODO.md`);
+  while tracing the SEC-005 report (`dev/campaigns/security.md`);
   neither is a security defect, and the report itself was
   rejected.
     1. `atom_site = int(ask("  atom_site", "1"))` (line 326)
@@ -71,7 +71,7 @@
   paths that could not generate a band-structure input at all
   (`monoc3`, `monoc4`, `monoc5`, `orthoi`).  Two separate
   causes, found while verifying the SEC-002/SEC-003 evaluator
-  (`dev/SECURITY_TODO.md`); neither was a security defect.
+  (`dev/campaigns/security.md`); neither was a security defect.
     1. CODE.  The lattice magnitudes were substituted by
        searching for `" a "`, `" b "`, `" c "` WITH surrounding
        spaces, a trick meant to avoid colliding with the letters
@@ -103,7 +103,7 @@
   MCLC2 are meant to be.  They now agree to every printed digit.
   This is the only change in the campaign that alters output
   that a previously COMPLETING run produced -- see the note in
-  `dev/SECURITY_TODO.md`.
+  `dev/campaigns/security.md`.
   Finally the programmer corrected five `monoc5` k-points
   (`I`, `I_1`, `F_1`, `H_1`, `Y_1`) that had been written as
   negatives of their published values.  All of the above was

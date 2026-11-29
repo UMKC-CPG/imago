@@ -4,7 +4,7 @@
 
 This document is the campaign ledger for making the `imago`
 engine FAST, and for getting it into a state where
-parallelization can begin. It is the sibling of `dev/DEBUG.md`,
+parallelization can begin. It is the sibling of `dev/campaigns/debug.md`,
 which hunts correctness bugs; this one hunts time and memory.
 
 Like that document it is a *tracking artifact*, not a sixth level
@@ -15,7 +15,7 @@ this document does not restate it. What lives here is the
 measurement apparatus, the numbers it produces, and the ledger of
 hotspots those numbers expose.
 
-**Why it is separate from DEBUG.md.** The two campaigns share a
+**Why it is separate from campaigns/debug.md.** The two campaigns share a
 build harness and nothing else. A bug ledger ranks findings by
 consequence and reach; a performance ledger ranks them by how much
 time they take and how well they will parallelize. Merging them
@@ -25,7 +25,7 @@ would force one severity scale onto two unrelated questions.
 
 - Date opened: 2026-08-09
 - **ACTIVE since 2026-08-18.** The bug campaign reached its Phase
-  3 exit for the parallelization targets (`dev/DEBUG.md`,
+  3 exit for the parallelization targets (`dev/campaigns/debug.md`,
   decisions log 2026-08-18): the SCF core and the `-optc` re-entry
   are clean under asan, SNaN and valgrind memcheck on both
   variants; the remaining candidates were punted behind this
@@ -166,7 +166,7 @@ SCF from the initial potential (`imago.py` with no job option).
 Sources: `~/olcao/jobs/bn/cubic/olcao.skl` (sphalerite BN, space
 group 216, conventional cell), `~/olcao/jobs/glass/sio2/{243,
 1296}/olcao.skl` (amorphous SiO2 models), and the KNbO3
-skeleton behind the `o3` decks used throughout `dev/DEBUG.md`
+skeleton behind the `o3` decks used throughout `dev/campaigns/debug.md`
 (which is CUBIC KNbO3, space group 221, `supercell 1 1 1`).
 
 How medium/imago was sized (2026-08-18). The first choice, that
@@ -224,7 +224,7 @@ around the `source` or the first cell name becomes `$IMAGO_DIR`
 `intermediate` link (left by that very failure) makes
 `imago.py`'s `os.path.exists()` test say "no link", after which
 its `os.symlink` fails with EEXIST -- recorded as a candidate in
-`dev/DEBUG.md`; the harness removes dead links itself.
+`dev/campaigns/debug.md`; the harness removes dead links itself.
 
 ## Measurement layers (agreed 2026-08-18)
 
@@ -1479,7 +1479,7 @@ Three things are true at once, and the campaign has to be planned
 around all three.
 
 **1. The debugging environment exists and is unused.** Phase 0 of
-`dev/DEBUG.md` is complete: `CMakePresets.json` gives
+`dev/campaigns/debug.md` is complete: `CMakePresets.json` gives
 `gfortran-serial`, `gfortran-debug`, `gfortran-audit` and
 `gfortran-asan`; `BUILD.md` documents them; an instrumented binary
 has been shown to run a real deck clean. But Phases 1-3 never ran
@@ -1641,11 +1641,11 @@ session can put them to the programmer rather than guess.
 
 1. ~~**Bugs first, or performance first?**~~ **SETTLED
    2026-08-09: bugs first.** The programmer confirmed the
-   `dev/DEBUG.md` doctrine holds -- squash the bugs in the serial
+   `dev/campaigns/debug.md` doctrine holds -- squash the bugs in the serial
    code *before* a parallelized version is developed, because bugs
    are far harder to find and reproduce in a parallel environment.
 
-   So `dev/DEBUG.md` Phases 1, 2 and 3 are the active work and
+   So `dev/campaigns/debug.md` Phases 1, 2 and 3 are the active work and
    this campaign waits behind them. Two consequences worth being
    explicit about, because they are what the decision actually
    costs and buys:
@@ -1686,7 +1686,7 @@ session can put them to the programmer rather than guess.
 
 ## Proposed phases (draft, not agreed)
 
-Written cheapest-first, mirroring the DEBUG.md structure. Nothing
+Written cheapest-first, mirroring the campaigns/debug.md structure. Nothing
 here is committed to.
 
 **Phase P0 -- Measurement harness.** A profiling build (a
@@ -1707,11 +1707,11 @@ rather than the assumed ones.
 
 **Phase P3 -- Memory behaviour.** Peak footprint and allocation
 churn, which decide what can be distributed and what must be. This
-is where the campaign touches `dev/DEBUG.md`'s leak hunt, and the
+is where the campaign touches `dev/campaigns/debug.md`'s leak hunt, and the
 two should share findings.
 
 **Phase P4 -- Parallelization readiness.** The PARALLEL-HAZARD tag
-that `dev/DEBUG.md` already defines -- mutable `SAVE`/module
+that `dev/campaigns/debug.md` already defines -- mutable `SAVE`/module
 state, non-reentrant routines, race-prone I/O. These block
 threading regardless of where the time goes, and finding them is
 static work that can proceed in parallel with everything above.
@@ -1734,7 +1734,7 @@ static work that can proceed in parallel with everything above.
              reported once per variant that compiles it.)
 - Variant:   [BOTH]
 - Deck:      none -- this is a COMPILE-time diagnostic, obtained
-             from the Phase 1 warning sweep of `dev/DEBUG.md` at
+             from the Phase 1 warning sweep of `dev/campaigns/debug.md` at
              no runtime cost whatever
 - Cost:      UNKNOWN and deliberately not guessed. An array
              temporary is a full copy of an array the compiler had

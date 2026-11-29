@@ -340,7 +340,7 @@ claim is tested, not assumed (check 3).
    stage's dataset creation rewrites the file's heap free list,
    so a process killed at any point mid-setup leaves the file
    corrupt ("bad heap free list" on the next open -- the known
-   behaviour recorded in DEBUG.md), stage boundary or not. So
+   behaviour recorded in campaigns/debug.md), stage boundary or not. So
    the finished-stage state is produced WITHOUT a kill: run np4
    to completion, copy the finished scratch HDF5 into a fresh
    run directory, and reset the nuclear stage's completion

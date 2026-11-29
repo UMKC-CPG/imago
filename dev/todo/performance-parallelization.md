@@ -1,6 +1,6 @@
 ## PERFORMANCE AND PARALLELIZATION
 
-> Campaign ledger: `dev/PERFORMANCE.md`.  ARCHITECTURE section 6
+> Campaign ledger: `dev/campaigns/performance.md`.  ARCHITECTURE section 6
 > was REWRITTEN from the 2026-08-18 measurement (6.5, 6.6, new
 > 6.8): the three-centre potential integrals and the secular
 > solve carry 72-86 % of a run, the grid work 1-3 %, and the
@@ -9,7 +9,7 @@
 > implementation tasks are PA1-PA5 below; PF1-PF4 are the
 > measurement harness that produced the ruling.
 >
-> **Read `dev/PERFORMANCE.md` first.**  It records the state of
+> **Read `dev/campaigns/performance.md` first.**  It records the state of
 > both campaigns, the tool inventory measured on this machine
 > (notably: valgrind and gprof yes, `perf` NO), the benchmark
 > deck set, the baselines and the time map.
@@ -22,7 +22,7 @@
   runs 20-50x slow, so it must finish in seconds), a medium one
   as the honest profile target, and a large one that hurts.
   `imagoG` and `imago` are different programs and need separate
-  baselines.  See PERFORMANCE.md Phase P0 and open question 2.
+  baselines.  See campaigns/performance.md Phase P0 and open question 2.
   **DONE 2026-08-18** (`9d7cdad`, `57eee98`): presets
   `gfortran-profile`/`gfortran-gprof`; six decks under
   `jobs/bench/` (BN small, KNbO3 135-atom and SiO2-243 medium,
@@ -50,7 +50,7 @@
   37 % of the real run (solve complex/real ratio 3.27x, whole
   run 1.93x), and the once-per-run electrostatic setup (21 %/
   11 %) is the emerging serial Amdahl bound -- PA5's eventual
-  case.  Table in ARCHITECTURE 6.8; record in PERFORMANCE.md
+  case.  Table in ARCHITECTURE 6.8; record in campaigns/performance.md
   "Coarse time map".
 
 - [ ] PF3. Decide whether `O_TimeStamps` becomes real accumulating
@@ -64,7 +64,7 @@
 
 - [ ] PF4. Sweep for parallelization hazards: mutable `SAVE` and
   module state, non-reentrant routines, race-prone I/O.
-  `dev/DEBUG.md` already defines the PARALLEL-HAZARD tag for
+  `dev/campaigns/debug.md` already defines the PARALLEL-HAZARD tag for
   exactly these.  They block threading regardless of where the
   time goes, so this is static work that can run in parallel with
   PF1-PF3 rather than behind them.
@@ -72,10 +72,10 @@
 - [x] PF5. Settle the sequencing question: does the bug campaign
   run before, alongside, or after the performance campaign?
 
-  **SETTLED 2026-08-09: BUGS FIRST.**  The `dev/DEBUG.md` doctrine
+  **SETTLED 2026-08-09: BUGS FIRST.**  The `dev/campaigns/debug.md` doctrine
   holds -- squash the bugs in the serial code before a parallel
   version is developed, because bugs are far harder to find and
-  reproduce in a parallel environment.  So DEBUG.md Phases 1, 2
+  reproduce in a parallel environment.  So campaigns/debug.md Phases 1, 2
   and 3 are the active work; this campaign waits behind them.
 
   Nothing here is blocked from STARTING, only from ACTING.
@@ -84,7 +84,7 @@
   is restructuring -- A3 through A6 -- since that rewrites the
   very code the bug campaign is reading.
 
-  Note the shared infrastructure: DEBUG.md Phase 3 needs
+  Note the shared infrastructure: campaigns/debug.md Phase 3 needs
   representative decks to run under valgrind and PF1 needs them to
   profile.  They are largely the same decks, so whichever campaign
   designates them first should do it for both.
@@ -113,7 +113,7 @@
 
 - [ ] PF7. Close out the toolchain speed difference between the
   two conda environments.  ROOT CAUSE FOUND 2026-08-23 and
-  recorded in PERFORMANCE.md ("The two toolchains are not equally
+  recorded in campaigns/performance.md ("The two toolchains are not equally
   fast"): the `cpgp` build emits glibc VECTOR math calls
   (`_ZGVbN2v_exp` and friends, NEEDED `libmvec.so.1`) and the
   `cpg` build emits only scalar `libm`, because the two
@@ -125,7 +125,7 @@
   flag imago sets -- both builds compile at `-O3 -fimplicit-none
   -Wall`.
   **ATTRIBUTION CLOSED 2026-08-24** (job 16771227, `jobs/pf7`;
-  PERFORMANCE.md "The two toolchains are not equally fast",
+  campaigns/performance.md "The two toolchains are not equally fast",
   closing block): the same commit built through each
   environment's wrapper and run on the same node gives the
   electrostatic setup at 101.6 s against 58.6 s (1.73x) and
@@ -142,7 +142,7 @@
   **PIN TAKEN 2026-08-25: `cpg` RAISED IN PLACE** to
   `sysroot_linux-64 2.28` (compiler unchanged; three orphan
   `libx11-*-cos7` packages that pinned 2.17 removed; record in
-  PERFORMANCE.md's closing block of the same section). Job
+  campaigns/performance.md's closing block of the same section). Job
   16783290 (`jobs/pf7/pf7b.sbatch`) runs the raised toolchain
   at default flags and, separately, with `-march=x86-64-v3`,
   on `sio2_243` in one job so the AVX2 effect is isolated.
@@ -159,7 +159,7 @@
   - [x] Measure `-march=x86-64-v3` on its own.  DONE 2026-08-25
     (same job): 1.14x on the three-centre integrals, 1.17x on
     the electrostatic setup, 1.08x whole run, BLAS stages
-    unmoved, energies identical (PERFORMANCE.md, same section,
+    unmoved, energies identical (campaigns/performance.md, same section,
     with a provenance caveat that the repeat from a committed
     tree removes).
   - [ ] DECIDE whether `-march=x86-64-v3` goes into the Release
@@ -173,7 +173,7 @@
     AVX2.  Check the mesh stage on the large deck before
     adopting.
   - RE-TAKE the serial baselines.  Every whole-run parallel
-    ratio in PERFORMANCE.md is quoted against a `cpg` baseline,
+    ratio in campaigns/performance.md is quoted against a `cpg` baseline,
     so the headline 3.5x is really about 3.2x once the
     electrostatic setup's share of the gap is attributed to the
     toolchain.  Stage ratios measured within one build (the
@@ -187,7 +187,7 @@
 - [x] PF8. Settle whether the SCF loop's integral-read cost is
   DEFLATE INFLATION or STORAGE.  **CLOSED 2026-08-24: INFLATION**
   (job 16771229, instrument `dev/tools/readprobe.f90`, record in
-  PERFORMANCE.md "The integral-read cost is inflation, not
+  campaigns/performance.md "The integral-read cost is inflation, not
   storage"). A 628 MB dataset reads in 1.23 s warm compressed
   against 0.075 s uncompressed, cold adds a few hundredths; the
   dense term costs three times the sparse one. The dealt cache
@@ -195,7 +195,7 @@
   a third option. The method below worked as written.
   DESIGN 9.7 turns on this and
   cannot be closed without it; the stored volumes are already
-  measured (PERFORMANCE.md "Integral storage layout and read
+  measured (campaigns/performance.md "Integral storage layout and read
   cost") and they do NOT decide it -- about 448 MB/s of
   uncompressed output and 62 MB/s off the device are each
   plausible for their own mechanism.  Why it matters: inflation
@@ -247,7 +247,7 @@
 
 - [x] PF9. Baseline the DENSITY OF STATES stage (DESIGN 9.10,
   order of work (a)). DONE 2026-08-26 (job 16823638,
-  PERFORMANCE.md "The density-of-states baseline (PF9)"). The
+  campaigns/performance.md "The density-of-states baseline (PF9)"). The
   `PDOS/TDOS/LI Calculation` stamp at detail code 2, restarting
   each deck from its finished SCF: `sio2_243_med_g` 22.5 s
   (Gaussian, G), `knbo3_333_med_c` 35.2 s (Gaussian, 4k) and
@@ -343,7 +343,7 @@
   parallel code consumes or produces gets its seam inventory (who
   allocates, who loads, when) -- this is grafting onto a running
   program, so the existing code is the second input.
-  **2026-08-18: the measurement is DONE** (PERFORMANCE.md "PA1
+  **2026-08-18: the measurement is DONE** (campaigns/performance.md "PA1
   cost distributions": both margins mild, cost monotone in the
   alpha exponent, and the pair loop only 16 % of the stage on the
   complex cell -- the per-term ortho+write is the rest), **and it
@@ -425,7 +425,7 @@
   per-rank timing table, and five checks.  Reviewed by the
   programmer 2026-08-20.
   **CODED and ACCEPTED 2026-08-21.**  All five 25.7 checks pass
-  (record: PERFORMANCE.md "PA3 term-stage scaling"; evidence
+  (record: campaigns/performance.md "PA3 term-stage scaling"; evidence
   under `jobs/bench/pa3*`).  Serial and one-rank parallel are
   BIT-exact (all four decks h5diff-identical to pre-PA3 serial;
   bare singleton == mpirun -np 1 bit-identical); multi-rank
@@ -478,7 +478,7 @@
   Hubbard-U k-points stay on root. Reviewed by the programmer
   2026-08-21.
   **STAGE A CODED and ACCEPTED 2026-08-22** (record:
-  PERFORMANCE.md "PA4-A solve deal"; evidence
+  campaigns/performance.md "PA4-A solve deal"; evidence
   `jobs/bench/pa4*`). All six 26.6 checks pass: serial
   bit-exact against the PA3 binaries on three deck pairs; bare
   singleton == mpirun -np 1 bit-identical; the deal correct
@@ -515,7 +515,7 @@
   the 21022 s serial solve stamp. Reviewed by the programmer
   2026-08-22.
   **STAGE B CODED and ACCEPTED 2026-08-22** (record:
-  PERFORMANCE.md "PA4-B collective ELPA solve"; evidence
+  campaigns/performance.md "PA4-B collective ELPA solve"; evidence
   `jobs/bench/pa4b*`, jobs 16701920/16701921/16702210). The
   27.5 checks pass: the deal and serial paths are unmoved
   (serial bit-identical to the PA3 binaries, the 4-k-point
@@ -595,7 +595,7 @@
   candidate is specified.
   **2026-08-23/24: PSEUDOCODE 30 CODED (`e353f74`), the SWEEP
   TAKEN (jobs 16731229/16731230), and 9.6/9.7/9.8 AMENDED from
-  it** (record: PERFORMANCE.md "Valence density split and
+  it** (record: campaigns/performance.md "Valence density split and
   thread sweep"). All eight 30.8 checks pass; the traffic
   arithmetic held exactly (3456 updates, 4.34 TB, 128 s per
   call, an eighth of a flop per byte); eight BLAS threads buy
@@ -699,7 +699,7 @@
   checks). Reviewed by the programmer 2026-08-22. It runs
   AHEAD of PA4's valence-density tail and of the solve
   refinements (assembly caching, Cholesky reuse), per 9.8.
-  **CODED and ACCEPTED 2026-08-22** (record: PERFORMANCE.md
+  **CODED and ACCEPTED 2026-08-22** (record: campaigns/performance.md
   "PA5a electrostatic setup deal"; evidence
   `jobs/bench/pa5a*`, job 16707849). The smallest increment of
   the campaign and the cleanest result: the serial build is
@@ -786,7 +786,7 @@
      (PSEUDOCODE 39, bit-identical on the gamma and complex,
      total and partial paths, 2026-08-30). REMAINING: the MPI
      deal on both, the same axes as step 3.
-  Before step 2 touches `dos.F90`: BUG-028 (DEBUG.md), the
+  Before step 2 touches `dos.F90`: BUG-028 (campaigns/debug.md), the
   spin-two slab defect DESIGN 9.10 found -- CONFIRMED by reading
   2026-08-26 on both paths and both builds (post-SCF: an
   out-of-bounds write; SCF: spin one's vectors projected against

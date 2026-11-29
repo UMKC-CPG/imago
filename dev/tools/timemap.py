@@ -14,7 +14,7 @@ answers "where did the time go?" at the level of those
 operations: how many times each was entered, how much wall time
 it accumulated, and what share of the run that is.
 
-This is measurement layer 2 of dev/PERFORMANCE.md ("Measurement
+This is measurement layer 2 of dev/campaigns/performance.md ("Measurement
 layers"), TODO PF2.  Its purpose is to TEST, before any code is
 restructured, the two claims ARCHITECTURE 6.5 inherited from a
 sibling code base and never measured on imago: that the
@@ -55,7 +55,7 @@ Limits worth knowing.  Resolution is one millisecond, the
 resolution of ``date_and_time``; a sub-millisecond operation
 counts as zero.  The stamps are wall-clock, so on a shared node
 they include whatever else was running; the baselines in
-dev/PERFORMANCE.md are taken on an exclusive node for exactly
+dev/campaigns/performance.md are taken on an exclusive node for exactly
 that reason.  A run that crosses midnight is handled (the date is
 part of the stamp), but a stamp file from a run that died
 mid-operation leaves that operation open; it is reported as

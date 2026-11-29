@@ -738,7 +738,7 @@
   (J. Assoc. Comp. Mach. 12, 547 (1965)) but never reached working
   form; as of 2026-08-10 they sit unreachable behind an `#if 0`
   guard with every call site commented out (see BUG-008 in
-  `dev/DEBUG.md`, which records the decision to retain them).
+  `dev/campaigns/debug.md`, which records the decision to retain them).
   Reviving them is design work before it is code work: diagnose
   why the method failed to converge, write the algorithm into
   DESIGN and PSEUDOCODE (the extensive comments above the guarded

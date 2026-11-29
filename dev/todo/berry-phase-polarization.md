@@ -203,7 +203,7 @@ next is started.
   Decks under `jobs/mtop_m6/` (not in the tree).
 - [x] M7. The removal step (PSEUDOCODE 41.14): the second
   dataset family and everything that exists only to serve it.
-  Closes BUG-010 in `dev/DEBUG.md`. Only after M4 has been
+  Closes BUG-010 in `dev/campaigns/debug.md`. Only after M4 has been
   seen to give correct results.
   DONE 2026-11-28; BUG-010 is closed. Removed: the
   `atomKOverlapPlusG` groups, datasets and attributes

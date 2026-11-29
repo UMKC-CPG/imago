@@ -14,7 +14,7 @@ arithmetic that moves through memory instead of staying in the
 processor, so it is slow far out of proportion to the number
 of operations. PF9 measured it: 2339 seconds (39 minutes) on
 the 1296-atom cell, one core, second only to the secular
-solve (dev/PERFORMANCE.md, "The density-of-states baseline").
+solve (dev/campaigns/performance.md, "The density-of-states baseline").
 
 This section rewrites that projection as what it mathematically
 is -- one matrix product followed by a cheap element-by-element
@@ -244,7 +244,7 @@ falls toward the tens-of-seconds DESIGN 9.10 predicts.
    `sio2_243_med_g` and `knbo3_333_med_c`, Gaussian path,
    detail code 2: the DOS/PDOS/localization output files agree
    to a measured absolute tolerance recorded in
-   dev/PERFORMANCE.md, the electron counts and integrated
+   dev/campaigns/performance.md, the electron counts and integrated
    areas identical to print precision. The floor is expected at
    the reduction level (about 1e-9 relative), not larger.
 2. **The tetrahedron path**: the same comparison on

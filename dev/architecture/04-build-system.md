@@ -37,7 +37,7 @@ This is the durable replacement for ad-hoc overlay directories.
 Activation is per-shell, so different terminals can run different
 flavors at once without interference.  Operational details live in
 `BUILD.md`; the bug-squashing campaign that motivates the
-instrumented flavors is in `dev/DEBUG.md`.
+instrumented flavors is in `dev/campaigns/debug.md`.
 
 ### 4.2 Default toolchain: parallel by default (direction)
 

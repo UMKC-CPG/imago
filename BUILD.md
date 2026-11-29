@@ -2,7 +2,7 @@
 
 This note covers how to build the Imago engine: the normal
 production build, and the opt-in debugging builds used by the
-bug-squashing campaign in `dev/DEBUG.md`. It is meant to be read
+bug-squashing campaign in `dev/campaigns/debug.md`. It is meant to be read
 cold -- you should be able to pick "I want a leak-checking build"
 without reading any CMake.
 
@@ -160,7 +160,8 @@ cmake --build --preset gfortran-asan   # build (or: make -C build/gfortran-asan)
 |                    | + extra warnings (static/runtime hunting)  |
 | `gfortran-asan`    | debug + AddressSanitizer (+ leak) + checks |
 | `gfortran-profile` | RELEASE code + symbols + frame pointers    |
-|                    | (timings and callgrind; dev/PERFORMANCE.md)|
+|                    | (timings and callgrind; see the ledger,    |
+|                    | `dev/campaigns/performance.md`)            |
 | `gfortran-gprof`   | profile preset + `-pg` (gprof call counts  |
 |                    | and call graph; its timings are perturbed) |
 
@@ -174,11 +175,11 @@ baseline taken with them is a baseline for the production build.
 
 Intel (`ifort`) presets are deferred: they need an `h5fc` that
 wraps `ifort` (a matching HDF5 build), tracked as step 0c in
-`dev/DEBUG.md`.
+`dev/campaigns/debug.md`.
 
 ## Parallel toolchain (the `cpgp` environment)
 
-The MPI + ELPA build (ARCHITECTURE 6.5-6.6, `dev/PERFORMANCE.md`)
+The MPI + ELPA build (ARCHITECTURE 6.5-6.6, `dev/campaigns/performance.md`)
 compiles against a second conda environment, **`cpgp`** -- the
 group's general `cpg` env plus a trailing `p` for *parallel*.
 It exists because conda cannot hold the serial (`nompi`) and the
@@ -208,7 +209,7 @@ SIMD math library; a 2.17 sysroot predates that library, and a
 compiler sitting on one emits scalar `libm` calls whatever
 flags it is given. The difference is worth 1.7x on imago's
 electrostatic setup and nothing on any other stage
-(`dev/PERFORMANCE.md`, "The two toolchains are not equally
+(`dev/campaigns/performance.md`, "The two toolchains are not equally
 fast"). `cpg` was raised to 2.28 on 2026-08-25 to match
 `cpgp`; if either is ever rebuilt, check with
 `gfortran -v -c -x f95 /dev/null -o /dev/null 2>&1 | grep
@@ -329,4 +330,4 @@ also has a built-in `-valgrind` flag for running the stock binary
 under valgrind without any rebuild.
 
 A worked example (a full Gamma SCF under AddressSanitizer) is
-recorded in `dev/DEBUG.md` (Phase 0d).
+recorded in `dev/campaigns/debug.md` (Phase 0d).

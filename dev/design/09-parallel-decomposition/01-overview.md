@@ -18,7 +18,7 @@ requires the first, and the second becomes the pair-level
 refinement of the integral stage when rank counts exceed the
 term count. Remaining open choices are collected in 9.8.
 
-Two measured inputs anchor this section (dev/PERFORMANCE.md
+Two measured inputs anchor this section (dev/campaigns/performance.md
 "Baseline", "Coarse time map", "PA1 cost distributions",
 2026-08-18): (a) the three-centre stage and the secular
 solve are 72-86 % of every run above toy size; (b) within

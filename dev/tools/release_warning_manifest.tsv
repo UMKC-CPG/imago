@@ -1,6 +1,6 @@
 # Expected release-build warnings, one row per (variant, file,
 #   warning class, variable) group.  Every row is an adjudicated
-#   entry recorded in dev/DEBUG.md's release-build uninitialized
+#   entry recorded in dev/campaigns/debug.md's release-build uninitialized
 #   tranche or Phase 1 accepted-warning notes.  Refresh only via
 #   check_release_warnings.py --write-manifest, after the change
 #   in the expected set has been reviewed and recorded there.

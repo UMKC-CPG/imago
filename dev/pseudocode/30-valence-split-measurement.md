@@ -288,7 +288,7 @@ way to see what the eigenvector re-read costs.
    measured its own plumbing.
 6. **The reading is recorded before it is acted on**: the four
    region seconds at each thread setting go into
-   PERFORMANCE.md, and DESIGN 9.6's one-k-point block is
+   campaigns/performance.md, and DESIGN 9.6's one-k-point block is
    re-read against them and amended where they contradict it,
    BEFORE any of its three candidates is specified. The
    ordering there is a prediction; this is what tests it.

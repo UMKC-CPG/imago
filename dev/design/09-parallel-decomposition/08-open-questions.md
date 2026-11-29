@@ -10,7 +10,7 @@
   -- OpenACC, OpenMP target, CUDA Fortran, or a library
   boundary such as ELPA -- is open and will likely differ
   per kernel. Which kernels are worth placing, and in what
-  order, is assessed in `dev/PERFORMANCE.md` ("GPU
+  order, is assessed in `dev/campaigns/performance.md` ("GPU
   prospects", 2026-11-04): the solve through ELPA's library
   boundary first, then a single prototyped three-centre
   kernel to decide the rest.

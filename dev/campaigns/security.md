@@ -4,8 +4,8 @@
 
 This document is the campaign ledger for the security review of
 Imago's own source -- the Fortran engine and the Python and bash
-scripts. It is the sibling of `dev/DEBUG.md`, which hunts
-correctness bugs, and of `dev/PERFORMANCE.md`, which hunts time
+scripts. It is the sibling of `dev/campaigns/debug.md`, which hunts
+correctness bugs, and of `dev/campaigns/performance.md`, which hunts time
 and memory. This one hunts the ways a hostile input file, a
 tampered database record, or a poisoned working directory could
 make Imago do something its author never intended.
@@ -18,7 +18,7 @@ behaviour rather than merely hardening a leaf utility, the fix
 itself still goes down the chain in the normal way and this
 ledger points at the section that governs it.
 
-**Why it is separate from DEBUG.md.** The two campaigns share a
+**Why it is separate from campaigns/debug.md.** The two campaigns share a
 notion of "defect" and nothing else. A bug ledger ranks findings
 by what the program does wrong on honest input; a security
 ledger ranks them by what an adversary can make the program do
@@ -271,7 +271,7 @@ ARCHITECTURE 13 is written from.
 ## Severity scale
 
 Deliberately security-shaped, and not the same axis as
-`dev/DEBUG.md`'s S1-S4.
+`dev/campaigns/debug.md`'s S1-S4.
 
 - **S1 -- Critical.** Arbitrary code execution, or arbitrary
   file write, reachable from data a user might plausibly obtain
@@ -1609,7 +1609,7 @@ contain equations that BOTH the old `eval` and the new evaluator
 refuse. They fail today, they failed before this campaign
 started, and the security change neither caused nor cured them.
 Recorded here only so the discovery is not lost; this belongs in
-`dev/DEBUG.md` or `dev/TODO.md`, and the physics should be
+`dev/campaigns/debug.md` or `dev/TODO.md`, and the physics should be
 checked by the programmer rather than guessed at.
 
 There are two distinct causes.

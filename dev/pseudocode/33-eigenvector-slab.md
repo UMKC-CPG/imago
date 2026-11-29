@@ -1,5 +1,5 @@
 ## 33. The Eigenvector Destination Slab of the Analysis Readers
-## (DESIGN 2.8; DEBUG.md BUG-028)
+## (DESIGN 2.8; campaigns/debug.md BUG-028)
 
 ### 33.1 What this is
 

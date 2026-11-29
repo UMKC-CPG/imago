@@ -4,7 +4,7 @@ Scratch working doc for C118 increment 6 (the final wiring
 increment).  It captures the flow-design analysis and the OPEN
 design questions so we can resume without re-deriving them.  Once
 these questions resolve into DESIGN 5.7 / PSEUDOCODE 11.4, this
-note is obsolete and should be deleted (like `DEBUG.md` after its
+note is obsolete and should be deleted (like `campaigns/debug.md` after its
 campaign).  Nothing here is a spec -- the chain edits come after
 the questions below are answered.
 

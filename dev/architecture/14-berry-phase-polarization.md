@@ -217,7 +217,7 @@ k-overlap datasets a previous run already completed.
 The existing implementation writes its diagnostics
 unconditionally, to the log and to roughly two dozen bare
 Fortran units that surface as `fort.NN` files in the scratch
-directory and then block later jobs there (`dev/DEBUG.md`
+directory and then block later jobs there (`dev/campaigns/debug.md`
 records the clean-up this forces). Under this section the
 polarization stage writes to three places only: the log, the
 output files of 14.2, and nothing else. What the log receives
