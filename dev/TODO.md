@@ -9414,8 +9414,38 @@ Recorded so they are not lost, and not scheduled:
   with dense meshes. No multi-rank polarization run has been
   made.
 - The KNbO3 Born effective charges of M4 are about 20 % above
-  published values and unexplained (DESIGN level; next to be
-  investigated).
+  published values. INVESTIGATED 2026-11-28; the excess
+  follows the band gap and not the polarization machinery.
+  Nb moved 0.005 of the cell along c, cubic cell a = 4.024 A.
+  Published (Berry phase, quoted in arXiv cond-mat/0605299):
+  Nb +9.13, O along the bond -6.58, O across it -1.68.
+  Published indirect R-Gamma gap 1.54 eV (arXiv 1204.4024).
+  - Mesh, full basis, Wigner: 4x4x4 11.33; 4x4x8 11.59;
+    4x4x12 11.65; 4x4x16 11.67; 6x6x8 11.11; 8x8x8 11.02. So
+    converged along the string by 8 points, converged across
+    it near 8x8, and the converged value is about 11.0.
+  - Not the SCF: convergence 1e-6 in place of 1e-4 gives
+    11.59 again. Not the size of the displacement: +/- are
+    odd, and 0.010 gives 11.14 on 4x4x4.
+  - Basis and functional, all on 4x4x8 (Z*, gap in eV):
+    minimal basis 15.05, 0.24; PBE full basis 12.10, 0.81;
+    Wigner full basis 11.59, 0.95; Ceperley-Alder full basis
+    11.60, 0.95; extended basis 10.90, 1.12. Extended basis
+    on 6x6x8: 10.54, gap 1.14.
+  - Reading: the charge falls steadily as the gap opens,
+    about 4 to 5 per eV, and imago's gap is 0.4 to 0.6 eV
+    below the published one. Carrying the extended-basis
+    result along that slope to a gap of 1.54 eV gives about
+    8.8, on the other side of 9.13. That is a correlation
+    over five points and a linear extrapolation, not a
+    demonstration; but with every exact check of the
+    polarization stage passing, the evidence points at the
+    electronic structure (gap too small, so the Nb-O bond is
+    too polarizable) and not at the Berry phase.
+  - NOT examined: why the gap is small (basis completeness
+    against the fitted site-centred potential), the K and O
+    charges beyond the full basis, the lattice constant.
+  Decks under `jobs/knbo3_zstar/` (not in the tree).
 
 ## TOOLING (lint helpers)
 
