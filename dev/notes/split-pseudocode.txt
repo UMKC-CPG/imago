@@ -1,0 +1,66 @@
+# Cut list for dev/PSEUDOCODE.md -> dev/pseudocode/
+#
+# Read by .claude/commands/scripts/split_document.py. Each line gives
+# the line of PSEUDOCODE.md (as of commit 30e5688) at which a section
+# begins and the file that section was moved to. Kept as the record
+# of exactly where the document was cut.
+#
+# Section numbers are carried exactly as they stood, including the
+# two sections that are both numbered 3a.
+#
+# The head (the eight lines above section 1) was folded into the new
+# index, dev/PSEUDOCODE.md, and 00-head.md was then deleted. To verify
+# the split again, recover that commit's PSEUDOCODE.md, restore the
+# head with `head -n 8` into pseudocode/00-head.md, and run --verify.
+
+head   pseudocode/00-head.md
+9      pseudocode/01-generate-tetrahedra.md
+110    pseudocode/02-lat-tdos.md
+170    pseudocode/02a-bloechl-dos-weights.md
+366    pseudocode/03-electron-population-lat.md
+437    pseudocode/03a-bloechl-integration-weights.md
+801    pseudocode/03a-lat-scf-occupation.md
+1055   pseudocode/04-atom-permutation-table.md
+1156   pseudocode/04a-inverse-atom-permutation.md
+1182   pseudocode/04b-conv-abc-operations.md
+1383   pseudocode/04c-kpoint-mesh-selection.md
+1832   pseudocode/04d-mesh-map-wiring.md
+2006   pseudocode/04e-adaptive-mesh-climb.md
+2938   pseudocode/05-save-kpoint-op-map.md
+2972   pseudocode/06-corrected-effective-charge.md
+3044   pseudocode/07-corrected-bond-order.md
+3119   pseudocode/07a-poptc-ibz-unfolding.md
+3403   pseudocode/08-lat-pdos.md
+3623   pseudocode/09-uff-bond-parameters.md
+3747   pseudocode/10-angle-clustering.md
+4417   pseudocode/11-initial-potential-db.md
+8495   pseudocode/12-imago-callable-api.md
+8939   pseudocode/13-flight-dispatch.md
+11040  pseudocode/14-makeinput-build-api.md
+11242  pseudocode/15-guidance-dataspace.md
+13107  pseudocode/16-resource-cost-dataspace.md
+14036  pseudocode/17-output-control-banner.md
+14628  pseudocode/18-poptc-decomposition.md
+14818  pseudocode/19-lat-optical-integration.md
+15464  pseudocode/20-symmetrize-atom-results.md
+15584  pseudocode/21-optical-cartesian.md
+15994  pseudocode/22-imagokkc-output-files.md
+16084  pseudocode/23-gaussian-pdos-unfolding.md
+16262  pseudocode/24-o-mpi-module.md
+16496  pseudocode/25-three-centre-terms.md
+16792  pseudocode/26-kpoint-deal.md
+16998  pseudocode/27-collective-elpa-solve.md
+17191  pseudocode/28-electrostatic-setup.md
+17316  pseudocode/29-valence-density-deal.md
+17576  pseudocode/30-valence-split-measurement.md
+17872  pseudocode/31-density-rank-k-update.md
+18204  pseudocode/32-atom-pair-deal.md
+18569  pseudocode/33-eigenvector-slab.md
+18758  pseudocode/34-state-projection-product.md
+19028  pseudocode/35-single-run-resources.md
+19256  pseudocode/36-distributed-density-build.md
+19529  pseudocode/37-read-once-integral-cache.md
+19759  pseudocode/38-bond-order-product.md
+19947  pseudocode/39-optical-momentum-product.md
+20129  pseudocode/40-stage-timing-report.md
+20516  pseudocode/41-berry-phase-polarization.md
