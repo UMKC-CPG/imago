@@ -9,66 +9,133 @@ module O_MatrixSubs
    contains
 
 
-subroutine matrixDet(A, n, det)
-   
+! The determinant of a general complex square matrix, returned in two
+!   parts: its argument (the angle of the complex number) and the
+!   natural logarithm of its magnitude (PSEUDOCODE 41.9, DESIGN 15.8).
+!
+! Why two parts and not the determinant itself.  The caller is the
+!   Berry-phase polarization, which needs only the ANGLE of a
+!   determinant, and needs it for matrices whose size is the number
+!   of occupied states.  The determinant is the product of the
+!   diagonal elements of the upper factor of an LU decomposition, and
+!   for the matrices in question each of those elements is a little
+!   smaller than one in magnitude.  A product of a few thousand such
+!   numbers falls below the smallest value a double can hold and
+!   becomes exactly zero, taking the angle with it.  A SUM of angles
+!   cannot underflow, and neither can a sum of logarithms.  A caller
+!   that does want the determinant as one complex number can form
+!   exp(logAbsDet) * cmplx(cos(argDet),sin(argDet)) and accept the
+!   underflow knowingly.
+!
+! How the sign is obtained.  LAPACK's zgetrf factors the matrix as
+!   P*L*U, where P is a reordering of the rows chosen for numerical
+!   stability, L has ones on its diagonal, and U is upper triangular.
+!   So det(A) = det(P) * product of U(i,i), and det(P) is +1 or -1:
+!   every exchange of two rows changes the sign once.  zgetrf reports
+!   the exchanges in ipiv, where ipiv(i) is the row that was swapped
+!   with row i at step i.  A step with ipiv(i) == i moved nothing, and
+!   a step with ipiv(i) /= i exchanged two rows.  Each real exchange
+!   multiplies the determinant by -1, which adds pi to its argument.
+!   (ipiv is a list of successive swaps, NOT a permutation vector, so
+!   the swaps are counted directly and no cycle structure is examined.)
+!
+! The argument is returned as an accumulated sum and is NOT reduced to
+!   the interval from -pi to +pi.  The caller adds the arguments of
+!   many determinants together and reduces once at the end.
+!
+! A singular matrix is reported, not acted upon.  zeroPivot is 0 on
+!   success.  Otherwise it is the index of the first diagonal element
+!   of U that is exactly zero, and argDet and logAbsDet are returned
+!   as zero and carry no meaning.  The routine does not stop the
+!   program, because only the caller knows what the matrix was and so
+!   only the caller can say something useful about which one failed.
+!   Note that this detects an EXACTLY zero pivot only.  A matrix that
+!   is merely close to singular returns a large negative logAbsDet,
+!   and it is the caller's business to look at that number.
+subroutine determinantParts(matrix, matrixDim, argDet, logAbsDet, &
+      & zeroPivot)
+
+   ! Import the precision variables, pi, and the checked interface to
+   !   the LAPACK LU factorization.
    use O_Kinds
+   use O_Constants, only: pi
+   use O_LAPACKZGETRF
 
-
+   ! Make sure that there are not accidental variable declarations.
    implicit none
 
-   integer, intent(in) :: n
-   complex(kind=double), intent(in) :: A(n,n)
-   complex(kind=double), intent(out) :: det
+   ! Define the passed parameters.
+   integer, intent(in) :: matrixDim ! Number of rows (and columns).
+   complex (kind=double), dimension (matrixDim,matrixDim), &
+         & intent(in) :: matrix ! The matrix; it is not modified.
+   real (kind=double), intent(out) :: argDet ! Argument of the
+         ! determinant in radians, as an unreduced sum.
+   real (kind=double), intent(out) :: logAbsDet ! Natural logarithm of
+         ! the magnitude of the determinant.
+   integer, intent(out) :: zeroPivot ! 0, or the index of the first
+         ! exactly zero diagonal element of the upper factor.
 
-   complex(kind=double), allocatable :: L(:,:), U(:,:)
-   integer :: i, j, k
-   complex(kind=double) :: sumi
+   ! Define the local variables.
+   integer :: diagIndex ! Loop index along the diagonal of the factor.
+   integer :: allocStatus ! Result of the work space allocation.
+   integer, allocatable, dimension (:) :: rowExchange ! zgetrf's
+         ! record of which row was swapped with each row in turn.
+   complex (kind=double), allocatable, dimension (:,:) :: factors ! A
+         ! copy of the matrix that zgetrf overwrites with L and U.
 
-   allocate(L(n,n), U(n,n))
-   L = 0.0_double
-   U = 0.0_double
+   ! Give the results defined values on every path out.
+   argDet    = 0.0_double
+   logAbsDet = 0.0_double
+   zeroPivot = 0
 
-   do i = 1, n
-      L(i,i) = 1.0_double
-   end do
+   ! The determinant of an empty matrix is one by convention: argument
+   !   zero and logarithm zero, which is what the results already hold.
+   if (matrixDim < 1) return
 
-   do j = 1, n
-      do i = 1, j
-         sumi = (0.0_double, 0.0_double)
-         do k = 1, i-1
-            sumi = sumi + L(i,k) * U(k,j)
-         end do
-         U(i,j) = A(i,j) - sumi
-      end do
+   ! zgetrf factors in place, so it is given a copy.  The "(:,:)" on
+   !   the left is deliberate: assigning to a whole allocatable array
+   !   would let Fortran silently resize it to the shape of the right
+   !   hand side, and a section assignment cannot resize.
+   allocate (factors(matrixDim,matrixDim), rowExchange(matrixDim), &
+         & stat=allocStatus)
+   if (allocStatus /= 0) stop 'determinantParts: allocation failed'
+   factors(:,:) = matrix(:,:)
 
-      do i = j+1, n
-         sumi = (0.0_double, 0.0_double)
-         do k = 1, j-1
-            sumi = sumi + L(i,k) * U(k,j)
-         end do
-         ! A zero pivot makes the determinant zero, so stop early.
-         !   abs() of a complex number is its magnitude, which is
-         !   zero only when the number is, so this asks exactly
-         !   what "== (0,0)" asked without drawing
-         !   -Wcompare-reals. Note this catches only an EXACTLY
-         !   zero pivot; a merely tiny one still multiplies
-         !   through to a near-zero determinant on its own, so
-         !   this is an early exit rather than a singularity test.
-         if (abs(U(j,j)) <= 0.0_double) then
-            det = (0.0_double, 0.0_double)
-            return
-         end if
-         L(i,j) = (A(i,j) - sumi) / U(j,j)
-      end do
-   end do
+   ! Factor.  A negative result means an argument was illegal, which
+   !   is a programming error here and not a property of the matrix.
+   !   A positive result is the index of an exactly zero pivot.
+   call zgetrf (matrixDim,matrixDim,factors,matrixDim,rowExchange,&
+         & zeroPivot)
+   if (zeroPivot < 0) then
+      write (20,*) 'determinantParts: zgetrf rejected argument ', &
+            & -zeroPivot
+      stop 'determinantParts: illegal argument to zgetrf'
+   endif
 
-   det = (1.0_double, 0.0_double)
-   do i = 1, n
-      det = det * U(i,i)
-   end do
+   ! Accumulate the two parts along the diagonal of the upper factor,
+   !   unless the matrix was singular, in which case the results stay
+   !   at zero and zeroPivot tells the caller so.
+   if (zeroPivot == 0) then
+      do diagIndex = 1, matrixDim
 
-   deallocate(L, U)
-end subroutine matrixDet
+         ! The argument of one diagonal element.  atan2 takes the
+         !   imaginary part first and returns an angle in (-pi,+pi].
+         argDet = argDet + atan2(aimag(factors(diagIndex,diagIndex)), &
+               & real(factors(diagIndex,diagIndex),double))
+
+         ! The logarithm of its magnitude.
+         logAbsDet = logAbsDet + log(abs(factors(diagIndex,diagIndex)))
+
+         ! One row exchange is one factor of -1, which is one more pi.
+         if (rowExchange(diagIndex) /= diagIndex) then
+            argDet = argDet + pi
+         endif
+      enddo
+   endif
+
+   deallocate (factors, rowExchange)
+
+end subroutine determinantParts
 
 
 #ifndef GAMMA

@@ -9174,8 +9174,16 @@ next is started.
   resolved. The last to be settled was the output categories:
   two general ones, `detail` and `trace`, in place of names
   specific to this property (ARCHITECTURE 12.3).
-- [ ] M1. The predecessor table and the determinant routine
-  (PSEUDOCODE 41.3, 41.9). Changes no result.
+- [x] M1. The predecessor table and the determinant routine
+  (PSEUDOCODE 41.3, 41.9). Changes no result. DONE 2026-11-28:
+  `prevKPoint` in `kpoints.f90`, `determinantParts` in
+  `matrixSubs.F90` (replacing the uncalled `matrixDet` there).
+  Checked with two standalone drivers, not kept in the tree:
+  the table against an independent definition on four meshes,
+  and the routine against known determinants, including forced
+  row exchanges, an exactly singular matrix and a product that
+  underflows. Neither has a caller yet, and the engine itself
+  was not rebuilt or run.
 - [ ] M2. The reference form of the k-overlap, every ordered
   atom pair (PSEUDOCODE 41.4). Closed by DESIGN 15.15 checks
   1, 2 and 4.

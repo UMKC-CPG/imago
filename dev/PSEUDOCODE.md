@@ -20893,13 +20893,21 @@ Two `zgemm` calls. The first argument of the second product
 is conjugated and transposed; the k-overlap is neither.
 
 ```
-subroutine determinantParts(M, n, argDet, logAbsDet):
+subroutine determinantParts(M, n, argDet, logAbsDet,
+        zeroPivot):
     # Returns the argument of det M and the natural logarithm
     # of its magnitude, without forming the determinant.
+    # zeroPivot is 0 on success.  When the matrix is singular
+    # it is the index of the first diagonal element of the
+    # upper factor that is exactly zero, and the other two
+    # results are not set.  The routine does not stop: only
+    # the caller knows what the matrix was, and so only the
+    # caller can say which link failed.
     LU-factor a copy of M with row exchanges (zgetrf),
         giving the factor in place and ipiv(1:n)
-    if the factorization reports a zero pivot:
-        stop: singular link (the caller names the k-points)
+    zeroPivot = the index zgetrf reports, or 0
+    if zeroPivot != 0:
+        return
     argDet    = 0
     logAbsDet = 0
     for i in 1..n:
@@ -20916,7 +20924,10 @@ the square of the product of the diagonal and never reaches
 its sign code; the routine of the same name in
 `matrixSubs.F90` factors without row exchanges. Both are
 replaced by this one, which lives in `O_MatrixSubs`
-(ARCHITECTURE 14.3). The determinant as a complex number,
+(ARCHITECTURE 14.3). The one in `matrixSubs.F90` has no
+caller and goes in increment 1; the one in `mtop.F90` is what
+the existing stage runs on, and goes with that stage in
+increment 4. The determinant as a complex number,
 where forms A and B of 41.10 want it, is
 `exp(logAbsDet) * (cos(argDet), sin(argDet))`.
 
@@ -20957,8 +20968,10 @@ for a in 1..3:
                 linkMatrix(valeValeKO(:,:,a), coeffCurr(:,:,s),
                         coeffNext(:,:,s), numOcc(s), M)
                 determinantParts(M, numOcc(s), argDet,
-                        logAbsDet)        # on a zero pivot,
-                                          # name kCurr, kNext
+                        logAbsDet, zeroPivot)
+                if zeroPivot != 0:
+                    stop: singular link, naming a, h, i,
+                          kCurr, kNext and s
                 sumArg(s)   += argDet                     # C
                 prodDet(s)  *= exp(logAbsDet)
                                * (cos(argDet), sin(argDet)) # B
@@ -20975,8 +20988,12 @@ for a in 1..3:
             phaseC = wrap(-sumArg(s))
             phaseB = wrap(-atan2(imag(prodDet(s)),
                                  real(prodDet(s))))
-            determinantParts(prodM(:,:,s), numOcc(s), argA, .)
-            phaseA = wrap(-argA)
+            determinantParts(prodM(:,:,s), numOcc(s), argA,
+                    unusedLog, zeroPivot)
+            # A product of non-singular links can still reach
+            # an exactly zero pivot by underflow.  Form A then
+            # has no phase for this string, as form B may not.
+            phaseA = wrap(-argA), or unavailable
 
             stringPhase(h, s) = phaseC
             diffA(a, s) = max(diffA(a, s),

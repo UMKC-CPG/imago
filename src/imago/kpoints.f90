@@ -60,6 +60,13 @@ module O_KPoints
    integer, allocatable, dimension (:,:) :: mtopKPMap ! Map between the
          !   desired sequence of kpoints for MTOP calculations and the one-
          !   dimensional list of kpoints.
+   integer, allocatable, dimension (:,:) :: prevKPoint ! For each kpoint
+         !   (first index) and each of the a,b,c axes (second index), the
+         !   kpoint that sits one mesh step BEFORE it on its MTOP string
+         !   along that axis. The first kpoint of a string takes the last
+         !   kpoint of the same string as its predecessor, because the
+         !   string is a closed loop across the Brillouin zone. Built with
+         !   mtopKPMap and only used for MTOP calculations.
    real (kind=double) :: minKPointDensity ! The minimum number of kpoints per
          !   unit reciprocal-space volume (Bohr^-3). The total kpoint count is
          !   at least minKPointDensity * recipCellVolume, distributed as
@@ -1874,6 +1881,13 @@ subroutine makeMTOPIndexMap
    ! Declare local variables.
    integer :: kPointCount
    integer :: i,j,k
+   integer :: axis          ! Loop index over the a,b,c axes.
+   integer :: numSteps      ! Number of kpoints on one string of an axis.
+   integer :: numStrings    ! Number of strings that run along an axis.
+   integer :: stringIndex   ! Loop index over the strings of an axis.
+   integer :: stringBase    ! Map position just before a string begins.
+   integer :: stepIndex     ! Loop index over the kpoints of one string.
+   integer :: currKPoint    ! The kpoint whose predecessor is being set.
 
    ! Allocate space to hold the MTOP index map.
    allocate (mtopKPMap(3,numKPoints))
@@ -1929,6 +1943,62 @@ subroutine makeMTOPIndexMap
 !do i = 1,kPointCount
 !   write(20,*) "i map kp",i,mtopKPMap(3,i), kPoints(:,i)
 !enddo
+
+   ! Build the predecessor table (PSEUDOCODE 41.3, DESIGN 15.4).
+   !
+   ! A Berry-phase calculation walks strings of kpoints. Each string is a
+   !   straight line of kpoints along one reciprocal axis, and it is a
+   !   CLOSED line: one more mesh step beyond its last kpoint arrives at
+   !   its first kpoint displaced by a whole reciprocal lattice vector,
+   !   which is the same kpoint as far as the Bloch functions can tell.
+   !   So every kpoint on a string has a well defined predecessor, and
+   !   the predecessor of the first kpoint is the last one.
+   !
+   ! Two consumers need to ask "which kpoint comes just before this one
+   !   along this axis?" without walking a string to find out. The
+   !   integrals that connect a kpoint to its predecessor are filed under
+   !   the later of the two, and both the core orthogonalization of those
+   !   integrals and their assembly from atom pairs need quantities that
+   !   belong to the earlier one. This table answers the question
+   !   directly, and it is the only place that the wrap-around rule at
+   !   the end of a string is written down.
+   !
+   ! Each row of mtopKPMap was filled above by a counter that ran without
+   !   a break from 1 to numKPoints, one whole string after another. So
+   !   string number stringIndex of an axis occupies the consecutive map
+   !   positions stringBase+1 through stringBase+numSteps.
+   allocate (prevKPoint(numKPoints,3))
+
+   do axis = 1, 3
+
+      ! Every string along this axis has one kpoint per mesh division of
+      !   the axis, and the strings together use each kpoint exactly once.
+      numSteps   = numAxialKPoints(axis)
+      numStrings = numKPoints / numSteps
+
+      do stringIndex = 1, numStrings
+
+         stringBase = (stringIndex - 1) * numSteps
+
+         do stepIndex = 1, numSteps
+
+            currKPoint = mtopKPMap(axis,stringBase + stepIndex)
+
+            ! The first kpoint of the string wraps around to the last.
+            !   When numSteps is 1 this makes a kpoint its own
+            !   predecessor, which is correct: such a string is a single
+            !   step from the kpoint back to itself across one whole
+            !   reciprocal lattice vector.
+            if (stepIndex == 1) then
+               prevKPoint(currKPoint,axis) = &
+                     & mtopKPMap(axis,stringBase + numSteps)
+            else
+               prevKPoint(currKPoint,axis) = &
+                     & mtopKPMap(axis,stringBase + stepIndex - 1)
+            endif
+         enddo
+      enddo
+   enddo
 
 end subroutine makeMTOPIndexMap
 
@@ -2607,6 +2677,9 @@ subroutine cleanUpKPoints
    ! Only allocated for MTOP.
    if (allocated(mtopKPMap)) then
       deallocate (mtopKPMap)
+   endif
+   if (allocated(prevKPoint)) then
+      deallocate (prevKPoint)
    endif
 
    ! On-disk conv-abc operations and their per-op translations.
