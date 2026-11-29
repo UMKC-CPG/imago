@@ -1,0 +1,18 @@
+# Cut list for dev/design/09-parallel-decomposition.md (as of commit
+# b13a2de) -> dev/design/09-parallel-decomposition/
+#
+# The head (the section heading) stayed in the section file, which
+# became the index of the directory.
+
+head   09-parallel-decomposition.head.md
+3      09-parallel-decomposition/01-overview.md
+35     09-parallel-decomposition/02-grid-load-balance.md
+71     09-parallel-decomposition/03-block-cyclic-distribution.md
+96     09-parallel-decomposition/04-redundant-atom-pairs.md
+130    09-parallel-decomposition/05-three-centre-terms.md
+316    09-parallel-decomposition/06-eigensolver-boundary.md
+670    09-parallel-decomposition/07-parallel-hdf5.md
+853    09-parallel-decomposition/08-open-questions.md
+918    09-parallel-decomposition/09-atom-pair-loop-family.md
+1251   09-parallel-decomposition/10-analysis-family.md
+1538   09-parallel-decomposition/11-stage-timing-report.md

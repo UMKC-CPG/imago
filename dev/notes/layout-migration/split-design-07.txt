@@ -1,0 +1,17 @@
+# Cut list for dev/design/07-guidance-dataspace.md (as of commit
+# b13a2de) -> dev/design/07-guidance-dataspace/
+#
+# The head (the section heading) stayed in the section file, which
+# became the index of the directory.
+
+head   07-guidance-dataspace.head.md
+3      07-guidance-dataspace/01-overview.md
+118    07-guidance-dataspace/02-toml-schema.md
+513    07-guidance-dataspace/03-sketch.md
+619    07-guidance-dataspace/04-in-memory-representation.md
+922    07-guidance-dataspace/05-toml-emitter.md
+982    07-guidance-dataspace/06-predictor.md
+1229   07-guidance-dataspace/07-predict-then-verify.md
+1524   07-guidance-dataspace/08-harvest-pipeline.md
+2058   07-guidance-dataspace/09-bootstrap.md
+2203   07-guidance-dataspace/10-open-questions.md

@@ -1,0 +1,10 @@
+# Cut list for dev/design/06-calculation-flights.md (as of commit
+# b13a2de) -> dev/design/06-calculation-flights/
+#
+# The head (the section heading and its introduction) stayed in the
+# section file, which became the index of the directory.
+
+head   06-calculation-flights.head.md
+23     06-calculation-flights/01-imago-callable-api.md
+473    06-calculation-flights/02-flight-dispatcher.md
+3217   06-calculation-flights/03-makeinput-build-api.md

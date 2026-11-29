@@ -1,0 +1,18 @@
+# Cut list for dev/design/05-initial-potential-db.md (as of commit
+# b13a2de) -> dev/design/05-initial-potential-db/
+#
+# The head (the section heading) stayed in the section file, which
+# became the index of the directory.
+
+head   05-initial-potential-db.head.md
+3      05-initial-potential-db/01-overview.md
+16     05-initial-potential-db/02-toml-schema.md
+905    05-initial-potential-db/03-sketch.md
+1002   05-initial-potential-db/04-in-memory-representation.md
+1127   05-initial-potential-db/05-toml-emitter.md
+1175   05-initial-potential-db/06-selection-algorithm.md
+1652   05-initial-potential-db/07-build-pipeline.md
+2928   05-initial-potential-db/08-validation-harness.md
+2971   05-initial-potential-db/09-open-questions.md
+3035   05-initial-potential-db/10-sequential-loen.md
+3417   05-initial-potential-db/11-reduce-descriptor.md

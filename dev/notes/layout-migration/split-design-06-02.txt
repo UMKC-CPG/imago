@@ -1,0 +1,20 @@
+# Cut list for dev/design/06-calculation-flights/02-flight-dispatcher.md
+# (as first cut from 06-calculation-flights.md, see split-design-06.txt)
+# -> dev/design/06-calculation-flights/02-flight-dispatcher/
+#
+# The head (the 6.2 heading and its introduction) stayed in the
+# section file, which became the index of the directory.
+
+head   02-flight-dispatcher.head.md
+56     02-flight-dispatcher/01-unit-of-work.md
+194    02-flight-dispatcher/02-wingbeat-seam.md
+282    02-flight-dispatcher/03-parsl-dispatch.md
+392    02-flight-dispatcher/04-workspace-layout.md
+574    02-flight-dispatcher/05-run-reuse-cache.md
+929    02-flight-dispatcher/06-harvest-handoff.md
+960    02-flight-dispatcher/07-open-details.md
+1001   02-flight-dispatcher/08-flight-builder-helper.md
+1315   02-flight-dispatcher/09-multi-structure-flights.md
+1440   02-flight-dispatcher/10-option-contract-seam.md
+1611   02-flight-dispatcher/11-cluster-dispatch-config.md
+2374   02-flight-dispatcher/12-scratch-reclamation.md
