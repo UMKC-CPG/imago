@@ -74,3 +74,29 @@ DOI: 10.1016/j.cpc.2021.108171
   convention used throughout section 4.8
 
 
+X.-F. Zhong, Y.-N. Xu, W. Y. Ching, "Orthogonalized linear
+combinations of atomic orbitals. IV. Inclusion of
+relativistic corrections," Phys. Rev. B 41, 10545 (1990).
+DOI: 10.1103/PhysRevB.41.10545
+- Eq. 3: the Pauli Hamiltonian that section 16.1 restates
+  in atomic units and in terms of the potential energy
+- Eqs. 13-15: the separation of the Darwin term into
+  nuclear, Coulomb and exchange parts (section 16.4)
+- Errors as printed, none to be followed literally:
+  Eq. 8 lacks the square on AB_x in the exponential;
+  Eq. 15 is false as an identity (its left side equals
+  -4 pi Z delta(r)), because Eq. 3 is written for the
+  scalar potential and Eqs. 12-15 for the potential
+  energy; "second derivative" throughout means the
+  Laplacian. Eqs. 2, 5 and 7 carry typographical slips
+
+M. Alsharef, "Advancing the Treatment of Relativistic
+Theory Within the OLCAO Package and With Application to
+Solar Photovoltaic Technologies," Ph.D. dissertation,
+University of Missouri-Kansas City (2024).
+- Section 2.2 and Appendices A-B: the implementation in
+  OLCAO from which Imago's was carried. Section 16.12
+  records what is kept, repaired and replaced
+- Eq. 2.43 has the sign and the radial-derivative form
+  that section 16.4 corrects; Eq. 2.40 (mass velocity as
+  a sum of overlap integrals) is not what Imago runs

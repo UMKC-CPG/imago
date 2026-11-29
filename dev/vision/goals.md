@@ -287,4 +287,63 @@
    approximation adopted that way is a decision; the same
    shortcut left unexamined is the defect this goal exists to
    remove.
+9. **Offer relativistic corrections in layers that the user
+   chooses.** Heavy elements cannot be described without
+   relativity, light ones do not need it, and the corrections
+   differ greatly in what they cost and in what they change. A
+   user should be able to state how much relativity a
+   calculation includes, and a student should be able to turn
+   the layers on one at a time and see what each one does. The
+   layers, from least to most complete:
+
+   - **None.** The Schroedinger equation, as Imago solves it by
+     default.
+   - **Scalar relativistic.** The two corrections that do not
+     depend on the direction of the electron's spin: the
+     mass-velocity term and the Darwin term (Zhong, Xu & Ching,
+     PRB 41, 10545, 1990). The calculation keeps its present
+     form and size. An implementation carried from OLCAO
+     exists; it is brought under the chain and repaired
+     (DESIGN 16).
+   - **Spin-orbit coupling added to a spin-polarized
+     calculation,** in the manner of the same paper: the
+     spin-up and spin-down Hamiltonians are joined into one
+     matrix of twice the size by a coupling whose strength for
+     each atom and orbital type is a number supplied from
+     outside -- taken from experiment, or computed by a
+     separate atomic program such as GRASP2K.
+   - **A basis with separate spin-up and spin-down functions,**
+     so that the two spin directions are no longer forced to
+     share one set of radial shapes.
+   - **A four-component basis for the Dirac equation,** in
+     which every effect above is included from the start
+     rather than added as a correction.
+
+   **The layers are options, not a ladder to be climbed once.**
+   A later layer does not retire an earlier one. The cheap
+   layers remain the right choice for most systems, and the
+   comparison between layers is itself a result worth having.
+   Whichever layer is chosen is stated in the output of the
+   run, so that no result can be mistaken for one computed at
+   a different level.
+
+   **The choice of layer is the user's own choice, stated
+   separately** from the choice of exchange-correlation
+   functional, to which the scalar-relativistic layer is tied
+   today. Separate does not mean unconstrained: not every
+   functional can or should be used with every layer, and a
+   combination that must not be used has to remain impossible
+   to request (ARCHITECTURE 15.3).
+
+   **Each layer names what it leaves out.** A calculation
+   labelled relativistic invites the reader to assume more
+   than was done. Every layer's design states plainly which
+   parts of the calculation remain non-relativistic -- the
+   core, the basis functions, the forces -- so that the label
+   is never broader than the physics.
+
+   Only the scalar-relativistic layer is being worked now. The
+   others are recorded so that it is built without closing the
+   way to them, and each will enter the chain through its own
+   design when its turn comes.
 

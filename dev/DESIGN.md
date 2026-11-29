@@ -31,6 +31,7 @@ governs this file and its directory is stated once, in `README.md`.
 | 13 | [Optical Cartesian Components Under Symmetry][13] |
 | 14 | [Resource Specification for a Single Parallel Run][14] |
 | 15 | [Electric Polarization by the Berry-Phase Method][15] |
+| 16 | [Scalar-Relativistic Correction (Pauli Scheme)][16] |
 | — | [References][references] |
 
 [1]: design/01-lat-kpoint-integration.md
@@ -48,6 +49,7 @@ governs this file and its directory is stated once, in `README.md`.
 [13]: design/13-optical-cartesian.md
 [14]: design/14-single-run-resources.md
 [15]: design/15-berry-phase-polarization.md
+[16]: design/16-scalar-relativistic.md
 [references]: design/references.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates

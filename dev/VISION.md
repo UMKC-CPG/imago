@@ -18,7 +18,7 @@ should do exactly that: read every file in the table.
 | Section | Holds |
 | --- | --- |
 | [Purpose](vision/purpose.md) | What Imago is and the current focus |
-| [Goals](vision/goals.md) | Goals 1 to 8 |
+| [Goals](vision/goals.md) | Goals 1 to 9 |
 | [Design Principles](vision/design-principles.md) | Principles 1 to 16 |
 
 <!-- Add a row here in the SAME edit that creates the file. -->
