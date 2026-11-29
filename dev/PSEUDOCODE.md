@@ -11037,6 +11037,8 @@ function apply_reclamation(plan):
     return (removed, freed, failures)
 ```
 
+## 14. makeinput Callable Build API (DESIGN 6.3)
+
 The makeinput-side twin of §12.  It turns `makeinput.py`
 from an argv-and-cwd-bound script into one that also
 exposes a callable `build_run_dir`, with the CLI a thin
