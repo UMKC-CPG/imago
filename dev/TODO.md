@@ -9357,10 +9357,42 @@ next is started.
   own factorization dominates B and C alike. Neither A nor B
   ever lacked a phase.
   Decks under `jobs/mtop_m6/` (not in the tree).
-- [ ] M7. The removal step (PSEUDOCODE 41.14): the second
+- [x] M7. The removal step (PSEUDOCODE 41.14): the second
   dataset family and everything that exists only to serve it.
   Closes BUG-010 in `dev/DEBUG.md`. Only after M4 has been
   seen to give correct results.
+  DONE 2026-11-28; BUG-010 is closed. Removed: the
+  `atomKOverlapPlusG` groups, datasets and attributes
+  (`hdf5SCFIntg.F90`, `hdf5PSCFIntg.F90`); the second
+  `gaussKOverlap` call on both paths, `plusGVariant`, and the
+  disabled +G forms (`imago.F90`, `integrals3Terms.F90`);
+  matrix codes 6 to 8 (`secularEqn.F90`); the closing link's
+  special code (`mtop.F90`); codes 8 and 9 and the second
+  identifier array of `ortho3Terms`; `fullFlag` from
+  `valeCoreCoreVale`, `makeValeVale` and their gamma forms
+  with ten callers in `integrals.F90`;
+  `fullMatrixElementMult` and `O_BLASZGERC`.
+  NOT removed, against the first wording of PSEUDOCODE 41.2
+  and 41.14, which was wrong: `saveFull` and the two
+  `...SavingFull` routines. `forces.F90:799` calls
+  `saveCurrentPair` with `saveFull = 1`. The pseudocode is
+  corrected. Whether the force integrals' own use of that
+  Hermitian fill is sound was not examined.
+  `fullFlag` was checked against the committed source before
+  removal: of twenty calls, the four passing 1 were all in
+  `ortho3Terms` under codes 8 and 9.
+  Also changed: `gaussKOverlap` receives the full matrix
+  dimensions (`fullVVDims`, `fullVVDimsPSCF`) where the
+  callers had passed the packed ones.
+  Checks: six polarization decks (H2; SiC 4x4x4 and 1x4x4
+  translated; KNbO3 displaced; SiC spin-polarized; SiC
+  `-scfmtop`) reproduce their earlier results to all printed
+  digits, and their files hold no PlusG group. `-optc` and
+  `-dimo` on SiC, at 2x2x2 with the general engine and at
+  1x1x1 with the gamma engine, give byte-identical output
+  files against engines built before the step. Both variants
+  build with no new warning.
+  Test material, not in the tree: decks under `jobs/mtop_m7/`.
 
 Recorded so they are not lost, and not scheduled:
 

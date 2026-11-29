@@ -531,7 +531,7 @@ subroutine gaussOverlapDM(valeValeDims,did,aid)
 #endif
 
    ! Perform orthogonalization and save the results to disk.
-   call ortho3Terms(6,valeValeDims,did,did,aid)
+   call ortho3Terms(6,valeValeDims,did,aid)
 
    ! Make a finishing time stamp.
    call timeStampEnd (29)
@@ -974,7 +974,7 @@ subroutine gaussOverlapMM(valeValeDims,did,aid)
 #endif
 
    ! Perform orthogonalization and save the results to disk.
-   call ortho3Terms(7,valeValeDims,did,did,aid)
+   call ortho3Terms(7,valeValeDims,did,aid)
 
    ! Make a finishing time stamp.
    call timeStampEnd (12)
@@ -982,14 +982,14 @@ subroutine gaussOverlapMM(valeValeDims,did,aid)
 end subroutine gaussOverlapMM
 
 
-! Two center K-Overlap integral.
+! Two center K-Overlap integral: the matrices of exp(-i b.r) between
+!   Bloch sums at neighbouring kpoints, for the electric polarization
+!   (DESIGN 15.3 to 15.7). b is one mesh step along a reciprocal axis,
+!   and there is one set of matrices for each of the three axes. The
+!   real parts are written under the dataset identifiers did1 and the
+!   imaginary parts under did2.
 #ifndef GAMMA
-! The commented form of this signature carries the plusG matrix used
-!   by the disabled +G-shifted overlap pathway documented at the
-!   KOverlap2CIntg call below; see BUG-010 in dev/DEBUG.md before
-!   re-instating it.
-!subroutine gaussKOverlap(valeValeDims,did1,did2,aid,plusG,plusGVariant)
-subroutine gaussKOverlap(valeValeDims,did1,did2,aid,plusGVariant)
+subroutine gaussKOverlap(valeValeDims,did1,did2,aid)
 
    ! Import necessary modules.
    use O_Kinds
@@ -1012,16 +1012,6 @@ subroutine gaussKOverlap(valeValeDims,did1,did2,aid,plusGVariant)
    integer(hsize_t), dimension(2), intent(in) :: valeValeDims
    integer(hid_t), dimension(numKPoints,3), intent(in) :: did1,did2
    integer(hid_t), intent(in) :: aid
-! plusG belongs to the disabled +G pathway: one column per axis,
-!   holding the zero matrix for the plain KOverlap datasets or
-!   recipVectors for the KOverlapPlusG datasets (BUG-010).
-!   real (kind=double), dimension(3,3), intent(in) :: plusG
-   logical, intent(in) :: plusGVariant ! True when this call computes
-         ! the KOverlapPlusG datasets; false for the plain KOverlap
-         ! datasets. The caller states this explicitly because
-         ! deducing it here from the plusG matrix needed a
-         ! floating-point comparison that a cancelling lattice could
-         ! fool (BUG-002 in dev/DEBUG.md).
 
    ! Define local variables for logging and loop control
    integer :: axis
@@ -1105,24 +1095,13 @@ subroutine gaussKOverlap(valeValeDims,did1,did2,aid,plusGVariant)
    hdf5Status = 0
    attribIntDims(1) = 1
    call h5aread_f(aid,H5T_NATIVE_INTEGER,hdf5Status,attribIntDims,hdferr)
-   if (.not. plusGVariant) then
-      if (hdferr /= 0) stop 'Failed to read atom KOverlap status.'
-      if (hdf5Status == 1) then
-         write(20,*) "Two-center KOverlap already exists. Skipping."
-         call timeStampEnd(32)
-         call h5aclose_f(aid,hdferr)
-         if (hdferr /= 0) stop 'Failed to close atom KOverlap status.'
-         return
-      endif
-   else
-      if (hdferr /= 0) stop 'Failed to read atom KOverlapPlusG status.'
-      if (hdf5Status == 1) then
-         write(20,*) "Two-center KOverlapPlusG already exists. Skipping."
-         call timeStampEnd(32)
-         call h5aclose_f(aid,hdferr)
-         if (hdferr /= 0) stop 'Failed to close atom KOverlapPlusG status.'
-         return
-      endif
+   if (hdferr /= 0) stop 'Failed to read atom KOverlap status.'
+   if (hdf5Status == 1) then
+      write(20,*) "Two-center KOverlap already exists. Skipping."
+      call timeStampEnd(32)
+      call h5aclose_f(aid,hdferr)
+      if (hdferr /= 0) stop 'Failed to close atom KOverlap status.'
+      return
    endif
 
    ! Allocate space for locally defined allocatable arrays
@@ -1396,41 +1375,29 @@ subroutine gaussKOverlap(valeValeDims,did1,did2,aid,plusGVariant)
                         &+ ishft(16,&
                         &(powerOfTwo(currentlmAlphaIndex(alphaIndex(2),2))))
 
-                  ! Loop over each polarization direction.
+                  ! Loop over the three reciprocal axes. For each, the
+                  !   operator is exp(-i b.r) with b one mesh step along
+                  !   that axis: the reciprocal lattice vector divided by
+                  !   the number of kpoints along it.
                   !
-                  ! PHYSICS NOTE (BUG-010 in dev/DEBUG.md). The
-                  !   commented form of this call adds plusG(:,axis)
-                  !   to the k-space displacement. That shift exists
-                  !   for the WRAP-AROUND step of a k-point string in
-                  !   the modern theory of polarization: mtop walks a
-                  !   string of k-points along an axis and needs the
-                  !   overlap for a displacement of one mesh step at
-                  !   every interior link, but at the final link the
-                  !   string crosses the Brillouin zone boundary back
-                  !   to its start, and that displacement differs
-                  !   from an interior step by a full reciprocal
-                  !   lattice vector. mtop reads the KOverlapPlusG
-                  !   datasets at exactly that wrap step (matrix
-                  !   codes 6-8 in secularEqn.F90).
-                  !
-                  ! With the shift disabled, BOTH gaussKOverlap
-                  !   invocations compute the same integrals, so the
-                  !   KOverlapPlusG datasets duplicate the plain
-                  !   KOverlap datasets and the wrap step uses an
-                  !   UNSHIFTED overlap. Whether that is wrong (the
-                  !   wrap needs the shifted matrix) or redundant
-                  !   (the LCAO phase convention makes the two
-                  !   matrices equal) is an open physics question --
-                  !   see BUG-010 before re-instating the commented
-                  !   form, which also needs the plusG argument
-                  !   restored to this subroutine and its callers.
+                  ! PHYSICS NOTE: the same step serves EVERY link of a
+                  !   string of kpoints, including the closing link from
+                  !   the last kpoint back to the first. That link spans
+                  !   one mesh step plus a whole reciprocal lattice
+                  !   vector G, and it is tempting to give it its own
+                  !   integrals with b + G in the operator. That would
+                  !   be wrong here. Imago's Bloch sums are built as
+                  !   sums over lattice cells of exp(+i k.D) times an
+                  !   orbital, with no extra factor of exp(i k.r), so
+                  !   adding G to the kpoint leaves them unchanged. The
+                  !   states at "first kpoint plus G" are the states at
+                  !   the first kpoint, and the operator between the
+                  !   last kpoint and them is the ordinary exp(-i b.r)
+                  !   (DESIGN 15.5). The exact test is a rigid
+                  !   translation of the crystal on a mesh with one
+                  !   kpoint along the axis, where every link is a
+                  !   closing link (DESIGN 15.15 check 6).
                   do axis = 1,3
-                     !call KOverlap2CIntg (currentAlphas(alphaIndex(1),1), &
-                     !      & currentAlphas(alphaIndex(2),2), &
-                     !      & currentPosition(:,1), shiftedAtomPos(:), &
-                     !      & (recipVectors(:,axis) / numAxialKPoints(axis)) &
-                     !      & + plusG(:,axis), l1l2Switch, &
-                     !      & oneAlphaSetK(:,:,axis))
                      call KOverlap2CIntg (currentAlphas(alphaIndex(1),1), &
                            & currentAlphas(alphaIndex(2),2), &
                            & currentPosition(:,1), shiftedAtomPos(:), &
@@ -1542,7 +1509,7 @@ subroutine gaussKOverlap(valeValeDims,did1,did2,aid,plusGVariant)
    !   results to disk. The k-overlap has its own routine for this
    !   because its bra and ket are at different kpoints; the routine
    !   also releases coreVale and valeCoreKO, which were allocated above.
-   call orthoKOverlap(valeValeDims,did1,did2,aid,plusGVariant)
+   call orthoKOverlap(valeValeDims,did1,did2,aid)
 
    ! Make a finishing time stamp.
    call timeStampEnd (32)
@@ -1574,7 +1541,7 @@ end subroutine gaussKOverlap
 !   imaginary part. It is NOT packed as an upper triangle the way the
 !   Hermitian matrices are, because it is not Hermitian and its lower
 !   triangle cannot be rebuilt from its upper one.
-subroutine orthoKOverlap (valeValeDims,did1,did2,aid,plusGVariant)
+subroutine orthoKOverlap (valeValeDims,did1,did2,aid)
 
    ! Use necessary modules.
    use O_Kinds
@@ -1588,13 +1555,10 @@ subroutine orthoKOverlap (valeValeDims,did1,did2,aid,plusGVariant)
 
    ! Define passed dummy parameters. The two families of dataset
    !   identifiers receive the real parts (did1) and the imaginary parts
-   !   (did2). plusGVariant says which of the two dataset families on
-   !   disk is being written (KOverlap or KOverlapPlusG); here it only
-   !   selects the wording of the error messages.
+   !   (did2).
    integer(hsize_t), dimension(2), intent(in) :: valeValeDims
    integer(hid_t), dimension(numKPoints,3), intent(in) :: did1,did2
    integer(hid_t), intent(in) :: aid
-   logical, intent(in) :: plusGVariant
 
    ! Define local variables.
    integer :: kPointIndex ! The filing kpoint: the ket of the matrix.
@@ -1626,10 +1590,10 @@ subroutine orthoKOverlap (valeValeDims,did1,did2,aid,plusGVariant)
          call h5dwrite_f(did1(kPointIndex,axis),H5T_NATIVE_DOUBLE,&
                & real(valeVale(:,:,kPointIndex,axis),double),valeValeDims,&
                & hdferr)
-         if (hdferr /= 0) call stopKOverlap('write real part of vale vale')
+         if (hdferr /= 0) stop 'Failed to write real part of KOverlap.'
          call h5dwrite_f(did2(kPointIndex,axis),H5T_NATIVE_DOUBLE,&
                & aimag(valeVale(:,:,kPointIndex,axis)),valeValeDims,hdferr)
-         if (hdferr /= 0) call stopKOverlap('write imag part of vale vale')
+         if (hdferr /= 0) stop 'Failed to write imaginary part of KOverlap.'
       enddo
    enddo
 
@@ -1641,38 +1605,24 @@ subroutine orthoKOverlap (valeValeDims,did1,did2,aid,plusGVariant)
    !   attribute set reuses the datasets instead of recomputing them.
    attribIntDims(1) = 1
    call h5awrite_f(aid,H5T_NATIVE_INTEGER,1,attribIntDims,hdferr)
-   if (hdferr /= 0) call stopKOverlap('record success')
+   if (hdferr /= 0) stop 'Failed to record atom KOverlap success.'
 
    ! Close the attribute.
    call h5aclose_f(aid,hdferr)
-   if (hdferr /= 0) call stopKOverlap('close attribute')
-
-   contains
-
-      ! Stop with a message that names the failed action and which of
-      !   the two dataset families was being written.
-      subroutine stopKOverlap (failedAction)
-
-         use, intrinsic :: iso_fortran_env, only: error_unit
-
-         implicit none
-
-         character (len=*), intent(in) :: failedAction
-
-         if (plusGVariant) then
-            write (error_unit,*) 'KoverlapPlusG: failed to ',failedAction
-         else
-            write (error_unit,*) 'Koverlap: failed to ',failedAction
-         endif
-         stop 'Failed while saving the k-point overlap matrices.'
-
-      end subroutine stopKOverlap
+   if (hdferr /= 0) stop 'Failed to close atom KOverlap attribute.'
 
 end subroutine orthoKOverlap
 #endif
 
 
-subroutine ortho3Terms (opCode,valeValeDims,did1,did2,aid)
+! Finish the dipole moment (opCode 6) or momentum (opCode 7) integrals:
+!   orthogonalize the valence-valence block against the core states and
+!   write the result to disk as a packed upper triangle, one dataset per
+!   kpoint and Cartesian direction. Both operators are Hermitian, which
+!   is what allows the packed storage and the Hermitian BLAS routines
+!   used below. (The k-point overlap is not Hermitian and finishes in
+!   orthoKOverlap.)
+subroutine ortho3Terms (opCode,valeValeDims,did,aid)
 
    ! Use necessary modules.
    use O_Kinds
@@ -1691,13 +1641,7 @@ subroutine ortho3Terms (opCode,valeValeDims,did1,did2,aid)
    ! Define passed dummy parameters.
    integer, intent(in) :: opCode
    integer(hsize_t), dimension(2), intent(in) :: valeValeDims
-   ! The did2 dataset identifiers are written only on the multi-k
-   !   path (the imaginary-part datasets of the results saved below),
-   !   so the gamma compile reports did2 unused. It is kept anyway:
-   !   this routine's body is mostly shared between the builds and all
-   !   of its callers pass both identifier families. That warning is
-   !   accepted.
-   integer(hid_t), dimension(numKPoints,3), intent(in) :: did1,did2
+   integer(hid_t), dimension(numKPoints,3), intent(in) :: did
    integer(hid_t), intent(in) :: aid
 
    ! Define local variables.
@@ -1716,14 +1660,8 @@ subroutine ortho3Terms (opCode,valeValeDims,did1,did2,aid)
          ! Form product of (valeCoreOL)(coreVale) and (valeCore)(coreValeOL).
          !   Subtract both from the target matrix elements (valeVale).
          do j = 1, 3
-            if ((opCode /= 8) .and. (opCode /= 9)) then
-               call valeCoreCoreVale (valeDim,coreDim,valeVale(:,:,i,j),&
-                     & coreVale(:,:,i,j),coreValeOL(:,:,i),0)
-            else
-               ! Save full matrices for KOverlap non-Hermitian matrics.
-               call valeCoreCoreVale (valeDim,coreDim,valeVale(:,:,i,j),&
-                     & coreVale(:,:,i,j),coreValeOL(:,:,i),1)
-            endif
+            call valeCoreCoreVale (valeDim,coreDim,valeVale(:,:,i,j),&
+                  & coreVale(:,:,i,j),coreValeOL(:,:,i))
          enddo
       enddo
 #else
@@ -1731,21 +1669,14 @@ subroutine ortho3Terms (opCode,valeValeDims,did1,did2,aid)
       !   (coreValeOL).  Subtract both from the target matrix elements
       !   (valeValeGamma).
       do j = 1, 3
-         if ((opCode /= 8) .and. (opCode /= 9)) then
-            call valeCoreCoreValeGamma (valeDim,coreDim,&
-                  & valeValeGamma(:,:,j),coreValeGamma(:,:,j),&
-                  & coreValeOLGamma(:,:),0)
-         else
-            call valeCoreCoreValeGamma (valeDim,coreDim,&
-                  & valeValeGamma(:,:,j),coreValeGamma(:,:,j),&
-                  & coreValeOLGamma(:,:),1)
-         endif
+         call valeCoreCoreValeGamma (valeDim,coreDim,&
+               & valeValeGamma(:,:,j),coreValeGamma(:,:,j),&
+               & coreValeOLGamma(:,:))
       enddo
 #endif
    endif
 
-   ! Allocate space to finish orthogonalization and pack the valeVale matrix
-   !   or save the full valeVale matrix.
+   ! Allocate space to finish orthogonalization and pack the valeVale matrix.
 #ifndef GAMMA
    deallocate (coreVale)
    allocate (valeCore(coreDim,valeDim,3)) ! Pre-transposed format.
@@ -1768,16 +1699,9 @@ subroutine ortho3Terms (opCode,valeValeDims,did1,did2,aid)
 
             ! Finally compute the product of the above
             !   (valeCore)(coreCore) with coreValeOL.
-            if ((opCode /= 8) .and. (opCode /= 9)) then
-               call makeValeVale (valeDim,coreDim,valeDim,valeCore(:,:,j),&
-                     & coreValeOL(:,:,i),valeVale(:,:,i,j),&
-                     & packedValeVale(:,:,j),1,0)
-            else
-               ! Save the full non-Hermitian valeVale
-               call makeValeVale (valeDim,coreDim,valeDim,valeCore(:,:,j),&
-                     & coreValeOL(:,:,i),valeVale(:,:,i,j),&
-                     & packedValeVale(:,:,j),1,1)
-            endif
+            call makeValeVale (valeDim,coreDim,valeDim,valeCore(:,:,j),&
+                  & coreValeOL(:,:,i),valeVale(:,:,i,j),&
+                  & packedValeVale(:,:,j),1)
 #else
             ! Form product of (coreValeOL)(coreCore) in temp matrix (valeCore).
             call coreValeCoreCoreGamma (valeDim,coreDim,valeCoreGamma(:,:,j),&
@@ -1785,16 +1709,9 @@ subroutine ortho3Terms (opCode,valeValeDims,did1,did2,aid)
 
             ! Finally compute the product of the above
             !   (valeCore)(coreCore) with coreValeOL.
-            if ((opCode /= 8) .and. (opCode /= 9)) then
-               call makeValeValeGamma (valeDim,coreDim,valeDim,&
-                     & valeCoreGamma(:,:,j), coreValeOLGamma,&
-                     & valeValeGamma(:,:,j), packedValeVale(:,:,j),1,0)
-            else
-               ! Save the full non-symmetric valeVale
-               call makeValeValeGamma (valeDim,coreDim,valeDim,&
-                     & valeCoreGamma(:,:,j), coreValeOLGamma,&
-                     & valeValeGamma(:,:,j), packedValeVale(:,:,j),1,1)
-            endif
+            call makeValeValeGamma (valeDim,coreDim,valeDim,&
+                  & valeCoreGamma(:,:,j), coreValeOLGamma,&
+                  & valeValeGamma(:,:,j), packedValeVale(:,:,j),1)
 #endif
          enddo
       else
@@ -1825,38 +1742,17 @@ subroutine ortho3Terms (opCode,valeValeDims,did1,did2,aid)
 #endif
       endif
 
-      if ((opCode /= 8) .and. (opCode /= 9)) then
-         ! Write the valeVale term onto disk in HDF5 format.
-         do j = 1, 3
-            call h5dwrite_f(did1(i,j),H5T_NATIVE_DOUBLE,packedValeVale(:,:,j),&
-                  & valeValeDims,hdferr)
-            select case (opCode)
-            case (6)
-               if (hdferr /= 0) stop 'failed to write dipole moment vale vale'
-            case (7)
-               if (hdferr /= 0) stop 'failed to write momentum matrix vale vale'
-            end select
-         enddo
-      else
-         ! Write the valeVale term onto disk in HDF5 format.
-         do j = 1, 3
-#ifndef GAMMA
-            call h5dwrite_f(did1(i,j),H5T_NATIVE_DOUBLE,&
-                  & real(valeVale(:,:,i,j),double),valeValeDims,hdferr)
-            call h5dwrite_f(did2(i,j),H5T_NATIVE_DOUBLE,&
-                  & aimag(valeVale(:,:,i,j)),valeValeDims,hdferr)
-#else
-            call h5dwrite_f(did1(i,j),H5T_NATIVE_DOUBLE,valeValeGamma(:,:,j),&
-                  & valeValeDims,hdferr)
-#endif
-            select case (opCode)
-            case (8)
-               if (hdferr /= 0) stop 'failed to write Koverlap vale vale'
-            case (9)
-               if (hdferr /= 0) stop 'failed to write KoverlapPlusG vale vale'
-            end select
-         enddo
-      endif
+      ! Write the valeVale term onto disk in HDF5 format.
+      do j = 1, 3
+         call h5dwrite_f(did(i,j),H5T_NATIVE_DOUBLE,packedValeVale(:,:,j),&
+               & valeValeDims,hdferr)
+         select case (opCode)
+         case (6)
+            if (hdferr /= 0) stop 'failed to write dipole moment vale vale'
+         case (7)
+            if (hdferr /= 0) stop 'failed to write momentum matrix vale vale'
+         end select
+      enddo
    enddo ! KPoints i
 
 
@@ -1868,10 +1764,6 @@ subroutine ortho3Terms (opCode,valeValeDims,did1,did2,aid)
       if (hdferr /= 0) stop 'Failed to record atom DM overlap success.'
    case (7)
       if (hdferr /= 0) stop 'Failed to record atom momentum matrix success.'
-   case (8)
-      if (hdferr /= 0) stop 'Failed to record atom Koverlap success.'
-   case (9)
-      if (hdferr /= 0) stop 'Failed to record atom KoverlapPlusG success.'
    end select
 
    ! Close the attribute.
@@ -1881,10 +1773,6 @@ subroutine ortho3Terms (opCode,valeValeDims,did1,did2,aid)
       if (hdferr /= 0) stop 'Failed to close atom DM overlap attribute.'
    case (7)
       if (hdferr /= 0) stop 'Failed to close atom momentum matrix attribute.'
-   case (8)
-      if (hdferr /= 0) stop 'Failed to close atom Koverlap attribute.'
-   case (9)
-      if (hdferr /= 0) stop 'Failed to close atom KoverlapPlusG attribute.'
    end select
 
 

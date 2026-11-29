@@ -207,16 +207,13 @@ subroutine setupSCF
    !   computes those matrices, so these names exist only in the
    !   multi-k (complex) build.
    use O_SCFIntegralsHDF5, only: atomKOverlap_did, atomKOverlap_aid, &
-         & atomKOverlapPlusG_did, atomKOverlapPlusG_aid
+         & fullVVDims
 #endif
       use O_CommandLine, only: doDIMO_SCF, doOPTC_SCF, doField_SCF, &
          & doMTOP_SCF, doSYBD_SCF
    use O_Input, only: parseInput, numStates
    use O_Lattice, only: initializeLattice, initializeFindVec, &
          & cleanUpLattice
-! recipVectors is needed only by the commented plusG form of the
-!   gaussKOverlap calls below (BUG-010 in dev/DEBUG.md).
-!   use O_Lattice, only: recipVectors
 #ifndef GAMMA
    use O_KPoints, only: numKPoints, initializeKPoints
 #else
@@ -264,9 +261,6 @@ subroutine setupSCF
    !   broadcast copy steers every rank's snake deal (DESIGN 9.5,
    !   PSEUDOCODE 25.2).
    integer, allocatable, dimension (:) :: potTermDoneMask
-! zeroVectors belongs to the commented plusG form of the
-!   gaussKOverlap calls below (BUG-010 in dev/DEBUG.md).
-!   real (kind=double), dimension(3,3) :: zeroVectors
 
    ! Define global mpi parameters
 !   integer :: myWorldPid
@@ -516,20 +510,12 @@ subroutine setupSCF
       endif
 #ifndef GAMMA
       if (doMTOP_SCF == 1) then
-         ! The commented form carries the plusG matrix for the
-         !   +G-shifted overlap; see BUG-010 in dev/DEBUG.md before
-         !   re-instating it.
-!         call gaussKOverlap(packedVVDims,atomKOverlap_did(:,:,1),&
-!               & atomKOverlap_did(:,:,2),atomKOverlap_aid,zeroVectors,&
-!               & .false.)
-!         call gaussKOverlap(packedVVDims,atomKOverlapPlusG_did(:,:,1),&
-!               & atomKOverlapPlusG_did(:,:,2),atomKOverlapPlusG_aid,&
-!               & recipVectors,.true.)
-         call gaussKOverlap(packedVVDims,atomKOverlap_did(:,:,1),&
-               & atomKOverlap_did(:,:,2),atomKOverlap_aid,.false.)
-         call gaussKOverlap(packedVVDims,atomKOverlapPlusG_did(:,:,1),&
-               & atomKOverlapPlusG_did(:,:,2),atomKOverlapPlusG_aid,&
-               & .true.)
+         ! The k-point overlap matrices for the polarization. They are
+         !   stored as full matrices (they are not Hermitian), with the
+         !   real parts under the first family of dataset identifiers
+         !   and the imaginary parts under the second.
+         call gaussKOverlap(fullVVDims,atomKOverlap_did(:,:,1),&
+               & atomKOverlap_did(:,:,2),atomKOverlap_aid)
       endif
 #endif
 
@@ -789,13 +775,9 @@ subroutine intgPSCF
    !   computes those matrices, so these names exist only in the
    !   multi-k (complex) build.
    use O_PSCFIntegralsHDF5, only: atomKOverlapPSCF_did, &
-         & atomKOverlapPSCF_aid, atomKOverlapPlusGPSCF_did, &
-         & atomKOverlapPlusGPSCF_aid
+         & atomKOverlapPSCF_aid, fullVVDimsPSCF
 #endif
    use O_Lattice, only: initializeLattice, initializeFindVec
-! recipVectors is needed only by the commented plusG form of the
-!   gaussKOverlap calls below (BUG-010 in dev/DEBUG.md).
-!   use O_Lattice, only: recipVectors
 #ifndef GAMMA
    use O_KPoints, only: numKPoints, makePathKPoints, &
          & initializeKPoints
@@ -812,9 +794,6 @@ subroutine intgPSCF
    implicit none
 
    ! Define local variables.
-! zeroVectors belongs to the commented plusG form of the
-!   gaussKOverlap calls below (BUG-010 in dev/DEBUG.md).
-!   real (kind=double), dimension(3,3) :: zeroVectors
 
    ! Initialize local variables.
 !   zeroVectors(:,:) = 0.0_double
@@ -956,23 +935,12 @@ subroutine intgPSCF
       endif
 #ifndef GAMMA
       if (doMTOP_PSCF == 1) then
-         ! The commented form carries the plusG matrix for the
-         !   +G-shifted overlap; see BUG-010 in dev/DEBUG.md before
-         !   re-instating it.
-!         call gaussKOverlap(packedVVDimsPSCF,atomKOverlapPSCF_did(:,:,1),&
-!               & atomKOverlapPSCF_did(:,:,2),atomKOverlapPSCF_aid,&
-!               & zeroVectors,.false.)
-!         call gaussKOverlap(packedVVDimsPSCF,&
-!               & atomKOverlapPlusGPSCF_did(:,:,1),&
-!               & atomKOverlapPlusGPSCF_did(:,:,2),&
-!               & atomKOverlapPlusGPSCF_aid,recipVectors,.true.)
-         call gaussKOverlap(packedVVDimsPSCF,atomKOverlapPSCF_did(:,:,1),&
-               & atomKOverlapPSCF_did(:,:,2),atomKOverlapPSCF_aid,&
-               & .false.)
-         call gaussKOverlap(packedVVDimsPSCF,&
-               & atomKOverlapPlusGPSCF_did(:,:,1),&
-               & atomKOverlapPlusGPSCF_did(:,:,2),&
-               & atomKOverlapPlusGPSCF_aid,.true.)
+         ! The k-point overlap matrices for the polarization. They are
+         !   stored as full matrices (they are not Hermitian), with the
+         !   real parts under the first family of dataset identifiers
+         !   and the imaginary parts under the second.
+         call gaussKOverlap(fullVVDimsPSCF,atomKOverlapPSCF_did(:,:,1),&
+               & atomKOverlapPSCF_did(:,:,2),atomKOverlapPSCF_aid)
       endif
 #endif
 

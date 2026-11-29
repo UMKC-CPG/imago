@@ -4325,7 +4325,7 @@ subroutine orthoOL(numComponents,fullCVDims,packedVVDims,did,CVdid,aid)
          ! Finally compute the product of the above
          !   (valeCore)(coreCore) with coreValeOL.
          call makeValeVale (valeDim,coreDim,valeDim,valeCore,&
-               & coreValeOL(:,:,i),valeVale(:,:,i),packedValeVale,1,0)
+               & coreValeOL(:,:,i),valeVale(:,:,i),packedValeVale,1)
 #else
          ! Form a product of (valeCore)(coreValeOL) for the overlap
          !   integral (valeVale).
@@ -4339,7 +4339,7 @@ subroutine orthoOL(numComponents,fullCVDims,packedVVDims,did,CVdid,aid)
          ! Finally compute the product of the above
          !   (valeCore)(coreCore) with coreValeOL.
          call makeValeValeGamma (valeDim,coreDim,valeDim,valeCoreGamma,&
-               & coreValeOLGamma,valeValeGamma,packedValeVale,1,0)
+               & coreValeOLGamma,valeValeGamma,packedValeVale,1)
 #endif
       else
 
@@ -4460,14 +4460,14 @@ subroutine ortho (opCode,packedVVDims,did,aid,packedBuffer)
          ! Form product of (valeCoreOL)(coreVale) and (valeCore)(coreValeOL).
          !   Subtract both from the target matrix elements (valeVale).
          call valeCoreCoreVale (valeDim,coreDim,valeVale(:,:,i),&
-               & coreVale(:,:,i),coreValeOL(:,:,i),0)
+               & coreVale(:,:,i),coreValeOL(:,:,i))
       enddo
 #else
       ! Form a product of (valeCoreOL)(coreVale) and (valeCore)
       !   (coreValeOL).  Subtract both from the target matrix elements
       !   (valeValeGamma).
       call valeCoreCoreValeGamma (valeDim,coreDim,valeValeGamma,&
-            & coreValeGamma,coreValeOLGamma,0)
+            & coreValeGamma,coreValeOLGamma)
 #endif
    endif
 
@@ -4494,7 +4494,7 @@ subroutine ortho (opCode,packedVVDims,did,aid,packedBuffer)
          ! Finally compute the product of the above
          !   (valeCore)(coreCore) with coreValeOL.
          call makeValeVale (valeDim,coreDim,valeDim,valeCore(:,:),&
-               & coreValeOL(:,:,i),valeVale(:,:,i),packedValeVale(:,:),1,0)
+               & coreValeOL(:,:,i),valeVale(:,:,i),packedValeVale(:,:),1)
 #else
          ! Form product of (coreValeOL)(coreCore) in temp matrix (valeCore).
          call coreValeCoreCoreGamma (valeDim,coreDim,valeCoreGamma,&
@@ -4504,7 +4504,7 @@ subroutine ortho (opCode,packedVVDims,did,aid,packedBuffer)
          !   (valeCore)(coreCore) with coreValeOL.
          call makeValeValeGamma (valeDim,coreDim,valeDim,valeCoreGamma,&
                & coreValeOLGamma,valeValeGamma(:,:),&
-               & packedValeVale(:,:),1,0)
+               & packedValeVale(:,:),1)
 #endif
       else
 
@@ -4644,14 +4644,14 @@ subroutine orthoHamPSCF(spin,did,aid)
             !   (valeCore)(coreValeOL). Subtract both from the target matrix
             !   elements (valeVale).
             call valeCoreCoreVale (valeDim,coreDim,valeValeHam(:,:,i,h),&
-                  & coreValeHam(:,:,i,h),coreValeOL(:,:,i),0)
+                  & coreValeHam(:,:,i,h),coreValeOL(:,:,i))
          enddo
 #else
          ! Form a product of (valeCoreOL)(coreVale) and (valeCore)
          !   (coreValeOL).  Subtract both from the target matrix elements
          !   (valeValeGamma).
          call valeCoreCoreValeGamma (valeDim,coreDim,valeValeHamGamma(:,:,h),&
-               & coreValeHamGamma(:,:,h),coreValeOLGamma,0)
+               & coreValeHamGamma(:,:,h),coreValeOLGamma)
 #endif
       enddo
    endif
@@ -4682,7 +4682,7 @@ subroutine orthoHamPSCF(spin,did,aid)
             !   (valeCore)(coreCore) with coreValeOL.
             call makeValeVale (valeDim,coreDim,valeDim,valeCore,&
                   & coreValeOL(:,:,i),valeValeHam(:,:,i,h),&
-                  & packedValeVale(:,:,h),1,0)
+                  & packedValeVale(:,:,h),1)
 #else
             ! Form product of (coreValeOL)(coreCore) in temp matrix (valeCore).
             call coreValeCoreCoreGamma (valeDim,coreDim,valeCoreGamma,&
@@ -4692,7 +4692,7 @@ subroutine orthoHamPSCF(spin,did,aid)
             !   (valeCore)(coreCore) with coreValeOL.
             call makeValeValeGamma (valeDim,coreDim,valeDim,valeCoreGamma,&
                   & coreValeOLGamma,valeValeHamGamma(:,:,h),&
-                  & packedValeVale(:,:,h),1,0)
+                  & packedValeVale(:,:,h),1)
 #endif
          else
 

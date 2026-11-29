@@ -1948,7 +1948,9 @@ Ordered by severity (S1 first).
 - Category: LOGIC (possibly NUM if the answer is "wrong")
 - Severity: S2 if the wrap step needs the shift; S4 if redundant
             -- UNRESOLVED, a physics question for the programmer
-- Status:   open; found 2026-08-10 while fixing BUG-002
+- Status:   CLOSED 2026-11-28 -- the answer is (2), redundant;
+            the apparatus is deleted. Found 2026-08-10 while
+            fixing BUG-002.
 - Evidence: Reading, not a warning: the only line that ever used
             the `plusG` argument physically -- adding it to the
             k-displacement passed to KOverlap2CIntg -- is commented
@@ -1992,6 +1994,27 @@ Ordered by severity (S1 first).
             confirmed it on a run; the apparatus is then deleted
             in one step (PSEUDOCODE 41.14, TODO M7). Nothing in
             the source has changed.
+- Closed:   2026-11-28. Measured: on a mesh with ONE k-point
+            along a direction every string is its closing link
+            alone. Zincblende SiC (4 occupied states) was run on
+            a 1x4x4 mesh before and after a rigid translation by
+            0.03 of the first lattice vector, and each of the 16
+            strings changed its phase by 0.75398224 = 2 pi * 4 *
+            0.03 to every printed digit, with the total
+            polarization unchanged to nine digits. A closing link
+            carrying b + G would have failed that. So the wrap
+            step needs no shifted matrix. Deleted in one step
+            (TODO M7): the KOverlapPlusG groups, datasets and
+            attributes in both HDF5 integral modules; the second
+            gaussKOverlap call on both paths and its plusGVariant
+            argument; matrix codes 6-8 in readDataSCF and
+            readDataPSCF; the disabled plusG forms in
+            integrals3Terms.F90 and imago.F90. The polarization
+            stage reads matrix codes 3-5 for every link. Six
+            polarization decks reproduce their earlier results to
+            all printed digits after the deletion. An HDF5 file
+            written before the deletion still carries the PlusG
+            groups; they are ignored.
 
 ### BUG-011 -- mtop dies silently after tetrahedron construction
 - File:     unknown; last output from `src/imago/kpoints.f90`

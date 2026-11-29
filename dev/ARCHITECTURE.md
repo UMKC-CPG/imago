@@ -4356,18 +4356,13 @@ detail of either side.
 - **The HDF5 integral sections** (`hdf5SCFIntg.F90`,
   `hdf5PSCFIntg.F90`): own the `atomKOverlap` group, its
   datasets and its completion attribute, under the ownership
-  rules of Section 2. A second family, `atomKOverlapPlusG`,
-  exists beside it for the last link of each string, where the
-  walk wraps around the Brillouin zone. Today the two families
-  hold identical numbers (`dev/DEBUG.md` BUG-010). DESIGN 15.5
-  shows that the wrap-around link needs no different matrix,
-  so the second family is redundant. It stays in place until
-  the calculation has been seen to give correct results, and
-  then the family, its matrix codes in the readers and its
-  second integral pass are all removed together.
+  rules of Section 2. There is one family of datasets and it
+  serves every link of a string, including the last, where
+  the walk wraps around the Brillouin zone: DESIGN 15.5 shows
+  that the wrap-around link needs no different matrix.
 - **O_SecularEquation** (`secularEqn.F90`): `readDataSCF` and
   `readDataPSCF` deliver the k-overlap for one axis (matrix
-  codes 3 to 5, and 6 to 8 for the second family) into
+  codes 3 to 5) into
   `valeValeKO`, and the eigenvectors of one k-point into the
   caller's slab under the contract of DESIGN 2.8. The
   polarization stage allocates `valeValeKO`; the module only
@@ -4482,9 +4477,6 @@ as VISION Goal 8 requires.
   k-point at a time. This wants a size estimate for the
   largest system the method is expected to serve before it is
   settled.
-- **The second dataset family** (14.3): redundant by DESIGN
-  15.5, and removed once check 6 of DESIGN 15.15 has confirmed
-  that numerically and correct results have been seen.
 - **Output files** -- settled, recorded here because it has an
   architectural edge. The stage writes one file per spin
   channel, `fort.180` and for a spin-polarized run `fort.181`,

@@ -20556,26 +20556,26 @@ must respect:
   It allocates `coreVale` itself (`:1116`) and `ortho3Terms`
   frees it (`:1525`); the new `valeCoreKO` follows the same
   two lines.
-- `ortho3Terms` (`integrals3Terms.F90:1450`) -- called by the
-  dipole and momentum integrals with codes 6 and 7 and by the
-  k-overlap with codes 8 and 9. Its body treats one k-point at
-  a time, and 41.6 needs a neighbour's `coreValeOL` slab, so
-  the k-overlap leaves this routine and gets `orthoKOverlap`
-  (41.6, 41.7). Codes 8 and 9 and the `fullFlag` branches
-  they select in `intgOrtho.F90` then have no caller. They
-  are deleted with the second dataset family (41.14), not
-  before, so that the first increments stay small.
+- `ortho3Terms` (`integrals3Terms.F90`) -- called by the
+  dipole and momentum integrals with codes 6 and 7. Its body
+  treats one k-point at a time, and 41.6 needs a neighbour's
+  `coreValeOL` slab, so the k-overlap does not use it and has
+  `orthoKOverlap` (41.6, 41.7). The codes 8 and 9 through
+  which the k-overlap once passed here, and the `fullFlag`
+  branches they selected in `intgOrtho.F90`, went in the
+  removal step (41.14).
 - `saveCurrentPair` (`intgSaving.F90:363`) -- the k-overlap
   stops calling it. Its `saveFull` argument and the two
-  `...SavingFull` routines then have no caller, and are
-  deleted on the same occasion as above.
+  `...SavingFull` routines stay: the force integrals
+  (`forces.F90:799`) call it with `saveFull = 1`.
 - `coreValeOL(coreDim,valeDim,numKPoints)` -- allocated and
   filled before the supplementary stage and released after it
   (`imago.F90:541`, `:984`). All slabs are present throughout
   `gaussKOverlap` and `orthoKOverlap`.
 - `readDataSCF` / `readDataPSCF` (`secularEqn.F90:1486`,
-  `:1660`) -- unchanged. A call with matrix code `a+2`
-  (or `a+5`) reads the k-overlap of direction `a` at the named
+  `:1660`) -- unchanged apart from the removal of matrix
+  codes 6 to 8 (41.14). A call with matrix code `a+2`
+  reads the k-overlap of direction `a` at the named
   k-point into `valeValeKO(:,:,a)` AND the eigenvectors of the
   named spin at that k-point into the caller's slab. A call
   with code 0 reads the eigenvectors only. The k-overlap does
@@ -20598,11 +20598,12 @@ must respect:
   occupied state (`populate.F90:361`), not 1 or 2. It is used
   here only as occupied or not, by comparison with
   `smallThresh` (1e-8, `constants.f90:52`).
-- **Fact 3: both dataset families are written by one routine
-  called twice** (`imago.F90:528-531`, `:969-975`), the second
-  time with `plusGVariant` true. Both calls go through every
-  change below, so the two families keep holding the same
-  numbers without further care.
+- **Fact 3: `gaussKOverlap` is called once on each path**, by
+  the SCF and the post-SCF integral drivers in `imago.F90`,
+  with the full (not packed) matrix dimensions and the two
+  arrays of dataset identifiers for the real and imaginary
+  parts. Until the removal step of 41.14 it was called twice,
+  the second time to fill a duplicate family of datasets.
 - `O_Verboseness` (`verboseness.f90`) -- two rows appended to
   the category table, `detail` and `trace`, neither in
   `normal`; `numCategories` raised from 3 to 5; two parameters
@@ -20803,11 +20804,9 @@ being small: the packed Hermitian path does that
 (`intgOrtho.F90:188`), and here it would alter phases.
 
 ```
-subroutine orthoKOverlap(valeValeDims, did1, did2, aid,
-        plusGVariant):
+subroutine orthoKOverlap(valeValeDims, did1, did2, aid):
     # valeValeDims is the (valeDim, valeDim) extent the dataset
-    # writes need; plusGVariant only selects the wording of the
-    # error messages.
+    # writes need.
     for k in 1..numKPoints:
         for a in 1..3:
             if coreDim != 0:
@@ -20963,13 +20962,11 @@ for a in 1..3:
             kCurr = mtopKPMap(a, base + i)
             if i < N:
                 kNext = mtopKPMap(a, base + i + 1)
-                code  = a + 2
             else:
                 kNext = kFirst
-                code  = a + 5     # second family; 41.14
 
             # k-overlap of this link and eigenvectors at kNext.
-            read (spin 1, kNext) with matrix code `code`
+            read (spin 1, kNext) with matrix code a + 2
             if spin == 2:
                 read (spin 2, kNext) with matrix code 0
             coeffNext = valeVale(:, 1:numStates, :)
@@ -21023,11 +21020,10 @@ twice per link: the vectors at `kNext` become `coeffCurr` for
 the next link. A string therefore costs `N` reads of
 eigenvectors and `N` of the k-overlap, plus the first.
 
-On the last link `kNext` is `kFirst`, the eigenvectors read
-are the ordinary ones for `kFirst`, and the k-overlap is read
-from the second dataset family, as the existing code does.
-When that family is removed (41.14) the `else` branch sets
-`code = a + 2` and nothing else changes.
+On the last link `kNext` is `kFirst`. The eigenvectors read
+are the ordinary ones for `kFirst` and the k-overlap is the
+ordinary dataset filed under `kFirst`, with the same matrix
+code as every other link (DESIGN 15.5).
 
 ### 41.11 Combining the strings of one direction
 
@@ -21240,25 +21236,57 @@ diagnostic line to unit 20, is removed.
 
 - `KOverlap2CIntg` and everything inside the lattice and
   exponent loops of `gaussKOverlap`.
-- The two calls of `gaussKOverlap` per run and both dataset
-  families, with their creation, opening and closing in the
-  HDF5 integral sections.
+- The `atomKOverlap` dataset family, with its creation,
+  opening and closing in the HDF5 integral sections.
 - `readDataSCF`, `readDataPSCF`, `readMatrix`, and matrix
-  codes 3 through 8.
+  codes 3 through 5.
 - `computeIonicMoment`, `mtopKPMap`, `subroutine mtop`,
   `imago.py`, `makeinput.py`.
 - Every Hermitian consumer of `saveCurrentPair`,
   `ortho3Terms` and `intgOrtho.F90`.
 
-**Removed later, in one step, once correct results have been
-seen** (DESIGN 15.5): the second dataset family in both HDF5
+**Removed in one step, once correct results had been seen**
+(DESIGN 15.5). The first increments left a second, duplicate
+family of datasets (`atomKOverlapPlusG`) and everything that
+served it in place, so that its removal was not one more
+change made at the same time as the repairs. The step took
+out: the second dataset family in both HDF5
 sections; the second `gaussKOverlap` call and the
 `plusGVariant` argument; matrix codes 6 through 8; the `else`
 branch of 41.10; the disabled +G forms in `integrals3Terms.F90`
 and `imago.F90`; codes 8 and 9 of `ortho3Terms`; the
-`fullFlag` branches of `intgOrtho.F90`; `saveFull` and the two
-`...SavingFull` routines of `intgSaving.F90`. BUG-010 in
+`fullFlag` branches of `intgOrtho.F90`. BUG-010 in
 `dev/DEBUG.md` is closed by that step.
+
+`saveFull` and the two `...SavingFull` routines of
+`intgSaving.F90` are NOT part of the step. They look like
+leftovers of the same Hermitian fill, and an earlier form of
+this section listed them, but the force integrals call
+`saveCurrentPair` with `saveFull = 1` (`forces.F90:799`).
+Whether that use is itself sound is a question for the force
+code and is not examined here.
+
+Three details of the step. First, where a flag is left with
+one legal value the ARGUMENT goes, not only the branch it
+selected: `fullFlag` leaves `valeCoreCoreVale`,
+`makeValeVale` and their gamma forms, and every caller in
+`integrals.F90` and `integrals3Terms.F90` drops the trailing
+zero. An argument that may only be zero invites the next
+reader to pass one. (`unpackMatrix` in `matrixSubs.F90` has
+an unrelated argument of the same name, which stays.)
+Second, two routines that only the previous polarization
+stage called go as well: `fullMatrixElementMult`
+(`matrixSubs.F90`) and the interface module `O_BLASZGERC`
+(`interfaces.F90`). Third, `ortho3Terms` keeps its `did2`
+argument's place in no caller's list: with codes 8 and 9
+gone it writes one dataset family only, so it takes one
+identifier array.
+
+After the step `gaussKOverlap` is called once per run, with
+arguments `(valeValeDims, did1, did2, aid)`, and
+`orthoKOverlap` loses `plusGVariant` likewise. The closing
+link of a string reads matrix code `a + 2` like every other
+link (41.10).
 
 ### 41.15 Order of work, and checks
 

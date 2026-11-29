@@ -1506,12 +1506,11 @@ subroutine readDataSCF(h,i,numStates,matrixCode,slab)
    use O_SCFIntegralsHDF5, only: packedVVDims,atomOverlap_did,&
          & atomMMOverlap_did
 #ifndef GAMMA
-   ! The k-point overlap datasets (matrix codes 3 through 8) are full,
+   ! The k-point overlap datasets (matrix codes 3 through 5) are full,
    !   unpacked matrices read only on the multi-k path; the gamma build
    !   reads nothing but the packed datasets above, so these names and
    !   the full-matrix dimensions exist only in the complex build.
-   use O_SCFIntegralsHDF5, only: fullVVDims, atomKOverlap_did, &
-         & atomKOverlapPlusG_did
+   use O_SCFIntegralsHDF5, only: fullVVDims, atomKOverlap_did
    use O_SCFEigVecHDF5, only: valeStates,eigenVectors_did
    use O_MatrixSubs, only: readMatrix,readPackedMatrix,unpackMatrix
 #else
@@ -1593,23 +1592,6 @@ subroutine readDataSCF(h,i,numStates,matrixCode,slab)
          deallocate (tempRealValeVale)
          deallocate (tempImagValeVale)
 #endif
-      elseif ((matrixCode >= 6) .and. (matrixCode <= 8)) then
-
-#ifndef GAMMA
-         ! Allocate space to read the complex KOverlapPlusG matrix
-         allocate (tempRealValeVale (valeDim,valeDim))
-         allocate (tempImagValeVale (valeDim,valeDim))
-
-         ! Read the complex KOverlap matrix from the datasets.
-         call readMatrix(atomKOverlapPlusG_did(i,matrixCode-5,:),&
-            & valeValeKO(:,:,matrixCode-5),&
-            & tempRealValeVale(:,:),tempImagValeVale(:,:),&
-            & fullVVDims,valeDim,valeDim)
-
-         ! Deallocate the space to read the complex wave function.
-         deallocate (tempRealValeVale)
-         deallocate (tempImagValeVale)
-#endif
       endif
 
       ! Deallocate the packed matrix used to read and unpack the data.
@@ -1673,12 +1655,11 @@ subroutine readDataPSCF(h,i,numStates,matrixCode,slab)
          & atomOverlapPSCF_did,atomMMOverlapPSCF_did
    use O_PSCFEigVecHDF5, only: valeStatesPSCF,eigenVectorsPSCF_did
 #ifndef GAMMA
-   ! The k-point overlap datasets (matrix codes 3 through 8) are full,
+   ! The k-point overlap datasets (matrix codes 3 through 5) are full,
    !   unpacked matrices read only on the multi-k path; the gamma build
    !   reads nothing but the packed datasets above, so these names and
    !   the full-matrix dimensions exist only in the complex build.
-   use O_PSCFIntegralsHDF5, only: fullVVDimsPSCF, atomKOverlapPSCF_did, &
-         & atomKOverlapPlusGPSCF_did
+   use O_PSCFIntegralsHDF5, only: fullVVDimsPSCF, atomKOverlapPSCF_did
    use O_MatrixSubs, only: readMatrix, readPackedMatrix, unpackMatrix
 #else
    use O_MatrixSubs, only: readMatrixGamma, readPackedMatrix, &
@@ -1755,24 +1736,6 @@ subroutine readDataPSCF(h,i,numStates,matrixCode,slab)
          ! Read the complex KOverlap matrix from the datasets.
          call readMatrix(atomKOverlapPSCF_did(i,matrixCode-2,:),&
             & valeValeKO(:,:,matrixCode-2),&
-            & tempRealValeVale(:,:),tempImagValeVale(:,:),&
-            & fullVVDimsPSCF,valeDim,valeDim)
-
-         ! Deallocate the space to read the complex wave function.
-         deallocate (tempRealValeVale)
-         deallocate (tempImagValeVale)
-#endif
-
-      elseif ((matrixCode >= 6) .and. (matrixCode <= 8)) then
-
-#ifndef GAMMA
-         ! Allocate space to read the complex KOverlapPlusG matrix
-         allocate (tempRealValeVale (valeDim,valeDim))
-         allocate (tempImagValeVale (valeDim,valeDim))
-
-         ! Read the complex KOverlap matrix from the datasets.
-         call readMatrix(atomKOverlapPlusGPSCF_did(i,matrixCode-5,:),&
-            & valeValeKO(:,:,matrixCode-5),&
             & tempRealValeVale(:,:),tempImagValeVale(:,:),&
             & fullVVDimsPSCF,valeDim,valeDim)
 

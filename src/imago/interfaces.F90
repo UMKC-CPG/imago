@@ -351,23 +351,6 @@ module O_BLASDSYR
    end interface
 end module O_BLASDSYR
 
-module O_BLASZGERC
-   interface
-      subroutine zgerc(M,N,ALPHA,X,INCX,Y,INCY,A,LDA)
-         use O_Kinds
-         integer :: M
-         integer :: N
-         integer :: LDA
-         complex (kind=double) :: ALPHA
-         complex (kind=double), dimension (M) :: X
-         integer :: INCX
-         complex (kind=double), dimension (N) :: Y
-         integer :: INCY
-         complex (kind=double), dimension (LDA,N) :: A
-      end subroutine zgerc
-   end interface
-end module O_BLASZGERC
-
 module zherkInterface
    interface
       subroutine zherk (UPLO,TRANS,N,K,ALPHA,A,LDA,BETA,C,LDC)

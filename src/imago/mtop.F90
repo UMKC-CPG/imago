@@ -322,17 +322,22 @@ subroutine computeMTOPPolarization(inSCF,xyzP)
             !   returns to the first kpoint of the string, which closes
             !   the loop. The k-overlap of a link is filed under its KET
             !   kpoint, and axis+2 is the matrix code of the k-overlap of
-            !   this axis. For the closing link the same matrix is read
-            !   from the second family of datasets (code axis+5), which
-            !   holds the same numbers; see DESIGN 15.5.
+            !   this axis.
+            !
+            ! The closing link needs no special matrix. Its step differs
+            !   from the others by a whole reciprocal lattice vector G,
+            !   but Imago's Bloch sums are unchanged when G is added to
+            !   their kpoint, so the states at "first kpoint plus G" ARE
+            !   the states at the first kpoint, and the operator between
+            !   them is the same exp(-i b.r) as on every other link
+            !   (DESIGN 15.5).
             currKPoint = mtopKPMap(axis,stringBase + stepIndex)
             if (stepIndex < numSteps) then
                nextKPoint = mtopKPMap(axis,stringBase + stepIndex + 1)
-               matrixCode = axis + 2
             else
                nextKPoint = firstKPoint
-               matrixCode = axis + 5
             endif
+            matrixCode = axis + 2
 
             ! Read the k-overlap of this link together with the
             !   eigenvectors at its ket kpoint. The k-overlap does not

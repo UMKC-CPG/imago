@@ -48,8 +48,7 @@ subroutine valeCoreCoreValeOL (valeDim,coreDim,valeVale,coreValeOL)
 
 end subroutine valeCoreCoreValeOL
 
-subroutine valeCoreCoreVale (valeDim,coreDim,valeVale,coreVale,coreValeOL,&
-      & fullFlag)
+subroutine valeCoreCoreVale (valeDim,coreDim,valeVale,coreVale,coreValeOL)
 
    ! Import the necessary modules
    use O_Kinds
@@ -66,15 +65,11 @@ subroutine valeCoreCoreVale (valeDim,coreDim,valeVale,coreVale,coreValeOL,&
    complex (kind=double), dimension (valeDim,valeDim) :: valeVale
    complex (kind=double), dimension (coreDim,valeDim) :: coreVale
    complex (kind=double), dimension (coreDim,valeDim) :: coreValeOL
-   integer :: fullFlag
 
-   if (fullFlag == 0) then
-      call zher2k('U','C',valeDim,coreDim,(-1.0_double,0.0_double),&
-            & coreValeOL,coreDim,coreVale,coreDim,1.0_double,valeVale,valeDim)
-   else
-      valeVale = valeVale - matmul(conjg(transpose(coreValeOL)),coreVale) - &
-            & matmul(conjg(transpose(coreVale)),coreValeOL)
-   endif
+   ! A Hermitian rank-2k update of the upper triangle:
+   !   valeVale = valeVale - coreValeOL^H coreVale - coreVale^H coreValeOL
+   call zher2k('U','C',valeDim,coreDim,(-1.0_double,0.0_double),&
+         & coreValeOL,coreDim,coreVale,coreDim,1.0_double,valeVale,valeDim)
 
 end subroutine valeCoreCoreVale
 
@@ -116,7 +111,7 @@ subroutine coreValeCoreCore (valeDim,coreDim,valeCore,coreVale,coreCore)
 end subroutine coreValeCoreCore
 
 subroutine makeValeVale (valeDim,coreDim,packedValeDim,valeCore,coreVale,&
-      & valeVale,packedValeVale,storeFlag,fullFlag)
+      & valeVale,packedValeVale,storeFlag)
 
    ! Import the necessary modules
    use O_Kinds
@@ -134,7 +129,6 @@ subroutine makeValeVale (valeDim,coreDim,packedValeDim,valeCore,coreVale,&
    real    (kind=double), dimension (2,packedValeDim * &
          & (packedValeDim+1)/2) :: packedValeVale
    integer :: storeFlag ! 1=Copy matrix for packed storage, 0=Do not.
-   integer :: fullFlag  ! 1=make full matrix (useful for non-Herm.), 0=do not.
 
    ! Define loop control variables
    integer :: i,j
@@ -146,70 +140,44 @@ subroutine makeValeVale (valeDim,coreDim,packedValeDim,valeCore,coreVale,&
    smallThresh10 = real(1.0D-10,double)
 
 
+   ! Only the upper triangle is computed. Every matrix this routine
+   !   serves is Hermitian, so the lower triangle carries no further
+   !   information.
    if (storeFlag == 0) then
-      if (fullFlag == 0) then
-         do i = 1, valeDim
-            do j = 1, i
-               valeVale(j,i) = valevale(j,i) + sum( &
-                     & valeCore(1:coreDim,j) * coreVale(1:coreDim,i))
-            enddo
+      do i = 1, valeDim
+         do j = 1, i
+            valeVale(j,i) = valevale(j,i) + sum( &
+                  & valeCore(1:coreDim,j) * coreVale(1:coreDim,i))
          enddo
-      else
-         ! Full storage, but assuming Hermitian
-         do i = 1, valeDim
-            do j = 1, i
-               valeVale(j,i) = valevale(j,i) + sum( &
-                     & valeCore(1:coreDim,j) * coreVale(1:coreDim,i))
-               valeVale(i,j) = conjg(valeVale(j,i))
-            enddo
-         enddo
-      endif
+      enddo
    else
-      if (fullFlag == 0) then
 
-         ! Initialize the current index for packing the valeVale matrix.
-         currentIndex = 0
+      ! Initialize the current index for packing the valeVale matrix.
+      currentIndex = 0
 
-         do i = 1, valeDim
-            do j = 1, i
+      do i = 1, valeDim
+         do j = 1, i
 
-               ! Compute the result.
-               valeVale(j,i) = valeVale(j,i) + sum( &
-                     & valeCore(1:coreDim,j) * coreVale(1:coreDim,i))
+            ! Compute the result.
+            valeVale(j,i) = valeVale(j,i) + sum( &
+                  & valeCore(1:coreDim,j) * coreVale(1:coreDim,i))
 
-               ! Increment the array index for packing the valeVale matrix.
-               currentIndex = currentIndex + 1
+            ! Increment the array index for packing the valeVale matrix.
+            currentIndex = currentIndex + 1
 
-               ! Pack it.
-               packedValeVale(1,currentIndex) =  real(valeVale(j,i),double)
-               packedValeVale(2,currentIndex) = aimag(valeVale(j,i))
+            ! Pack it.
+            packedValeVale(1,currentIndex) =  real(valeVale(j,i),double)
+            packedValeVale(2,currentIndex) = aimag(valeVale(j,i))
 
-               ! Check for negligable components and reduce them to 0.
-               if (abs(packedValeVale(1,currentIndex)) < smallThresh10) then
-                  packedValeVale(1,currentIndex) = 0.0_double
-               endif
-               if (abs(packedValeVale(2,currentIndex)) < smallThresh10) then
-                  packedValeVale(2,currentIndex) = 0.0_double
-               endif
-            enddo
+            ! Check for negligable components and reduce them to 0.
+            if (abs(packedValeVale(1,currentIndex)) < smallThresh10) then
+               packedValeVale(1,currentIndex) = 0.0_double
+            endif
+            if (abs(packedValeVale(2,currentIndex)) < smallThresh10) then
+               packedValeVale(2,currentIndex) = 0.0_double
+            endif
          enddo
-!do i = 1, valeDim
-!do j = 1, valeDim
-!valeVale(j,i) = valeVale(i,j)
-!if (i > 36) then
-!write (30,*) "j,i,vv(j,i)",j,i,valeVale(j,i)
-!endif
-!enddo
-!enddo
-      else
-         ! Full storage, and not assuming Hermitian
-         do i = 1, valeDim
-            do j = 1, valeDim
-               valeVale(j,i) = valevale(j,i) + sum( &
-                     & valeCore(1:coreDim,j) * coreVale(1:coreDim,i))
-            enddo
-         enddo
-      endif
+      enddo
    endif
 end subroutine makeValeVale
 
@@ -341,7 +309,7 @@ end subroutine valeCoreCoreValeOLGamma
 
 
 subroutine valeCoreCoreValeGamma (valeDim,coreDim,valeValeGamma,&
-      & coreValeGamma,coreValeOLGamma,fullFlag)
+      & coreValeGamma,coreValeOLGamma)
 
    ! Import the necessary modules
    use O_Kinds
@@ -358,15 +326,10 @@ subroutine valeCoreCoreValeGamma (valeDim,coreDim,valeValeGamma,&
    real (kind=double), dimension (valeDim,valeDim) :: valeValeGamma
    real (kind=double), dimension (coreDim,valeDim) :: coreValeGamma
    real (kind=double), dimension (coreDim,valeDim) :: coreValeOLGamma
-   integer :: fullFlag
 
-   if (fullFlag == 0) then
-      call dsyr2k('U','C',valeDim,coreDim,-1.0_double,coreValeOLGamma,coreDim,&
-            & coreValeGamma,coreDim,1.0_double,valeValeGamma,valeDim)
-   else
-      valeValeGamma = valeValeGamma - matmul(transpose(coreValeOLGamma),&
-            & coreValeGamma) - matmul(transpose(coreValeGamma),coreValeOLGamma)
-   endif
+   ! A symmetric rank-2k update of the upper triangle.
+   call dsyr2k('U','C',valeDim,coreDim,-1.0_double,coreValeOLGamma,coreDim,&
+         & coreValeGamma,coreDim,1.0_double,valeValeGamma,valeDim)
 
 end subroutine valeCoreCoreValeGamma
 
@@ -405,7 +368,7 @@ end subroutine coreValeCoreCoreGamma
 
 
 subroutine makeValeValeGamma (valeDim,coreDim,packedValeDim,valeCoreGamma,&
-      & coreValeGamma,valeValeGamma,packedValeVale,storeFlag,fullFlag)
+      & coreValeGamma,valeValeGamma,packedValeVale,storeFlag)
 
    ! Import the necessary modules
    use O_Kinds
@@ -423,7 +386,6 @@ subroutine makeValeValeGamma (valeDim,coreDim,packedValeDim,valeCoreGamma,&
    real (kind=double), dimension (1,packedValeDim * &
          & (packedValeDim+1)/2) :: packedValeVale
    integer :: storeFlag
-   integer :: fullFlag
 
    ! Define local loop control
    integer :: i,j
@@ -434,57 +396,36 @@ subroutine makeValeValeGamma (valeDim,coreDim,packedValeDim,valeCoreGamma,&
    smallThresh10 = real(1.0D-10,double)
 
    if (storeFlag == 0) then
-      if (fullFlag == 0) then
-         do i = 1, valeDim
-            do j = 1, i
-               valeValeGamma(j,i) = valeValeGamma(j,i) + sum( &
-                     & valeCoreGamma(1:coreDim,j) * coreValeGamma(1:coreDim,i))
-            enddo
+      do i = 1, valeDim
+         do j = 1, i
+            valeValeGamma(j,i) = valeValeGamma(j,i) + sum( &
+                  & valeCoreGamma(1:coreDim,j) * coreValeGamma(1:coreDim,i))
          enddo
-      else
-         ! Full storage, but assuming Hermitian
-         do i = 1, valeDim
-            do j = 1, i
-               valeValeGamma(j,i) = valeValeGamma(j,i) + sum( &
-                     & valeCoreGamma(1:coreDim,j) * coreValeGamma(1:coreDim,i))
-               valeValeGamma(i,j) = valeValeGamma(j,i)
-            enddo
-         enddo
-      endif
+      enddo
    else
-      if (fullFlag == 0) then
 
-         ! Initialize the current index for packing the valeVale matrix.
-         currentIndex = 0
+      ! Initialize the current index for packing the valeVale matrix.
+      currentIndex = 0
 
-         do i = 1, valeDim
-            do j = 1, i
+      do i = 1, valeDim
+         do j = 1, i
 
-               ! Increment the array index for packing the valeVale matrix.
-               currentIndex = currentIndex + 1
+            ! Increment the array index for packing the valeVale matrix.
+            currentIndex = currentIndex + 1
 
-               ! Compute the result.
-               valeValeGamma(j,i) = valeValeGamma(j,i) + sum( &
-                     & valeCoreGamma(1:coreDim,j) * coreValeGamma(1:coreDim,i))
+            ! Compute the result.
+            valeValeGamma(j,i) = valeValeGamma(j,i) + sum( &
+                  & valeCoreGamma(1:coreDim,j) * coreValeGamma(1:coreDim,i))
 
-               ! Pack it.
-               packedValeVale(1,currentIndex) = valeValeGamma(j,i)
+            ! Pack it.
+            packedValeVale(1,currentIndex) = valeValeGamma(j,i)
 
-               ! Check for negligable components and reduce them to 0.
-               if (abs(packedValeVale(1,currentIndex)) < smallThresh10) then
-                  packedValeVale(1,currentIndex) = 0.0_double
-               endif
-            enddo
+            ! Check for negligable components and reduce them to 0.
+            if (abs(packedValeVale(1,currentIndex)) < smallThresh10) then
+               packedValeVale(1,currentIndex) = 0.0_double
+            endif
          enddo
-      else
-         ! Full storage, and not assuming Hermitian
-         do i = 1, valeDim
-            do j = 1, valeDim
-               valeValeGamma(j,i) = valeValeGamma(j,i) + sum( &
-                     & valeCoreGamma(1:coreDim,j) * coreValeGamma(1:coreDim,i))
-            enddo
-         enddo
-      endif
+      enddo
    endif
 end subroutine makeValeValeGamma
 

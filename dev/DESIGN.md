@@ -17845,10 +17845,10 @@ which agrees. This convention is kept.
 A string along axis a has N_a k-points and N_a links. The last
 link leads from the last k-point back to the first, and the
 two differ not by one step but by one step minus a whole
-reciprocal lattice vector G. The existing code keeps a second
-family of datasets (`atomKOverlapPlusG`) for this link, and
-`dev/DEBUG.md` BUG-010 asks whether that link needs a
-different matrix. It does not, and the reason is short.
+reciprocal lattice vector G. It is natural to ask whether
+that link needs a different matrix, computed with b + G in
+the operator (`dev/DEBUG.md` BUG-010 records the question).
+It does not, and the reason is short.
 
 The state the last link must reach is the one at k_first + G,
 which lies one true step beyond k_last. A Bloch state at
@@ -17874,23 +17874,18 @@ eigenvectors are the ones already stored for k_first.
 
 So the last link uses the ordinary dataset of its ket k-point
 and the ordinary eigenvectors, and the predecessor rule of
-15.4 covers it without a special case. The second dataset
-family, matrix codes 6 to 8 in the readers and the second
-integral pass are therefore redundant. The disabled form that
-added G to the step would have changed the operator to
-exp(-i (b + G).r), which is wrong for this convention.
+15.4 covers it without a special case. There is one family of
+datasets and one integral pass. Adding G to the step for this
+link would change the operator to exp(-i (b + G).r), which is
+wrong for this convention.
 
-**The second family stays in place for now.** It is removed
-only after the calculation has been seen to give correct
-results, so that the removal is not one more change made at
-the same time as the repairs. Until then both families are
-produced by the same repaired integral routine and hold the
-same numbers, the last link goes on reading the second
-family as it does today, and check 6 of 15.15 is what
-confirms that the last link carries the right operator.
-BUG-010 is closed, and the family, its matrix codes, its
-second integral pass and the disabled +G form are deleted
-together, when that check has passed.
+**The numerical confirmation** is check 6 of 15.15 on a mesh
+with one k-point along the direction, where every string is
+its last link alone. In zincblende SiC, translated rigidly by
+0.03 of the first lattice vector with four occupied states,
+each of the sixteen strings changes its phase by 0.75398224,
+which is 2 pi * 4 * 0.03 to every printed digit. A last link
+built with b + G would have given a different change.
 
 ### 15.6 Assembling the K-Overlap From Atom Pairs
 
@@ -18451,9 +18446,9 @@ states:
 ### 15.13 Seam Inventory
 
 For every quantity the calculation consumes or produces: where
-it lives, who allocates it, who fills it, and when. Entries
-marked NEW do not exist yet. Where an entry says something
-was not traced, that is the limit of what was read.
+it lives, who allocates it, who fills it, and when. Where an
+entry says something was not traced, that is the limit of
+what was read.
 
 ```
 Quantity             Lives in / allocated by / filled by / when
@@ -18472,8 +18467,8 @@ phaseFactor          O_KPoints; computePhaseFactors allocates
 mtopKPMap(3,Nk)      O_KPoints; makeMTOPIndexMap, in the MTOP
                        branch; the k-points of each string in
                        walking order, for each direction.
-predecessor table    NEW. O_KPoints; built beside mtopKPMap and
-  (Nk,3)               from the same loops: prev_a(k) of 15.4.
+prevKPoint(Nk,3)     O_KPoints; built beside mtopKPMap and
+  predecessor table    from the same loops: prev_a(k) of 15.4.
                        Consumed by the integral stage (15.6
                        form B, and 15.7).
 coreValeOL           O_Integrals; allocated at integrals.F90
@@ -18489,12 +18484,12 @@ coreCore, valeVale   O_Integrals3Terms; allocateIntegrals3Terms
                        released by cleanUpIntegrals3Terms.
 coreVale             O_Integrals3Terms; allocated inside
   (core,vale,Nk,3)     gaussKOverlap, released inside
-                       ortho3Terms.
-valeCore, k-overlap  NEW. O_Integrals3Terms; same lifetime as
+                       orthoKOverlap.
+valeCoreKO           O_Integrals3Terms; same lifetime as
   (vale,core,Nk,3)     coreVale. The U^vc block of 15.7. The
-                       existing array named valeCore in
-                       ortho3Terms is a work array of a
-                       different shape and meaning.
+                       array named valeCore in ortho3Terms is
+                       a work array of a different shape and
+                       meaning.
 primitive integrals  O_GaussianIntegrals, KOverlap2CIntg; one
                        call per pair of Gaussian exponents and
                        direction; returns the 16 by 16 block
@@ -18502,7 +18497,7 @@ primitive integrals  O_GaussianIntegrals, KOverlap2CIntg; one
 atomKOverlap         hdf5SCFIntg.F90 / hdf5PSCFIntg.F90; ids
   datasets             (Nk,3,2) for real and imaginary parts,
                        created or opened with the file; written
-                       by ortho3Terms; a completion attribute
+                       by orthoKOverlap; a completion attribute
                        lets a later run skip the stage.
 valeValeKO           O_SecularEquation declares it
   (vale,vale,3)        (secularEqn.F90:27); the polarization
@@ -18586,7 +18581,7 @@ Replaced
   the combination of strings (15.9)
   the diagnostics written to bare Fortran units (15.11)
 
-Left in place until correct results are seen, then removed
+Removed once correct results had been seen
   the second dataset family, matrix codes 6 to 8, the second
     integral pass and the disabled +G form (15.5)
 
