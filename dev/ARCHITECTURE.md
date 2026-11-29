@@ -4177,9 +4177,8 @@ code clearer, and let the report say what it says.
 
 ## 14. Electric Polarization by the Berry-Phase Method
 
-*Serves VISION Goal 8. Consumed by the DESIGN and PSEUDOCODE
-sections that specify the method; those sections are not yet
-written, and this one is their starting point.*
+*Serves VISION Goal 8. The method is specified in DESIGN 15
+and PSEUDOCODE 41.*
 
 The polarization calculation is not a new subsystem. It is
 grafted onto the running engine at three places -- the
@@ -4264,8 +4263,7 @@ renames to the polarization output files
 Every other valence-valence matrix the engine writes is
 Hermitian and is stored as one packed triangle. The overlap
 between basis functions at two different k-points is not
-Hermitian (DESIGN will carry the demonstration), so it is
-stored whole, and it has its own dataset shape, its own
+Hermitian (DESIGN 15.3 shows why), so it is stored whole, and it has its own dataset shape, its own
 dataspace and its own reader (`readMatrix`, where the others
 use `readPackedMatrix`). That asymmetry is deliberate and must
 survive any tidying of the HDF5 sections.
@@ -4274,10 +4272,11 @@ survive any tidying of the HDF5 sections.
 two.** Each stored matrix connects a k-point to its neighbour
 one mesh step along one axis. The dataset is filed under a
 single k-point index, and which of the two that index names is
-a convention the producer and the consumer must share. DESIGN
-states it; the point here is that the convention crosses a file
-boundary, so it is part of the file format and not an
-implementation detail of either side.
+a convention the producer and the consumer must share. It is
+the later of the two, the one the step leads to (DESIGN 15.4).
+The point here is that the convention crosses a file boundary,
+so it is part of the file format and not an implementation
+detail of either side.
 
 ### 14.3 Module Map Additions
 
@@ -4326,8 +4325,10 @@ implementation detail of either side.
   `O_Integrals3Terms`.
 - **O_KPoints** (`kpoints.f90`): owns `mtopKPMap` and the
   routine that builds it. The integral stage now needs to know
-  each k-point's neighbour along each axis as well, for the
-  projection above. That is the same information as
+  each k-point's neighbour along each axis as well, for two
+  purposes: the projection above, and the form of the
+  assembly that computes each atom pair once (DESIGN 15.6).
+  That is the same information as
   `mtopKPMap` read the other way round, and `O_KPoints` owns
   whichever form the integral stage consumes, so the definition
   of "the next k-point along this axis, wrapping at the end of
@@ -4338,11 +4339,12 @@ implementation detail of either side.
   rules of Section 2. A second family, `atomKOverlapPlusG`,
   exists beside it for the last link of each string, where the
   walk wraps around the Brillouin zone. Today the two families
-  hold identical numbers (`dev/DEBUG.md` BUG-010). Whether the
-  wrap-around link needs a different matrix is a question of
-  mathematics that DESIGN settles; if it does not, the second
-  family, its matrix codes in the readers and its second
-  integral pass are all removed together.
+  hold identical numbers (`dev/DEBUG.md` BUG-010). DESIGN 15.5
+  shows that the wrap-around link needs no different matrix,
+  so the second family is redundant. It stays in place until
+  the calculation has been seen to give correct results, and
+  then the family, its matrix codes in the readers and its
+  second integral pass are all removed together.
 - **O_SecularEquation** (`secularEqn.F90`): `readDataSCF` and
   `readDataPSCF` deliver the k-overlap for one axis (matrix
   codes 3 to 5, and 6 to 8 for the second family) into
@@ -4412,13 +4414,16 @@ numbers, as VISION Goal 8 requires.
 1. **Twice the pair integrals.** A Hermitian matrix needs each
    atom pair once; a non-Hermitian one needs both orderings,
    or else a relation that derives one ordering from the
-   other. DESIGN decides which. If such a relation is used it
-   lives inside the k-overlap assembly routine of 14.3 and
-   changes no module boundary.
-2. **Memory at assembly.** The stage holds the valence-valence
-   k-overlap for every k-point and all three axes at once, as
-   full complex matrices: 48 bytes times the square of the
-   valence dimension times the number of k-points. On an
+   other. DESIGN 15.6 specifies both: every ordered pair
+   first, as the reference, and then each pair once, using
+   such a relation, accepted when it reproduces the
+   reference. The relation lives inside the k-overlap
+   assembly routine of 14.3 and changes no module boundary.
+2. **Memory at assembly.** The stage holds the k-overlap for
+   every k-point and all three axes at once, as full complex
+   matrices over the valence and core states together: 48
+   bytes times the square of (valence plus core dimension)
+   times the number of k-points (DESIGN 15.12). On an
    unreduced mesh that product grows quickly. The stage could
    instead be organized one axis at a time, or one k-point at
    a time, at the price of repeating the lattice sum's set-up.
@@ -4434,15 +4439,16 @@ numbers, as VISION Goal 8 requires.
 The core projection is the place an approximation is most
 likely to be proposed, because using one k-point's projection
 for both sides of the matrix -- which is what the existing
-code does -- needs no neighbour lookup and no extra array. If
-that is ever adopted it removes two of the additions in 14.3:
-the neighbour's slab of `coreValeOL` named in the
-core-projection entry, and with it the neighbour lookup that
-the `O_KPoints` entry supplies to the integral stage. The
-valence-core array stays, because it follows from the matrix
-being non-Hermitian and not from the choice of k-point. Any
-such approximation must first be measured against the exact
-form, as VISION Goal 8 requires.
+code does -- reads no neighbour's slab. If that is ever
+adopted it removes one of the additions in 14.3: the
+neighbour's slab of `coreValeOL` named in the core-projection
+entry. Two others stay. The neighbour lookup that `O_KPoints`
+supplies to the integral stage is still needed by the
+assembly that computes each atom pair once, and the
+valence-core array follows from the matrix being
+non-Hermitian and not from the choice of k-point. Any such
+approximation must first be measured against the exact form,
+as VISION Goal 8 requires.
 
 ### 14.7 Open Architectural Questions
 
@@ -4451,13 +4457,16 @@ form, as VISION Goal 8 requires.
   k-point at a time. This wants a size estimate for the
   largest system the method is expected to serve before it is
   settled.
-- **The second dataset family** (14.3): kept or removed,
-  pending DESIGN's answer on the wrap-around link and a
-  numerical confirmation of it.
-- **Output file contents and format**: a DESIGN matter, but it
-  has an architectural edge -- `imago.py` copies `fort.180`
-  and `fort.181` under fixed names, so a change in how many
-  files are written reaches the script.
+- **The second dataset family** (14.3): redundant by DESIGN
+  15.5, and removed once check 6 of DESIGN 15.15 has confirmed
+  that numerically and correct results have been seen.
+- **Output files** -- settled, recorded here because it has an
+  architectural edge. The stage writes one file per spin
+  channel, `fort.180` and for a spin-polarized run `fort.181`,
+  as every other property of the engine does, and `imago.py`
+  already stores them under its spin-up and spin-down names.
+  The script is therefore unchanged. What each file contains
+  is DESIGN 15.11.
 - **Spin-polarized runs**: the existing code assumes both spin
   channels have the same number of occupied states. Whether
   the two channels are walked together or one after the other

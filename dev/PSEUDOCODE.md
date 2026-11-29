@@ -20581,13 +20581,18 @@ must respect:
   with code 0 reads the eigenvectors only. The k-overlap does
   not depend on spin, so it is read with the first spin
   channel and the second is read with code 0.
-- **Fact 1: the eigenvector array may not exist on the SCF
-  path.** The solver allocates `valeVale(valeDim,valeDim,
-  spin)` and frees it after the last spin channel
-  (`secularEqn.F90:1057`). The existing polarization routine
-  allocates the array only on the post-SCF path and then
-  assigns to it on both. The stage allocates it whenever it is
-  not allocated (41.8) and frees it only if it allocated it.
+- **Fact 1: who owns the eigenvector array depends on the
+  path.** On the SCF path `secularEqnSCF` allocates
+  `valeVale(valeDim,valeDim,spin)` (`secularEqn.F90:137`) and
+  it is still allocated when the property dispatch runs; it
+  is released by the guarded cleanup at `:1841`. On the
+  post-SCF path `secularEqnPSCF` frees it after the last spin
+  channel (`:1057`), so the stage must allocate it. The
+  existing routine decides by the `inSCF` argument, which is
+  right today. The stage instead allocates the array whenever
+  it is not allocated (41.8), which is right on both paths
+  without depending on what the solvers do, and it releases
+  the array only if it allocated it (41.12).
 - **Fact 2: the occupations carry the k-point weight.**
   `electronPopulation` holds weight divided by spin for an
   occupied state (`populate.F90:361`), not 1 or 2. It is used
@@ -20868,8 +20873,9 @@ empty one.
 
 ### 41.9 One link
 
-Governs: `linkDeterminant` (`mtop.F90`), new; the
-determinant routine of `O_MatrixSubs`, changed.
+Governs: `linkMatrix` (`mtop.F90`), new; `determinantParts`
+(`matrixSubs.F90`), which replaces both existing determinant
+routines.
 
 ```
 subroutine linkMatrix(koverlap, coeffBra, coeffKet, nOcc, M):
@@ -20929,7 +20935,6 @@ for a in 1..3:
             sumArg(s)  = 0                        # form C
             prodDet(s) = (1, 0)                   # form B
             prodM(:,:,s) = identity(numOcc(s))    # form A
-        minLogAbs = 0
 
         for i in 1..N:
             kCurr = mtopKPMap(a, base + i)
@@ -20956,7 +20961,8 @@ for a in 1..3:
                 prodDet(s)  *= exp(logAbsDet)
                                * (cos(argDet), sin(argDet)) # B
                 prodM(:,:,s) = matmul(prodM(:,:,s), M)    # A
-                minLogAbs    = min(minLogAbs, logAbsDet)
+                minLogAbs(a, s) = min(minLogAbs(a, s),
+                                      logAbsDet)
                 if links are requested (41.13):
                     print a, h, i, kCurr, kNext, s,
                           argDet, exp(logAbsDet), sumArg(s)
@@ -20975,10 +20981,18 @@ for a in 1..3:
                               abs(wrap(phaseA - phaseC)))
             diffB(a, s) = max(diffB(a, s),
                               abs(wrap(phaseB - phaseC)))
-        minDet(a) = min over strings of exp(minLogAbs)
+
+    for s in 1..spin:
+        minDet(a, s) = exp(minLogAbs(a, s))
 
     combine the strings of direction a (41.11)
 ```
+
+`minLogAbs(a,s)`, `diffA(a,s)` and `diffB(a,s)` are set to
+zero before the loop over directions. `minLogAbs` is never
+reset inside it, so `minDet(a,s)` is the smallest determinant
+magnitude over every link of every string of direction `a` in
+spin channel `s`, which is what DESIGN 15.11 reports.
 
 `wrap(x)` returns `x` reduced by whole multiples of 2 pi into
 the interval from -pi (excluded) to +pi (included).
@@ -21100,6 +21114,18 @@ The factor of two that the existing code carried twice is now
 carried once, in `f`: the determinant is no longer squared
 (41.9).
 
+**Release.** After the output of 41.13 has been written:
+
+```
+free valeValeKO, coeffCurr, coeffNext, the occupation table,
+     the per-string and per-direction arrays, prodM
+if allocatedHere:
+    free valeVale                       # Fact 1 of 41.2
+```
+
+On the SCF path the eigenvector array belongs to the solver
+and is left for the solver's own cleanup.
+
 ### 41.13 Output
 
 **Two categories are added to `O_Verboseness`,** neither part
@@ -21117,7 +21143,7 @@ VERB_MTOPLINKS    "mtoplinks"    one line per link of every
 ```
 for each direction a and spin s:
     numStrings(a), phaseDir, devDir, lowDir, highDir, cohDir,
-    minDet(a), diffA(a,s), diffB(a,s)
+    minDet(a,s), diffA(a,s), diffB(a,s)
 
 then, labelled line by line:
     phaseDir(a,s) / (2 pi) for each a and s
@@ -21137,12 +21163,21 @@ running sum, so that `ionP` is seen to be built.
 
 **On `mtoplinks`:** the rows of 41.10.
 
-**The output file (unit 180).** One file, written whether or
-not the run is spin polarized:
+**The output files (units 180 and 181).** The engine's
+convention for every property is one file per spin channel:
+a run without spin polarization writes one file, and a
+spin-polarized run writes a second on the next unit, which
+`imago.py` stores under the `.up` and `.dn` names (the
+density of states on units 60 and 61, the bond order on 10
+and 11, the dipole moment on 74 and 75). The polarization
+follows it. `subroutine mtop` already opens unit 180, and
+unit 181 when `spin == 2`, and `_manage_mtop_output` in
+`imago.py` already renames them; neither changes.
 
 ```
-electronic, spin 1     3 numbers   e/bohr^2    3 numbers C/m^2
-electronic, spin 2     (spin polarized runs only)
+# Written to unit 179 + s, for s in 1..spin:
+
+electronic             3 numbers   e/bohr^2    3 numbers C/m^2
 ionic                  ...
 total, as computed     ...
 total, as printed      ...
@@ -21152,11 +21187,13 @@ quantum, direction 3   ...
 total / quantum        3 numbers, each between -1/2 and +1/2
 ```
 
-each line beginning with its label. `subroutine mtop` opens
-unit 181 as well for a spin-polarized run and `imago.py`
-expects it; whether that second file is dropped, or written
-as a copy of the first, is the open question of DESIGN 15.16
-and is settled before this subsection is coded.
+each line beginning with its label. The first line is the
+electronic part of that file's own spin channel, `elecP(:,s)`.
+Every other line is a property of the whole calculation, not
+of a channel -- the ions have no spin, and the total is the
+sum over both channels -- so those lines are identical in the
+two files. Each file can then be read on its own, and the
+total never has to be assembled from two files by the reader.
 
 Nothing is written to any other unit. Every `write` in the
 existing stage to units 21 through 73, and every unconditional
@@ -21205,14 +21242,18 @@ started. Every run is made in a fresh directory (41.7).
    order in the step reproduces the dipole integrals), and
    check 4 (the diagonal block of an atom away from the
    origin carries the phase of its position).
-3. **Projection** (41.6). Check: with the step set to zero
-   the projected k-overlap equals the engine's own
-   orthogonalized overlap matrix at each k-point.
+3. **Projection** (41.6). DESIGN 15.15 check 12: with the
+   step set to zero the projected k-overlap equals the
+   engine's own orthogonalized overlap matrix at each k-point.
 4. **Polarization stage** (41.8 to 41.13). Checks: 3
-   (determinant magnitudes approach one), 6 (the starting
-   point of a string does not matter), 7 (rigid translation),
-   8 (centre of symmetry), 9 (mesh convergence), then 10 (a
-   displacement in KNbO3).
+   (determinant magnitudes approach one), 6 (each string's
+   phase changes by an exactly known amount under a rigid
+   translation, on every mesh including one point along the
+   direction), 7 (the total is unchanged by that
+   translation), 8 (centre of symmetry), 9 (mesh
+   convergence), then 10 (a displacement in KNbO3). Check 6
+   needs the table of strings, so it is run with
+   `mtopstrings` requested.
 5. **Half-cost k-overlap** (41.5). Check 5: all four arrays
    equal to rounding against increment 2 kept as a build
    option for the comparison, and increment 4's results

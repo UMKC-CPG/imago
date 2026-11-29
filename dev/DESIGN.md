@@ -17887,7 +17887,7 @@ the same time as the repairs. Until then both families are
 produced by the same repaired integral routine and hold the
 same numbers, the last link goes on reading the second
 family as it does today, and check 6 of 15.15 is what
-confirms that nothing depends on which family is read.
+confirms that the last link carries the right operator.
 BUG-010 is closed, and the family, its matrix codes, its
 second integral pass and the disabled +G form are deleted
 together, when that check has passed.
@@ -18384,15 +18384,21 @@ question is open.
 The output file receives the result in a form meant to be
 read by a person and parsed by a script:
 
-- the electronic part for each spin channel, the ionic part
-  and the total, each as a Cartesian vector, in electrons per
+- the electronic part of one spin channel, the ionic part and
+  the total, each as a Cartesian vector, in electrons per
   square bohr and in coulombs per square metre;
 - the three quantum vectors Q_a in the same units;
 - the total along the three lattice directions as fractions
   of the corresponding quantum.
 
-No other file is written (ARCHITECTURE 14.5). Whether one file
-or one per spin channel is written is open (15.16).
+One such file is written per spin channel, which is the
+engine's convention for every property: a spin-polarized run
+writes two, and `imago.py` stores them under its spin-up and
+spin-down names. Each file carries the electronic part of its
+own channel. The ionic part, the total and the quanta do not
+belong to a channel, and are repeated identically in both, so
+that either file can be read on its own. No other file is
+written (ARCHITECTURE 14.5).
 
 ### 15.12 Cost
 
@@ -18403,9 +18409,14 @@ states:
   matrix, doubled in the reference form of 15.6 and not
   doubled in the half-cost form; the projection of 15.7 at
   each k-point and direction, of order n*n*(core dimension);
-- memory at the integral stage: 48 bytes * n * n * N_k for the
-  valence block, all k-points and directions held at once.
-  This layout is accepted for the first version and recorded
+- memory at the integral stage: with c the core dimension,
+  48 bytes * (n + c) * (n + c) * N_k, all k-points and
+  directions held at once. That is the four blocks together
+  -- valence-valence, core-valence, valence-core and
+  core-core -- at 16 bytes per complex number and three
+  directions. The half-cost form adds a second accumulator
+  for one atom pair at a time, which is small beside this.
+  The layout is accepted for the first version and recorded
   as a known limit (ARCHITECTURE 14.7);
 - polarization stage: for each of the 3 * N_k links, two
   matrix products of order n * n * N_occ and one factorization
@@ -18478,12 +18489,16 @@ eigenvectors         O_SecularEquation, valeVale(:,:,spin);
                        readers under the slab contract of
                        DESIGN 2.8. Allocated by the
                        polarization stage on the post-SCF path
-                       (mtop.F90:172). On the SCF path the
-                       solver allocates it (secularEqn.F90:137,
-                       :847) and frees it again after the last
-                       spin channel (:1057), so the stage
-                       cannot assume it is still allocated and
-                       must allocate it when it is not.
+                       (mtop.F90:172), because the post-SCF
+                       solver frees its own copy after the last
+                       spin channel (secularEqn.F90:1057). On
+                       the SCF path the SCF solver allocates it
+                       as (valeDim,valeDim,spin)
+                       (secularEqn.F90:137) and it stays
+                       allocated through the property dispatch,
+                       until the guarded release at :1841. The
+                       stage allocates it only when it is not
+                       already allocated, which covers both.
 electronPopulation   O_Populate; populateStates, called from
   (Nk*spin*states)     subroutine mtop in imago.F90 just before
                        the polarization stage; ordered k-point,
@@ -18583,13 +18598,30 @@ has an answer fixed by the mathematics.
 5. **Half-cost form against reference form** (15.6): equal to
    rounding, on several atoms of more than one element and a
    mesh with three different counts.
-6. **The last link** (15.5): a string started at a different
-   k-point of the same line gives the same phase, up to a
-   multiple of 2 pi. Every k-point then takes its turn as the
-   last link.
-7. **Rigid translation.** Moving every atom by the same
-   arbitrary vector leaves the total unchanged up to the
-   quantum, while the ionic and electronic parts each change.
+6. **The last link** (15.5). Moving every atom by the same
+   arbitrary vector d multiplies the k-overlap of every link
+   by exp(-i b.d) and changes nothing else, so the phase of
+   every string along direction a must change by exactly
+   (number of occupied states) * G_a.d, up to a multiple of
+   2 pi, with G_a the reciprocal lattice vector of that
+   direction. This holds exactly on any mesh, coarse or
+   fine, and is tested string by string. It is the test of
+   15.5 because it fails if the last link carries any
+   operator other than exp(-i b.r): a last link built with
+   the step b + G would contribute (b + G).d where b.d is
+   required. The sharpest form uses a mesh with one k-point
+   along the direction, where the only link of each string
+   is the last link.
+
+   Starting a string at a different one of its k-points is
+   NOT a test of the last link, although it looks like one.
+   It only reorders the same matrices, and the phase of a
+   product of determinants does not depend on their order.
+7. **Rigid translation, the total.** Under the same
+   translation the total is unchanged up to the quantum,
+   while the ionic and electronic parts each change. This
+   follows from check 6 and the neutrality of the cell, and
+   it is the form a user can run without reading the strings.
 8. **A centre of symmetry.** A centrosymmetric crystal gives
    a total of zero or half a quantum along each direction.
 9. **Mesh convergence.** The total settles as the mesh is
@@ -18610,6 +18642,14 @@ has an answer fixed by the mathematics.
     with the number of links and the number of occupied
     states. Only then is one form chosen and the other two
     removed.
+12. **The projection at zero step** (15.7). With the step set
+    to zero, the projected k-overlap filed under each k-point
+    equals the orthogonalized overlap matrix the engine
+    already computes for that k-point. This tests the
+    assembly of all four blocks and the projection together,
+    against a matrix produced by code that is not being
+    changed. It is numbered last because it was added last;
+    in the order of work it follows checks 1, 2 and 4.
 
 ### 15.16 Known Limits and Open Questions
 
@@ -18618,8 +18658,8 @@ has an answer fixed by the mathematics.
 - **The one-k-point projection** (15.7): available as an
   approximation, unmeasured.
 - **Spin channels**: walked together, holding two sets of
-  eigenvectors per k-point, or one after the other. And one
-  output file or one per channel (15.11).
+  eigenvectors per k-point, or one after the other. The first
+  version walks them together.
 - **A coherence below which the run warns** (15.9): no value
   is chosen here. The number is printed, and a threshold
   should come from experience with real systems.

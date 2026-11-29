@@ -1982,6 +1982,16 @@ Ordered by severity (S1 first).
             (2), delete the apparatus instead. Note the question
             cannot be settled by running mtop until BUG-011 is
             fixed.
+- Update:   2026-11-28. DESIGN 15.5 derives the answer on paper:
+            it is (2). With the engine's Bloch sums the last link
+            of a string carries the same operator and the same
+            matrix as every other link, so the PlusG family is
+            redundant, and the disabled +G form would be wrong.
+            That is a derivation and not yet a measurement. The
+            entry STAYS OPEN until DESIGN 15.15 check 6 has
+            confirmed it on a run; the apparatus is then deleted
+            in one step (PSEUDOCODE 41.14, TODO M7). Nothing in
+            the source has changed.
 
 ### BUG-011 -- mtop dies silently after tetrahedron construction
 - File:     unknown; last output from `src/imago/kpoints.f90`

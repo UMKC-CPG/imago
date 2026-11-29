@@ -9154,6 +9154,60 @@ is not carried only in conversation.
   OpenMP directives -- so a dead option cannot sit in the source
   and confuse a later reader.
 
+## ELECTRIC POLARIZATION (Berry phase)
+
+The polarization calculation (`mtop.F90`, the `-mtop` and
+`-scfmtop` job types) predates the document chain and does not
+give correct results. It was brought under the chain on
+2026-11-28: VISION Goal 8, ARCHITECTURE 14, DESIGN 15 and
+PSEUDOCODE 41. No source has been changed yet.
+
+The entries below only name the increments. What each one
+contains, and the checks that close it, are PSEUDOCODE 41.15
+and DESIGN 15.15; an entry here is a pointer and not a
+specification. Each increment is built and checked before the
+next is started.
+
+- [ ] M0. Run `/refine` across VISION Goal 8, ARCHITECTURE 14,
+  DESIGN 15 and PSEUDOCODE 41 and resolve what it finds,
+  before any code is written. Run 2026-11-28; every finding
+  resolved but one. STILL OPEN: the names and scope of the
+  output categories that PSEUDOCODE 41.13 adds to
+  `O_Verboseness` (provisionally `mtopstrings` and
+  `mtoplinks`), which the programmer wants general and not
+  specific to one property. When settled, ARCHITECTURE 12.3
+  and the Section 14 module map must name them too.
+- [ ] M1. The predecessor table and the determinant routine
+  (PSEUDOCODE 41.3, 41.9). Changes no result.
+- [ ] M2. The reference form of the k-overlap, every ordered
+  atom pair (PSEUDOCODE 41.4). Closed by DESIGN 15.15 checks
+  1, 2 and 4.
+- [ ] M3. The two-k-point core projection (PSEUDOCODE 41.6,
+  41.7). Closed by DESIGN 15.15 check 12.
+- [ ] M4. The polarization stage (PSEUDOCODE 41.8 to 41.13).
+  Closed by DESIGN 15.15 checks 3 and 6 to 10. The first
+  increment that produces a polarization. Check 6 is the one
+  that BUG-010's closure rests on.
+- [ ] M5. The half-cost form of the k-overlap, each atom pair
+  once (PSEUDOCODE 41.5). Closed by DESIGN 15.15 check 5
+  against M2.
+- [ ] M6. The rounding study of the three phase accumulations
+  (DESIGN 15.8, check 11), then the removal of two of them.
+- [ ] M7. The removal step (PSEUDOCODE 41.14): the second
+  dataset family and everything that exists only to serve it.
+  Closes BUG-010 in `dev/DEBUG.md`. Only after M4 has been
+  seen to give correct results.
+
+Recorded so they are not lost, and not scheduled:
+
+- The ion-based centre for combining strings (DESIGN 15.9) is
+  documented as an option and not implemented.
+- The one-k-point core projection (DESIGN 15.7) is available
+  as an approximation and has not been measured against the
+  exact form.
+- Memory at the integral stage (DESIGN 15.12, ARCHITECTURE
+  14.7) is accepted as a known limit of the first version.
+
 ## TOOLING (lint helpers)
 
 - [ ] T1. Improve `.claude/commands/scripts/rewrap_prose.py`
