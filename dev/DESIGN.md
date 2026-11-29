@@ -15418,6 +15418,105 @@ at the largest current deck, seconds on a node -- is stamped
 per rank so that its growth with cell size is on record when
 the expiry is called.
 
+**The k-overlap as a member of the family (recorded
+2026-11-28; nothing here is coded).** `gaussKOverlap` is
+listed above with the property integrals, and since the
+polarization work of Section 15 it differs from its siblings
+in four ways that a deal must respect. Its matrix is not
+Hermitian, so it has FOUR accumulators, not three: the
+valence-core block `valeCoreKO` is independent of the
+core-valence block (15.7). Each accumulator carries all three
+reciprocal axes as well as every k-point. A pair is stored
+by `saveKOverlapPair`, and a pair of two different atoms
+also stores its partner, the same atoms in the opposite
+order, built from the same integrals (15.6 form B). And the
+stage finishes in `orthoKOverlap`, which reads the
+core-valence overlap of TWO k-points for each matrix and
+writes full matrices, not packed triangles.
+
+None of that breaks the property the deal rests on. An
+unordered pair still writes only blocks that belong to it --
+its own and its partner's -- so any partition of the pairs
+across ranks gives partial accumulators whose sum is the
+serial result, and the flow above applies with four reduces
+in place of three.
+
+What it changes is the cost of that flow. The deal above
+keeps a full copy of every accumulator on every rank. For
+this stage one copy is 48 bytes times the square of (valence
+plus core dimension) times the number of k-points (15.12),
+already recorded as the stage's known limit on one rank
+(ARCHITECTURE 14.6); a pair deal multiplies it by the rank
+count and adds a reduce of the same size. The k-overlap
+therefore has a second possible deal that its siblings do
+not need, and the two are set side by side:
+
+```
+                     deal the atom pairs   deal the k-points
+integrals            divided by ranks      repeated on every rank
+phase factors,       divided by ranks      divided by ranks
+  storing, projection
+memory, all ranks    serial times ranks    serial
+combine              one reduce of the     none: each rank holds
+                       full accumulators     finished matrices of
+                                             its own k-points
+what root receives   the accumulators,     one finished valeDim
+                       then projects and     square matrix per
+                       writes                k-point and axis
+```
+
+Dealing the k-points works because nothing in a matrix filed
+under one k-point depends on another k-point's accumulators:
+the lattice sum for k uses the phase factors of k and of its
+predecessor, both replicated, and the projection uses two
+slabs of `coreValeOL`, which every rank can hold. Its cost is
+that the primitive integrals, which do not depend on the
+k-point at all, are computed once per rank.
+
+Which is better depends on the kind of run. The serial
+measurement (Section 15's decks) shows the stage dominated by
+the integrals on larger cells with few k-points, where the
+half-pair form gained a factor of 1.5, and by the per-k-point
+phase work on small cells with dense meshes, where it gained
+nothing. A pair deal is the better use of ranks in the first
+regime and is affordable there, because few k-points means
+small accumulators. In the second regime the accumulators are
+what is large, and a k-point deal divides the work that
+dominates without multiplying the memory. NOT DECIDED: the
+choice waits on which regime polarization runs are expected
+to be limited by, and it may be that the stage should offer
+both.
+
+**Order of work for the polarization run (recorded
+2026-11-28).** Measured serially on four decks, the two
+stages specific to the polarization are a small part of the
+run: the k-overlap integrals a few percent, the polarization
+stage 0.3 to 0.6 percent. The post-SCF Hamiltonian integrals
+are up to 31 percent, and the rest is the SCF. So:
+
+1. The post-SCF run shape deferred above comes first. It is
+   not specific to the polarization, it is what a `-mtop` run
+   gains most from, and without it no worker is present on
+   the post-SCF path to deal anything to. The SCF entry point
+   (`-scfmtop`) is the route that is parallel today, its
+   property integrals excepted: they run on root after the
+   term stage (`imago.F90`, the guarded block that calls
+   `gaussOverlapDM`, `gaussOverlapMM` and `gaussKOverlap`).
+2. The k-overlap joins the family after that, by whichever
+   of the two deals above is chosen.
+3. The polarization stage itself is left serial until 9.10's
+   mechanism for workers to read eigenvectors and integral
+   matrices exists, and then takes its strings as the unit:
+   the strings of a direction are independent, equal in
+   length, and each needs only its own k-points' data. It is
+   not a member of 9.10's family as that family is defined,
+   because it couples each k-point to its neighbour on the
+   string, but it has the same read pattern and should use
+   the same reader.
+
+These percentages were measured on one core. No multi-rank
+polarization run has been made.
+
 **Acceptance (carried into the PSEUDOCODE section).** Serial
 and one-rank bit-identical to the pre-change serial binary on
 the small pair and `sio2_243_med_g`; multi-rank files clean
@@ -18689,5 +18788,7 @@ has an answer fixed by the mathematics.
 - **A coherence below which the run warns** (15.9): no value
   is chosen here. The number is printed, and a threshold
   should come from experience with real systems.
-- **Parallel execution**: none in the first version
-  (ARCHITECTURE 14.6).
+- **Parallel execution**: none in the first version. The
+  order in which it should be added, and the undecided choice
+  between dealing atom pairs and dealing k-points for the
+  k-overlap, are in 9.9 and ARCHITECTURE 14.6.

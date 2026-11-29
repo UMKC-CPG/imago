@@ -9403,6 +9403,19 @@ Recorded so they are not lost, and not scheduled:
   exact form.
 - Memory at the integral stage (DESIGN 15.12, ARCHITECTURE
   14.7) is accepted as a known limit of the first version.
+- Parallel execution (DESIGN 9.9, ARCHITECTURE 14.6; recorded
+  2026-11-28, DESIGN level, nothing coded). Order: the
+  deferred post-SCF run shape first, then the k-overlap in
+  the atom-pair family, then the polarization stage on
+  DESIGN 9.10's reader. OPEN and the programmer's to decide:
+  whether the k-overlap is dealt by atom pairs or by
+  k-points, which turns on whether polarization runs are
+  limited by large cells with few k-points or by small cells
+  with dense meshes. No multi-rank polarization run has been
+  made.
+- The KNbO3 Born effective charges of M4 are about 20 % above
+  published values and unexplained (DESIGN level; next to be
+  investigated).
 
 ## TOOLING (lint helpers)
 

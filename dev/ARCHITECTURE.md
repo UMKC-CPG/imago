@@ -4448,13 +4448,38 @@ numbers, as VISION Goal 8 requires.
    instead be organized one axis at a time, or one k-point at
    a time, at the price of repeating the lattice sum's set-up.
    Not decided here; see 14.7.
-3. **A root-serial stage.** The atom-pair loop of
+3. **Root-serial stages, and where parallel work should go.**
+   Both stages run on root alone. The atom-pair loop of
    `gaussKOverlap` has the same shape as the two-centre loops
    that DESIGN 9.9 deals across ranks, and the strings of the
-   polarization stage are independent of one another. Both are
-   natural axes for later parallel work, and neither is
-   committed to here: the first deliverable is a correct serial
-   calculation.
+   polarization stage are independent of one another, so both
+   have a natural axis. Neither is the place to start, and
+   the measurement says why. On four serial runs (5 to 54
+   atoms, 2 to 1728 k-points) the polarization stage is 0.3
+   to 0.6 percent of the run and the k-overlap integrals a
+   few percent; the rest is the SCF and, on the post-SCF
+   path, the Hamiltonian integrals (up to 31 percent) and the
+   solves on the full mesh the method requires. The order of
+   work recorded here, with its reasons in DESIGN 9.9:
+
+   - *First, nothing specific to this property.* The
+     post-SCF path is root-serial in its entirety, and the run
+     shape that brings the workers into it is designed and
+     deferred in DESIGN 9.9. That step parallelizes the
+     Hamiltonian integrals and the post-SCF solves, which is
+     where a polarization run's post-SCF time is, and it is
+     the prerequisite for dealing anything else on that path.
+     Meanwhile the SCF entry point (`-scfmtop`) already runs
+     its SCF in parallel and needs no post-SCF pass.
+   - *Then the k-overlap integrals,* as one more member of
+     the atom-pair family, once the choice between dealing
+     atom pairs and dealing k-points has been made (DESIGN
+     9.9). That choice is about memory before it is about
+     time: see item 2 above.
+   - *Last the polarization stage,* which should inherit the
+     mechanism by which workers read eigenvectors and integral
+     matrices that DESIGN 9.10 settles for the analysis
+     family, and not acquire one of its own.
 
 The core projection is the place an approximation is most
 likely to be proposed, because using one k-point's projection
