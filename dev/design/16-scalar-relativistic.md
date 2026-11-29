@@ -354,6 +354,116 @@ the experiment: one element, exchange without correlation, an
 isolated atom, a fit made by this experiment and not by the
 engine's own fitting stage, and s-like test functions only.
 
+**A second element, and a limit the first one hid.** When the
+module was coded, its test repeated the experiment for oxygen,
+whose potential has 16 Gaussians with neighbouring exponents a
+factor of 2.7 apart, where lead has 42 a factor of 1.6 apart.
+For oxygen:
+
+- for b up to about 100, the projected correction was within
+  5 to 8 % of the truth, and so was the Laplacian of the fit
+  before any projection;
+- for b above about 2000, the Laplacian of the fit itself was
+  wrong by factors of two to ten, of either sign, and the
+  projection with it. The true values there are a thousand
+  times smaller than at small b.
+
+The projection is therefore not what limits the accuracy. The
+fitted potential is: with so few Gaussians it does not follow
+the true potential near the nucleus closely enough for the
+integration by parts to give the right answer against a
+narrow test function, whatever is done afterward. The
+safeguard described next distinguished the two elements
+unprompted: it returned 0.017 for lead and 0.21 for oxygen.
+
+How much this matters is a separate question from whether the
+test passes. The exchange-correlation part is a small fraction
+of the Darwin term (for oxygen, against the nuclear part's
+integral at the same b: about 9 % at b = 0.3, 0.5 % at b = 660,
+0.02 % at b = 18000), and the Darwin term of a light element
+is itself negligible.
+
+**The ruling, and the record that goes with it.** *(Ruled by
+the programmer, 2026-11-29; 16.15.)* The exchange-correlation
+part is kept for every potential type, whatever its number of
+Gaussians, and the safeguard number is reported so that a
+doubtful type can be seen. The part is NOT made conditional on
+that number. In return, the limit is written down here in
+enough detail that a problem traced to it can be recognized,
+and so that the same numbers can guide an improvement of the
+potential's form.
+
+Measured with the coded module, for the local exchange
+potential of the isolated atom fitted with the element's own
+potential Gaussians (the test of PSEUDOCODE 42.10):
+
+| Element | Gaussians | Ratio | Safeguard | Error |
+| --- | --- | --- | --- | --- |
+| Pb | 42 | 1.64 | 0.017 | 0.00009 |
+| O | 16 | 2.72 | 0.21 | 0.007 |
+| C | 16 | 2.80 | 0.31 | 0.029 |
+| H | 6 | 5.49 | 0.53 | 0.083 |
+
+"Ratio" is the ratio of neighbouring exponents in the
+element's potential, "Safeguard" is the number the routine
+reports, and "Error" is the largest error as a fraction of the
+nuclear part. That last column is the quantity that matters to
+a calculation:
+the largest difference, over test exponents b from 0.3 to 1e6,
+between the projected exchange-correlation integral and the
+true one, divided by the integral of the nuclear part of the
+Darwin term at the same b. It says how large a mistake in the
+whole Darwin term the exchange-correlation part can be
+responsible for. For lead it is a hundredth of a percent. For
+hydrogen it is 8 %, of a Darwin term that for hydrogen is of
+the order of a hundred-thousandth of a Hartree.
+
+Reading the table:
+
+- **The error follows the spacing of the exponents.** Lead's
+  are a factor of 1.6 apart; the light elements' are 2.7 to
+  5.5 apart. The safeguard number rises with the spacing and
+  ranks the four elements in the same order as the true error
+  does, which is the evidence that it is a usable warning.
+- **The heavy elements, where the correction matters, are the
+  ones whose potentials are fine enough.** That is a property
+  of the present potential database, not a law: a heavy
+  element given a coarse potential would lose it.
+- **The error is in the fitted potential, not in what is done
+  with it.** No improvement to the projection can remove it.
+
+**If a result is suspected of suffering from this.** The
+places to look, in order:
+
+1. The line `Darwin exch-corr projection mismatch` in the
+   output of every iteration, and with `detail` the value for
+   each potential type. Values of a few hundredths are what a
+   fine potential gives; values of a few tenths mark a type
+   whose exchange-correlation Darwin part is not accurate.
+2. With `detail`, the Darwin energy split into its four parts.
+   The exchange-correlation part should be small beside the
+   nuclear part. If it is not, this limit is the first suspect.
+3. The test `test_darwin.py`, run with its printed output
+   shown, tabulates for an element the true integral, the
+   integral from the fit alone and the integral from the
+   projection at every test exponent. It shows at which
+   distances from the nucleus the fit stops being good enough.
+
+**As a guide to improving the potential's form.** The same
+table is a measure of the potential representation itself,
+independent of relativity: it tests whether the fitted
+potential is accurate near the nucleus in the sense that
+matters for an integral, which the ordinary look of the fit
+does not reveal. Two directions follow from it. More
+Gaussians, more closely spaced, for the light elements: the
+table suggests a ratio near 1.6 is enough and a ratio near 2.7
+is not. Or a fitting criterion that asks for accuracy against
+narrow test functions as well as broad ones. Either would be
+judged by rerunning the test and watching the last two columns
+fall. The oxygen case of the test is written to FAIL LOUDLY if
+it ever starts to pass, so that such an improvement cannot go
+unnoticed (PSEUDOCODE 42.10).
+
 **Safeguard built into the routine.** For each potential type
 and spin, after the solve, the routine forms the integral of
 `exp(-b r^2)` against the correction two ways -- from the
@@ -719,13 +829,21 @@ these pass.
    `-6 a b / (a + b) * (pi / (a + b))^(3/2)` times the
    coefficient; the projection must reproduce that for b
    inside the range of the potential exponents. Second, the
-   experiment of 16.5 made a standing test: for a light and a
-   heavy element, a numerical exchange-correlation potential
-   from the atomic database is fitted, projected, and compared
-   with the integral of the numerical potential against the
-   Laplacian of `exp(-b r^2)`, which differentiates nothing.
-   The same test run through a grid evaluation and fit is kept
-   beside it as the control that shows the test can fail.
+   experiment of 16.5 made a standing test: a numerical
+   exchange potential from the atomic database is fitted,
+   projected, and compared with the integral of the numerical
+   potential against the Laplacian of `exp(-b r^2)`, which
+   differentiates nothing. For lead, whose potential is fine,
+   the projection must agree with the truth to 2 %. For
+   oxygen, whose potential is coarse, it is known not to
+   (16.5), and the test records that as an expected failure
+   that turns into an error if it ever passes. For four
+   elements the error is also measured as a fraction of the
+   nuclear part of the Darwin term and held to the values
+   tabulated in 16.5, as a guard against its getting worse.
+   The same comparison run through a grid evaluation and fit
+   is kept beside these as the control that shows the test can
+   fail.
 6. **Band-energy cross-check.** The engine already prints the
    sum of occupied eigenvalues beside the same quantity
    rebuilt from traces (`valeCharge.F90:1062-1108`). With the
@@ -773,6 +891,15 @@ self-consistent cycle settles very slightly away from the
 minimum of the reported energy. By the estimate of 16.4 the
 part is about 0.15 % of the nuclear Darwin term for lead.
 
+**The exchange-correlation part of the Darwin term is only as
+good as the fitted potential near the nucleus** (16.5, "A
+second element"). For potential types with few, widely spaced
+Gaussians it is inaccurate, by an amount that 16.5 tabulates
+and that the output reports for every run. It is kept
+regardless, by ruling. This is the first place to look if a
+relativistic result for a light element, or for a heavy
+element given a coarse potential, is in doubt.
+
 **The exact delta function was not taken** (16.5), by the
 programmer's ruling of 2026-11-29. The narrow Gaussian is
 kept because it needs no new integral stage; check 3 of 16.13
@@ -792,6 +919,18 @@ representation in 16.5 reuses the integrals the engine has.
 ### 16.15 Decisions
 
 **Ruled, 2026-11-29.**
+
+- **The exchange-correlation part for potential types with
+  few Gaussians** (16.5, "A second element"). For a coarse
+  potential, such as oxygen's, the fitted potential cannot
+  carry the Laplacian accurately. The part is kept for every
+  type all the same, and the safeguard number is reported. The
+  two alternatives considered and not taken were to keep the
+  part only for types whose safeguard number is small, and to
+  leave it out for every type. The condition attached to the
+  ruling is that the limit be documented well enough to be
+  found if it ever causes trouble and to guide an improvement
+  of the potential's form; 16.5 carries that record.
 
 - **Exchange-correlation part of the Darwin term** (16.5).
   The closed-form projection, route (a), is used. The

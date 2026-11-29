@@ -37,9 +37,24 @@ next is started.
   Left as they were: the written-out prefactor in the
   numerical reference routines of `osrecurintgnum.py`, which
   PSEUDOCODE 42.3 does not name.
-- [ ] R2. The Darwin module and its tests (PSEUDOCODE 42.5,
+- [x] R2. The Darwin module and its tests (PSEUDOCODE 42.5,
   42.10). The engine does not call it yet. Changes no result.
-  Closed by DESIGN 16.13 checks 4 and 5.
+  Closed by DESIGN 16.13 checks 4 and 5. DONE 2026-11-29, not
+  committed: `darwin.f90` (module `O_Darwin`), `darwinTest` in
+  the auxiliary directory, and `src/tests/test_darwin.py`.
+  Eleven tests pass and one is an expected failure. Lead
+  agrees with the truth to 0.57 %; the grid-fit control misses
+  by a factor of 5500. Oxygen fails the strict comparison
+  because its 16-Gaussian potential is too coarse near the
+  nucleus, not because of the projection. By the programmer's
+  ruling the exchange-correlation part is kept for every type
+  and the limit is documented (DESIGN 16.5, "A second
+  element", with a table for Pb, O, C and H). The oxygen case
+  is an expected failure that becomes an error if it ever
+  passes, so an improved potential form announces itself.
+  Both engine programs were built with the module in their
+  source lists, in a scratch tree; neither was run, and the
+  production build trees were not touched.
 - [ ] R3. Wiring into `makeSCFPot`, the Darwin energy, the
   output, and the removal of the old Darwin routines
   (PSEUDOCODE 42.6 to 42.8). Relativistic results change here

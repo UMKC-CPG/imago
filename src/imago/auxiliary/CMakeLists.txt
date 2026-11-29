@@ -25,5 +25,13 @@ target_link_libraries(massVelKernelTest imagoGaussIntegrals)
 target_include_directories(massVelKernelTest PRIVATE
    $<TARGET_PROPERTY:imagoGaussIntegrals,BINARY_DIR>)
 
+# The Darwin module test drives O_Darwin (../darwin.f90) with no engine
+#   around it. That module needs only the precision kinds, the physical
+#   constants and the LAPACK solver wrapper that lives in ../interfaces.F90.
+#   The LAPACK library itself is supplied by the project-wide linker flags,
+#   exactly as it is for the engine.
+add_executable(darwinTest ../../kinds.f90 ../../constants.f90
+   ../interfaces.F90 ../darwin.f90 darwinTest.f90)
+
 install(TARGETS imagoKKc imagoRhoV gaussIntgTest massVelKernelTest
-   DESTINATION bin)
+   darwinTest DESTINATION bin)
