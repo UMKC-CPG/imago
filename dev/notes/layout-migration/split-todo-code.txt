@@ -1,0 +1,20 @@
+# Cut list for dev/todo/code.md (as of commit b13a2de)
+# -> dev/todo/code/
+#
+# The list is cut at its phase headings, A to L. The head (the list
+# heading) stayed in code.md, which became the index of the
+# directory.
+
+head   code.head.md
+3      code/phase-a-lat-tdos.md
+74     code/phase-b-electron-population-lat.md
+85     code/phase-c-lat-pdos.md
+124    code/phase-d-kpoint-density-input.md
+169    code/phase-e-mesh-mode-conversion.md
+186    code/phase-f-atom-permutation.md
+374    code/phase-g-uff-bond-parameters.md
+394    code/phase-h-angle-parameters.md
+762    code/phase-i-initial-potential-db.md
+3109   code/phase-j-flight-infrastructure.md
+3325   code/phase-k-guidance-dataspace.md
+3740   code/phase-l-resource-cost-dataspace.md

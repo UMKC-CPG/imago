@@ -1,0 +1,14 @@
+# Cut list for dev/todo/code/phase-i-initial-potential-db.md (as first
+# cut from code.md, see split-todo-code.txt)
+# -> dev/todo/code/phase-i-initial-potential-db/
+#
+# The head (the Phase I heading and the tasks listed directly under
+# it, before the first sub-heading) stayed in the list file, which
+# became the index of the directory.
+
+head   phase-i-initial-potential-db.head.md
+134    phase-i-initial-potential-db/phase-2-manifest-selection.md
+1271   phase-i-initial-potential-db/seed-run-refinement.md
+2230   phase-i-initial-potential-db/element-aware-bispectrum.md
+2253   phase-i-initial-potential-db/cli-override-cleanup.md
+2292   phase-i-initial-potential-db/producer-entry-labels.md
