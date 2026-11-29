@@ -20604,8 +20604,10 @@ must respect:
   change below, so the two families keep holding the same
   numbers without further care.
 - `O_Verboseness` (`verboseness.f90`) -- two rows appended to
-  the category table, neither in `normal`; `numCategories`
-  raised from 3 to 5; two parameters declared (41.13).
+  the category table, `detail` and `trace`, neither in
+  `normal`; `numCategories` raised from 3 to 5; two parameters
+  declared (41.13). `O_MTOP` newly uses the module, which
+  depends on nothing but `O_Kinds`, so no cycle follows.
 - `subroutine mtop` (`imago.F90:1580`) -- unchanged in what it
   calls: it opens the output files, calls `populateStates`
   and `shiftEnergyEigenValues`, then the polarization stage.
@@ -20963,7 +20965,7 @@ for a in 1..3:
                 prodM(:,:,s) = matmul(prodM(:,:,s), M)    # A
                 minLogAbs(a, s) = min(minLogAbs(a, s),
                                       logAbsDet)
-                if links are requested (41.13):
+                if `trace` is requested (41.13):
                     print a, h, i, kCurr, kNext, s,
                           argDet, exp(logAbsDet), sumArg(s)
 
@@ -21062,7 +21064,7 @@ keep rawPhase(:) = stringPhase(:, s)
 combineStrings(stringPhase(1:numStrings(a), s),
         numStrings(a), phaseDir(a, s), devDir(a, s),
         lowDir(a, s), highDir(a, s), cohDir(a, s), turns)
-if strings are requested (41.13):
+if `detail` is requested (41.13):
     for h in 1..numStrings(a):
         print a, s, h, the first k-point of string h and its
               Cartesian coordinates, rawPhase(h), turns(h),
@@ -21129,14 +21131,22 @@ and is left for the solver's own cleanup.
 ### 41.13 Output
 
 **Two categories are added to `O_Verboseness`,** neither part
-of `normal`:
+of `normal`. They are general, not names for this property:
+any stage of the engine may gate output on them, and a run
+that asks for one gets it from whichever stages it runs
+(ARCHITECTURE 12.3).
 
 ```
-VERB_MTOPSTRINGS  "mtopstrings"  the table of strings, and
-                                 the ionic part atom by atom
-VERB_MTOPLINKS    "mtoplinks"    one line per link of every
-                                 string
+VERB_DETAIL  "detail"  how a result is built from its parts
+VERB_TRACE   "trace"   the step-by-step record behind that
 ```
+
+The polarization stage is their first user. For it, `detail`
+is the table of strings and the ionic part atom by atom, and
+`trace` is one line per link of every string. They stand to
+each other as `timing` and `ranktiming` do: a summary, and
+the finer level behind it. They are independent switches, so
+a run may ask for `trace` without `detail`.
 
 **Always, in the log (unit 20),** after the direction loop:
 
@@ -21156,12 +21166,12 @@ then, labelled line by line:
     a statement that the spacing used is e * R_a / V
 ```
 
-**On `mtopstrings`:** the rows of 41.11, and for every atom
+**On `detail`:** the rows of 41.11, and for every atom
 its charge (nuclear less core), its Cartesian position and
 the product of the two divided by the cell volume, with the
 running sum, so that `ionP` is seen to be built.
 
-**On `mtoplinks`:** the rows of 41.10.
+**On `trace`:** the rows of 41.10.
 
 **The output files (units 180 and 181).** The engine's
 convention for every property is one file per spin channel:
@@ -21253,7 +21263,7 @@ started. Every run is made in a fresh directory (41.7).
    translation), 8 (centre of symmetry), 9 (mesh
    convergence), then 10 (a displacement in KNbO3). Check 6
    needs the table of strings, so it is run with
-   `mtopstrings` requested.
+   `detail` requested.
 5. **Half-cost k-overlap** (41.5). Check 5: all four arrays
    equal to rounding against increment 2 kept as a build
    option for the comparison, and increment 4's results

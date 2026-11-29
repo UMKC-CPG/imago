@@ -9168,15 +9168,12 @@ and DESIGN 15.15; an entry here is a pointer and not a
 specification. Each increment is built and checked before the
 next is started.
 
-- [ ] M0. Run `/refine` across VISION Goal 8, ARCHITECTURE 14,
+- [x] M0. Run `/refine` across VISION Goal 8, ARCHITECTURE 14,
   DESIGN 15 and PSEUDOCODE 41 and resolve what it finds,
-  before any code is written. Run 2026-11-28; every finding
-  resolved but one. STILL OPEN: the names and scope of the
-  output categories that PSEUDOCODE 41.13 adds to
-  `O_Verboseness` (provisionally `mtopstrings` and
-  `mtoplinks`), which the programmer wants general and not
-  specific to one property. When settled, ARCHITECTURE 12.3
-  and the Section 14 module map must name them too.
+  before any code is written. DONE 2026-11-28; every finding
+  resolved. The last to be settled was the output categories:
+  two general ones, `detail` and `trace`, in place of names
+  specific to this property (ARCHITECTURE 12.3).
 - [ ] M1. The predecessor table and the determinant routine
   (PSEUDOCODE 41.3, 41.9). Changes no result.
 - [ ] M2. The reference form of the k-overlap, every ordered

@@ -3917,7 +3917,7 @@ Three behaviours are fixed:
 
 ### 12.3 Scope Today
 
-Three categories are defined:
+Three categories are defined in the code:
 
 - `banner` -- the identity and citation block specified in
   DESIGN 10. `normal` includes it.
@@ -3932,6 +3932,25 @@ Three categories are defined:
   uneven deal and someone has to find which rank, and noise
   otherwise. A run asks for it with
   `IMAGO_VERBOSENESS=normal,ranktiming`.
+
+Two more are specified and not yet coded. They are general on
+purpose: a category named after one property would have to be
+repeated for every property, and the vocabulary would grow
+with the feature list.
+
+- `detail` -- how a result is built from its parts. `normal`
+  does NOT include it. Any stage may print under it, and a run
+  that asks for it gets it from whichever stages it runs.
+- `trace` -- the step-by-step record behind a `detail`
+  listing: long, and wanted when a number has to be followed
+  through the calculation. `normal` does NOT include it.
+
+The pair stands as `timing` and `ranktiming` do, a summary and
+the finer level behind it, but the two are independent
+switches. Their first user is the polarization stage (14.5),
+where `detail` is the table of k-point strings and the ionic
+part atom by atom, and `trace` is one line per link of every
+string (DESIGN 15.11, PSEUDOCODE 41.13).
 
 The further categories that will matter for the debugging and
 parallelization work -- SCF iteration detail, integral and setup
@@ -4285,8 +4304,9 @@ detail of either side.
   neighbouring k-points, accumulates the phase of each string,
   combines the strings, adds the ionic part and writes the
   result. It uses `O_SecularEquation` (the readers and the
-  arrays they fill), `O_Populate`, `O_KPoints`, `O_Lattice` and
-  `O_AtomicSites`. It owns no integral and no file handle.
+  arrays they fill), `O_Populate`, `O_KPoints`, `O_Lattice`,
+  `O_AtomicSites`, `O_MatrixSubs` and `O_Verboseness`. It owns
+  no integral and no file handle.
 - **O_Integrals3Terms** (`integrals3Terms.F90`): owns
   `gaussKOverlap`, beside the dipole and momentum integrals
   that share its three-component arrays. The k-overlap differs
@@ -4385,6 +4405,8 @@ imago.F90 (top-level dispatcher)
         +-- O_Lattice (realVectors, realCellVolume)
         +-- O_AtomicSites (ionic moment, valeDim)
         +-- O_MatrixSubs (complex determinant)
+        +-- O_Verboseness (isVerbose; the `detail` and
+              `trace` categories)
 ```
 
 No arrow runs from the integral stage to `O_MTOP` or back. The
@@ -4399,11 +4421,14 @@ Fortran units that surface as `fort.NN` files in the scratch
 directory and then block later jobs there (`dev/DEBUG.md`
 records the clean-up this forces). Under this section the
 polarization stage writes to three places only: the log, the
-output files of 14.2, and nothing else. A diagnostic worth
-keeping -- the departure of each link's overlap matrix from a
-unitary one is the obvious candidate, since it measures whether
-the mesh is fine enough -- becomes a named category of the
-facility in Section 12 and is silent unless asked for.
+output files of 14.2, and nothing else. What the log receives
+is layered (DESIGN 15.11). A short summary is always printed,
+including one number per direction that measures whether the
+mesh is fine enough: how far the overlap matrices of the
+links fall short of unitary. The construction of the answer
+from its parts prints under the `detail` category of Section
+12, and the link-by-link record under `trace`; both are
+silent unless asked for.
 
 ### 14.6 Cost, and Where an Approximation Would Enter
 

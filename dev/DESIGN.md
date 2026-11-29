@@ -18355,7 +18355,11 @@ calculation is taught as well as used, and a student learns
 it by seeing the answer assembled from its parts. The output
 is therefore organized in three layers, the first always
 present and the other two requested by name through the
-facility of ARCHITECTURE 12:
+facility of ARCHITECTURE 12. The two names, `detail` and
+`trace`, are general categories of that facility and not
+names for this property: `detail` means how a result is built
+from its parts, and `trace` the step-by-step record behind
+it, for whichever stage of the engine prints under them.
 
 1. *Always, in the log.* For each direction and spin channel:
    the statistics of 15.9 and the smallest determinant
@@ -18365,12 +18369,14 @@ facility of ARCHITECTURE 12:
    the multiples of the quantum removed, and the total as
    printed. A reader can follow the arithmetic of 15.10 with
    a calculator.
-2. *On request, the strings.* The table of 15.9, one row per
+2. *On request (`detail`), the strings.* The table of 15.9,
+   one row per
    string, and the ionic part atom by atom: each atom's
    charge, position and contribution. This is the layer that
    shows a polarization being built from lines across the
    Brillouin zone and from point charges.
-3. *On request, the links.* For each link of each string: the
+3. *On request (`trace`), the links.* For each link of each
+   string: the
    two k-points, the argument and the magnitude of the
    determinant of its matrix, and the running sum of
    arguments. This shows the phase of a string accumulating
