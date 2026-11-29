@@ -20793,7 +20793,11 @@ being small: the packed Hermitian path does that
 (`intgOrtho.F90:188`), and here it would alter phases.
 
 ```
-subroutine orthoKOverlap(did1, did2, aid, plusGVariant):
+subroutine orthoKOverlap(valeValeDims, did1, did2, aid,
+        plusGVariant):
+    # valeValeDims is the (valeDim, valeDim) extent the dataset
+    # writes need; plusGVariant only selects the wording of the
+    # error messages.
     for k in 1..numKPoints:
         for a in 1..3:
             if coreDim != 0:
@@ -21292,4 +21296,18 @@ started. Every run is made in a fresh directory (41.7).
 Setting the step to zero, which increments 2 and 3 need, is
 a test device and not a feature: a temporary scaling of the
 step passed to `KOverlap2CIntg`, applied in a debug build and
-removed after increment 3.
+removed after increment 3. For increment 3 the device has a
+second half. A zero step means the bra and the ket are at the
+SAME k-point, so the projection must take both of its
+`coreValeOL` slabs from `k`: in the same debug build
+`orthoKOverlap` uses `p = k` in place of
+`prevKPoint(k, a)`. Without that the bra side would be
+projected with the predecessor's slab and the result would
+not be the overlap matrix at any k-point.
+
+The zero-step check cannot tell which of the two slabs was
+given to which side, because there they are the same slab.
+That is settled separately: `projectKOverlap` is called from
+a small driver with random matrices and two different slabs,
+and compared against the four-term expression of DESIGN 15.7
+written out with plain matrix products.

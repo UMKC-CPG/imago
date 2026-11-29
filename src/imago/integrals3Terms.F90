@@ -1472,27 +1472,137 @@ subroutine gaussKOverlap(valeValeDims,did1,did2,aid,plusGVariant)
 
    deallocate (currentPair)
 
-   ! Perform orthogonalization and save the results to disk. The
-   !   matrix code (8 or 9) selects which dataset family the results
-   !   are written under: plain KOverlap or KOverlapPlusG.
-   if (.not. plusGVariant) then
-      call ortho3Terms(8,valeValeDims,did1,did2,aid)
-   else
-      call ortho3Terms(9,valeValeDims,did1,did2,aid)
-   endif
-
-   ! Release the valence-core block. ortho3Terms releases coreVale, which
-   !   was allocated beside it above, but has no knowledge of this array:
-   !   it serves the Hermitian integrals too, and they have no such
-   !   block. The core projection that consumes valeCoreKO is the
-   !   two-kpoint form of DESIGN 15.7 (PSEUDOCODE 41.6), and ortho3Terms
-   !   is not that form.
-   deallocate (valeCoreKO)
+   ! Remove the core states from the valence-valence block and save the
+   !   results to disk. The k-overlap has its own routine for this
+   !   because its bra and ket are at different kpoints; the routine
+   !   also releases coreVale and valeCoreKO, which were allocated above.
+   call orthoKOverlap(valeValeDims,did1,did2,aid,plusGVariant)
 
    ! Make a finishing time stamp.
    call timeStampEnd (32)
 
 end subroutine gaussKOverlap
+
+
+! Finish the k-point overlap matrices (the "k-overlap" of DESIGN 15.3):
+!   remove the core states from every one of them and write them to the
+!   HDF5 file. This is PSEUDOCODE 41.6.
+!
+! On entry the module arrays valeVale, coreVale, valeCoreKO and coreCore
+!   hold, for every kpoint k and every reciprocal axis, the four blocks
+!   of the k-overlap between the Bloch sums as they come from the atomic
+!   orbitals, before any orthogonalization to the core. The matrix filed
+!   under (k, axis) has its bra at the PREDECESSOR of k on the string
+!   through k along that axis, and its ket at k itself (DESIGN 15.4).
+!
+! The dipole and momentum integrals finish in ortho3Terms, which uses
+!   the core-valence overlap coreValeOL of ONE kpoint for both sides of
+!   a matrix element. That is right for them, because their bra and ket
+!   are at the same kpoint. Here the two sides are at different kpoints,
+!   so the bra needs coreValeOL of the predecessor and the ket needs
+!   coreValeOL of k (DESIGN 15.7). Every kpoint's coreValeOL is in
+!   memory throughout this stage, so both are simply looked up.
+!
+! What is written, for each kpoint and axis, is the full valeDim by
+!   valeDim projected matrix as two datasets: its real part and its
+!   imaginary part. It is NOT packed as an upper triangle the way the
+!   Hermitian matrices are, because it is not Hermitian and its lower
+!   triangle cannot be rebuilt from its upper one.
+subroutine orthoKOverlap (valeValeDims,did1,did2,aid,plusGVariant)
+
+   ! Use necessary modules.
+   use O_Kinds
+   use O_KPoints, only: numKPoints, prevKPoint
+   use O_AtomicSites, only: coreDim, valeDim
+   use O_Orthogonalization, only: projectKOverlap
+   use O_Integrals, only: coreValeOL
+
+   ! Make sure that no funny variables are defined.
+   implicit none
+
+   ! Define passed dummy parameters. The two families of dataset
+   !   identifiers receive the real parts (did1) and the imaginary parts
+   !   (did2). plusGVariant says which of the two dataset families on
+   !   disk is being written (KOverlap or KOverlapPlusG); here it only
+   !   selects the wording of the error messages.
+   integer(hsize_t), dimension(2), intent(in) :: valeValeDims
+   integer(hid_t), dimension(numKPoints,3), intent(in) :: did1,did2
+   integer(hid_t), intent(in) :: aid
+   logical, intent(in) :: plusGVariant
+
+   ! Define local variables.
+   integer :: kPointIndex ! The filing kpoint: the ket of the matrix.
+   integer :: predecessor ! The kpoint of the bra of the matrix.
+   integer :: axis        ! Which of the three reciprocal axes.
+   integer :: hdferr
+   integer(hsize_t), dimension (1) :: attribIntDims ! Attribute dataspace dim
+
+   do kPointIndex = 1, numKPoints
+      do axis = 1, 3
+
+         ! With no core states there is nothing to remove and the
+         !   valence-valence block is already the finished matrix.
+         if (coreDim /= 0) then
+
+            ! The bra of this matrix is one step back along the string
+            !   through this kpoint in the direction of this axis.
+            predecessor = prevKPoint(kPointIndex,axis)
+
+            call projectKOverlap (valeDim,coreDim,&
+                  & valeVale(:,:,kPointIndex,axis),&
+                  & coreVale(:,:,kPointIndex,axis),&
+                  & valeCoreKO(:,:,kPointIndex,axis),&
+                  & coreCore(:,:,kPointIndex,axis),&
+                  & coreValeOL(:,:,kPointIndex),coreValeOL(:,:,predecessor))
+         endif
+
+         ! Write the finished matrix onto disk in HDF5 format.
+         call h5dwrite_f(did1(kPointIndex,axis),H5T_NATIVE_DOUBLE,&
+               & real(valeVale(:,:,kPointIndex,axis),double),valeValeDims,&
+               & hdferr)
+         if (hdferr /= 0) call stopKOverlap('write real part of vale vale')
+         call h5dwrite_f(did2(kPointIndex,axis),H5T_NATIVE_DOUBLE,&
+               & aimag(valeVale(:,:,kPointIndex,axis)),valeValeDims,hdferr)
+         if (hdferr /= 0) call stopKOverlap('write imag part of vale vale')
+      enddo
+   enddo
+
+   ! The core-valence and valence-core blocks have been consumed.
+   deallocate (coreVale)
+   deallocate (valeCoreKO)
+
+   ! Record that the calculation is complete. A later run that finds this
+   !   attribute set reuses the datasets instead of recomputing them.
+   attribIntDims(1) = 1
+   call h5awrite_f(aid,H5T_NATIVE_INTEGER,1,attribIntDims,hdferr)
+   if (hdferr /= 0) call stopKOverlap('record success')
+
+   ! Close the attribute.
+   call h5aclose_f(aid,hdferr)
+   if (hdferr /= 0) call stopKOverlap('close attribute')
+
+   contains
+
+      ! Stop with a message that names the failed action and which of
+      !   the two dataset families was being written.
+      subroutine stopKOverlap (failedAction)
+
+         use, intrinsic :: iso_fortran_env, only: error_unit
+
+         implicit none
+
+         character (len=*), intent(in) :: failedAction
+
+         if (plusGVariant) then
+            write (error_unit,*) 'KoverlapPlusG: failed to ',failedAction
+         else
+            write (error_unit,*) 'Koverlap: failed to ',failedAction
+         endif
+         stop 'Failed while saving the k-point overlap matrices.'
+
+      end subroutine stopKOverlap
+
+end subroutine orthoKOverlap
 #endif
 
 

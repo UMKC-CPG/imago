@@ -213,6 +213,103 @@ subroutine makeValeVale (valeDim,coreDim,packedValeDim,valeCore,coreVale,&
    endif
 end subroutine makeValeVale
 
+
+! Remove the core states from one k-point overlap matrix (the
+!   "k-overlap" of DESIGN 15.3), for one filing kpoint and one
+!   reciprocal axis. This is the two-kpoint projection of DESIGN 15.7
+!   (PSEUDOCODE 41.6).
+!
+! The k-overlap is the matrix of the operator exp(-i b.r) between a
+!   Bloch sum at one kpoint (the bra, at the predecessor kpoint k') and
+!   a Bloch sum at the next kpoint along a string (the ket, at k).
+!   Imago's valence functions are made orthogonal to the core states
+!   separately at every kpoint,
+!
+!!    v'_nu(k) = v_nu(k) - sum over core c of  c(k) * O(k)_(c,nu)
+!
+!   where O(k) is the core-valence overlap coreValeOL at that kpoint.
+!   Substituting that on both sides of the matrix element, with the bra
+!   at k' and the ket at k, gives four terms:
+!
+!!    T = U^vv - O(k')^H U^cv - U^vc O(k) + O(k')^H U^cc O(k)
+!
+!   Here U^vv, U^cv, U^vc and U^cc are the valence-valence,
+!   core-valence, valence-core and core-core blocks of the k-overlap
+!   between the UNprojected Bloch sums, and ^H is the conjugate
+!   transpose. The bra carries O(k') and the ket carries O(k): they are
+!   two different matrices, which is the whole difference between this
+!   routine and the one-kpoint routines above.
+!
+! The four terms are grouped so that only three matrix products are
+!   needed:
+!
+!!    T = U^vv - U^vc O(k) - O(k')^H ( U^cv - U^cc O(k) )
+!
+! Nothing here may assume a Hermitian matrix. The k-overlap is not
+!   Hermitian, so U^vc is NOT the conjugate transpose of U^cv, and
+!   every product is a general complex product (zgemm). Also, no small
+!   element is set to zero: the quantity wanted from this matrix in the
+!   end is the PHASE of a determinant, and discarding small real or
+!   imaginary parts would alter phases.
+subroutine projectKOverlap (valeDim,coreDim,valeVale,coreVale,valeCore,&
+      & coreCore,coreValeOLKet,coreValeOLBra)
+
+   ! Import the necessary modules
+   use O_Kinds
+
+   ! Import the necessary interface.
+   use zgemmInterface
+
+   ! Make sure no variables are accidently declared
+   implicit none
+
+   ! Define passed parameters. On entry valeVale holds U^vv; on exit it
+   !   holds the projected matrix T. Its rows belong to the bra (the
+   !   predecessor kpoint) and its columns to the ket (the filing
+   !   kpoint). The other arrays are not changed.
+   integer, intent(in) :: valeDim
+   integer, intent(in) :: coreDim
+   complex (kind=double), dimension (valeDim,valeDim), &
+         & intent(inout) :: valeVale                         ! U^vv, then T
+   complex (kind=double), dimension (coreDim,valeDim), &
+         & intent(in) :: coreVale                            ! U^cv
+   complex (kind=double), dimension (valeDim,coreDim), &
+         & intent(in) :: valeCore                            ! U^vc
+   complex (kind=double), dimension (coreDim,coreDim), &
+         & intent(in) :: coreCore                            ! U^cc
+   complex (kind=double), dimension (coreDim,valeDim), &
+         & intent(in) :: coreValeOLKet     ! O(k),  the filing kpoint.
+   complex (kind=double), dimension (coreDim,valeDim), &
+         & intent(in) :: coreValeOLBra     ! O(k'), its predecessor.
+
+   ! Define local variables.
+   complex (kind=double), allocatable, dimension (:,:) :: coreValeWork
+   complex (kind=double) :: plusOne, minusOne
+
+   plusOne  = cmplx( 1.0_double,0.0_double,double)
+   minusOne = cmplx(-1.0_double,0.0_double,double)
+
+   ! Form the bracketed quantity ( U^cv - U^cc O(k) ) in a work array.
+   !   It has the shape of a core-valence block.
+   allocate (coreValeWork(coreDim,valeDim))
+   coreValeWork(:,:) = coreVale(:,:)
+   call zgemm ('N','N',coreDim,valeDim,coreDim,minusOne,coreCore,coreDim,&
+         & coreValeOLKet,coreDim,plusOne,coreValeWork,coreDim)
+
+   ! Subtract U^vc O(k): the correction for the core content of the ket.
+   call zgemm ('N','N',valeDim,valeDim,coreDim,minusOne,valeCore,valeDim,&
+         & coreValeOLKet,coreDim,plusOne,valeVale,valeDim)
+
+   ! Subtract O(k')^H times the work array: the correction for the core
+   !   content of the bra. The 'C' asks zgemm for the conjugate
+   !   transpose of its first matrix, which is the bra's O(k').
+   call zgemm ('C','N',valeDim,valeDim,coreDim,minusOne,coreValeOLBra,&
+         & coreDim,coreValeWork,coreDim,plusOne,valeVale,valeDim)
+
+   deallocate (coreValeWork)
+
+end subroutine projectKOverlap
+
 #else
 
 subroutine valeCoreCoreValeOLGamma (valeDim,coreDim,valeValeOLGamma,&

@@ -9216,8 +9216,31 @@ next is started.
   Test material, not in the tree: decks under
   `jobs/mtop_m2/`, the engine built in `build/mtop-dev` and
   run through the overlay `jobs/mtop_dev_bin`.
-- [ ] M3. The two-k-point core projection (PSEUDOCODE 41.6,
+- [x] M3. The two-k-point core projection (PSEUDOCODE 41.6,
   41.7). Closed by DESIGN 15.15 check 12.
+  DONE 2026-11-28. `projectKOverlap` (`intgOrtho.F90`) and
+  `orthoKOverlap` (`integrals3Terms.F90`) are new, and
+  `gaussKOverlap` calls the latter in place of `ortho3Terms`.
+  Checks, all on silicon (valeDim 26, coreDim 10, mesh 2x3x4):
+  check 12 holds to 7e-15 at every k-point and axis, with the
+  two-part test device of PSEUDOCODE 41.15 (zero step, each
+  k-point its own predecessor) and a control that fails by
+  0.17 when the valence-core block is zeroed. The routine
+  alone agrees with the four-term expression of DESIGN 15.7
+  to 3e-16 on random matrices with two different slabs, and
+  differs by 1.7 from the form with the slabs exchanged. At
+  the real step the projected matrix obeys the pair-order
+  identity to 5e-15 and is not Hermitian (2.2). The hydrogen
+  deck of M2 (no core states) reproduces M2's numbers.
+  NOT covered by a numerical test: that the call in
+  `orthoKOverlap` gives the bra the predecessor's slab and
+  the ket the filing k-point's. Zero step, the identity and a
+  rigid translation are all blind to exchanging them; it
+  rests on reading the call. An independent finite-step
+  reference would need the unprojected blocks written out.
+  The test device is removed from the source. Codes 8 and 9
+  of `ortho3Terms` now have no caller and wait for M7.
+  Test material, not in the tree: decks under `jobs/mtop_m3/`.
 - [ ] M4. The polarization stage (PSEUDOCODE 41.8 to 41.13).
   Closed by DESIGN 15.15 checks 3 and 6 to 10. The first
   increment that produces a polarization. Check 6 is the one
