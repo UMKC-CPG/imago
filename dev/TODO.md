@@ -9292,9 +9292,33 @@ next is started.
   Left for M7: `fullMatrixElementMult` (`matrixSubs.F90`)
   and `O_BLASZGERC` have no caller any more.
   Test material, not in the tree: decks under `jobs/mtop_m4/`.
-- [ ] M5. The half-cost form of the k-overlap, each atom pair
+- [x] M5. The half-cost form of the k-overlap, each atom pair
   once (PSEUDOCODE 41.5). Closed by DESIGN 15.15 check 5
   against M2.
+  DONE 2026-11-28. `gaussKOverlap` visits each pair once and
+  builds the partner block from the same integrals through
+  `kOverlapPartnerPhaseFactors` and
+  `kOverlapPartnerOriginShift` (`intgSaving.F90`). The
+  reference form of M2 is kept under the build option
+  `KOVERLAP_ALL_PAIRS`. Check 5, comparing every element of
+  every stored matrix of both dataset families between the
+  two forms: H2 1.5e-15; SiC 4x4x4 and 1x4x4 1.4e-14; KNbO3
+  with Nb or O displaced 5e-15; SiC 16 atoms 1.0e-14; SiC 54
+  atoms 1.8e-14. The polarizations are identical to all
+  printed digits. The comparison is of the PROJECTED
+  matrices, which is what the file holds; the four
+  unprojected arrays were not dumped separately, and the
+  hydrogen deck (no core states) is the one case where the
+  stored matrix is the unprojected one.
+  Time of the k-overlap stage, both dataset families, one
+  core, reference then half-cost: KNbO3 5 atoms 64 k-points
+  1.6 s, 1.8 s; SiC 16 atoms 8 k-points 2.3 s, 1.6 s; SiC 54
+  atoms 2 k-points 7.7 s, 5.0 s. So the gain is about 1.5 on
+  larger cells and nothing on a small cell with many
+  k-points, where the stage is spent applying phase factors
+  for every k-point and not computing integrals.
+  Test material, not in the tree: decks under `jobs/mtop_m5/`
+  and a reference-form engine in `jobs/mtop_ref_bin`.
 - [ ] M6. The rounding study of the three phase accumulations
   (DESIGN 15.8, check 11), then the removal of two of them.
 - [ ] M7. The removal step (PSEUDOCODE 41.14): the second

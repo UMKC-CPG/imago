@@ -20762,6 +20762,16 @@ Accepted only when every element of all four arrays agrees
 with the reference form to rounding (DESIGN 15.15 check 5).
 Until then the reference form is the one in use.
 
+The reference form stays in the source as a build option, so
+the comparison can be repeated whenever either form is
+touched. Defining the preprocessor symbol
+`KOVERLAP_ALL_PAIRS` starts the second atom loop at 1 and
+makes no partner; without it the loop starts at `i` and every
+pair of different atoms makes its partner. The two additions
+to the lattice loop and to the step after it are the routines
+`kOverlapPartnerPhaseFactors` and
+`kOverlapPartnerOriginShift` (`intgSaving.F90`).
+
 ### 41.6 Projecting out the core
 
 Governs: `orthoKOverlap` (`integrals3Terms.F90`), new;

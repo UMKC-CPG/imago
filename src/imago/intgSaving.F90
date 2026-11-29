@@ -721,9 +721,157 @@ subroutine coreCoreSavingFull (kPointCount,valeStateNum,&
 end subroutine coreCoreSavingFull
 
 
+! Add one lattice cell's contribution to the k-point overlap block of the
+!   PARTNER pair: the same two atoms taken in the opposite order
+!   (PSEUDOCODE 41.5, DESIGN 15.6 relation B).
+!
+! WHAT THIS SAVES. The k-point overlap (the "k-overlap") is the matrix of
+!   exp(-i b.r) between a Bloch sum at the predecessor of kpoint k (the
+!   bra) and a Bloch sum at k (the ket). For atoms i and j the block
+!   with the states of i as rows is the lattice sum
+!
+!!    U_ij(k) = sum over cells D of  exp(+i k.D) * I_ij(D)
+!
+!   where I_ij(D) holds the integrals between the orbitals of atom i in
+!   the home cell and the orbitals of atom j displaced by D. The block
+!   with the atoms in the other order, U_ji(k), could be computed the
+!   same way from its own integrals I_ji(D), and gaussKOverlap can be
+!   built to do exactly that. But the integrals are the expensive part,
+!   and I_ji is not new information.
+!
+! WHY. Imago's atomic orbitals are real functions, and the operator
+!   exp(-i b.r) is a plain multiplying factor, so exchanging which
+!   orbital is called the bra only transposes the block of integrals,
+!   with NO complex conjugation. Moving the origin to the displaced atom
+!   then turns the displacement D into -D and brings out a factor
+!   exp(-i b.D) from the operator. Putting the two together,
+!
+!!    U_ji(k) = sum over D of  exp(-i (k-b).D) * transpose( I_ij(D) )
+!
+!   and k-b is the predecessor of k. So the partner block is built from
+!   the SAME integrals, transposed, each weighted by the complex
+!   conjugate of the PREDECESSOR's phase factor. This is not the
+!   conjugate transpose of U_ij(k), which is what a Hermitian matrix
+!   would give: the integrals are not conjugated, and the phase belongs
+!   to a different kpoint.
+!
+! The predecessor depends on the reciprocal axis, because a string of
+!   kpoints runs along one axis, so the axis is an argument here.
+subroutine kOverlapPartnerPhaseFactors (partnerPair,pairXBasisFn12,&
+      & statesDim1,statesDim2,cellIndex,axis)
+
+   ! Import the necessary modules
+   use O_Kinds
+
+   ! Import the necessary data modules
+   use O_KPoints, only: numKPoints, phaseFactor, prevKPoint
+   use O_AtomicTypes, only: maxNumStates
+
+   ! Make sure no funny variables are defined accidentally.
+   implicit none
+
+   ! Define the variables passed to this subroutine. pairXBasisFn12 has
+   !   the states of the first atom as rows and of the second as columns;
+   !   partnerPair has them the other way round.
+   integer, intent(in) :: statesDim1 ! Number of states of the first atom.
+   integer, intent(in) :: statesDim2 ! Number of states of the second atom.
+   complex (kind=double), dimension (maxNumStates,maxNumStates,&
+         & numKPoints), intent(inout) :: partnerPair
+   complex (kind=double), dimension (statesDim1,statesDim2), &
+         & intent(in) :: pairXBasisFn12
+   integer, intent(in) :: cellIndex ! Which lattice cell D this is.
+   integer, intent(in) :: axis      ! Which reciprocal axis (1, 2 or 3).
+
+   ! Define the local variables
+   integer :: kPointIndex, state1, state2
+   complex (kind=double) :: predecessorPhase
+
+   do kPointIndex = 1, numKPoints
+
+      ! The complex conjugate of the predecessor's phase factor for this
+      !   cell: exp(-i (k-b).D).
+      predecessorPhase = conjg(&
+            & phaseFactor(prevKPoint(kPointIndex,axis),cellIndex))
+
+      ! Transpose the block of integrals (no conjugation) as it is added.
+      do state1 = 1, statesDim1
+         do state2 = 1, statesDim2
+            partnerPair(state2,state1,kPointIndex) = &
+                  & partnerPair(state2,state1,kPointIndex) + &
+                  & predecessorPhase * pairXBasisFn12(state1,state2)
+         enddo
+      enddo
+   enddo
+
+end subroutine kOverlapPartnerPhaseFactors
+
+
+! The partner pair's counterpart of kPointLatticeOriginShift.
+!
+! The lattice sum for a pair of atoms is taken about the lattice vector
+!   L that brings the second atom closest to the first, so every
+!   displacement is really L + D and each term is owed one more phase
+!   factor for L. For the pair as computed that factor is exp(+i k.L),
+!   which kPointLatticeOriginShift applies. For the partner pair the
+!   same reasoning as in kOverlapPartnerPhaseFactors gives the complex
+!   conjugate of the PREDECESSOR's factor, exp(-i (k-b).L), where k-b is
+!   the predecessor of k along the given reciprocal axis.
+subroutine kOverlapPartnerOriginShift (currentNumTotalStates,partnerPair,&
+      & latticeVector,axis)
+
+   ! Import the necessary modules
+   use O_Kinds
+   use O_Constants, only: smallThresh
+
+   ! Import the necessary data modules
+   use O_KPoints, only: numKPoints, kPoints, prevKPoint
+   use O_AtomicTypes, only: maxNumStates
+
+   ! Make sure that there are not accidental variable declarations.
+   implicit none
+
+   ! Define variables passed to this subroutine. currentNumTotalStates
+   !   holds the number of states of the first and second atom of the
+   !   pair AS COMPUTED; partnerPair has the second atom's states as its
+   !   rows and the first atom's as its columns.
+   integer, dimension(2), intent(in) :: currentNumTotalStates
+   complex (kind=double), dimension (maxNumStates,maxNumStates,&
+         & numKPoints), intent(inout) :: partnerPair
+   real (kind=double), dimension (3), intent(in) :: latticeVector
+   integer, intent(in) :: axis ! Which reciprocal axis (1, 2 or 3).
+
+   ! Define local variables.
+   integer :: kPointIndex, state1, state2
+   real (kind=double) :: kPointShiftDot
+   complex (kind=double) :: shiftPhase
+
+   do kPointIndex = 1, numKPoints
+
+      ! The dot product of the PREDECESSOR kpoint with the lattice vector.
+      kPointShiftDot = sum(kPoints(:,prevKPoint(kPointIndex,axis)) * &
+            & latticeVector(:))
+
+      ! A zero dot product means a factor of one; skip the multiplication.
+      if (abs(kPointShiftDot) >= smallThresh) then
+
+         ! exp(-i (k-b).L): note the minus sign on the sine.
+         shiftPhase = cmplx(cos(kPointShiftDot),-sin(kPointShiftDot),double)
+
+         do state1 = 1, currentNumTotalStates(1)
+            do state2 = 1, currentNumTotalStates(2)
+               partnerPair(state2,state1,kPointIndex) = shiftPhase * &
+                     & partnerPair(state2,state1,kPointIndex)
+            enddo
+         enddo
+      endif
+   enddo
+
+end subroutine kOverlapPartnerOriginShift
+
+
 ! Store the k-point overlap integrals of ONE ORDERED pair of atoms in the
 !   four large matrices that hold them for the whole system (PSEUDOCODE
-!   41.4, DESIGN 15.6 form A).
+!   41.4 and 41.5, DESIGN 15.6).
 !
 ! The k-point overlap (the "k-overlap") is the matrix of exp(-i b.r)
 !   between Bloch sums at two neighbouring kpoints. It is NOT Hermitian,
@@ -732,8 +880,11 @@ end subroutine coreCoreSavingFull
 !   Hermitian operators: it is called once per unordered pair of atoms
 !   and fills the block for the opposite order from the conjugate
 !   transpose. This routine is called once for EVERY ordered pair (i,j),
-!   with i and j each running over all atoms, and it writes exactly the
-!   four blocks that belong to that ordered pair:
+!   and it writes exactly the four blocks that belong to that ordered
+!   pair. The caller supplies the pair's blocks either from the pair's
+!   own integrals or, for the second order of two different atoms, from
+!   the partner block built by kOverlapPartnerPhaseFactors; this routine
+!   does not know or care which. The four blocks are:
 !
 !!     valence(i) rows, valence(j) columns   -> valeVale
 !!     core(i)    rows, valence(j) columns   -> coreVale
@@ -742,7 +893,7 @@ end subroutine coreCoreSavingFull
 !
 !   Nothing is conjugated, nothing is transposed, and no block is written
 !   twice. In particular the pair (i,i) is stored as computed, and the
-!   pair (j,i) is left for the call that computes it. There is no flag
+!   pair (j,i) is left for the call that supplies it. There is no flag
 !   to select a Hermitian behaviour, by design: a routine that serves
 !   both kinds of matrix is how the Hermitian fill reached this integral
 !   in the first place.

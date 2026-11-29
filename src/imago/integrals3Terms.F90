@@ -1067,6 +1067,15 @@ subroutine gaussKOverlap(valeValeDims,did1,did2,aid,plusGVariant)
    complex (kind=double), allocatable, dimension (:,:,:,:) :: currentPair
    complex (kind=double), allocatable, dimension (:,:,:) :: pairXBasisFn12
 
+   ! The block for the same two atoms in the opposite order (the "partner"
+   !   pair), accumulated beside currentPair from the same integrals. Its
+   !   rows are the states of the second atom of the pair being computed
+   !   and its columns the states of the first. See the explanation above
+   !   the atom loops.
+   complex (kind=double), allocatable, dimension (:,:,:,:) :: partnerPair
+   integer :: firstSecondAtom ! Where the second atom loop starts.
+   logical :: makePartner     ! Whether this pair also fills its partner.
+
 
    ! Local position and direction vectors and radii
    real (kind=double), dimension (dim3) :: latticeVector ! Vector to lattice
@@ -1127,6 +1136,7 @@ subroutine gaussKOverlap(valeValeDims,did1,did2,aid,plusGVariant)
    allocate (coreVale            (coreDim,valeDim,numKPoints,3))
    allocate (valeCoreKO          (valeDim,coreDim,numKPoints,3))
    allocate (currentPair         (maxNumStates,maxNumStates,numKPoints,3))
+   allocate (partnerPair         (maxNumStates,maxNumStates,numKPoints,3))
 
 
    ! Initialize key matrices
@@ -1137,29 +1147,45 @@ subroutine gaussKOverlap(valeValeDims,did1,did2,aid,plusGVariant)
 
    ! Begin atom-atom overlap loops.
    !
-   ! WHY BOTH ATOM LOOPS RUN OVER EVERY ATOM (DESIGN 15.6, PSEUDOCODE
-   !   41.4). The other two-centre integral routines visit each pair of
-   !   atoms once, with the second atom index starting at the first, and
-   !   obtain the block for the pair in the opposite order by conjugate
-   !   transposition. That is correct for a Hermitian operator and it is
-   !   NOT correct here. The operator is exp(-i b.r), and the two Bloch
-   !   sums on either side of it belong to two different kpoints: the
-   !   bra to the predecessor of the kpoint the matrix is filed under,
-   !   and the ket to that kpoint itself. Exchanging the two atoms
-   !   exchanges which of them carries the lattice sum and its phase
-   !   factor, and the result is not the conjugate transpose of the
-   !   original block. The simplest demonstration is a single atom at
-   !   position tau with one s orbital: its own diagonal element is
-   !   exp(-i b.tau) times a real number, and a Hermitian matrix cannot
-   !   have a complex diagonal. That phase is where the position of the
-   !   electronic charge enters the polarization, so it must survive.
+   ! HOW THE TWO ORDERS OF AN ATOM PAIR ARE OBTAINED (DESIGN 15.6,
+   !   PSEUDOCODE 41.4 and 41.5). The other two-centre integral routines
+   !   visit each pair of atoms once, with the second atom index starting
+   !   at the first, and obtain the block for the pair in the opposite
+   !   order by conjugate transposition. That is correct for a Hermitian
+   !   operator and it is NOT correct here. The operator is exp(-i b.r),
+   !   and the two Bloch sums on either side of it belong to two
+   !   different kpoints: the bra to the predecessor of the kpoint the
+   !   matrix is filed under, and the ket to that kpoint itself.
+   !   Exchanging the two atoms exchanges which of them carries the
+   !   lattice sum and its phase factor, and the result is not the
+   !   conjugate transpose of the original block. The simplest
+   !   demonstration is a single atom at position tau with one s orbital:
+   !   its own diagonal element is exp(-i b.tau) times a real number, and
+   !   a Hermitian matrix cannot have a complex diagonal. That phase is
+   !   where the position of the electronic charge enters the
+   !   polarization, so it must survive.
    !
-   !   Here, therefore, every ORDERED pair (i,j) is computed from its
-   !   own integrals and stored in its own block, and nothing is
-   !   conjugated, transposed or copied from one block to another. This
-   !   costs twice the integrals of a Hermitian matrix. It is the
-   !   reference form: correct by inspection, and the form against which
-   !   the half-cost alternative of DESIGN 15.6 (B) is to be checked.
+   !   Every ORDERED pair (i,j) therefore has its own block, stored
+   !   without conjugation or transposition. There are two ways to obtain
+   !   the blocks, and they agree to rounding.
+   !
+   !   The half-cost form, which is the one normally compiled, visits
+   !   each pair of atoms once (the second atom index starts at the
+   !   first). Besides the pair's own block it accumulates the block of
+   !   the PARTNER pair, the same two atoms in the opposite order, from
+   !   the same integrals: transposed without conjugation, and weighted
+   !   by the complex conjugate of the phase factor of the PREDECESSOR
+   !   kpoint. kOverlapPartnerPhaseFactors (intgSaving.F90) explains why
+   !   that is exact. A pair of an atom with itself has no partner; its
+   !   one block is complete as computed.
+   !
+   !   The reference form computes every ordered pair from its own
+   !   integrals, with both atom loops running over all atoms. It costs
+   !   twice the integrals and is correct by inspection, which is its
+   !   whole purpose: it is what the half-cost form is checked against.
+   !   It is compiled when the preprocessor symbol KOVERLAP_ALL_PAIRS is
+   !   defined (for example by adding -DKOVERLAP_ALL_PAIRS to the Fortran
+   !   flags of a test build).
    do i = 1, numAtomSites
 
       ! Obtain local copies of key data from larger global data structures for
@@ -1169,10 +1195,23 @@ subroutine gaussKOverlap(valeValeDims,did1,did2,aid,plusGVariant)
             & currentNumAlphas,currentlmIndex,currentlmAlphaIndex,&
             & currentPosition,currentAlphas,currentBasisFns)
 
-      ! Begin a loop over ALL the atoms in the system for the second atom
-      !   of the pair, including those with an index below i (see the
-      !   explanation above the first atom loop).
-      do j = 1, numAtomSites
+      ! Begin the loop over the second atom of the pair. In the half-cost
+      !   form it starts at the first atom, and each pair of different
+      !   atoms also fills its partner. In the reference form it covers
+      !   ALL atoms and no partner is made (see the explanation above the
+      !   first atom loop).
+#ifdef KOVERLAP_ALL_PAIRS
+      firstSecondAtom = 1
+#else
+      firstSecondAtom = i
+#endif
+      do j = firstSecondAtom, numAtomSites
+
+#ifdef KOVERLAP_ALL_PAIRS
+         makePartner = .false.
+#else
+         makePartner = (i /= j)
+#endif
 
          ! Obtain local copies of key data from larger global data structures
          !   for the second looped atom.
@@ -1228,6 +1267,9 @@ subroutine gaussKOverlap(valeValeDims,did1,did2,aid,plusGVariant)
          ! Initialize the matrix for this atom pair that will record the
          !   overlap integrals with bloch vector (kpoint) phase factors.
          currentPair(:,:,:,:) = 0.0_double
+         if (makePartner) then
+            partnerPair(:,:,:,:) = 0.0_double
+         endif
 
          ! Begin a loop over all the lattice points to shift the position of
          !   atom number 2 to all the replicated cells.
@@ -1437,6 +1479,18 @@ subroutine gaussKOverlap(valeValeDims,did1,did2,aid,plusGVariant)
                      & 1:currentNumTotalStates(2),l),&
                      & currentNumTotalStates(1),currentNumTotalStates(2),&
                      & k,0)
+
+               ! The same integrals, transposed and weighted by the
+               !   conjugate phase factor of the predecessor kpoint along
+               !   this axis, are this cell's contribution to the partner
+               !   pair.
+               if (makePartner) then
+                  call kOverlapPartnerPhaseFactors (partnerPair(:,:,:,l),&
+                        & pairXBasisFn12(1:currentNumTotalStates(1),&
+                        & 1:currentNumTotalStates(2),l),&
+                        & currentNumTotalStates(1),&
+                        & currentNumTotalStates(2),k,l)
+               endif
             enddo
          enddo !(k superlattice)
 
@@ -1455,6 +1509,17 @@ subroutine gaussKOverlap(valeValeDims,did1,did2,aid,plusGVariant)
             call saveKOverlapPair(i,j,currentPair(:,:,:,k),&
                   & valeVale(:,:,:,k),coreVale(:,:,:,k),&
                   & valeCoreKO(:,:,:,k),coreCore(:,:,:,k))
+
+            ! The partner pair is owed the matching correction and is
+            !   stored with the two atoms named in the opposite order, so
+            !   that its blocks go where the pair (j,i) belongs.
+            if (makePartner) then
+               call kOverlapPartnerOriginShift (currentNumTotalStates,&
+                     & partnerPair(:,:,:,k),latticeVector,k)
+               call saveKOverlapPair(j,i,partnerPair(:,:,:,k),&
+                     & valeVale(:,:,:,k),coreVale(:,:,:,k),&
+                     & valeCoreKO(:,:,:,k),coreCore(:,:,:,k))
+            endif
          enddo
       enddo ! (Atom loop #2)
    enddo    ! (Atom loop #1)
@@ -1471,6 +1536,7 @@ subroutine gaussKOverlap(valeValeDims,did1,did2,aid,plusGVariant)
 
 
    deallocate (currentPair)
+   deallocate (partnerPair)
 
    ! Remove the core states from the valence-valence block and save the
    !   results to disk. The k-overlap has its own routine for this
