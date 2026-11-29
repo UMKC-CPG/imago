@@ -578,9 +578,10 @@ subroutine assembleSecularSCF (kPointIndex, spinDirection, packedHam,&
    ! Read the mass velocity term into the still packed hamiltonian
    !   if we are doing a scalar relativistic calculation.
    if (rel == 1) then
-      ! Note that the -1.0 introduce a negative sign to the term. In
-      !   the future, the sign should be incorporated into the matrix
-      !   calculation itself to avoid the extra work here.
+      ! The mass velocity term enters the Hamiltonian with a negative
+      !   sign: -(alpha^2/8) del^4. No sign is applied here. It was applied
+      !   when the integrals were accumulated (see gaussOverlapMV in
+      !   integrals.F90), so the stored matrix is added with unit weight.
       call readPackedMatrixAccum(atomMVOverlap_did(kPointIndex),&
             & packedHam,scratch,packedVVDims,0.0_double,dim1,valeDim)
    endif

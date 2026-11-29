@@ -51,6 +51,11 @@ facts found while reading that the code must respect:
   generator must be changed together and identically, or the
   next regeneration undoes the change. `gaussIntegrals.f90` is
   built as its own library and already uses `O_Constants`.
+  The sibling generator `osrecurintgnum.py` writes the same
+  prefactor out in four places, in numerical reference
+  routines. Those are left as they are, on purpose: a
+  reference is worth more when its numbers are written
+  independently of what it checks (DESIGN 16.2).
 - `solveDPOSVX` (`interfaces.F90:239`, module
   `O_LAPACKDPOSVX`) -- `solveDPOSVX (N, NRHS, A, LD, B, INFO)`.
   `A` is `intent(in)`: the wrapper copies nothing back into
@@ -73,6 +78,14 @@ facts found while reading that the code must respect:
 - `makeSCFPot` (`potentialUpdate.F90:56`) -- the only routine
   of the engine whose executable lines change in substance.
   Its landmarks, in order:
+  - `potRho`, filled by `O_ValeCharge` before the call, is
+    copied into `generalRho(:,1)` and `(:,3)` (`:203-206`) and
+    RELEASED at `:221`. The copy is the right-hand side of the
+    density fit and is overwritten by the fit's solution at
+    `:240`. As the code stands, the projected valence density
+    exists nowhere after that line. The comment at the release
+    says the array "will not be needed until the next scf
+    iteration"; the Darwin energy makes that untrue (42.6);
   - the fitted density `generalRho` is complete after the core
     density is read (`:321-334`);
   - the exchange-correlation coefficients are solved at
@@ -85,9 +98,8 @@ facts found while reading that the code must respect:
   - the current output potential is formed at `:1386-1400`;
   - `darwinPot` and `currentPot` are released at `:1406-1409`;
   - energies are printed at `:1830-1845`;
-  - `potRho` is still allocated throughout: it is filled by
-    `O_ValeCharge` before the call and its traces are released
-    at the very end of the routine.
+  - the energy traces of `O_ValeCharge` are released at the
+    very end of the routine.
 - The existing Darwin routines -- `darwinCorrection` (`:4045`),
   `darwinCorrectionOnePotType` (`:4096`), `gaussFit` (`:4472`),
   `gaussCalc` (`:4535`) -- are removed (42.7).
@@ -307,13 +319,15 @@ darwinExchCorrPart (numTerms, alphas, exchCorrCoeffs,
   !   in the same pass, the integral of each Gaussian against
   !   the Laplacian of the fitted potential.
   laplacianOfFit(:,1) = 0
-  for i = 1..numTerms:
-    for j = 1..numTerms:
-      pairOverlap  = (pi / (alphas(i) + alphas(j)))^(3/2)
-      overlap(i,j) = pairOverlap
-      laplacianOfFit(i,1) = laplacianOfFit(i,1)
-            - 6 alphas(i) alphas(j) / (alphas(i) + alphas(j))
-              * pairOverlap * exchCorrCoeffs(j)
+  for rowTerm = 1..numTerms:
+    for colTerm = 1..numTerms:
+      pairOverlap = (pi / (alphas(rowTerm) + alphas(colTerm)))
+                    ^(3/2)
+      overlap(rowTerm,colTerm) = pairOverlap
+      laplacianOfFit(rowTerm,1) = laplacianOfFit(rowTerm,1)
+            - 6 alphas(rowTerm) alphas(colTerm)
+              / (alphas(rowTerm) + alphas(colTerm))
+              * pairOverlap * exchCorrCoeffs(colTerm)
 
   call solveDPOSVX (numTerms, 1, overlap, numTerms,
                     laplacianOfFit, info)
@@ -328,15 +342,17 @@ darwinExchCorrPart (numTerms, alphas, exchCorrCoeffs,
   !   projected coefficients and from the Laplacian of the fit,
   !   at exponents between neighbouring potential exponents.
   largestDifference = 0 ; largestReference = 0
-  for m = 1..numTerms-1:
-    b = sqrt(alphas(m) * alphas(m+1))
+  for lowerTerm = 1..numTerms-1:
+    testAlpha = sqrt(alphas(lowerTerm) * alphas(lowerTerm+1))
     fromFit = 0 ; fromProjection = 0
-    for j = 1..numTerms:
-      pairOverlap    = (pi / (alphas(j) + b))^(3/2)
-      fromFit        = fromFit - 6 alphas(j) b / (alphas(j) + b)
-                       * pairOverlap * exchCorrCoeffs(j)
+    for colTerm = 1..numTerms:
+      pairOverlap    = (pi / (alphas(colTerm) + testAlpha))
+                       ^(3/2)
+      fromFit        = fromFit - 6 alphas(colTerm) testAlpha
+                       / (alphas(colTerm) + testAlpha)
+                       * pairOverlap * exchCorrCoeffs(colTerm)
       fromProjection = fromProjection
-                       + laplacianOfFit(j,1) * pairOverlap
+                       + laplacianOfFit(colTerm,1) * pairOverlap
     largestDifference = max(largestDifference,
                             |fromProjection - fromFit|)
     largestReference  = max(largestReference, |fromFit|)
@@ -363,8 +379,10 @@ Three points the code must keep.
    term-by-term ratio would be meaningless there.
 
 ```
-evaluateGaussianSum (numTerms, alphas, coeffs, radius, value)
-  value = sum over j of coeffs(j) * exp(-alphas(j) * radius^2)
+evaluateGaussianSum (numTerms, alphas, coeffs, radius,
+                     sumValue)
+  sumValue = sum over term of coeffs(term)
+                              * exp(-alphas(term) * radius^2)
   (terms with alphas(j) * radius^2 > 50 are skipped)
 ```
 
@@ -388,15 +406,46 @@ projectionMismatch (numPotTypes,spin)
 darwinEnergy                  the total of the next four
 darwinNucEnergy, darwinCoreEnergy, darwinValeEnergy,
 darwinExchEnergy
+darwinExchUp, darwinExchDown  the two spins' shares of
+                              darwinExchEnergy
 darwinEnergySpin (2)
-valeRhoSpin (potDim)          work: one spin's projected
-                              valence density
+valeRhoSpin (potDim)          work: one spin's valence density
+                              integrated against each Gaussian
+largestMismatch, mismatchType, mismatchSpin
+                              the largest projectionMismatch
+                              and where it occurred (42.8)
+firstTerm, lastTerm, numTypeTerms
+                              the current type's stretch of
+                              the potential terms
+traceRadii (11), traceValues (7), radiusIndex
+                              the `trace` table of 42.8
 ```
+
+`projectionMismatch` is printed with the energies near the end
+of the routine (42.8), so it is released at the end, with the
+energy traces, and not with the four per-part arrays.
 
 The four per-part arrays are allocated where `darwinPot` is
 allocated today (beside `exchCorrPot`) and released where it
 is released. `currentPot` is no longer declared, allocated,
 filled or released.
+
+**Keeping `potRho`.** This change is NOT inside `if (rel ==
+1)`; it applies to every run, and changes no result of any.
+The statement `deallocate (potRho)` near the start of the
+routine (`:221`) is removed from there and placed at the very
+end of the routine, beside the release of the energy traces
+of `O_ValeCharge`. The comment that stood with it is replaced,
+in both places, by one that says why: the Darwin energy below
+needs the valence density integrated against each potential
+Gaussian, and this array is the only place that quantity
+exists once the density fit has overwritten its copy in
+`generalRho`. Nothing between the two places allocates
+`potRho`, and `makeValenceRho` allocates it afresh in the next
+iteration (`valeCharge.F90:429`), exactly as it does today.
+The coder is to confirm, before moving the statement, that the
+routine has no earlier exit between the two places that would
+then leave the array allocated.
 
 **Building the correction.** In the place of the existing
 block that fills `currentPot` and calls `darwinCorrection`,
@@ -407,7 +456,7 @@ test:
 for i = 1..numPotTypes:
   firstTerm = potTypes(i)%cumulAlphaSum + 1
   lastTerm  = potTypes(i)%cumulAlphaSum + potTypes(i)%numAlphas
-  n         = potTypes(i)%numAlphas
+  n         = potTypes(i)%numAlphas         (numTypeTerms)
 
   call darwinNuclearPart (n, potAlphas(firstTerm:lastTerm),
         potTypes(i)%nucCharge, darwinNucPot(firstTerm:lastTerm))
@@ -466,8 +515,13 @@ yl2(:,s) = the same
 needed.
 
 **The energy.** Beside the mass-velocity energy, before the
-total is formed. `potRho(:,1)` is the projected total valence
-density and `potRho(:,2)` the projected spin difference:
+total is formed. `potRho(:,1)` is the total valence density
+integrated against each potential Gaussian and `potRho(:,2)`
+the spin difference likewise; the array is still allocated
+here because its release was moved (above). It is used, and
+not the fitted `generalRho(:,2)`, because the Hamiltonian
+meets the correction through exactly these integrals (DESIGN
+16.7):
 
 ```
 darwinNucEnergy  = sum over j of potRho(j,1) * darwinNucPot(j)
@@ -480,12 +534,12 @@ if spin == 1:
                                    * darwinExchPot(j,1)
 else:
   valeRhoSpin(:)   = 0.5 * (potRho(:,1) + potRho(:,2))    (up)
-  exchUp           = sum over j of valeRhoSpin(j)
+  darwinExchUp     = sum over j of valeRhoSpin(j)
                                    * darwinExchPot(j,1)
   valeRhoSpin(:)   = 0.5 * (potRho(:,1) - potRho(:,2))  (down)
-  exchDown         = sum over j of valeRhoSpin(j)
+  darwinExchDown   = sum over j of valeRhoSpin(j)
                                    * darwinExchPot(j,2)
-  darwinExchEnergy = exchUp + exchDown
+  darwinExchEnergy = darwinExchUp + darwinExchDown
 
 darwinEnergy = darwinNucEnergy + darwinCoreEnergy
              + darwinValeEnergy + darwinExchEnergy
@@ -503,8 +557,8 @@ spin-independent piece is given to each direction in full
 
 ```
 darwinEnergySpin(1) = darwinNucEnergy + darwinCoreEnergy
-                    + darwinValeEnergy + exchUp
-darwinEnergySpin(2) = the same with exchDown
+                    + darwinValeEnergy + darwinExchUp
+darwinEnergySpin(2) = the same with darwinExchDown
 ```
 
 That convention is taken as found. Whether the per-spin totals
@@ -593,7 +647,8 @@ Darwin energy, exch-corr part:        <darwinExchEnergy>
 and one line per potential type and spin giving
 `projectionMismatch(i,s)`.
 
-**If `isVerbose(VERB_TRACE)`,** for every potential type, a
+**If `isVerbose(VERB_TRACE)`,** directly after the mismatch
+line, for every potential type and every spin direction, a
 table with one row per radius of the fixed list
 
 ```
@@ -601,12 +656,14 @@ table with one row per radius of the fixed list
 ```
 
 and columns: radius; the nuclear, core Coulomb, valence
-Coulomb and exchange-correlation parts of the correction
-(spin 1, and spin 2 if present) each evaluated with
-`evaluateGaussianSum`; their sum; and the potential being
-corrected, `elecStatPot(:,1) + elecStatPot(:,2) +
-exchCorrPot(:,s)` evaluated the same way. A heading line names
-the type and the element.
+Coulomb and exchange-correlation parts of the correction, each
+evaluated with `evaluateGaussianSum`; their sum; and the
+potential being corrected, `elecStatPot(:,1) + elecStatPot(:,2)
++ exchCorrPot(:,s)` evaluated the same way. A heading line
+names the type, the element and the spin direction, and a
+second names the columns. The tables are printed here, and not
+with the energies, because the parts and the potential are
+released before the energies are printed.
 
 **The per-iteration energy file (unit 14).** For `rel == 1`
 the header written in `imago.F90` and the line written in
@@ -832,7 +889,8 @@ is DESIGN 16.13.
      energy, Darwin energy and total energy agree to
      convergence.
    - A non-relativistic run before and after is identical in
-     every printed digit.
+     every printed digit. This is also the check that moving
+     the release of `potRho` changed nothing.
    - The sum of the four parts printed under `detail` equals
      the Darwin energy line.
    - No file `fort.22` is left by a relativistic run.

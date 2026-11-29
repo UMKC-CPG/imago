@@ -14,13 +14,19 @@ and DESIGN 16.13; an entry here is a pointer and not a
 specification. Each increment is built and checked before the
 next is started.
 
-- [ ] R0. Run `/refine` across VISION Goal 9, ARCHITECTURE 15,
+- [x] R0. Run `/refine` across VISION Goal 9, ARCHITECTURE 15,
   DESIGN 16 and PSEUDOCODE 42 and resolve what it finds. To be
   done before R3, the first increment that changes a result.
+  DONE 2026-11-29. Twelve findings, all resolved. The one that
+  mattered: PSEUDOCODE 42.2 said `potRho` is allocated
+  throughout `makeSCFPot`, and the Darwin energy was specified
+  from it; it is released near the start of the routine
+  (`potentialUpdate.F90:221`). DESIGN 16.7 and 16.11 and
+  PSEUDOCODE 42.2 and 42.6 now move the release to the end.
 - [x] R1. The standing test of the mass-velocity kernel and
   the one named constant (PSEUDOCODE 42.3, 42.4). Changes no
   result. Closed by DESIGN 16.13 check 1. DONE 2026-11-29,
-  not committed: `massVelKernelTest` in `src/imago/auxiliary/`,
+  commit `91bcdc8`: `massVelKernelTest` in `src/imago/auxiliary/`,
   `src/tests/test_massvel_kernel.py` (six tests), and
   `pauliPrefactor` in `constants.f90`, used by `massvel2CIntg`
   and by both copies in its generator. All six tests pass
@@ -34,13 +40,13 @@ next is started.
   lost seven digits when one exponent was 1e6; the kernel was
   right to 6e-16 against a 40-digit calculation. PSEUDOCODE
   42.4 now gives a second form of the reference for that case.
-  Left as they were: the written-out prefactor in the
-  numerical reference routines of `osrecurintgnum.py`, which
-  PSEUDOCODE 42.3 does not name.
+  Left as they were, by ruling: the written-out prefactor in
+  the numerical reference routines of `osrecurintgnum.py`, an
+  independently written number in a reference (DESIGN 16.2).
 - [x] R2. The Darwin module and its tests (PSEUDOCODE 42.5,
   42.10). The engine does not call it yet. Changes no result.
-  Closed by DESIGN 16.13 checks 4 and 5. DONE 2026-11-29, not
-  committed: `darwin.f90` (module `O_Darwin`), `darwinTest` in
+  Closed by DESIGN 16.13 checks 4 and 5. DONE 2026-11-29,
+  commit `25b4150`: `darwin.f90` (module `O_Darwin`), `darwinTest` in
   the auxiliary directory, and `src/tests/test_darwin.py`.
   Eleven tests pass and one is an expected failure. Lead
   agrees with the truth to 0.57 %; the grid-fit control misses
@@ -55,11 +61,37 @@ next is started.
   Both engine programs were built with the module in their
   source lists, in a scratch tree; neither was run, and the
   production build trees were not touched.
-- [ ] R3. Wiring into `makeSCFPot`, the Darwin energy, the
+- [x] R3. Wiring into `makeSCFPot`, the Darwin energy, the
   output, and the removal of the old Darwin routines
   (PSEUDOCODE 42.6 to 42.8). Relativistic results change here
   and only here. Closed by DESIGN 16.13 checks 2 and 6 and the
-  further checks listed in PSEUDOCODE 42.12.
+  further checks listed in PSEUDOCODE 42.12. DONE 2026-11-29,
+  not yet committed. Checked on cubic KNbO3 (five atoms, full
+  basis, k-point line density 200), built in a scratch tree
+  and run through overlay program directories under `jobs/`;
+  the production build trees were not touched. Decks are in
+  `jobs/rel_r3b/`.
+  - Check 2: codes 301 and 350 with zero initial splitting
+    agree in the kinetic, mass-velocity, Darwin and
+    electrostatic energies to eight digits, and in the highest
+    occupied energy, the gap and the iteration count exactly.
+    The exchange-correlation ENERGY differs by 0.0607 Hartree;
+    codes 101 and 150 differ by the same amount with no
+    relativity at all, so it is not from this work (R10).
+  - Check 6: the two band-energy numbers agree to every
+    printed digit, polarized and not.
+  - Non-relativistic (101) before and after: the energy file,
+    the iteration file and the potential file are identical
+    byte for byte.
+  - The four parts printed under `detail` add up to the Darwin
+    energy line; no `fort.22` is left (the engine before this
+    increment leaves one); the `trace` tables print.
+  - Seen and not judged: for KNbO3 the Darwin energy is
+    +0.034 Hartree against a mass-velocity energy of -0.526.
+    The nuclear part is +0.041. Whether so small a Darwin
+    energy is right or is the narrow-Gaussian stand-in falling
+    short is what R5 measures. The projection mismatch was
+    0.015 (K), 0.005 (Nb) and 0.011 (O).
 - [ ] R4. Stating and selecting the layer: the statement at
   input, `makeinput.py -rel`, the `Family` column of
   `xc_code.dat`, and the exact row match in `imago.py`
@@ -86,3 +118,13 @@ Open questions that are not increments:
   engine (ARCHITECTURE 15.3). Needs its own design.
 - [ ] R9. Forces omit the mass-velocity term and have not been
   examined for the Darwin term (DESIGN 16.9).
+- [ ] R10. The unpolarized and polarized forms of one
+  functional give different exchange-correlation ENERGIES for
+  a density with no spin difference: codes 101 and 150 on
+  cubic KNbO3 differ by 0.0607 Hartree (-22.59701 against
+  -22.53634) while every other energy, the eigenvalues and
+  the potential agree. Codes 301 and 350 differ by the same
+  amount. Found by check 2 of DESIGN 16.13; it predates the
+  relativistic work and is not caused by it. Not examined:
+  whether the two rows are meant to be the same functional,
+  or the polarized energy formula has an error.

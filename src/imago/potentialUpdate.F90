@@ -85,6 +85,9 @@ subroutine makeSCFPot (totalEnergy)
          & kineticEnergyTrace, massVelocityTrace
    use O_SCFPotRhoHDF5, only: potCoeffs_did, totalRhoCoeffs_did, &
          & valeRhoCoeffs_did, spinDiffRhoCoeffs_did, alphas_did, terms
+   use O_Darwin, only: darwinNuclearPart, darwinCoulombPart, &
+         & darwinExchCorrPart, evaluateGaussianSum
+   use O_Verboseness, only: isVerbose, VERB_DETAIL, VERB_TRACE
 
    ! Make sure that no funny variables are defined.
    implicit none
@@ -158,9 +161,56 @@ subroutine makeSCFPot (totalEnergy)
    real (kind=double), allocatable, dimension (:,:) :: exchCorrRho
    real (kind=double), allocatable, dimension (:,:) :: exchCorrRhoCore
    real (kind=double), allocatable, dimension (:,:) :: exchCorrRhoSpin
-   real (kind=double), allocatable, dimension (:,:) :: darwinPot
-   real (kind=double), allocatable, dimension (:,:) :: currentPot
    real (kind=double), allocatable, dimension (:,:) :: outputPot
+
+   ! The Darwin correction of a scalar relativistic calculation (DESIGN 16.4
+   !   to 16.7). It is an ADDITION TO THE POTENTIAL, expressed as coefficients
+   !   of the same Gaussians the potential itself uses, so that the integrals
+   !   the SCF cycle already holds carry it into the Hamiltonian. It is kept
+   !   as four separate parts because the total energy counts them differently
+   !   (see where darwinEnergy is formed below). All of these are used only
+   !   when rel == 1.
+   real (kind=double), allocatable, dimension (:) :: darwinNucPot ! From the
+         ! nuclei. A narrow Gaussian standing in for a delta function.
+   real (kind=double), allocatable, dimension (:) :: darwinCorePot ! From the
+         ! electrostatic repulsion of the frozen core electrons.
+   real (kind=double), allocatable, dimension (:) :: darwinValePot ! From the
+         ! electrostatic repulsion of the valence electrons.
+   real (kind=double), allocatable, dimension (:,:) :: darwinExchPot ! From
+         ! the exchange-correlation potential of each spin direction.
+   real (kind=double), allocatable, dimension (:,:) :: darwinPot ! The sum of
+         ! the four parts above for each spin direction.
+   real (kind=double), allocatable, dimension (:,:) :: projectionMismatch
+         ! For each potential type and spin direction, the built-in check on
+         ! the exchange-correlation part that O_Darwin returns. A few
+         ! hundredths is what a finely spaced potential gives; a few tenths
+         ! marks a type whose exchange-correlation Darwin part is inaccurate.
+   real (kind=double), allocatable, dimension (:) :: valeRhoSpin ! Work
+         ! space: the valence density of ONE spin direction integrated
+         ! against each potential Gaussian.
+   real (kind=double) :: darwinEnergy ! The sum of the next four numbers.
+   real (kind=double) :: darwinNucEnergy  ! Valence electrons with nuclei.
+   real (kind=double) :: darwinCoreEnergy ! Valence electrons with the core.
+   real (kind=double) :: darwinValeEnergy ! Valence electrons with each
+         ! other. This one is counted by half; see where it is formed.
+   real (kind=double) :: darwinExchEnergy ! The exchange-correlation part.
+   real (kind=double) :: darwinExchUp   ! Spin up share of darwinExchEnergy.
+   real (kind=double) :: darwinExchDown ! Spin down share of the same.
+   real (kind=double), dimension (2) :: darwinEnergySpin
+   real (kind=double) :: largestMismatch ! Largest projectionMismatch found.
+   integer :: mismatchType ! The potential type it was found in.
+   integer :: mismatchSpin ! The spin direction it was found in.
+   integer :: firstTerm ! First potential term of the current type.
+   integer :: lastTerm  ! Last potential term of the current type.
+   integer :: numTypeTerms ! Number of potential terms of the current type.
+   integer :: radiusIndex ! Loop index over traceRadii.
+   real (kind=double), dimension (7) :: traceValues ! One row of the table
+         ! that the "trace" output prints for each potential type.
+   real (kind=double), dimension (11), parameter :: traceRadii = (/ &
+         & 0.0_double, 1.0e-4_double, 1.0e-3_double, 3.0e-3_double, &
+         & 1.0e-2_double, 3.0e-2_double, 0.1_double, 0.3_double, &
+         & 1.0_double, 2.0_double, 4.0_double /) ! Distances from a site (in
+         ! Bohr) at which the "trace" output evaluates the correction.
    real (kind=double), allocatable, dimension (:,:) :: realSpacePotDiff
    real (kind=double), allocatable, dimension (:)   :: averageDelta
    real (kind=double), allocatable, dimension (:)   :: maxDelta
@@ -216,9 +266,14 @@ subroutine makeSCFPot (totalEnergy)
 !enddo
 !call flush(20)
 
-   ! Deallocate the potRho since it will not be needed until the
-   !   next scf iteration calls makeValenceRho.
-   deallocate (potRho)
+   ! The potRho array is NOT released here, although the copy just made is
+   !   all that the density fit below needs. That copy is about to be
+   !   overwritten by the fit's solution, and potRho is then the only place
+   !   that holds the valence density integrated against each potential
+   !   Gaussian. The Darwin energy of a scalar relativistic calculation needs
+   !   exactly that quantity (see where darwinEnergy is formed). The array is
+   !   small (one number per potential term and spin), so it is simply kept
+   !   until the end of this subroutine for every kind of calculation.
 
    ! Allocate space for the electrostatic potential overlap matrix.
    allocate (potAlphaOverlap (potDim,potDim))
@@ -837,10 +892,19 @@ subroutine makeSCFPot (totalEnergy)
    allocate (exchRhoOp       (potDim,maxNumRayPoints,numOpValues))
    allocate (exchCorrPot     (potDim,2+spin))
    if (rel == 1) then
-      allocate (darwinPot    (potDim,spin))
-      darwinPot(:,:) = 0.0d0
-      allocate (currentPot    (potDim,spin))
-      currentPot(:,:) = 0.0d0
+      allocate (darwinNucPot  (potDim))
+      allocate (darwinCorePot (potDim))
+      allocate (darwinValePot (potDim))
+      allocate (darwinExchPot (potDim,spin))
+      allocate (darwinPot     (potDim,spin))
+      allocate (valeRhoSpin   (potDim))
+      allocate (projectionMismatch (numPotTypes,spin))
+      darwinNucPot(:)    = 0.0_double
+      darwinCorePot(:)   = 0.0_double
+      darwinValePot(:)   = 0.0_double
+      darwinExchPot(:,:) = 0.0_double
+      darwinPot(:,:)     = 0.0_double
+      projectionMismatch(:,:) = 0.0_double
    endif
 
    if (spin == 1) then
@@ -1199,12 +1263,148 @@ subroutine makeSCFPot (totalEnergy)
    ! At the same time, we already know the fitted charge density and (of
    !   course) the Z number of each atom. Therefore, we have all the
    !   ingredients needed to compute the Darwin correction at this time.
+   !
+   ! The Darwin term of the scalar relativistic Hamiltonian is
+   !
+   !!   +(alpha^2/8) * Laplacian of (the potential energy of an electron)
+   !
+   !   and the potential energy has three sources: the nuclei, the
+   !   electrostatic repulsion of all the electrons, and exchange-correlation.
+   !   The O_Darwin module does the arithmetic for ONE potential type at a
+   !   time and explains each part; here we only hand it each type's own
+   !   stretch of the potential terms and collect what it returns.
+   !
+   ! Three things to notice (DESIGN 16.5 and 16.6):
+   !   (1) The electrostatic part is built in two pieces, one from the core
+   !       density (generalRho(:,3)) and one from the valence density
+   !       (generalRho(:,2)), only because the total energy below counts the
+   !       two differently. The potential receives both in full.
+   !   (2) Both of those densities are the densities of BOTH spin directions
+   !       together, in a spin polarized calculation too. The electrostatic
+   !       potential that an electron feels does not depend on its own spin,
+   !       so each spin direction gets the whole nuclear part and the whole
+   !       electrostatic part. Nothing is halved, and the spin difference
+   !       (generalRho(:,8)) is not used.
+   !   (3) Only the exchange-correlation part differs between the two spin
+   !       directions, and each is computed from its own potential:
+   !       exchCorrPot(:,1) for spin up and exchCorrPot(:,2) for spin down.
    if (rel == 1) then
-      currentPot(:,1) = elecStatPot(:,1) + elecStatPot(:,2) + exchCorrPot(:,1)
-      if (spin == 2) then
-         currentPot(:,2) = elecStatPot(:,1) + elecStatPot(:,2) + exchCorrPot(:,2)
+      do i = 1, numPotTypes
+
+         ! Locate the stretch of potential terms that belongs to this type.
+         firstTerm    = potTypes(i)%cumulAlphaSum + 1
+         lastTerm     = potTypes(i)%cumulAlphaSum + potTypes(i)%numAlphas
+         numTypeTerms = potTypes(i)%numAlphas
+
+         ! The nuclear part. The charge passed is that of ONE nucleus of this
+         !   type, because the coefficients describe one site.
+         call darwinNuclearPart (numTypeTerms, &
+               & potAlphas(firstTerm:lastTerm), potTypes(i)%nucCharge, &
+               & darwinNucPot(firstTerm:lastTerm))
+
+         ! The electrostatic part from the core electrons.
+         call darwinCoulombPart (numTypeTerms, &
+               & generalRho(firstTerm:lastTerm,3), &
+               & darwinCorePot(firstTerm:lastTerm))
+
+         ! The electrostatic part from the valence electrons.
+         call darwinCoulombPart (numTypeTerms, &
+               & generalRho(firstTerm:lastTerm,2), &
+               & darwinValePot(firstTerm:lastTerm))
+
+         ! The exchange-correlation part of each spin direction.
+         do j = 1, spin
+            call darwinExchCorrPart (numTypeTerms, &
+                  & potAlphas(firstTerm:lastTerm), &
+                  & exchCorrPot(firstTerm:lastTerm,j), &
+                  & darwinExchPot(firstTerm:lastTerm,j), &
+                  & projectionMismatch(i,j), info)
+
+            if (info /= 0) then
+               write (20,*) 'Darwin exchange-correlation dposvx failed.'
+               write (20,*) 'Potential type = ', i, ' Spin = ', j
+               write (20,*) 'Iteration = ', currIteration, ' INFO = ', info
+               stop
+            endif
+         enddo
+      enddo
+
+      ! Add the four parts to make the complete correction for each spin.
+      do j = 1, spin
+         darwinPot(:,j) = darwinNucPot(:) + darwinCorePot(:) &
+               & + darwinValePot(:) + darwinExchPot(:,j)
+      enddo
+
+      ! Report the built-in check on the exchange-correlation part: the
+      !   largest value over every potential type and spin direction, and
+      !   where it occurred. This number is reported and not acted on. If a
+      !   relativistic result is ever in doubt it is the first thing to look
+      !   at (the head of darwinExchCorrPart in O_Darwin says how to read it).
+      largestMismatch = -1.0_double
+      mismatchType = 0
+      mismatchSpin = 0
+      do i = 1, numPotTypes
+         do j = 1, spin
+            if (projectionMismatch(i,j) > largestMismatch) then
+               largestMismatch = projectionMismatch(i,j)
+               mismatchType = i
+               mismatchSpin = j
+            endif
+         enddo
+      enddo
+      write (20,fmt="(a38,e12.4,a7,i5,a7,i2,a1)") &
+            & 'Darwin exch-corr projection mismatch: ', largestMismatch, &
+            & '  (type', mismatchType, ', spin ', mismatchSpin, ')'
+
+      ! On request ("trace"), tabulate for every potential type each part of
+      !   the correction, their sum, and the potential that is being
+      !   corrected, at a short list of distances from a site of that type.
+      !   This is the view to use when an element is run for the first time:
+      !   the correction should look like a small addition to the potential
+      !   everywhere except right at the nucleus.
+      if (isVerbose(VERB_TRACE)) then
+         do i = 1, numPotTypes
+            firstTerm    = potTypes(i)%cumulAlphaSum + 1
+            lastTerm     = potTypes(i)%cumulAlphaSum + potTypes(i)%numAlphas
+            numTypeTerms = potTypes(i)%numAlphas
+            do j = 1, spin
+               write (20,fmt="(a37,i5,a11,a3,a8,i2)") &
+                     & 'Darwin correction for potential type ', i, &
+                     & '  element: ', potTypes(i)%elementName, &
+                     & '  spin: ', j
+               write (20,fmt="(a12,6a15)") 'Radius(Bohr)', 'Nuclear', &
+                     & 'CoreCoulomb', 'ValeCoulomb', 'ExchCorr', 'Sum', &
+                     & 'Potential'
+               do radiusIndex = 1, size(traceRadii)
+                  traceValues(1) = traceRadii(radiusIndex)
+                  call evaluateGaussianSum (numTypeTerms, &
+                        & potAlphas(firstTerm:lastTerm), &
+                        & darwinNucPot(firstTerm:lastTerm), &
+                        & traceRadii(radiusIndex), traceValues(2))
+                  call evaluateGaussianSum (numTypeTerms, &
+                        & potAlphas(firstTerm:lastTerm), &
+                        & darwinCorePot(firstTerm:lastTerm), &
+                        & traceRadii(radiusIndex), traceValues(3))
+                  call evaluateGaussianSum (numTypeTerms, &
+                        & potAlphas(firstTerm:lastTerm), &
+                        & darwinValePot(firstTerm:lastTerm), &
+                        & traceRadii(radiusIndex), traceValues(4))
+                  call evaluateGaussianSum (numTypeTerms, &
+                        & potAlphas(firstTerm:lastTerm), &
+                        & darwinExchPot(firstTerm:lastTerm,j), &
+                        & traceRadii(radiusIndex), traceValues(5))
+                  traceValues(6) = sum(traceValues(2:5))
+                  call evaluateGaussianSum (numTypeTerms, &
+                        & potAlphas(firstTerm:lastTerm), &
+                        & elecStatPot(firstTerm:lastTerm,1) &
+                        & + elecStatPot(firstTerm:lastTerm,2) &
+                        & + exchCorrPot(firstTerm:lastTerm,j), &
+                        & traceRadii(radiusIndex), traceValues(7))
+                  write (20,fmt="(e12.4,6e15.6)") traceValues(:)
+               enddo
+            enddo
+         enddo
       endif
-      call darwinCorrection(generalRho,exchCorrPot,currentPot,darwinPot)
    endif
 
    ! Calculate the total exchange correlation energy minus the core exchange
@@ -1258,6 +1458,74 @@ subroutine makeSCFPot (totalEnergy)
       endif
    endif
 
+   ! If a scalar relativistic calculation is being performed, then compute
+   !   the Darwin energy: the valence electron density integrated against
+   !   the Darwin correction to the potential (DESIGN 16.7).
+   !
+   ! The density used is potRho, NOT the fitted density in generalRho.
+   !   potRho(j,1) is the valence density (the one built from the wave
+   !   functions) integrated against potential Gaussian j, and potRho(j,2)
+   !   is the same for the spin difference (up - down). The Hamiltonian
+   !   meets the Darwin correction through exactly these integrals, so a sum
+   !   of (coefficient * potRho) is the true expectation value of the
+   !   correction.
+   !
+   ! Each part is counted by the rule that the electrostatic energy above
+   !   already follows:
+   !
+   !!   Part of the correction     Produced by             Counted
+   !!   -----------------------    --------------------    -------
+   !!   nuclear                    the fixed nuclei        in full
+   !!   electrostatic, core        the frozen core         in full
+   !!   electrostatic, valence     the valence electrons   by HALF
+   !!   exchange-correlation       (see below)             in full
+   !
+   !   A part of the potential that the valence electrons did not produce is
+   !   counted in full. The part that they produced themselves is counted by
+   !   half, because adding up "each valence electron times the potential
+   !   from all the valence electrons" visits every pair of electrons twice.
+   !   That factor of one half appears in the one line below and nowhere
+   !   else. In particular it is NOT applied to darwinValePot itself, which
+   !   entered the potential at full weight above.
+   !
+   ! The exchange-correlation part has no rule that is strictly right: the
+   !   exchange-correlation energy is not a potential times a density, so
+   !   the Darwin correction built from that potential inherits no energy
+   !   formula. Potential times density is used as the estimate. In this one
+   !   part the reported energy and the potential are therefore not an
+   !   exactly matched pair (DESIGN 16.14). The part is small.
+   if (rel == 1) then
+      darwinNucEnergy  = sum(potRho(:,1) * darwinNucPot(:))
+      darwinCoreEnergy = sum(potRho(:,1) * darwinCorePot(:))
+      darwinValeEnergy = sum(potRho(:,1) * darwinValePot(:)) * 0.5_double
+
+      if (spin == 1) then
+         darwinExchEnergy = sum(potRho(:,1) * darwinExchPot(:,1))
+      else
+         ! (Total + Difference) / 2 = Spin Up
+         valeRhoSpin(:)   = 0.5_double * (potRho(:,1) + potRho(:,2))
+         darwinExchUp     = sum(valeRhoSpin(:) * darwinExchPot(:,1))
+         ! (Total - Difference) / 2 = Spin Down
+         valeRhoSpin(:)   = 0.5_double * (potRho(:,1) - potRho(:,2))
+         darwinExchDown   = sum(valeRhoSpin(:) * darwinExchPot(:,2))
+         darwinExchEnergy = darwinExchUp + darwinExchDown
+      endif
+
+      darwinEnergy = darwinNucEnergy + darwinCoreEnergy + darwinValeEnergy &
+            & + darwinExchEnergy
+
+      ! The energies kept for each spin direction follow the convention of
+      !   the lines below for the electrostatic energy: every piece that does
+      !   not depend on the spin is given to EACH direction in full. The two
+      !   numbers therefore do not add up to darwinEnergy.
+      if (spin == 2) then
+         darwinEnergySpin(1) = darwinNucEnergy + darwinCoreEnergy &
+               & + darwinValeEnergy + darwinExchUp
+         darwinEnergySpin(2) = darwinNucEnergy + darwinCoreEnergy &
+               & + darwinValeEnergy + darwinExchDown
+      endif
+   endif
+
 
    ! Calculate the total energy and the spin polarized contributions to the
    !   total energy for the non-relativistic and scalar relativistic cases.
@@ -1272,15 +1540,18 @@ subroutine makeSCFPot (totalEnergy)
                & + exchCorrEnergySpin(2)
       endif
    else
-      totalEnergy = kineticEnergy + massVelEnergy + elecStatEnergy + &
-            & exchCorrEnergy
+      ! The mass velocity and Darwin energies are the two relativistic
+      !   corrections. They have opposite signs and comparable size, so
+      !   neither one means much without the other.
+      totalEnergy = kineticEnergy + massVelEnergy + darwinEnergy + &
+            & elecStatEnergy + exchCorrEnergy
       if (spin == 2) then
          ! Total + Difference = Spin Up
          totalEnergySpin(1) = kineticEnergySpin(1) + massVelEnergySpin(1) + &
-               & elecStatEnergy + exchCorrEnergySpin(1)
+               & darwinEnergySpin(1) + elecStatEnergy + exchCorrEnergySpin(1)
          ! Total - Difference = Spin Down
          totalEnergySpin(2) = kineticEnergySpin(2) + massVelEnergySpin(2) + &
-               & elecStatEnergy + exchCorrEnergySpin(2)
+               & darwinEnergySpin(2) + elecStatEnergy + exchCorrEnergySpin(2)
       endif
    endif
 
@@ -1288,6 +1559,7 @@ subroutine makeSCFPot (totalEnergy)
       write (20,*) "Kinetic energy = ", kineticEnergy
       if (rel == 1) then
          write (20,*) "Mass velocity energy = ", massVelEnergy
+         write (20,*) "Darwin energy = ", darwinEnergy
       endif
       write (20,*) "Electrostatic energy = ", elecStatEnergy
       write (20,*) "Exchange correlation energy = ", exchCorrEnergy
@@ -1352,6 +1624,18 @@ subroutine makeSCFPot (totalEnergy)
          xl2(:,i) = potCoeffs(:,i)
          yl1(:,i) = elecStatPot(:,1) + elecStatPot(:,2) + exchCorrPot(:,i)
          yl2(:,i) = elecStatPot(:,1) + elecStatPot(:,2) + exchCorrPot(:,i)
+
+         ! In a scalar relativistic calculation these two remembered output
+         !   potentials must include the Darwin correction, exactly as the
+         !   current output potential (yl0, below) does. The mixing scheme
+         !   works with the CHANGE between successive output potentials. If
+         !   the remembered ones lacked the correction, the first change it
+         !   saw would be nothing but the Darwin correction appearing, which
+         !   is not a change in the calculation at all.
+         if (rel == 1) then
+            yl1(:,i) = yl1(:,i) + darwinPot(:,i)
+            yl2(:,i) = yl2(:,i) + darwinPot(:,i)
+         endif
       enddo
    endif
 
@@ -1422,8 +1706,12 @@ subroutine makeSCFPot (totalEnergy)
    deallocate (elecStatPot)
    deallocate (exchCorrPot)
    if (rel == 1) then
+      deallocate (darwinNucPot)
+      deallocate (darwinCorePot)
+      deallocate (darwinValePot)
+      deallocate (darwinExchPot)
       deallocate (darwinPot)
-      deallocate (currentPot)
+      deallocate (valeRhoSpin)
    endif
 
 
@@ -1848,17 +2136,45 @@ subroutine makeSCFPot (totalEnergy)
    write (20,*) 'KINETIC ENERGY:        ',kineticEnergy
    if (rel == 1) then
       write (20,*) 'MASS VELOCITY ENERGY:  ', massVelEnergy
+      write (20,*) 'DARWIN ENERGY:         ', darwinEnergy
    endif
    write (20,*) 'ELECTROSTATIC ENERGY:  ',elecStatEnergy
    write (20,*) 'EXCH-CORR ENERGY:      ',exchCorrEnergy
+   ! The TOTAL ENERGY line must keep this label and stay the last line of
+   !   this block: imago.py searches the output for it to form core
+   !   excitation energies as the difference of two calculations.
    write (20,*) 'TOTAL ENERGY:          ',totalEnergy
 
+   ! On request ("detail"), show how the Darwin energy is assembled from its
+   !   four parts, and the built-in check on the exchange-correlation part
+   !   for every potential type. The four numbers add up to the DARWIN ENERGY
+   !   line above. The exchange-correlation part should be small beside the
+   !   nuclear part; if it is not, look at the mismatch of each type (a few
+   !   hundredths is what a finely spaced potential gives, a few tenths marks
+   !   a type whose exchange-correlation part is inaccurate).
+   if ((rel == 1) .and. isVerbose(VERB_DETAIL)) then
+      write (20,*) 'Darwin energy, nuclear part:         ', darwinNucEnergy
+      write (20,*) 'Darwin energy, core Coulomb part:    ', darwinCoreEnergy
+      write (20,*) 'Darwin energy, valence Coulomb part: ', darwinValeEnergy
+      write (20,*) 'Darwin energy, exch-corr part:       ', darwinExchEnergy
+      do i = 1, numPotTypes
+         do j = 1, spin
+            write (20,fmt="(a43,i5,a7,i2,a2,e12.4)") &
+                  & 'Darwin exch-corr projection mismatch, type ', i, &
+                  & ', spin ', j, ': ', projectionMismatch(i,j)
+         enddo
+      enddo
+   endif
+
+   ! In a scalar relativistic calculation the file has two more columns
+   !   than otherwise: the mass velocity and Darwin energies.
    if (rel == 0) then
       write (14,fmt="(i5,4e15.7)") currIteration, kineticEnergy, &
             & elecStatEnergy, exchCorrEnergy, totalEnergy
    else
-      write (14,fmt="(i5,5e15.7)") currIteration, kineticEnergy, &
-            & massVelEnergy, elecStatEnergy, exchCorrEnergy, totalEnergy
+      write (14,fmt="(i5,6e15.7)") currIteration, kineticEnergy, &
+            & massVelEnergy, darwinEnergy, elecStatEnergy, exchCorrEnergy, &
+            & totalEnergy
    endif
 
 
@@ -1880,7 +2196,14 @@ subroutine makeSCFPot (totalEnergy)
    deallocate (kineticEnergyTrace)
    if (rel == 1) then
       deallocate (massVelocityTrace)
+      deallocate (projectionMismatch)
    endif
+
+   ! Release the valence density integrated against each potential Gaussian.
+   !   It was kept through the whole of this subroutine because the Darwin
+   !   energy needs it (see the note where it is copied into generalRho). It
+   !   is allocated afresh by makeValenceRho in the next SCF iteration.
+   deallocate (potRho)
    deallocate (tempOverlap)
    deallocate (potAlphaOverlap)
    deallocate (rl0)
@@ -4058,600 +4381,5 @@ subroutine cleanUpPotentialUpdate
    endif
 
 end subroutine cleanUpPotentialUpdate
-
-
-subroutine darwinCorrection(generalRho,exchCorrPot,currentPot,darwinPot)
-
-   ! Use necessary modules.
-   use O_PotTypes, only: numPotTypes, potTypes
-   use O_Potential, only: spin, potDim, potAlphas
-
-   ! Make sure that no funny variables are defined.
-   implicit none
-
-   ! Define passed parameters.
-   real (kind=double), dimension(potDim,6+spin), intent(in) :: generalRho
-   real (kind=double), dimension(potDim,2+spin), intent(in) :: exchCorrPot
-   real (kind=double), dimension(potDim,spin), intent(in) :: currentPot
-   real (kind=double), dimension(potDim,spin), intent(out) :: darwinPot
-
-   ! Define the local variables.
-   integer :: i
-   integer :: startTerm
-   integer :: finalTerm
-
-   ! Initialize the boundary for the terms of a given type.
-   startTerm = 0
-   finalTerm = 0
-  
-   ! Consider each potential type. The Darwin correction for each potential
-   !   type will be the different. The Darwin correction for each potential
-   !   site of a given type will be the same. Hence, we selectively pass
-   !   only the potential coefficients and alphas for the current (i-th)
-   !   type.
-   do i = 1, numPotTypes
-      ! Determine the boundary for terms of the current type.
-      startTerm = finalTerm + 1
-      finalTerm = startTerm + potTypes(i)%numAlphas - 1
-
-      call darwinCorrectionOnePotType(i,potTypes(i)%numAlphas, &
-            & exchCorrPot(startTerm:finalTerm,:), &
-            & generalRho(startTerm:finalTerm,:), &
-            & currentPot(startTerm:finalTerm,:), &
-            & darwinPot(startTerm:finalTerm,:), &
-            & potAlphas(startTerm:finalTerm))
-   enddo
-end subroutine darwinCorrection
-
-
-! Apply the Darwin correction to the current potential type. We are following
-!   the strategy laid out in the paper: Zhong XF, Xu YN, Ching WY,
-!   "Orthogonalized linear combinations of atomic orbitals. IV. Inclusion of
-!   relativistic corrections", Phys. Rev. B., Vol. 41(15), p. 1054552, (1990),
-!   Available from: http://link.aps.org/doi/10.1103/PhysRevB.41.10545.
-! The strategy is to produce a numerical representation of the potential
-!   function
-subroutine darwinCorrectionOnePotType(currentType,currentNumTerms,&
-            & currentExchCorrPot,currentGeneralRho,currentPot,&
-            & currentDarwinPot,currentPotAlphas)
-
-   ! Use necessary modules.
-   use O_Kinds
-   use O_Constants, only: pi, fineStructure
-   use O_Potential, only: spin
-   use O_PotTypes, only: potTypes
-
-   ! Make sure that no funny variables are defined.
-   implicit none
-
-   ! Define passed parameters.
-   integer, intent(in) :: currentType                      
-   integer, intent(in) :: currentNumTerms
-   real (kind=double), &
-         & dimension(currentNumTerms,2+spin), intent(in) :: currentExchCorrPot
-   real (kind=double), dimension(currentNumTerms,6+spin), &
-         & intent(in) :: currentGeneralRho
-   real (kind=double), dimension(currentNumTerms), intent(in) :: currentPot
-   real (kind=double), dimension(currentNumTerms,spin), &
-         & intent(out) :: currentDarwinPot
-   real (kind=double), dimension(currentNumTerms), &
-         & intent(in) :: currentPotAlphas
-
-   ! Define local variables
-   real (kind=double) :: preFactor
-   real (kind=double) :: matchRange
-   real (kind=double) :: expAlpha
-   real (kind=double) :: expScale
-   real (kind=double) :: expExponent, expTerm ! Relationship is:
-         ! expTerm = exp(-expExponent)
-   real (kind=double), allocatable, dimension (:) :: rGrid ! Radial grid values
-   real (kind=double), allocatable, dimension (:) :: rGridSqrd ! Squared
-   real (kind=double), allocatable, dimension (:) :: nucVDarwin
-   real (kind=double), allocatable, dimension (:,:) :: excoVDarwin
-   real (kind=double), allocatable, dimension (:,:) :: fittedPot ! Fitted data
-   integer :: h, i, j, numPoints
-
-! Define variables to examine the given potentials (nuc, elec), the
-!   numerically evaluated Darwin potential, the fitted Darwin potential,
-!   and the final Darwin + given potential functions. The expectation is
-!   that the Darwin correction should be just a small "correction" to the
-!   given potential.
-real (kind=double), allocatable, dimension (:,:) :: pot4Plot
-
-   ! Initialize the darwin term prefactor: e hBar / (8 m^2 c^2) where
-   !   m = electron mass and e = hBar = m = 1 in atomic units, and where
-   !   c = 1/fineStructure in atomic units. Therefore, we use the
-   !   fineStructure given in the constants.f90 file and immediately multiply
-   !   by the appropriate order of magnitude.
-   preFactor = (fineStructure * 0.001d0)**2 / 8.0d0
-
-   ! Define the grid. Wiggles (see below) must be located at positions less 
-   !   than r=0.0087 for matchRange=4.0, numPoints=300, and expScale=0.01.
-   matchRange = 4.0d0 ! The 2nd derivative of exch will be evaluate this far.
-   numPoints = 300 ! Number of points to do the fitting with.
-   expScale = 1.0d-2 ! Approximately the smallest step size.
-   expAlpha = log(matchRange/expScale + 1.0d0) / real(numPoints-1, double)
-
-   ! Allocate space
-   allocate(rGrid(numPoints))
-   allocate(rGridSqrd(numPoints))
-   allocate(nucVDarwin(numPoints))
-   allocate(excoVDarwin(numPoints,spin))
-   allocate(fittedPot(currentNumTerms,6))
-allocate(pot4Plot(numPoints,21))
-pot4Plot(:,:) = 0.0d0
-!!pot4Plot(i,1) 3 = Numerical fitted nuclear contribution to the Darwin correction
-!!pot4Plot(i,2) 4 = Numerical up or total charge density
-!!pot4Plot(i,3) 5 = Numerical dn or core charge density
-!!pot4Plot(i,4) 6 = Numerical fitted up or total exch-corr contribution to the Darwin correction
-!!pot4Plot(i,5) 7 = Numerical fitted dn exch-corr contribution to the Darwin correction or null
-!!pot4Plot(i,6) 8 = Numerical total (all contributions) up or total Darwin correction
-!!pot4Plot(i,7) 9 = Numerical total (all contributions) dn Darwin correction or null
-!!pot4Plot(i,8) 10 = Numerical current up or total potential
-!!pot4Plot(i,9) 11 = Numerical current dn potential or null
-!!pot4Plot(i,10) 12 = Numerical Darwin up or total corrected potential
-!!pot4Plot(i,11) 13 = Numerical Darwin dn corrected potential or null
-!!pot4Plot(i,12) 14 = Numerical form of the nuclear potential derivative for Darwin (coefficient only)
-!!pot4Plot(i,13) 15 = Numerical form of the up or total valence charge density as used for Darwin
-!!pot4Plot(i,14) 16 = Numerical form of the dn valence charge density as used for Darwin or null
-!!pot4Plot(i,15) 17 = Numerical form of the up or total exchange correlation potential
-!!pot4Plot(i,16) 18 = Numerical form of the dn exchange correlation potential or null
-!!pot4Plot(i,17) 19 = Numerical form of the up or total exco potential derivative for Darwin
-!!pot4Plot(i,18) 20 = Numerical form of the dn exco potential derivative for Darwin or null
-!!pot4Plot(i,19) 21 = Numerical form of the total core charge density as used for Darwin
-!pot4Plot(i,20) 22 = Numerical evaluation of Darwin up or total corrected potential
-!pot4Plot(i,21) 23 = Numerical evaluation of Darwin up or total corrected potential
-
-   ! Set up the grid for the fitting process that will be applied to the
-   !   second derivative of the exchange correlation potential.
-   ! Note that some care is required with this process. The exchange
-   !   correlation potential has some very small "wiggles" near r=0 as a
-   !   result of the fact that it is currently expressed as a summation of
-   !   spherical Gaussian functions. When taking the second derivative of the
-   !   sum of Gaussian functions, those "wiggles" turn into very large (and
-   !   unrealistic) oscillations near r=0. Numerically evaluating that wildly
-   !   oscillating curve and then fitting it back into the same original set
-   !   of Gaussians will lead to equally wild (and unrealistic) contributions
-   !   to the Darwin potential.
-   ! To avoid the problem we will numerically evaluate the second derivative
-   !   on a grid that has higher point density near r=0 to more accurately
-   !   permit fitting of the whole curve, but which intentionally does not
-   !   have too high of a point density near r=0 so that the "wiggles" can be
-   !   ignored. The first directly evaluated meaningful point on the grid is
-   !   at an r position that is "beyond" the region where the wild
-   !   oscillations are present so that the fitting process effectively never
-   !   sees them. I.e., the wiggles are found between r=0 and r=x where x is
-   !   the second point of the grid (see above). The first point on the grid
-   !   at r=0 is obtained by simple linear extrapolation from points 2 and 3
-   !   back to point 1 at r=0. (We compute the slope between 2 and 3 and use
-   !   that to compute the "y-intercept" at r=0. (See below for that
-   !   correction.))
-   do i = 1, numPoints
-      rGrid(i) = expScale * (exp(real(i-1,double) * expAlpha) - 1.0d0)
-   enddo
-   
-   ! The square of the grid values is used repeatedly. Therefore, we
-   !   precompute the square of all the radial grid values for computational
-   !   efficiency.
-   rGridSqrd(:) = rGrid(:)**2
-
-   ! For the Darwin term, one approach is numerical. That is, we take the
-   !   analytic expression for the total potential (nuclear + electronic) and
-   !   compute an analytic expression for its second derivative with respect
-   !   to position (r). Then, we evaluate that function on a numerical grid.
-   !   Finally, we fit that numerical representation with a set of Gaussian
-   !   functions with the same coefficients as for the electronic part so that
-   !   we can simply *modify* the electronic potential to introduce the 
-   !   Darwin term effect.
-   ! The analytic form of the total potential (at one potential site) is:
-   !   V = V_nuclear + V_electronic.
-   ! The analytic form of V_nuclear (with nuc_alpha = a) is:
-   !   V_nuclear = -Z/r * exp(-a * r^2)
-   ! The analytic form of V_electronic (with elec_alpha_i = a_i) is:
-   !   V_electronic = SUM_i (C_i * exp(-a_i * r^2))
-   ! The analytic form of the second derivative of V_nuclear is:
-   !   d^2/dr^2 V_nuclear = - 2 Z (2 a^2 r^4 + a r^2 + 1) exp(-a r^2) / r^3
-   !   Convenient as: - 2 Z exp(-a r^2) (2 a^2 r + a/r + 1/(r r^2))
-   ! The analytic form of the second derivative of V_electronic is:
-   !   d^2/dr^2 V_electronic = SUM_i (2 C_i a_i (2 a_i r^2 - 1) exp(-a_i r^2))
-
-   ! The problem with this approach is that any wiggles in the electronic part
-   !   will be amplified when taking the second derivative. So, an alternative
-   !   (as described in Zhong XF, Xu YN, Ching WY, "Orthogonalized linear
-   !   combinations of atomic orbitals. IV. Inclusion of relativistic
-   !   corrections", Phys. Rev. B., Vol. 41(15), p. 1054552, (1990),
-   !   Available from: http://link.aps.org/doi/10.1103/PhysRevB.41.10545.) is
-   !   to separate the potential into three parts (nuclear, Coulombic, and
-   !   exchange correlation) and to deal with each separately. This can reduce
-   !   the magnitude of any errors in computing the Darwin potential.
-   ! The nuclear part becomes a delta function that we represent with a sharp
-   !   Gaussian of unit area. (See below.)
-   ! The Coulombic part is represented simply with the charge density by using
-   !   Poisson's equation (applied to both the valence and core charges).
-   ! The only numerically evaluated and fitted part is the exchange
-   !   correlation part which should have a magnitude that is substantially
-   !   smaller than the other two contributions. Hence, if we avoid errors
-   !   as described above regarding "wiggles", we can get a good Darwin
-   !   potential solution.
-
-   ! For each point on the r grid, compute the sum of the potential
-   !   contributions.
-   do h = 1, spin
-      do i = 1, numPoints
-
-         ! For the nuclear contribution, we only need a single data point at
-         !   zero to represent the delta function.
-         if (i == 1) then
-            nucVDarwin(i) = 4.0d0 * pi * preFactor &
-                  & * potTypes(currentType)%nucCharge
-         else
-            nucVDarwin(i) = 0.0d0
-         endif
-pot4Plot(i,12) = nucVDarwin(i)
-
-         ! Now, we deal with the exchange correlation contribution. The
-         !   difference here is that the electronic contribution is a
-         !   summation of many similar terms. Thus, we must first initialize
-         !   the summation term.
-         excoVDarwin(i,h) = 0.0d0
-pot4Plot(i,14+h) = 0.0d0
-         do j = 1, currentNumTerms
-            ! Because there is another exponential term, we do the same kind of
-            !   test regarding the magnitude of the exponent to see if we should
-            !   bother to compute this term or not.
-            expExponent = currentPotAlphas(j) * rGridSqrd(i)
-            ! Only include points that have not decayed to almost zero. If the
-            !   point is sufficiently close to the origin, then we include it.
-            !   Otherwise, we set the whole term to zero.
-            if (expExponent <= 50.0d0) then
-pot4Plot(i,14+h) = pot4Plot(i,14+h) + currentExchCorrPot(j,1) * exp(-expExponent)
- 
-               ! Compute the exponential and the rest of the electronic
-               !   contribution to the darwin term.
-               expTerm = exp(-expExponent)
-
-               ! Using electronic alpha for term j = a_j:
-               ! excoVDarwin_j = -preFactor 2 C_j a_j exp(-a_j r^2)(2 a_j r^2 - 1)
-               !   OR, for the current _j:
-               ! excoVDarwin = -preFactor 2 C a exp(-a r^2) (2 a r^2 - 1)
-               excoVDarwin(i,h) = excoVDarwin(i,h) &
-                     & - preFactor * 2.0d0 * currentExchCorrPot(j,1) &
-                     & * currentPotAlphas(j) * expTerm * (2.0d0 &
-                     & * currentPotAlphas(j) * rGridSqrd(i) - 1.0d0)
-            endif
-         enddo
-pot4Plot(i,16+h) = excoVDarwin(i,h)
-
-
-! Convert the charge density into the Coulomb contribution to the Darwin term.
-!   Also, store the valence charge density itself.
-do j = 1, currentNumTerms
-   expExponent = currentPotAlphas(j) * rGridSqrd(i)
-   if (expExponent <= 50.0) then
-      ! Do the core charge first.
-      pot4Plot(i,19) = -4.0d0 * pi * preFactor &
-            & * currentGeneralRho(j,3) * exp(-expExponent)
-
-      ! Now do the valence charge.
-      if (spin == 2) then
-         if (h == 1) then
-            ! Note, the "* 0.5" removes the double counting of up charge in
-            !   (up+dn) + (up-dn).
-            pot4Plot(i,13) = -4.0d0 * pi * 0.5d0 * preFactor &
-                  & * (currentGeneralRho(j,2) + currentGeneralRho(j,8)) &
-                  & * exp(-expExponent)
-            pot4Plot(i,2) = 0.5d0 * (currentGeneralRho(j,2) + currentGeneralRho(j,8)) &
-                  & * exp(-expExponent)
-         else
-            ! Note, the "* 0.5" removes the double counting of dn charge in
-            !   (up+dn) + (up-dn).
-            pot4Plot(i,14) = -4.0d0 * pi * 0.5d0 * preFactor &
-                  & * (currentGeneralRho(j,2) - currentGeneralRho(j,8)) &
-                  & * exp(-expExponent)
-            pot4Plot(i,3) = 0.5d0 * (currentGeneralRho(j,2) - currentGeneralRho(j,8)) &
-                  & * exp(-expExponent)
-         endif
-      else ! spin == 1
-         pot4Plot(i,13) = -4.0d0 * pi * preFactor &
-               & * currentGeneralRho(j,2) * exp(-expExponent)
-         pot4Plot(i,2) = currentGeneralRho(j,2) * exp(-expExponent)
-         pot4Plot(i,3) = currentGeneralRho(j,3) * exp(-expExponent)
-      endif
-   endif
-enddo
-      enddo ! i (numPoints)
-   enddo ! h (spin)
-
-   ! Directly assign the nuclear contribution to the Darwin correction.
-   !   Make all terms zero. Then, use a unit area sharp Gaussian to simulate
-   !   the delta function. The last Gaussian will be the sharpest. Note that
-   !   the preFactor was already multiplied into the nucVDarwin(1) term.
-   ! This Gaussian is a stand-in for the delta function, not the delta
-   !   function itself, and the difference is not zero. Between two s-type
-   !   primitive Gaussians with exponents a and b on this site the stand-in
-   !   gives (aMax / (aMax + a + b))**1.5 where the delta function gives 1,
-   !   with aMax the largest potential exponent of the type. The exact
-   !   alternative is to add Z * phi_i(R) * phi_j(R) to the Hamiltonian for
-   !   every nucleus R, which needs an integral stage of its own. The
-   !   stand-in is used by deliberate choice (DESIGN 16.5 and 16.15) and
-   !   its error is to be measured element by element (DESIGN 16.13,
-   !   check 3) before the exact form is considered.
-   fittedPot(:,1) = 0.0d0
-   fittedPot(currentNumTerms,1) = &
-         & (currentPotAlphas(currentNumTerms) / pi) ** 1.5d0 * nucVDarwin(1)
-
-! Produce the numerical form of the contribution to the Darwin
-!   correction from the nuclear term. Note: preFactor already included.
-do i = 1, numPoints
-   do j = 1, currentNumTerms
-      pot4Plot(i,1) = pot4Plot(i,1) + fittedPot(j,1) &
-            & * exp(-potTypes(currentType)%alphas(j) * rGridSqrd(i))
-   enddo
-enddo
-
-   ! Before fitting the exchange correlation, we must "fix" the value at zero.
-   !  The value at zero is not accurate because of wild oscillations due to
-   !  the inability of gaussian functions to nicely sum to fit the curve
-   !  at or near zero.
-   do h = 1, spin
-      excoVDarwin(1,h) = excoVDarwin(2,h) &
-            & - (excoVDarwin(3,h) - excoVDarwin(2,h)) &
-            & / (rGrid(3) - rGrid(2)) * rGrid(2)
-      pot4Plot(1,16+h) = excoVDarwin(1,h)
-   enddo
-
-   ! Fit the exchange correlation contribution to the Darwin correction.
-   do h = 1, spin
-      call gaussFit(excoVDarwin(:,h),rGrid,rGridSqrd,currentNumTerms,&
-            & fittedPot(:,1+h),currentType,numPoints)
-   enddo
-
-! Produce the numerical form of the fitted contribution to the Darwin
-!   correction from the exchange correlation.
-do h = 1, spin
-   do i = 1, numPoints
-      do j = 1, currentNumTerms
-         pot4Plot(i,3+h) = pot4Plot(i,3+h) + fittedPot(j,1+h) &
-               & * exp(-potTypes(currentType)%alphas(j) * rGridSqrd(i))
-      enddo
-   enddo
-enddo
-
-! Construct numerical forms of the current total potential.
-do h = 1, spin
-   do i = 1, numPoints
-      do j = 1, currentNumTerms
-         pot4Plot(i,7+h) = pot4Plot(i,7+h) + currentPot(j) &
-               & * exp(-potTypes(currentType)%alphas(j) * rGridSqrd(i))
-      enddo
-   enddo
-enddo
-
-! Construct a numerical form of the total Darwin correction (a sum of the
-!   numerical forms of the fitted contributions). Spin up (or total) first.
-!   (1=nuclear, 4=exco, 13=valeCharge, 19=core)
-! Also construct the Darwin corrected potential. (I.e., the sum of the
-!   original potential and the Darwin correction.)
-do i = 1, numPoints
-   pot4Plot(i,6) = pot4Plot(i,1) + pot4Plot(i,4) + pot4Plot(i,13) &
-         & + pot4Plot(i,19)
-   pot4Plot(i,10) = pot4Plot(i,6) + pot4Plot(i,8)
-enddo
-
-! Same for spin down if needed.
-if (spin == 2) then
-   do i = 1, numPoints
-      pot4Plot(i,7) = pot4Plot(i,1) + pot4Plot(i,5) + pot4Plot(i,14) &
-            & + pot4Plot(i,19)
-      pot4Plot(i,11) = pot4Plot(i,7) + pot4Plot(i,9)
-   enddo
-endif
-
-
-   ! Update the current Pot Coeffs with the total Darwin correction.
-   if (spin == 2) then
-      currentDarwinPot(:,1) = 0.5d0 * fittedPot(:,1) + fittedPot(:,2) &
-            & - 4.0d0 * pi * 0.5d0 * preFactor &
-            & * (currentGeneralRho(:,2) + currentGeneralRho(:,8)) &
-            & - 4.0d0 * pi * preFactor * 0.5d0 * currentGeneralRho(:,3)
-      currentDarwinPot(:,2) = 0.5d0 * fittedPot(:,1) + fittedPot(:,3) &
-            & - 4.0d0 * pi * 0.5d0 * preFactor &
-            & * (currentGeneralRho(:,2) - currentGeneralRho(:,8)) &
-            & - 4.0d0 * pi * preFactor * 0.5d0 * currentGeneralRho(:,3)
-   else
-      currentDarwinPot(:,1) = fittedPot(:,1) + fittedPot(:,2) &
-            & - 4.0d0 * pi * preFactor &
-            & * (currentGeneralRho(:,2) + currentGeneralRho(:,3))
-   endif
-
-! Just to be sure. Evaluate the current Darwin correction on a Grid.
-do i = 1, numPoints
-   do j = 1, currentNumTerms
-      pot4Plot(i,20) = pot4Plot(i,20) + currentDarwinPot(j,1) &
-            & * exp(-potTypes(currentType)%alphas(j) * rGridSqrd(i))
-      if (spin == 2) then
-         pot4Plot(i,21) = pot4Plot(i,21) + currentDarwinPot(j,2) &
-               & * exp(-potTypes(currentType)%alphas(j) * rGridSqrd(i))
-      endif
-   enddo
-enddo
-
-
-rewind(22)
-do i = 1, numPoints
-   write(22,fmt="(i4,22e15.6)") i, rGrid(i), pot4Plot(i,:)
-enddo
-
-   ! Deallocate arrays.
-deallocate(pot4Plot)
-   deallocate(rGrid)
-   deallocate(rGridSqrd)
-   deallocate(nucVDarwin)
-   deallocate(excoVDarwin)
-   deallocate(fittedPot)
-
-end subroutine darwinCorrectionOnePotType
-
-
-! The purpose of this subroutine is to take a given numerically expressed
-!   function and fit it with a series of gaussian functions with specified
-!   exponential factors. Then the program will vary the coefficients to
-!   achieve the best possible fit.
-subroutine gaussFit(darwinPot,rGrid,rGridSqrd,currentNumTerms,&
-      & fittedPot,currentType,numPoints)
-
-   ! Import necessary definitions.
-   use O_Kinds
-
-   !  Make sure that no funny variables are defined
-   implicit none 
-
-   ! Define passed parameters(numerical data).
-   real (kind=double), dimension (numPoints) :: darwinPot ! Data values
-         ! to be fit with sum of gaussians.
-   real (kind=double), dimension (numPoints) :: rGrid ! Radial
-         ! values at which the potential function was numerically evaluated.
-   real (kind=double), dimension (numPoints) :: rGridSqrd
-   integer :: currentNumTerms ! Number of gaussian fns to use in the fitting
-   real (kind=double), dimension(currentNumTerms), intent(inout) :: fittedPot
-         ! Coefficients for Gaussians that are a best fit of the darwinPot.
-   integer :: currentType
-   integer :: numPoints
-
-   ! Define local variables.
-   integer :: i
-   real (kind=double), allocatable, dimension (:) :: weight ! Weight factors
-        ! for integration.  Dim=numPoints
-   real (kind=double), allocatable, dimension (:) :: weightSqrd ! Weighting
-        ! factors from above squard for faster computation.
-
-   ! Allocate space to hold data.
-   allocate(weight(numPoints))
-   allocate(weightSqrd(numPoints))
-
-   ! The fitting is performed by choosing the gaussian coefficients (D) that
-   !   minimize the difference between the numerical darwinPot function and
-   !   the sum of Gaussian functions for each radial grid point.
-
-   ! The method to compute the coefficients is to solve the linear coefficient
-   !   problem Ax=b with:
-   !   A(ij) = integral(g(r,alpha_i)*g(r,alpha_j)*weight(r))dr; (g=gaussian)
-   !   x(i)  = coefficients to be determined.
-   !   b(i)  = integral(g(r,alpha_i)*f(r)*weight(r))dr; (f=numerical data)
-
-   ! Compute the weighting factors for trapizoidal integration.
-   do i = 1, numPoints - 1
-      weight(i) = (rGrid(i+1) - rGrid(i)) * 0.5_double
-   enddo
-   weight(numPoints) = 0.0_double
-
-   ! Compute the weights squard.
-   weightSqrd(:) = weight(:)**2
-
-   ! Computing the coefficients that will best fit the numerical darwinPot
-   !   data. The resulting coefficients are stored in the fittedPot array.
-   call gaussCalc(currentType,currentNumTerms,rGridSqrd,&
-         & weightSqrd,darwinPot,numPoints,fittedPot)
-
-   ! Deallocate unnecessary arrays.
-   deallocate(weight)
-   deallocate(weightSqrd)
-
-end subroutine gaussFit
-
-
-subroutine gaussCalc(currentType,currentNumTerms,rGridSqrd,&
-      & weightSqrd,darwinPot,numPoints,fittedPot)
-
-   ! Import necessary definitions.
-   use O_Kinds
-   use O_PotTypes, only: potTypes
-
-   ! Make sure that no funny variables are defined.
-   implicit none
-
-   ! Define passed parameters.
-   integer :: currentType
-   integer :: currentNumTerms ! Number of gaussian fns to use in the fitting
-   real (kind=double), dimension (numPoints) :: rGridSqrd ! Radial
-         ! values from above, squard for faster computation.
-   real (kind=double), dimension (numPoints) :: weightSqrd ! Weighting
-        ! factors from above squard for faster computation
-   real (kind=double), dimension (numPoints) :: darwinPot ! Data values
-         ! to be fit with sum of gaussians
-   integer :: numPoints
-   real (kind=double), dimension (currentNumTerms) :: fittedPot ! List of the
-        ! coefficients to the gaussian functions.  Dim=currentNumTerms
-
-   ! Define local variables 
-   real (kind=double), allocatable, dimension (:,:) :: gaussFn ! Numerical
-        ! evaluation of each gaussian function's exponential component only.
-        ! Dim=numPoints,numTerms
-   integer :: i,j,k ! Loop index variables.
-   integer :: info  ! Used for LAPACK dspov
-   real (kind=double) :: expTerm
-   real (kind=double), allocatable, dimension (:,:) :: gaussME ! Matrix Element
-   real (kind=double), allocatable, dimension (:,:) :: b ! For Ax=b
-
-   interface
-      subroutine dposv ( UPLO, N, NRHS, A, LDA, B, LDB, INFO )
-         use O_Kinds
-         implicit none
-         character :: uplo
-         integer   :: info, lda, ldb, n, nrhs
-         real (kind=double), dimension(lda,n) :: a
-         real (kind=double), dimension(ldb,nrhs) :: b
-      end subroutine dposv
-   end interface
- 
-   ! Allocate space to hold temp data.
-   allocate(gaussME(currentNumTerms,currentNumTerms))
-   allocate(b(currentNumTerms,1))
-   allocate(gaussFn(numPoints,currentNumTerms))
-
-   ! Compute the numerical value of each gaussian, and the initial total
-   ! function from the sum of gaussians.
-   do i = 1, currentNumTerms ! # of terms for the current potential type.
-      do j = 1, numPoints
-         expTerm = exp(-potTypes(currentType)%alphas(i) * rGridSqrd(j))
-         gaussFn(j,i) = expTerm
-      enddo
-   enddo
-
-   ! Compute the matrix element between two gaussian functions.  (A from Ax=b)
-   gaussME(:,:) = 0.0_double
-   do i = 1, currentNumTerms
-      do j = 1, i
-         do k = 1, numPoints-1
-            gaussME(j,i) = gaussME(j,i) + &
-                  & (gaussFn(k,i)+gaussFn(k+1,i)) * &
-                  & (gaussFn(k,j)+gaussFn(k+1,j)) * weightSqrd(k)
-         enddo
-      enddo
-   enddo
-
-   ! Compute the right-hand-side of the linear problem (b from Ax=b).
-   b(:,1) = 0.0_double
-   do i = 1, currentNumTerms
-      do j = 1, numPoints-1
-         b(i,1) = b(i,1) + &
-               & (gaussFn(j,i)+gaussFn(j+1,i)) * &
-               & (darwinPot(j)+darwinPot(j+1)) * weightSqrd(j)
-      enddo
-   enddo
-
-   ! Solve for the coefficients (x) from Ax=b.  (Solution saved in b.)
-   call dposv('U',currentNumTerms,1,gaussME,currentNumTerms,b,&
-         & currentNumTerms,info)
-
-   ! Save (copy) the results of the calculation (the D coefficients).
-   fittedPot(:) = b(:,1)
-
-   ! Deallocate unnecessary arrays.
-   deallocate(gaussME)
-   deallocate(b)
-   deallocate(gaussFn)
-
-end subroutine gaussCalc
 
 end module O_PotentialUpdate

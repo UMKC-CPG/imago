@@ -668,7 +668,7 @@ subroutine mainSCF
             & "ExchCorr       Total"
    else
       write (14,*) "Iter. Kinetic        MassVel        ", &
-            & "ElecStat       ExchCorr       Total"
+            & "Darwin         ElecStat       ExchCorr       Total"
    endif
    call flush (14)
 
