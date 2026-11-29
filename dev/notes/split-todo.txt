@@ -1,0 +1,26 @@
+# Cut list for dev/TODO.md -> dev/todo/
+#
+# Read by .claude/commands/scripts/split_document.py. Each line gives
+# the line of TODO.md (as of commit 07f88d1) at which a list begins
+# and the file that list was moved to. Kept as the record of exactly
+# where the document was cut.
+#
+# Ticked and unticked items are left exactly where they stood. Moving
+# resolved items to the archive reorders text and is a separate task.
+#
+# The head (the eight lines above the VISION list) was folded into
+# the new index, dev/TODO.md, and 00-head.md was then deleted. To
+# verify the split again, recover that commit's TODO.md, restore the
+# head with `head -n 8` into todo/00-head.md, and run --verify.
+
+head   todo/00-head.md
+9      todo/vision.md
+51     todo/architecture.md
+195    todo/design.md
+1088   todo/pseudocode.md
+1392   todo/code.md
+6786   todo/optical-properties.md
+8333   todo/performance-parallelization.md
+9157   todo/berry-phase-polarization.md
+9450   todo/tooling.md
+9639   todo/archive.md
