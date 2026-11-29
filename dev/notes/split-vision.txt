@@ -1,0 +1,20 @@
+# Cut list for dev/VISION.md -> dev/vision/
+#
+# Read by .claude/commands/scripts/split_document.py. Each line gives
+# the line of VISION.md (as of commit b3d1664) at which a section
+# begins and the file that section was moved to. Kept as the record
+# of exactly where the document was cut.
+#
+# The three sections of VISION carry no section numbers; goals and
+# principles are cited by their own numbers ("VISION Goal 4"). The
+# files are therefore named and not numbered.
+#
+# The head (the two lines above "Purpose") was folded into the new
+# index, dev/VISION.md, and 00-head.md was then deleted. To verify
+# the split again, recover that commit's VISION.md, restore the head
+# with `head -n 2` into vision/00-head.md, and run --verify.
+
+head   vision/00-head.md
+3      vision/purpose.md
+44     vision/goals.md
+334    vision/design-principles.md
