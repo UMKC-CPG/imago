@@ -1,0 +1,32 @@
+# Cut list for dev/DESIGN.md -> dev/design/
+#
+# Read by .claude/commands/scripts/split_document.py. Each line gives
+# the line of DESIGN.md (as of commit 258368c) at which a section
+# begins and the file that section was moved to. Kept as the record
+# of exactly where the document was cut.
+#
+# The unnumbered "References" block stood between sections 7 and 8.
+# It is carried as a file of its own, with a name and no number.
+#
+# The head (the nine lines above section 1) was folded into the new
+# index, dev/DESIGN.md, and 00-head.md was then deleted. To verify
+# the split again, recover that commit's DESIGN.md, restore the head
+# with `head -n 9` into design/00-head.md, and run --verify.
+
+head   design/00-head.md
+10     design/01-lat-kpoint-integration.md
+1060   design/02-ibz-correctness.md
+2139   design/03-kpoint-mesh.md
+3358   design/04-uff-bond-parameter-db.md
+4338   design/05-initial-potential-db.md
+7848   design/06-calculation-flights.md
+11332  design/07-guidance-dataspace.md
+13671  design/references.md
+13747  design/08-resource-cost-dataspace.md
+14282  design/09-parallel-decomposition.md
+15948  design/10-citation-banner.md
+16250  design/11-optical-decomposition.md
+16505  design/12-optical-bz-integration.md
+17001  design/13-optical-cartesian.md
+17528  design/14-single-run-resources.md
+17765  design/15-berry-phase-polarization.md
