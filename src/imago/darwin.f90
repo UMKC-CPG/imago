@@ -272,10 +272,10 @@ end subroutine darwinCoulombPart
 !   it is not: the Laplacian of the fit is itself wrong against narrow test
 !   functions, and no change to the projection can repair that. The part is
 !   computed for every potential type regardless, by a deliberate decision
-!   of 2026-11-29 (DESIGN 16.15), because for the light elements the whole
-!   Darwin term is negligible and for the heavy ones the potentials are
-!   fine. projectionMismatch rises with the error and ranks the four
-!   elements in the same order, which is why it is printed every iteration.
+!   (DESIGN 16.15), because for the light elements the whole Darwin term is
+!   negligible and for the heavy ones the potentials are fine.
+!   projectionMismatch rises with the error and ranks the four elements in
+!   the same order, which is why it is printed every iteration.
 !
 !   IF A RELATIVISTIC RESULT IS IN DOUBT, look first at that printed number
 !   for each potential type (a few hundredths is what a fine potential

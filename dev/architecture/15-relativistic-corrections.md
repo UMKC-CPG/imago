@@ -87,10 +87,10 @@ Darwin term can be found only by reading `makeSCFPot`.
 | mass-velocity stage | `O_Integrals` |
 | mass-velocity datasets | `O_SCFIntegralsHDF5` |
 | mass-velocity energy trace | `O_ValeCharge` |
-| building the Darwin correction | `O_Darwin` (new) |
+| building the Darwin correction | `O_Darwin` |
 | applying it; both energies | `O_PotentialUpdate` |
 
-`O_Darwin` (`src/imago/darwin.f90`) is a new module holding
+`O_Darwin` (`src/imago/darwin.f90`) is the module that holds
 the arithmetic of the Darwin correction for one potential
 type: given the type's exponents, its nuclear charge and its
 density and exchange-correlation coefficients, it returns the

@@ -71,9 +71,13 @@ Each was read from the source at the place named.
 **The fine-structure constant** is stored scaled by 1000
 (`fineStructure = 7.2973525693`, `constants.f90:50`). The
 prefactor `alpha^2/8` is therefore
-`(fineStructure * 0.001)**2 / 8`. It is written out in two
-places today (`gaussIntegrals.f90`, `potentialUpdate.F90:4148`);
-16.12 gives it one home.
+`(fineStructure * 0.001)**2 / 8`. It has one home, the named
+constant `pauliPrefactor` in `constants.f90`, which the
+mass-velocity kernel and the Darwin module both use. One
+written-out copy is left on purpose, in the numerical
+reference routines of the generator `osrecurintgnum.py`: a
+reference is worth more when its numbers are written
+independently of the thing it checks.
 
 **The potential is a sum of site-centred Gaussians.** Each
 potential type owns a list of exponents `a_j`, a geometric
@@ -127,7 +131,9 @@ The routine returns `+(alpha^2/8) <A| del^4 |B>`; the minus
 sign of the Hamiltonian is applied where the integral is
 accumulated (`integrals.F90:1813`, `:4116`).
 
-This kernel is KEPT unchanged. It was checked for this section
+This kernel is KEPT. Its arithmetic is unchanged; the only
+edit is that its prefactor is taken from the named constant of
+16.2. It was checked for this section
 against an independent calculation: by two integrations by
 parts `<A|del^4|B> = <del^2 A|del^2 B>`, and the Laplacian of
 a solid harmonic of degree l times a Gaussian is that same
@@ -138,6 +144,16 @@ two-site geometry, the matrix was symmetric under exchange of
 the two centres to the same precision, and each of the sixteen
 angular-momentum branches of the routine reproduced the
 corresponding block. 16.13 makes that check a standing test.
+
+One case needs a second form of the reference. When one
+exponent is very large and the other small (1e6 with 0.2), the
+factor `4 a^2 r^2 - 2 a (2 l + 3)` is a difference of two
+large numbers and the reference, not the kernel, loses digits.
+Moving the whole operator onto the function with the smaller
+exponent, by two more integrations by parts, gives a reference
+that keeps its precision; against it the kernel is right to
+1 part in 10^15 in that case too. PSEUDOCODE 42.4 states both
+forms.
 
 The dissertation derives the same integral differently, as a
 weighted sum of ordinary overlap integrals of raised and
@@ -225,15 +241,24 @@ and the potential is a sum over sites, the correction is
 computed once per potential type from that type's own
 coefficients.
 
+The arithmetic for one potential type lives in the module
+`O_Darwin` (ARCHITECTURE 15.2), and the names below are the
+ones its code and tests use.
+
 **Coulomb part -- exact in the representation.** The fitted
 total density is `sum_j rho_j exp(-a_j r^2)` in the same
-Gaussians, so
+Gaussians, so its Darwin correction is `-(alpha^2/8) * 4 pi`
+times its coefficients. It is built as two pieces, because
+the energy counts them differently (16.7):
 
 ```
-darwin_Coul(j) = -(alpha^2/8) * 4 pi * generalRho(j,1)
+darwinCore(j) = -(alpha^2/8) * 4 pi * generalRho(j,3)   (core)
+darwinVale(j) = -(alpha^2/8) * 4 pi * generalRho(j,2)   (valence)
 ```
 
-for both spin directions. No fit and no grid are involved.
+Their sum is the correction from the total density,
+`generalRho(j,1)`, and is the same for both spin directions.
+No fit and no grid are involved.
 
 **Nuclear part -- a narrow Gaussian standing in for the delta
 function.** *(Ruled by the programmer, 2026-11-29: keep the
@@ -242,9 +267,9 @@ The delta function is replaced by the sharpest Gaussian the
 potential type owns, normalized to unit volume:
 
 ```
-darwin_nuc(j) = (alpha^2/8) * 4 pi Z * (a_max/pi)^(3/2)
-                for the j with the largest exponent,
-                zero for every other j
+darwinNuc(j) = (alpha^2/8) * 4 pi Z * (a_max/pi)^(3/2)
+               for the j with the largest exponent,
+               zero for every other j
 ```
 
 This is not exact, and the size of the error is known in
@@ -282,17 +307,19 @@ them. Three routes were considered:
   ```
   S_ij = (pi / (a_i + a_j))^(3/2)
   L_ij = -6 a_i a_j / (a_i + a_j) * S_ij
-  S d  = L C        darwin_xc(:,s) = (alpha^2/8) * d
+  S d  = L C        darwinExch(:,s) = (alpha^2/8) * d
   ```
 
   with C the exchange-correlation coefficients of spin s for
-  this type. There is no grid, no tunable range, and the
-  volume weighting (a factor r^2) removes most of the weight
-  from the region next to the nucleus where the fitted
-  potential carries small unphysical oscillations that two
-  derivatives magnify. S is badly conditioned, as every
-  Gaussian overlap matrix in the potential representation is;
-  it is solved with the engine's existing `solveDPOSVX`, whose
+  this type. There is no grid and no tunable range. Near the
+  nucleus the fitted potential carries small unphysical
+  oscillations that two derivatives magnify; why they do not
+  mislead this route is argued below. The elements of S span
+  many orders of magnitude, as in every Gaussian overlap
+  matrix of the potential representation, but the engine's
+  existing `solveDPOSVX` rescales the matrix before factoring
+  it, and after that rescaling its condition number is modest
+  (near 2e7 for lead's 42 exponents, measured). The solver's
   failure code is tested.
 - *(b) Evaluate on a radial grid and fit* -- what the code
   does today. It needs a grid chosen to step over the
@@ -303,8 +330,9 @@ them. Three routes were considered:
   error of about 0.15 % of the nuclear Darwin term at Z = 82,
   smaller than the stand-in error above.
 
-Route (a) is taken, with (c) as the fallback if check 5 of
-16.13 shows the projection is not trustworthy.
+Route (a) is taken, for every potential type and without
+condition (the ruling is recorded further down in this
+subsection).
 
 **Why the oscillations near the nucleus do not mislead route
 (a).** The concern is real: close to the nucleus the Laplacian
@@ -331,8 +359,8 @@ size. The quantity the Hamiltonian needs is of the same kind
 orbitals -- so it is the integrals, not the point values, that
 have to be right.
 
-**Evidence** (an experiment made for this section, in the
-session scratchpad, not yet a test in the repository). Lead's
+**Evidence** (an experiment made for this section, and kept
+as a standing test: 16.13 check 5, `test_darwin.py`). Lead's
 numerical atomic density from the basis database gave a local
 exchange potential on the atomic radial mesh; that potential
 was fitted with lead's 42 potential Gaussians; and the
@@ -373,8 +401,9 @@ fitted potential is: with so few Gaussians it does not follow
 the true potential near the nucleus closely enough for the
 integration by parts to give the right answer against a
 narrow test function, whatever is done afterward. The
-safeguard described next distinguished the two elements
-unprompted: it returned 0.017 for lead and 0.21 for oxygen.
+safeguard built into the routine (described at the end of this
+subsection) distinguished the two elements unprompted: it
+returned 0.017 for lead and 0.21 for oxygen.
 
 How much this matters is a separate question from whether the
 test passes. The exchange-correlation part is a small fraction
@@ -408,11 +437,11 @@ potential Gaussians (the test of PSEUDOCODE 42.10):
 element's potential, "Safeguard" is the number the routine
 reports, and "Error" is the largest error as a fraction of the
 nuclear part. That last column is the quantity that matters to
-a calculation:
-the largest difference, over test exponents b from 0.3 to 1e6,
-between the projected exchange-correlation integral and the
-true one, divided by the integral of the nuclear part of the
-Darwin term at the same b. It says how large a mistake in the
+a calculation: the largest difference, over test exponents b
+from 0.3 to 1e6, between the projected exchange-correlation
+integral and the true one, divided by the integral of the
+nuclear part of the Darwin term at the same b. It says how
+large a mistake in the
 whole Darwin term the exchange-correlation part can be
 responsible for. For lead it is a hundredth of a percent. For
 hydrogen it is 8 %, of a Darwin term that for hydrogen is of
@@ -475,9 +504,9 @@ the type. The largest relative disagreement over all types is
 reported on one line of the output every iteration, with the
 type it occurred in; the value for every type is listed when
 the run asks for detail (16.10). A projection that had been
-pulled toward
-the oscillating region at the expense of the rest of space
-would show there. The number is reported, not acted on (VISION
+pulled toward the oscillating region at the expense of the
+rest of space would show there. The number is reported, not
+acted on (VISION
 Principle 16); what size of disagreement is acceptable is set
 after it has been seen on real systems.
 
@@ -493,7 +522,8 @@ type's own exponents.
 **Total.**
 
 ```
-darwinPot(:,s) = darwin_nuc(:) + darwin_Coul(:) + darwin_xc(:,s)
+darwinPot(:,s) = darwinNuc(:) + darwinCore(:) + darwinVale(:)
+               + darwinExch(:,s)
 ```
 
 ### 16.6 Spin Polarization
@@ -545,11 +575,11 @@ With `pf = alpha^2/8`, and `rho(j) = potRho(j,1)` the total
 valence density integrated against potential Gaussian j:
 
 ```
-E_Darwin = sum over terms j of rho(j) * [ darwin_nuc(j)
-               - pf * 4 pi * generalRho(j,3)             (core)
-               - pf * 4 pi * generalRho(j,2) / 2 ]       (valence)
+E_Darwin = sum over terms j of rho(j) * [ darwinNuc(j)
+               + darwinCore(j)                           (core)
+               + darwinVale(j) / 2 ]                     (valence)
          + sum over spin s, terms j of
-               darwin_xc(j,s) * rho_s(j)
+               darwinExch(j,s) * rho_s(j)
 ```
 
 where `rho_up = (potRho(:,1) + potRho(:,2))/2` and
@@ -558,6 +588,19 @@ where `rho_up = (potRho(:,1) + potRho(:,2))/2` and
 needed and the cost is a few sums over the potential terms:
 `potRho` already holds the valence density integrated against
 each potential Gaussian.
+
+**Why `potRho` and not the fitted density.** Two descriptions
+of the valence density exist in `makeSCFPot`: `potRho`, the
+integrals of the true valence density (the one built from the
+wave functions) against each potential Gaussian, and
+`generalRho(:,2)`, the coefficients of a fit to it. The
+Hamiltonian meets the Darwin correction through exactly the
+integrals that `potRho` holds, so `potRho` gives the true
+expectation value of the correction, which is what a
+first-order energy is. The fitted density is used only where
+the density is the SOURCE of the correction (the two Coulomb
+pieces of 16.5). `potRho` must therefore be kept until the
+Darwin energy has been formed (16.11).
 
 **The exchange-correlation part has no rule that is right.**
 The exchange-correlation energy proper is not a potential
@@ -584,6 +627,12 @@ Each non-relativistic functional has a relativistic partner
 row. The partner uses the SAME exchange-correlation functional
 (`potentialUpdate.F90:1020-1102`): the `Rel` column switches
 on the two terms of 16.1 and nothing else.
+
+If no row of the table matches `XC_CODE`, the engine is to
+stop with a message naming the code and the file. Today the
+loop ends without setting `rel`, the spin count or the
+gradient flag, and the run continues with whatever those
+variables happened to hold.
 
 `makeinput.py -rel` is to select the partner row of whatever
 functional is otherwise chosen, by looking it up in
@@ -651,10 +700,12 @@ enough to need that.
   how a reported number is assembled from its parts, which is
   what this is.
 - **On request for `trace`, every iteration:** for every
-  potential type, the three parts of the Darwin correction and
-  their sum evaluated at a short fixed list of radii. This is
-  the view to use when an element is run for the first time,
-  and is long.
+  potential type, the four parts of the Darwin correction
+  (nuclear, core Coulomb, valence Coulomb,
+  exchange-correlation), their sum, and the potential being
+  corrected, each evaluated at a short fixed list of radii.
+  This is the view to use when an element is run for the first
+  time, and is long.
 
 ### 16.11 Seam Inventory
 
@@ -679,10 +730,22 @@ inside `makeSCFPot`.
 - **`potRho(potDim,spin)`.** Module `O_ValeCharge`. Allocated
   at `valeCharge.F90:429`, filled at `:1002` every iteration
   before `makeSCFPot` runs, in total-and-difference layout.
-- **`generalRho(:,1)` and `(:,3)`.** Local to `makeSCFPot`. The
-  fitted valence density is added to the core density read
-  from `coreChargeDensity_did` (`:321-334`), every iteration,
-  before the exchange-correlation fit.
+  **Released by `makeSCFPot` at `:221`, near its start**,
+  directly after being copied into `generalRho(:,1)` and
+  `(:,3)` as the right-hand side of the density fit; that copy
+  is then overwritten by the fit's solution (`:240`). So as
+  the code stands, the projected valence density no longer
+  exists anywhere when the energies are formed.
+- **`generalRho(:,1)`, `(:,2)` and `(:,3)`.** Local to
+  `makeSCFPot`. After the density fit and the reading of the
+  core density from `coreChargeDensity_did` (`:321-334`) they
+  hold the fitted coefficients of the total, the valence and
+  the core density, every iteration, before the
+  exchange-correlation fit.
+- **Module `O_Darwin`** (`src/imago/darwin.f90`). Holds no
+  data. Its routines take one potential type's exponents,
+  nuclear charge and coefficients as arguments and return that
+  type's correction (ARCHITECTURE 15.2).
 - **`exchCorrPot(:,1:spin)`.** Local to `makeSCFPot`. Solved
   at `:1171` every iteration.
 - **`potTypes(i)%alphas`, `%nucCharge`, `%numAlphas`.** Module
@@ -708,8 +771,15 @@ Consequences of the seam, none of them a matter of taste:
   exchange-correlation coefficients and the output potential
   exist together.
 - **The Darwin energy must be formed in the same routine,
-  before `potRho` is released**, and from `darwinPot`, not from
-  `potCoeffs`: the mixed coefficients blend several iterations.
+  and the release of `potRho` must move to after it.** The
+  release is moved from the start of `makeSCFPot` to its end,
+  beside the release of the energy traces. That changes no
+  result: nothing between the two places allocates `potRho`,
+  and the next iteration allocates it afresh. The array is
+  one number per potential term and spin, so holding it
+  longer costs nothing. The energy is formed from `darwinPot`
+  and its parts, not from `potCoeffs`: the mixed coefficients
+  blend several iterations.
 - **The post-SCF programs need no change.** They read the
   converged `potCoeffs`, which already contain the Darwin
   correction, and `gaussOverlapHamPSCF` recomputes the
@@ -726,17 +796,16 @@ Consequences of the seam, none of them a matter of taste:
   end of the line must not change. In a relativistic run the
   energy on that line includes the Darwin energy (16.7).
 - **The per-iteration energy file gains a column.** Nothing in
-  `src/scripts/` was found parsing its columns; PSEUDOCODE must
-  confirm that before the format changes.
+  `src/scripts/` parses its columns (PSEUDOCODE 42.2).
 
-Not read for this inventory, and to be read before PSEUDOCODE
-is written: the routines behind `solveDPOSVX`; the verbosity
-module's interface; the restart path's treatment of a
-half-finished `atomMVOverlap` stage.
+The interface of `solveDPOSVX`, the interface of the verbosity
+module, and the restart path of the mass-velocity integral
+stage are inventoried in PSEUDOCODE 42.2.
 
 ### 16.12 Disposition of the Existing Implementation
 
-**Kept unchanged.** `massVel2CIntg` and its generator;
+**Kept unchanged.** `massVel2CIntg` and its generator (their
+arithmetic; the prefactor alone is renamed, below);
 `gaussOverlapMV`; the secular assembly; the mass-velocity
 trace; the selection of `rel` from `xc_code.dat`; the nuclear
 stand-in Gaussian (by the ruling in 16.15); the Coulomb part
@@ -771,6 +840,12 @@ for the unpolarized case.
   the page as 1054552. It is 10545.
 - `makeinput.py -rel` -- sets a value nothing reads, and its
   help text says the engine cannot do the calculation (16.8).
+- `potential.f90:413-431` -- an `XC_CODE` with no row in
+  `xc_code.dat` leaves `rel`, the spin count and the gradient
+  flag unset and the run continues. It is to stop (16.8).
+- `potentialUpdate.F90:221` -- `potRho` is released before the
+  energies are formed. The release moves to the end of the
+  routine (16.11).
 
 **Replaced.**
 
@@ -791,8 +866,11 @@ for the unpolarized case.
   22, which is never opened and so leaves a file `fort.22`
   holding only the last potential type) by the requested
   diagnostic of 16.10.
-- *The two written-out copies of the prefactor* by one named
-  constant.
+- *The written-out copies of the prefactor* in the kernel, in
+  its generator and in the old Darwin routine by one named
+  constant (16.2). The copy in the numerical reference
+  routines of `osrecurintgnum.py` stays, as an independently
+  written number.
 
 ### 16.13 Known-Answer Checks
 
@@ -801,8 +879,10 @@ these pass.
 
 1. **Mass-velocity kernel against quadrature** -- the check of
    16.3, kept as a standing test: all 256 pairs at a general
-   geometry, the same-site case, exchange symmetry, and each
-   angular-momentum branch.
+   geometry, the same-site case, exchange symmetry, each
+   angular-momentum branch, and a very narrow function with a
+   broad one, which is compared with the second form of the
+   reference (16.3).
 2. **Polarized equals unpolarized at zero spin difference.**
    One non-magnetic crystal run with an unpolarized
    relativistic functional and with its polarized partner, the
