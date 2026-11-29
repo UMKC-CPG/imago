@@ -1,0 +1,14 @@
+# Cut list for dev/pseudocode/11-initial-potential-db.md (as of
+# commit b13a2de) -> dev/pseudocode/11-initial-potential-db/
+#
+# The head (the section heading and its introduction) stayed in the
+# section file, which became the index of the directory.
+
+head   11-initial-potential-db.head.md
+11     11-initial-potential-db/01-toml-reader.md
+438    11-initial-potential-db/02-toml-emitter.md
+645    11-initial-potential-db/03-makeinput-lookup.md
+1839   11-initial-potential-db/04-build-pipeline.md
+3632   11-initial-potential-db/05-validation-harness.md
+3684   11-initial-potential-db/06-manifest-authoring.md
+3972   11-initial-potential-db/07-keeping-fetched-cifs.md

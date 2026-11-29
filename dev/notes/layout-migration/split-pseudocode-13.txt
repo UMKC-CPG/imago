@@ -1,0 +1,15 @@
+# Cut list for dev/pseudocode/13-flight-dispatch.md (as of commit
+# b13a2de) -> dev/pseudocode/13-flight-dispatch/
+#
+# The head (the section heading and its introduction) stayed in the
+# section file, which became the index of the directory.
+
+head   13-flight-dispatch.head.md
+20     13-flight-dispatch/01-data-model.md
+131    13-flight-dispatch/02-wingbeat-protocol.md
+327    13-flight-dispatch/03-workspace-paths.md
+406    13-flight-dispatch/04-cache-hit-test.md
+515    13-flight-dispatch/05-dispatch-driver.md
+816    13-flight-dispatch/06-report-and-harvest.md
+874    13-flight-dispatch/07-cluster-dispatch-config.md
+1743   13-flight-dispatch/08-scratch-reclamation.md

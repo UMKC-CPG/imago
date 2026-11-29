@@ -1,0 +1,14 @@
+# Cut list for dev/pseudocode/15-guidance-dataspace.md (as of commit
+# b13a2de) -> dev/pseudocode/15-guidance-dataspace/
+#
+# The head (the section heading and its introduction) stayed in the
+# section file, which became the index of the directory.
+
+head   15-guidance-dataspace.head.md
+25     15-guidance-dataspace/01-constants-and-shapes.md
+174    15-guidance-dataspace/02-compute-signature.md
+272    15-guidance-dataspace/03-toml-reader.md
+533    15-guidance-dataspace/04-emitter.md
+699    15-guidance-dataspace/05-predictor.md
+891    15-guidance-dataspace/06-builder-record.md
+1054   15-guidance-dataspace/07-harvest-and-promote.md
