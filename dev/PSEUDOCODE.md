@@ -20941,11 +20941,9 @@ replaced by this one, which lives in `O_MatrixSubs`
 (ARCHITECTURE 14.3). The one in `matrixSubs.F90` has no
 caller and goes in increment 1; the one in `mtop.F90` is what
 the existing stage runs on, and goes with that stage in
-increment 4. The determinant as a complex number,
-where forms A and B of 41.10 want it, is
-`exp(logAbsDet) * (cos(argDet), sin(argDet))`.
+increment 4.
 
-### 41.10 One string, and the three accumulations
+### 41.10 One string
 
 ```
 for a in 1..3:
@@ -20959,9 +20957,7 @@ for a in 1..3:
         coeffCurr = valeVale(:, 1:numStates, :)
 
         for s in 1..spin:
-            sumArg(s)  = 0                        # form C
-            prodDet(s) = (1, 0)                   # form B
-            prodM(:,:,s) = identity(numOcc(s))    # form A
+            sumArg(s) = 0
 
         for i in 1..N:
             kCurr = mtopKPMap(a, base + i)
@@ -20986,10 +20982,8 @@ for a in 1..3:
                 if zeroPivot != 0:
                     stop: singular link, naming a, h, i,
                           kCurr, kNext and s
-                sumArg(s)   += argDet                     # C
-                prodDet(s)  *= exp(logAbsDet)
-                               * (cos(argDet), sin(argDet)) # B
-                prodM(:,:,s) = matmul(prodM(:,:,s), M)    # A
+                argDet    = wrap(argDet)
+                sumArg(s) = wrap(sumArg(s) + argDet)
                 minLogAbs(a, s) = min(minLogAbs(a, s),
                                       logAbsDet)
                 if `trace` is requested (41.13):
@@ -20999,21 +20993,7 @@ for a in 1..3:
             coeffCurr = coeffNext
 
         for s in 1..spin:
-            phaseC = wrap(-sumArg(s))
-            phaseB = wrap(-atan2(imag(prodDet(s)),
-                                 real(prodDet(s))))
-            determinantParts(prodM(:,:,s), numOcc(s), argA,
-                    unusedLog, zeroPivot)
-            # A product of non-singular links can still reach
-            # an exactly zero pivot by underflow.  Form A then
-            # has no phase for this string, as form B may not.
-            phaseA = wrap(-argA), or unavailable
-
-            stringPhase(h, s) = phaseC
-            diffA(a, s) = max(diffA(a, s),
-                              abs(wrap(phaseA - phaseC)))
-            diffB(a, s) = max(diffB(a, s),
-                              abs(wrap(phaseB - phaseC)))
+            stringPhase(h, s) = wrap(-sumArg(s))
 
     for s in 1..spin:
         minDet(a, s) = exp(minLogAbs(a, s))
@@ -21021,8 +21001,16 @@ for a in 1..3:
     combine the strings of direction a (41.11)
 ```
 
-`minLogAbs(a,s)`, `diffA(a,s)` and `diffB(a,s)` are set to
-zero before the loop over directions. `minLogAbs` is never
+The phase of a string is minus the sum of the arguments of
+its link determinants (form C of DESIGN 15.8, which records
+the measurement behind the choice). The running sum is
+reduced into (-pi, +pi] after every link, so that it never
+grows with the length of the string: a large sum would hold
+fewer digits after the decimal point. The value printed under
+`trace` is this reduced sum.
+
+`minLogAbs(a,s)` is set to zero before the loop over
+directions. It is never
 reset inside it, so `minDet(a,s)` is the smallest determinant
 magnitude over every link of every string of direction `a` in
 spin channel `s`, which is what DESIGN 15.11 reports.
@@ -21040,11 +21028,6 @@ are the ordinary ones for `kFirst`, and the k-overlap is read
 from the second dataset family, as the existing code does.
 When that family is removed (41.14) the `else` branch sets
 `code = a + 2` and nothing else changes.
-
-If `prodDet(s)` underflows to zero on a long string, form B
-has no argument; `phaseB` is then reported as unavailable for
-that string and left out of `diffB`. That outcome is itself
-part of what DESIGN 15.15 check 11 is asking.
 
 ### 41.11 Combining the strings of one direction
 
@@ -21164,7 +21147,7 @@ difference modulo one quantum in any case.
 
 ```
 free valeValeKO, coeffCurr, coeffNext, the occupation table,
-     the per-string and per-direction arrays, prodM
+     the per-string and per-direction arrays
 if allocatedHere:
     free valeVale                       # Fact 1 of 41.2
 ```
@@ -21197,7 +21180,7 @@ a run may ask for `trace` without `detail`.
 ```
 for each direction a and spin s:
     numStrings(a), phaseDir, devDir, lowDir, highDir, cohDir,
-    minDet(a,s), diffA(a,s), diffB(a,s)
+    minDet(a,s)
 
 then, labelled line by line:
     phaseDir(a,s) / (2 pi) for each a and s
@@ -21275,9 +21258,7 @@ branch of 41.10; the disabled +G forms in `integrals3Terms.F90`
 and `imago.F90`; codes 8 and 9 of `ortho3Terms`; the
 `fullFlag` branches of `intgOrtho.F90`; `saveFull` and the two
 `...SavingFull` routines of `intgSaving.F90`. BUG-010 in
-`dev/DEBUG.md` is closed by that step. Forms A and B of 41.10
-are removed separately, when DESIGN 15.15 check 11 has been
-run and has decided.
+`dev/DEBUG.md` is closed by that step.
 
 ### 41.15 Order of work, and checks
 
@@ -21313,7 +21294,8 @@ started. Every run is made in a fresh directory (41.7).
    option for the comparison, and increment 4's results
    unchanged.
 6. **Rounding study** (check 11), then the removal of two of
-   the three accumulations.
+   the three accumulations. Done: 41.10 above is the stage
+   after the removal, with the sum of arguments alone.
 7. **The removal step of 41.14.**
 
 Setting the step to zero, which increments 2 and 3 need, is
@@ -21327,6 +21309,20 @@ SAME k-point, so the projection must take both of its
 `prevKPoint(k, a)`. Without that the bra side would be
 projected with the predecessor's slab and the result would
 not be the overlap matrix at any k-point.
+
+Increment 6 has a test device of its own, also temporary. The
+engine cannot repeat its arithmetic in extended precision,
+because the LAPACK it calls has none. So in a debug build the
+stage writes every link matrix it forms, with its direction,
+string, link, spin channel and size, to an unformatted file.
+A separate driver reads the file and accumulates each string's
+phase by A, B and C twice: in double precision as the engine
+does, and in quadruple precision with its own LU
+factorization. The quadruple result is the reference. The
+link matrices themselves are taken as given; what is measured
+is the rounding of the accumulation alone, which is the
+question DESIGN 15.8 asks. The write is removed from the
+source when the study is done.
 
 The zero-step check cannot tell which of the two slabs was
 given to which side, because there they are the same slab.

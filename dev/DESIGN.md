@@ -18078,8 +18078,7 @@ In this form the product of the magnitudes is not needed.
 Each diagonal element is smaller than one in magnitude, and
 for a few thousand occupied states their product can fall
 below the smallest representable number; a sum of arguments
-cannot. Where a determinant is wanted as a complex number
-(forms A and B below) it is built from the same factors.
+cannot.
 
 The existing routine squares the determinant, which hides the
 missing sign of the row exchanges but doubles the phase. Its
@@ -18087,46 +18086,71 @@ prefactor already contains the factor of two for double
 occupancy (15.10), so the electronic part came out twice too
 large. The squaring is removed and the sign is counted.
 
-**Three ways to accumulate the phase, and an open question of
-rounding.** The existing code carries three accumulations of
-the same phase around a string:
+**How the phase is accumulated around a string, and why.**
+There are three ways to combine the links of a string, equal
+in exact arithmetic up to a multiple of 2 pi:
 
 ```
 A   multiply the matrices M_j together around the string,
     then take the determinant of the product once
 B   take the determinant of each M_j, and multiply the
     determinants together
-C   take the logarithm of each determinant, and add the
-    imaginary parts
+C   take the argument of each determinant, and add the
+    arguments
 ```
 
-In exact arithmetic the three are equal up to a multiple of
-2 pi. They were kept side by side because they are not equal
-in floating-point arithmetic, and the question they were meant
-to answer is which of them loses the least accuracy. That
-question has not been answered, and it is not answered here by
-argument. What can be said in advance is only what each form
-is exposed to:
+The code uses C, with one refinement: after each link the
+running sum is reduced by whole turns into the interval from
+-pi to +pi. The choice between the three is one of rounding
+accuracy and of robustness, and it was made by measurement
+(check 11 of 15.15), not by argument. Each link matrix the
+engine formed was accumulated by all three forms in double
+precision and again in quadruple precision, and the
+quadruple result was taken as the reference. Worst error in
+radians, along the direction with the long strings:
 
-- A carries the rounding of every matrix product forward into
-  the next, and the product of many matrices that are each
-  slightly less than unitary becomes steadily worse
-  conditioned, so the single determinant at the end is taken
-  of a matrix that may have lost digits. It never forms a
-  small scalar until that last step.
-- B keeps each determinant's error separate, but multiplies
-  magnitudes that are each below one, and the running product
-  can fall below the smallest representable number for a long
-  string of a large system.
-- C adds angles, so nothing shrinks, and the error of each
-  link enters the sum once.
+```
+case                                    A       B       C
+SiC 12x12x12   ( 4 states,  12 links)  2e-15   3e-15   2e-14
+SiC 1x1x400    ( 4 states, 400 links)  1e-15   2e-15   1e-14
+KNbO3 1x1x64   (18 states,  64 links)  2e-15   7e-15   6e-14
+SiC 54 atoms   (108 states,  4 links)  4e-13   1e-12   1e-12
+KNbO3 40 atoms (144 states,  8 links)  7e-14   3e-12   2e-12
+random links, 4 states, 10000 links    2e-14   2e-12   7e-11
+random links, 20 states, 10000 links   4e-10   1e-11   9e-10
+random links, 100 states, 1000 links   1e-12   5e-10   2e-10
+```
 
-On that reasoning C, in the sum-of-arguments form given above,
-is the provisional choice. It stays provisional until check
-11 of 15.15 has measured the three against each other. Until
-then all three are computed and their mutual differences are
-reported, so that the measurement is made on real systems and
-not only on a test case.
+The C column is the plain sum, without the reduction. What
+the measurement shows:
+
+- Every error is many orders of magnitude below the error of
+  the method itself, which comes from the finite mesh and is
+  1e-3 of a turn or more (check 9). No choice among the three
+  can change a result.
+- The plain sum loses accuracy in proportion to the length of
+  the string, because the sum of many angles grows large and
+  a large number holds fewer digits after the decimal point.
+  Reducing the running sum after each link removes that
+  growth: with few occupied states it brings C to about
+  1e-14, within a small factor of A.
+- With many occupied states the error is set by the LU
+  factorization of each link matrix, which B and C share, and
+  the reduction changes nothing. A is better there because it
+  factors once per string.
+- A is the most accurate on every real system measured. It is
+  not chosen because it is the form exposed to failure on
+  large systems: the product of many matrices, each slightly
+  less than unitary, can become singular to rounding, and it
+  costs a matrix product per link. B multiplies magnitudes
+  that are each below one and can fall below the smallest
+  representable number. Neither failure occurred in the
+  measurement, which reached 144 occupied states; both are
+  possible in principle for thousands. A sum of angles cannot
+  fail in either way.
+
+So C is kept for robustness, at an accuracy that is ample,
+and A and B are not computed.
 
 **A diagnostic worth keeping.** The magnitude of det M_j is
 one for an infinitely fine mesh and falls as the mesh
@@ -18382,11 +18406,6 @@ it, for whichever stage of the engine prints under them.
    arguments. This shows the phase of a string accumulating
    step by step, and it is long.
 
-The rounding comparison of the three accumulations (15.8)
-reports with the first layer, as one line per direction
-giving the largest disagreement found, for as long as that
-question is open.
-
 The output file receives the result in a form meant to be
 read by a person and parsed by a script:
 
@@ -18574,10 +18593,9 @@ Left in place until correct results are seen, then removed
 Documented as an option, not implemented
   a centre for the strings taken from the ions (15.9)
 
-Kept until a measurement decides
-  the three phase accumulations A, B and C (15.8). All three
-    are repaired alike (sign counted, no squaring) so that
-    they differ only in how rounding enters.
+Decided by measurement
+  of the three phase accumulations A, B and C, the sum of
+    arguments C is kept and A and B are removed (15.8).
 ```
 
 ### 15.15 Known-Answer Checks
@@ -18631,7 +18649,11 @@ has an answer fixed by the mathematics.
 8. **A centre of symmetry.** A centrosymmetric crystal gives
    a total of zero or half a quantum along each direction.
 9. **Mesh convergence.** The total settles as the mesh is
-   refined, and the coherence of 15.9 rises toward one.
+   refined. The coherence of 15.9 need not rise toward one:
+   the strings of a direction can genuinely differ from one
+   another (in zincblende SiC their standard deviation stays
+   near 0.037 radians at every mesh), and the coherence then
+   settles at the value that spread implies.
 10. **A displacement.** In cubic KNbO3, moving the Nb atom a
     small distance along one axis changes the total along that
     axis in proportion to the distance, with a slope of the
@@ -18647,7 +18669,10 @@ has an answer fixed by the mathematics.
     of how many digits each form keeps and how that changes
     with the number of links and the number of occupied
     states. Only then is one form chosen and the other two
-    removed.
+    removed. This check has been run; its numbers and the
+    choice it led to are in 15.8. Repeating it needs the link
+    matrices outside the engine, since the engine now
+    computes one form only.
 12. **The projection at zero step** (15.7). With the step set
     to zero, the projected k-overlap filed under each k-point
     equals the orthogonalized overlap matrix the engine
@@ -18669,7 +18694,5 @@ has an answer fixed by the mathematics.
 - **A coherence below which the run warns** (15.9): no value
   is chosen here. The number is printed, and a threshold
   should come from experience with real systems.
-- **Which phase accumulation to keep** (15.8): a question of
-  rounding accuracy, open until check 11 of 15.15 is run.
 - **Parallel execution**: none in the first version
   (ARCHITECTURE 14.6).

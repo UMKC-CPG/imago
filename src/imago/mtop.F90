@@ -151,23 +151,19 @@ subroutine computeMTOPPolarization(inSCF,xyzP)
    complex(kind=double), allocatable, dimension(:,:,:) :: coeffCurr
    complex(kind=double), allocatable, dimension(:,:,:) :: coeffNext
 
-   ! The matrix of one link between occupied states, and the running
-   !   matrix product of the links of a string (one slab per channel).
+   ! The matrix of one link between occupied states.
    complex(kind=double), allocatable, dimension(:,:)   :: linkMat
-   complex(kind=double), allocatable, dimension(:,:,:) :: prodLinkMat
 
-   ! The three ways of accumulating the phase of a string. They are the
-   !   same in exact arithmetic and differ only in rounding (DESIGN 15.8):
-   !     A: multiply the link matrices, take one determinant at the end.
-   !     B: multiply the link determinants, take one argument at the end.
-   !     C: add the arguments of the link determinants.
-   !   C is the one the results are built from; A and B are compared
-   !   against it and the largest differences are reported.
-   real(kind=double), dimension(2)    :: sumArg  ! Form C, per channel.
-   complex(kind=double), dimension(2) :: prodDet ! Form B, per channel.
+   ! The phase of a string is accumulated as a SUM of the arguments of
+   !   its link determinants, one running sum per spin channel. The same
+   !   phase could be had by multiplying the determinants, or by
+   !   multiplying the link matrices and taking one determinant at the
+   !   end. Those forms multiply numbers that are each a little below one
+   !   in size, and for a large enough system the product can shrink
+   !   below what the machine can represent. A sum of angles cannot fail
+   !   that way. DESIGN 15.8 records the measurement of all three.
+   real(kind=double), dimension(2) :: sumArg
    real(kind=double) :: argDet, logAbsDet     ! One link's determinant.
-   real(kind=double) :: argProduct, unusedLog ! Form A's determinant.
-   real(kind=double) :: phaseA, phaseB, phaseC
 
    ! Per-string results of the current axis, and the bookkeeping that
    !   combineStrings returns for the table of strings.
@@ -182,10 +178,6 @@ subroutine computeMTOPPolarization(inSCF,xyzP)
    real(kind=double), dimension(3,2) :: highPhase  ! Largest string.
    real(kind=double), dimension(3,2) :: coherence  ! 1 = strings agree.
    real(kind=double), dimension(3,2) :: minLogAbs  ! Smallest ln|det M|.
-   real(kind=double), dimension(3,2) :: maxDiffA   ! Largest |A - C|.
-   real(kind=double), dimension(3,2) :: maxDiffB   ! Largest |B - C|.
-   integer, dimension(3,2) :: numNoPhaseA ! Strings where A has no phase.
-   integer, dimension(3,2) :: numNoPhaseB ! Strings where B has no phase.
 
    ! The polarization and its parts, in electrons per square bohr.
    !   Vectors are Cartesian (x,y,z).
@@ -281,16 +273,11 @@ subroutine computeMTOPPolarization(inSCF,xyzP)
    enddo
 
    allocate (linkMat(maxval(numOcc(1:spin)),maxval(numOcc(1:spin))))
-   allocate (prodLinkMat(maxval(numOcc(1:spin)),maxval(numOcc(1:spin)),spin))
    allocate (stringPhase(maxval(numStrings(:)),spin))
    allocate (rawPhase(maxval(numStrings(:))))
    allocate (turns(maxval(numStrings(:))))
 
    minLogAbs(:,:)   = 0.0_double
-   maxDiffA(:,:)    = 0.0_double
-   maxDiffB(:,:)    = 0.0_double
-   numNoPhaseA(:,:) = 0
-   numNoPhaseB(:,:) = 0
    meanPhase(:,:)   = 0.0_double
 
    write (20,*)
@@ -302,7 +289,8 @@ subroutine computeMTOPPolarization(inSCF,xyzP)
       write (20,*)
       write (20,fmt="(a)") " Trace: one row for each link of each string."
       write (20,fmt="(a)") "   arg and |det| are of the determinant of the"
-      write (20,fmt="(a)") "   link matrix; sum is the running sum of arg."
+      write (20,fmt="(a)") "   link matrix; sum is the running sum of arg,"
+      write (20,fmt="(a)") "   kept within (-pi,+pi] by removing whole turns."
       write (20,fmt="(a)") "  axis string  link  from    to spin" // &
             & "          arg        |det|          sum"
    endif
@@ -325,15 +313,8 @@ subroutine computeMTOPPolarization(inSCF,xyzP)
          enddo
          coeffCurr(:,:,:) = valeVale(:,1:numStates,1:spin)
 
-         ! Start the three accumulations: a sum at zero, a product at
-         !   one, and a matrix product at the identity matrix.
-         sumArg(:)  = 0.0_double
-         prodDet(:) = cmplx(1.0_double,0.0_double,double)
-         prodLinkMat(:,:,:) = cmplx(0.0_double,0.0_double,double)
-         do stateIndex = 1, size(prodLinkMat,1)
-            prodLinkMat(stateIndex,stateIndex,:) = &
-                  & cmplx(1.0_double,0.0_double,double)
-         enddo
+         ! Start this string's running sum of arguments.
+         sumArg(:) = 0.0_double
 
          do stepIndex = 1, numSteps
 
@@ -385,18 +366,16 @@ subroutine computeMTOPPolarization(inSCF,xyzP)
                   stop "Polarization: singular link matrix."
                endif
 
-               ! Form C: add the argument.
-               sumArg(spinIndex) = sumArg(spinIndex) + argDet
+               ! The argument arrives as a sum over the diagonal of the
+               !   factored matrix and may be many turns; bring it into
+               !   (-pi,+pi], which is also how the trace shows it.
+               argDet = wrapPhase(argDet)
 
-               ! Form B: multiply by the determinant, rebuilt from its
-               !   magnitude and argument.
-               prodDet(spinIndex) = prodDet(spinIndex) * exp(logAbsDet) * &
-                     & cmplx(cos(argDet),sin(argDet),double)
-
-               ! Form A: multiply the link matrices in the order walked.
-               prodLinkMat(1:numOccNow,1:numOccNow,spinIndex) = matmul(&
-                     & prodLinkMat(1:numOccNow,1:numOccNow,spinIndex),&
-                     & linkMat(1:numOccNow,1:numOccNow))
+               ! Add this link's argument to the running sum, and remove
+               !   any whole turns at once. Only the sum modulo a turn
+               !   matters, and a sum left to grow with the length of the
+               !   string would hold fewer digits after the decimal point.
+               sumArg(spinIndex) = wrapPhase(sumArg(spinIndex) + argDet)
 
                ! Keep the smallest determinant magnitude seen on this
                !   axis. A value well below one says the mesh step is too
@@ -419,34 +398,8 @@ subroutine computeMTOPPolarization(inSCF,xyzP)
          ! The string is closed. Its phase is MINUS the accumulated
          !   argument, brought into the interval (-pi, +pi].
          do spinIndex = 1, spin
-            numOccNow = numOcc(spinIndex)
-
-            phaseC = wrapPhase(-sumArg(spinIndex))
-            stringPhase(stringIndex,spinIndex) = phaseC
-
-            ! Form B has no argument if its product has underflowed to
-            !   exactly zero, which can happen on a long string.
-            if (abs(prodDet(spinIndex)) > 0.0_double) then
-               phaseB = wrapPhase(-atan2(aimag(prodDet(spinIndex)),&
-                     & real(prodDet(spinIndex),double)))
-               maxDiffB(axis,spinIndex) = max(maxDiffB(axis,spinIndex),&
-                     & abs(wrapPhase(phaseB - phaseC)))
-            else
-               numNoPhaseB(axis,spinIndex) = numNoPhaseB(axis,spinIndex)+1
-            endif
-
-            ! Form A likewise has no phase if the product of the link
-            !   matrices has become exactly singular by underflow.
-            call determinantParts (&
-                  & prodLinkMat(1:numOccNow,1:numOccNow,spinIndex),&
-                  & numOccNow,argProduct,unusedLog,zeroPivot)
-            if (zeroPivot == 0) then
-               phaseA = wrapPhase(-argProduct)
-               maxDiffA(axis,spinIndex) = max(maxDiffA(axis,spinIndex),&
-                     & abs(wrapPhase(phaseA - phaseC)))
-            else
-               numNoPhaseA(axis,spinIndex) = numNoPhaseA(axis,spinIndex)+1
-            endif
+            stringPhase(stringIndex,spinIndex) = &
+                  & wrapPhase(-sumArg(spinIndex))
          enddo
       enddo ! stringIndex
 
@@ -543,20 +496,17 @@ subroutine computeMTOPPolarization(inSCF,xyzP)
    enddo
 
    write (20,*)
-   write (20,fmt="(a)") " Quality of the links, and agreement of the"//&
-         & " three ways of accumulating"
-   write (20,fmt="(a)") " a string's phase (C: sum of arguments, used"//&
-         & " above; A: one determinant"
-   write (20,fmt="(a)") " of the matrix product; B: argument of the"//&
-         & " product of determinants)"
-   write (20,fmt="(a)") "  axis spin    min |det|    max |A-C|"//&
-         & "    max |B-C|  strings without A, B"
+   write (20,fmt="(a)") " Quality of the links: the smallest magnitude"//&
+         & " of a link determinant on"
+   write (20,fmt="(a)") " each axis. It approaches one as the mesh is"//&
+         & " refined along that axis;"
+   write (20,fmt="(a)") " a value far below one says the steps are too"//&
+         & " coarse to follow the states."
+   write (20,fmt="(a)") "  axis spin    min |det|"
    do axis = 1, 3
       do spinIndex = 1, spin
-         write (20,fmt="(i6,i5,3es13.4,2i10)") axis,spinIndex,&
-               & exp(minLogAbs(axis,spinIndex)),maxDiffA(axis,spinIndex),&
-               & maxDiffB(axis,spinIndex),numNoPhaseA(axis,spinIndex),&
-               & numNoPhaseB(axis,spinIndex)
+         write (20,fmt="(i6,i5,es13.4)") axis,spinIndex,&
+               & exp(minLogAbs(axis,spinIndex))
       enddo
    enddo
 
@@ -603,7 +553,6 @@ subroutine computeMTOPPolarization(inSCF,xyzP)
    deallocate (coeffNext)
    deallocate (occupied)
    deallocate (linkMat)
-   deallocate (prodLinkMat)
    deallocate (stringPhase)
    deallocate (rawPhase)
    deallocate (turns)

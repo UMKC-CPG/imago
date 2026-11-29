@@ -9319,8 +9319,44 @@ next is started.
   for every k-point and not computing integrals.
   Test material, not in the tree: decks under `jobs/mtop_m5/`
   and a reference-form engine in `jobs/mtop_ref_bin`.
-- [ ] M6. The rounding study of the three phase accumulations
+- [x] M6. The rounding study of the three phase accumulations
   (DESIGN 15.8, check 11), then the removal of two of them.
+  DONE 2026-11-28. Programmer's ruling after the measurement
+  below: keep C, no need for the others. The stage now
+  carries the sum of arguments alone, reduced into
+  (-pi, +pi] after every link; forms A and B, their
+  comparison columns and their arrays are gone from
+  `mtop.F90`, and DESIGN 15.8 holds the table and the
+  reasons. Four decks (H2, SiC translated, KNbO3 displaced,
+  SiC spin-polarized) reproduce M4's numbers to all printed
+  digits. DESIGN 15.15 check 9's sentence on the coherence
+  was corrected on the same occasion.
+  The measurement, as first recorded:
+  Method: the test device of PSEUDOCODE 41.15 (the engine
+  dumped its link matrices; a driver accumulated each string
+  in double and in quadruple precision; quadruple A, B and C
+  agree to 1e-30). The device is out of the source again.
+  Worst error in radians of double A, B, C, along the
+  direction with the long strings:
+  - SiC 12x12x12 (4 states, 12 links): 2e-15, 3e-15, 2e-14
+  - SiC 1x1x400 (4 states, 400 links): 1e-15, 2e-15, 1e-14
+  - KNbO3 1x1x64 (18 states, 64 links): 2e-15, 7e-15, 6e-14
+  - SiC 54 atoms 1x1x4 (108 states): 4e-13, 1e-12, 1e-12
+  - KNbO3 40 atoms 1x1x8 (144 states): 7e-14, 3e-12, 2e-12
+  - random links, 4 states, 10000 links: 2e-14, 2e-12, 7e-11
+  - random links, 20 states, 10000 links: 4e-10, 1e-11, 9e-10
+  - random links, 100 states, 1000 links: 1e-12, 5e-10, 2e-10
+  Reading: every error is far below the mesh error of the
+  method (1e-3 and up), so the choice cannot affect a result.
+  A is the most accurate in all real cases, against DESIGN
+  15.8's provisional expectation; C, the form in use, is the
+  least accurate on long strings because its running sum of
+  angles grows without being reduced. Reducing the sum to
+  (-pi, +pi] after every link brings C to 1e-14 for few
+  states but not for many, where the error of each link's
+  own factorization dominates B and C alike. Neither A nor B
+  ever lacked a phase.
+  Decks under `jobs/mtop_m6/` (not in the tree).
 - [ ] M7. The removal step (PSEUDOCODE 41.14): the second
   dataset family and everything that exists only to serve it.
   Closes BUG-010 in `dev/DEBUG.md`. Only after M4 has been
