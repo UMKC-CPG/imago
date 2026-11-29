@@ -66,7 +66,7 @@ next is started.
   (PSEUDOCODE 42.6 to 42.8). Relativistic results change here
   and only here. Closed by DESIGN 16.13 checks 2 and 6 and the
   further checks listed in PSEUDOCODE 42.12. DONE 2026-11-29,
-  not yet committed. Checked on cubic KNbO3 (five atoms, full
+  commit `4a4f5bf`. Checked on cubic KNbO3 (five atoms, full
   basis, k-point line density 200), built in a scratch tree
   and run through overlay program directories under `jobs/`;
   the production build trees were not touched. Decks are in
@@ -92,10 +92,22 @@ next is started.
     energy is right or is the narrow-Gaussian stand-in falling
     short is what R5 measures. The projection mismatch was
     0.015 (K), 0.005 (Nb) and 0.011 (O).
-- [ ] R4. Stating and selecting the layer: the statement at
+- [x] R4. Stating and selecting the layer: the statement at
   input, `makeinput.py -rel`, the `Family` column of
   `xc_code.dat`, and the exact row match in `imago.py`
-  (PSEUDOCODE 42.9).
+  (PSEUDOCODE 42.9). DONE 2026-11-29.
+  `src/tests/test_relativistic_selection.py` (40 tests) pins
+  the partner of every functional, the ways the lookup must
+  stop, and the exact match in `imago.py`. Checked live in
+  `jobs/rel_r4/`, against a copy of the data directory holding
+  the new table: `-rel` wrote the partner code for all seven
+  functionals and left 301 unchanged; the engine printed the
+  statement for a relativistic and a non-relativistic run,
+  with energies identical to R3's; code 999 stopped
+  `makeinput.py`, `imago.py` and the engine, each with its
+  message. NOT yet done: the installed `share/xc_code.dat`
+  has no `Family` column until the next install, and until
+  then `-rel` stops, saying the code is not in the table.
 - [ ] R5. Measure the narrow-Gaussian stand-in for the delta
   function, element by element (DESIGN 16.13 check 3). Begins
   by reading the contracted basis file format and writing the

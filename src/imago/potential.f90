@@ -374,6 +374,7 @@ subroutine setPotControlParameters (fbL,lastIt,corrCode,rlxFact,cTest,&
    integer :: spinParam
    integer :: relParam
    integer :: GGAParam
+   logical :: foundCode ! True once a row of the table matches xcCode.
    character(len=25) :: functionalName
    character(len=100) :: dataDirectory
    character(len=100) :: xcCodeDataFile
@@ -421,15 +422,46 @@ subroutine setPotControlParameters (fbL,lastIt,corrCode,rlxFact,cTest,&
 
    ! Read each line(functional type). Once the correct one is found use
    ! it to set "spin", "rel", "GGA".
+   ! Each row of the file has a sixth item, a family word that says which
+   !   rows are the same functional (it is what makeinput uses to find the
+   !   relativistic partner of a code). This read asks for five items and
+   !   so passes over it.
+   foundCode = .false.
    do i = 1, numCodes
       read (9,*) functionalName, xcCodeParam, spinParam, relParam, GGAParam
       if (xcCodeParam.eq.xcCode) then
          spin = spinParam
          rel = relParam
          GGA = GGAParam
+         foundCode = .true.
       endif
    enddo
    close (9)
+
+   ! A code that is not in the table must stop the calculation here. The
+   !   three control values above would otherwise keep whatever they
+   !   happened to hold, and the run would go on as some kind of calculation
+   !   that nobody asked for.
+   if (.not. foundCode) then
+      write (20,*) 'XC_CODE ', xcCode, ' is not in the table of'
+      write (20,*) 'exchange-correlation codes: ', trim(xcCodeDataFile)
+      write (20,*) 'Check XC_CODE in the input and $IMAGO_DATA. Stopping.'
+      stop
+   endif
+
+   ! State which relativistic corrections this calculation includes, so
+   !   that the output answers the question without a look at the code
+   !   table. "Scalar" means the two corrections that do not depend on the
+   !   direction of the electron's spin. The frozen core orbitals and the
+   !   basis functions come from a non-relativistic atomic calculation in
+   !   either case, and that limits how much of the true relativistic effect
+   !   the valence states can show (DESIGN 16.9).
+   if (rel == 0) then
+      write (20,*) 'Relativistic corrections: none'
+   else
+      write (20,*) 'Relativistic corrections: scalar (mass velocity ', &
+            & 'and Darwin); core and basis non-relativistic'
+   endif
 
 end subroutine setPotControlParameters
 

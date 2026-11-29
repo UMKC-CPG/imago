@@ -992,16 +992,43 @@ def xc_code_spin(proj_home, inputs, fn):
             f"for reading: {db_path}"
         )
 
-    # Search the database for the matching XC code.
-    spin_value = 1  # Default non-spin-polarized.
+    # Search the database for the row whose code matches.  A data row
+    # has at least five whitespace-separated fields:
+    #
+    ##   name   code   spin   rel   gga   [family]
+    #
+    # The code is compared as a NUMBER with the second field only.
+    # Testing whether the code text occurs anywhere in the line would
+    # be wrong as soon as any other field could contain those digits.
+    # Lines with fewer than five fields (the header's count line) and
+    # lines whose second field is not a number (the header itself)
+    # are passed over.
+    try:
+        wanted_code = int(xc_code)
+    except ValueError:
+        sys.exit(
+            f"XC_CODE in {imago_path} is not an integer: {xc_code}"
+        )
+
     with open(db_path, 'r') as f:
         for line in f:
-            if xc_code in line:
-                parts = line.split()
-                spin_value = int(parts[2])
-                break
+            parts = line.split()
+            if len(parts) < 5:
+                continue
+            try:
+                row_code = int(parts[1])
+            except ValueError:
+                continue
+            if row_code == wanted_code:
+                return int(parts[2])
 
-    return spin_value
+    # No row matched.  The Fortran program stops on the same
+    # condition; stopping here too gives the message before any
+    # work is done, and avoids guessing a spin count.
+    sys.exit(
+        f"XC_CODE {wanted_code} (from {imago_path}) is not in the "
+        f"table of exchange-correlation codes: {db_path}"
+    )
 
 
 # ------------------------------------------------------------------ #

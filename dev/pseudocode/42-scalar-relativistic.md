@@ -714,8 +714,12 @@ is unchanged.
 comparing the second whitespace-separated field of each data
 line with the code, both taken as integers, and no longer by a
 substring test on the line. Lines with fewer than five fields
-(the header, the count) are passed over. If no row matches the
-function stops with a message naming the code and the file.
+(the count) and lines whose second field is not an integer
+(the header, which has six words once `Family` is added) are
+passed over. If no row matches the function stops with a
+message naming the code and the file. `relativistic_partner_code`
+below passes over lines by the same two tests, with six fields
+required in place of five.
 
 **Changed: `makeinput.py`.** A module-level function:
 

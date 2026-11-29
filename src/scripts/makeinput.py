@@ -119,6 +119,120 @@ class MakeinputError(Exception):
 
 
 # ---------------------------------------------------------------------------
+# The relativistic partner of an exchange-correlation code
+# ---------------------------------------------------------------------------
+
+def relativistic_partner_code(xc_code, table_path):
+    """Return the code that requests the scalar-relativistic form of the
+    exchange-correlation functional that ``xc_code`` names.
+
+    Why this exists.  The Fortran program learns whether to apply the
+    scalar-relativistic corrections (the mass-velocity and Darwin terms)
+    from the exchange-correlation code alone: the table ``xc_code.dat`` has
+    a ``Rel`` column, and every non-relativistic functional has a partner
+    row with ``Rel = 1``.  The partner uses the SAME functional; the column
+    switches on the two corrections and nothing else.  So "make this
+    calculation relativistic" means "use the partner row's code", and this
+    function finds it.
+
+    How the partner is recognized.  Each data row of the table is
+
+    ##   name   code   spin   rel   gga   family
+
+    and the partner of a row is the row with the same ``family`` word, the
+    same ``spin`` and the same ``gga`` flag, and ``rel = 1``.  The family
+    word is needed because the name column does not identify the
+    functional (the relativistic rows carry different names).  The partner
+    is found by this lookup and never by arithmetic on the code number:
+    the table is data and may grow in ways no arithmetic rule foresees.
+
+    Every number is rebuilt with ``int()`` from the text of the file, so
+    what is returned is a value constructed here and not text passed
+    through from a file (ARCHITECTURE 13).
+
+    Parameters
+    ----------
+    xc_code : int
+        The exchange-correlation code otherwise chosen for the run.
+    table_path : str
+        Full path of ``xc_code.dat``.
+
+    Returns
+    -------
+    int
+        ``xc_code`` itself if it is already a relativistic code;
+        otherwise the code of its relativistic partner.
+
+    Raises
+    ------
+    MakeinputError
+        If the table cannot be read, if ``xc_code`` is not in it, if the
+        functional has no relativistic form in it, or if more than one row
+        qualifies as the partner (an ambiguous table).
+    """
+    wanted_code = int(xc_code)
+
+    # Read the table into a list of records.  The first line is the column
+    #   header and the second is the count of rows; neither has an integer
+    #   in its second field together with five further fields, so both are
+    #   passed over by the same tests that reject a malformed row.
+    rows = []
+    try:
+        with open(table_path, "r") as table_fh:
+            for line in table_fh:
+                fields = line.split()
+                if len(fields) < 6:
+                    continue
+                try:
+                    row = {
+                        "code": int(fields[1]),
+                        "spin": int(fields[2]),
+                        "rel": int(fields[3]),
+                        "gga": int(fields[4]),
+                        "family": fields[5].lower(),
+                    }
+                except ValueError:
+                    continue
+                rows.append(row)
+    except OSError as read_error:
+        raise MakeinputError(
+            "Cannot read the table of exchange-correlation codes "
+            f"{table_path}: {read_error}")
+
+    # Find the row of the code that was asked for.
+    chosen = [row for row in rows if row["code"] == wanted_code]
+    if not chosen:
+        raise MakeinputError(
+            f"Exchange-correlation code {wanted_code} is not in "
+            f"{table_path}.")
+    chosen_row = chosen[0]
+
+    # A code that is already relativistic is its own answer.
+    if chosen_row["rel"] == 1:
+        return chosen_row["code"]
+
+    # Otherwise look for the same functional, same spin treatment and same
+    #   gradient flag, with the relativistic corrections switched on.
+    partners = [
+        row for row in rows
+        if row["family"] == chosen_row["family"]
+        and row["spin"] == chosen_row["spin"]
+        and row["gga"] == chosen_row["gga"]
+        and row["rel"] == 1
+    ]
+    if not partners:
+        raise MakeinputError(
+            f"The functional '{chosen_row['family']}' (code "
+            f"{wanted_code}) has no relativistic form in {table_path}.")
+    if len(partners) > 1:
+        partner_codes = ", ".join(str(row["code"]) for row in partners)
+        raise MakeinputError(
+            f"{table_path} is ambiguous: codes {partner_codes} all "
+            f"qualify as the relativistic form of code {wanted_code}.")
+    return partners[0]["code"]
+
+
+# ---------------------------------------------------------------------------
 # ScriptSettings -- command-line parameters and rc-file defaults
 # ---------------------------------------------------------------------------
 
@@ -705,8 +819,20 @@ OPTIONS EXPLANATIONS
             options are present in the $IMAGO_DATA/sybdDB directory.  Simply
             specify one of those names as the sybdPath.
 
--rel        Prepare the Imago input files for a relativistic calculation.
-            (Not yet operational in the Fortran programs.)
+-rel        Prepare the Imago input files for a scalar-relativistic
+            calculation.  The exchange-correlation code otherwise chosen
+            (the default, or the one given with -xccode) is replaced by
+            the code of the same functional with the relativistic
+            corrections switched on, looked up in $IMAGO_DATA/xc_code.dat.
+            Two corrections are added: the mass-velocity term (the
+            relativistic change of the kinetic energy) and the Darwin
+            term (a correction to the potential that s-type electrons
+            feel at each nucleus).  The core electrons and the basis
+            functions remain those of a non-relativistic atomic
+            calculation, and spin-orbit coupling is not included.  The
+            SCF iteration limit is also raised to 150.  If the chosen
+            functional has no relativistic form in the table, makeinput
+            stops with a message.
 
 -statefactor
             Select the number of states to calculate as a multiple of the
@@ -1191,13 +1317,21 @@ Defaults are given in ./makeinputrc.py or $IMAGO_RC/makeinputrc.py.
                                  "actual cell type.")
 
         # ---- Misc flags ----
-        # The -rel option prepares input for a relativistic calculation.
-        # (Not yet operational in the Fortran programs.)  Also increases
-        # the default SCF iteration limit from 50 to 150.
+        # The -rel option prepares input for a scalar-relativistic
+        # calculation: it replaces the exchange-correlation code with
+        # the code of the same functional that switches on the
+        # mass-velocity and Darwin corrections (see
+        # relativistic_partner_code).  Also increases the default SCF
+        # iteration limit from 50 to 150.
         parser.add_argument("-rel", dest="rel", action="store_true",
                             default=False,
-                            help="Prepare for relativistic calculation.  "
-                                 "Also sets num_iter_main to 150.")
+                            help="Scalar-relativistic calculation: use "
+                                 "the form of the chosen functional that "
+                                 "adds the mass-velocity and Darwin "
+                                 "corrections (core and basis stay "
+                                 "non-relativistic).  Also sets the SCF "
+                                 "iteration limit to 150.  Default: "
+                                 "non-relativistic.")
         # The -statefactor option controls how many states to calculate:
         # num_states = statefactor * num_valence_electrons.  Default: 2.5.
         parser.add_argument("-statefactor", dest="statefactor", type=float,
@@ -1525,9 +1659,21 @@ Defaults are given in ./makeinputrc.py or $IMAGO_RC/makeinputrc.py.
             self.sybd_path = args.sybdpath.lower()
 
         # Misc flags.
+        # A relativistic calculation is requested of the Fortran program
+        #   through the exchange-correlation code, so -rel replaces the
+        #   code chosen so far (the rc default, or -xccode, which was
+        #   handled above whatever order the two options were given in)
+        #   with its relativistic partner from the table of codes.
         if args.rel:
             self.rel = 1
             self.num_iter_main = 150
+            imago_data = os.getenv("IMAGO_DATA", "")
+            if not imago_data:
+                raise MakeinputError(
+                    "-rel needs the table of exchange-correlation codes "
+                    "but $IMAGO_DATA is not set.")
+            self.xc_code = relativistic_partner_code(
+                self.xc_code, os.path.join(imago_data, "xc_code.dat"))
         if args.statefactor is not None:
             self.state_factor = args.statefactor
         if args.bfcut is not None:
