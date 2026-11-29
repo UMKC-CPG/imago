@@ -663,8 +663,21 @@ subroutine makeSCFPot (totalEnergy)
    ! RES    = residual e- charge (i.e. the difference between TOTAL and NEUT_T)
 
    ! Additional IMPORTANT reminder: The electrostatic energy that is computed
-   !   here excludes any contribution from nuclear-nuclear, nuclear-core, and
-   !   core-core charge interactions. Those contributions are constants.
+   !   here excludes the nuclear-nuclear, nuclear-core, and core-core charge
+   !   interactions WITHIN one site. Those are properties of the frozen atom
+   !   and are the same for every structure. The same three interactions
+   !   BETWEEN different sites (including a site and its own periodic images)
+   !   are included, through the first two terms below. They do not change
+   !   during the self-consistent cycle, but they do change when the atoms
+   !   move or the cell changes size, so an energy that is to be compared
+   !   between structures must contain them.
+   ! A note on names: the operator behind elecStatPot(:,6) is called
+   !   nonLocalResidualQ, but it also contains the potential that the
+   !   residual charge of a site produces AT THAT SAME SITE (see the
+   !   zero-separation branch of residualQ in elecStat.f90). Several of the
+   !   same-site interactions listed below receive half of their weight from
+   !   it: the residual valence charge interacting with itself, with the
+   !   neutralized valence charge, with the core, and with the nucleus.
 
    ! The expanded formula looks like (using a <||> term #comment form):
    ! E = <TOTAL+NUC|nonlocal_neut|NEUT_T> # Neut part of e- --> other sites
@@ -707,13 +720,18 @@ subroutine makeSCFPot (totalEnergy)
    !   the "right" of the above set of terms in <||> format. All terms are
    !   detailed below.
    ! NUC in the potential due to ANYTHING
-   !   nuclear-nonlocal_nuclear : NOT INCLUDED CONSTANT
+   !   nuclear-nonlocal_nuclear : The first term includes a NUC on the left
+   !        and a NEUT_T on the right. The nonlocal operator pairs every
+   !        Gaussian of NEUT_T with a point charge of equal size and opposite
+   !        sign at its centre, and for a neutralized charge those point
+   !        charges add up to the nucleus of that site. INCLUDED: it is fixed
+   !        during the self-consistent cycle but depends on the structure.
    !   nuclear-local_nuclear: NOT INCLUDED SELF INTERACTION
    !   nuclear-nonlocal_core : The first term includes a NUC on the left and a
    !        NEUT_T on the right which itself includes the CORE and neutralized
-   !        valence (NEUT_V). The operator is nonlocal. SHOULD NOT BE INCLUDED
-   !        BECAUSE THIS IS CONSTANT.
-   !   nuclear-local_core : NOT INCLUDED CONSTANT
+   !        valence (NEUT_V). The operator is nonlocal. INCLUDED: it is fixed
+   !        during the self-consistent cycle but depends on the structure.
+   !   nuclear-local_core : NOT INCLUDED. The same for every structure.
    !   nuclear-nonlocal_neut_vale : The first term includes a NUC on the left
    !        and a NEUT_T on the right which itself includes the neutral
    !        valence. The operator is nonlocal.
@@ -722,9 +740,9 @@ subroutine makeSCFPot (totalEnergy)
    ! CORE in the potential due to ANYTHING
    !   core-nonlocal_core : The first term includes a TOTAL on the left which
    !        itself includes the core and a NEUT_T on the right which itself
-   !        includes the CORE. The operator is nonlocal. SHOULD NOT BE INCLUDED
-   !        BECAUSE THIS IS CONSTANT.
-   !   core-local_core : NOT INCLUDED CONSTANT
+   !        includes the CORE. The operator is nonlocal. INCLUDED: it is fixed
+   !        during the self-consistent cycle but depends on the structure.
+   !   core-local_core : NOT INCLUDED. The same for every structure.
    !   core-nonlocal_neut_vale : The first term includes a TOTAL on the left
    !        which itself includes the CORE and a NEUT_T on the right which
    !        itself includes the neutral valence NEUT_V. The operator is
@@ -4348,6 +4366,16 @@ enddo
    !   Make all terms zero. Then, use a unit area sharp Gaussian to simulate
    !   the delta function. The last Gaussian will be the sharpest. Note that
    !   the preFactor was already multiplied into the nucVDarwin(1) term.
+   ! This Gaussian is a stand-in for the delta function, not the delta
+   !   function itself, and the difference is not zero. Between two s-type
+   !   primitive Gaussians with exponents a and b on this site the stand-in
+   !   gives (aMax / (aMax + a + b))**1.5 where the delta function gives 1,
+   !   with aMax the largest potential exponent of the type. The exact
+   !   alternative is to add Z * phi_i(R) * phi_j(R) to the Hamiltonian for
+   !   every nucleus R, which needs an integral stage of its own. The
+   !   stand-in is used by deliberate choice (DESIGN 16.5 and 16.15) and
+   !   its error is to be measured element by element (DESIGN 16.13,
+   !   check 3) before the exact form is considered.
    fittedPot(:,1) = 0.0d0
    fittedPot(currentNumTerms,1) = &
          & (currentPotAlphas(currentNumTerms) / pi) ** 1.5d0 * nucVDarwin(1)
