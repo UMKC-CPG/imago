@@ -21137,6 +21137,19 @@ The factor of two that the existing code carried twice is now
 carried once, in `f`: the determinant is no longer squared
 (41.9).
 
+The routine's output argument `xyzP(3,2)`, which
+`subroutine mtop` receives and does not use, is given
+`printedP` in coulombs per square metre in both columns: the
+total belongs to the calculation and not to a spin channel.
+
+A total of exactly half a quantum along a direction, which a
+centre of symmetry permits (cubic KNbO3 gives it in all
+three), sits on the boundary of the printed interval. It is
+printed as -1/2 or as +1/2 according to rounding in the last
+digit, and the two are the same polarization. Nothing is done
+about this; a reader comparing two structures takes the
+difference modulo one quantum in any case.
+
 **Release.** After the output of 41.13 has been written:
 
 ```

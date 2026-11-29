@@ -9241,10 +9241,57 @@ next is started.
   The test device is removed from the source. Codes 8 and 9
   of `ortho3Terms` now have no caller and wait for M7.
   Test material, not in the tree: decks under `jobs/mtop_m3/`.
-- [ ] M4. The polarization stage (PSEUDOCODE 41.8 to 41.13).
+- [x] M4. The polarization stage (PSEUDOCODE 41.8 to 41.13).
   Closed by DESIGN 15.15 checks 3 and 6 to 10. The first
   increment that produces a polarization. Check 6 is the one
   that BUG-010's closure rests on.
+  DONE 2026-11-28. `mtop.F90` is rewritten
+  (`computeMTOPPolarization`, `linkMatrix`, `combineStrings`,
+  `wrapPhase`, `writeIonDetail`); `getAveragePhase` and the
+  module's own `matrixDet` are gone; `O_Verboseness` has
+  `detail` and `trace`. No file is written but the log and
+  units 180/181. Results:
+  - H2 molecule (no core, mesh 2x3x4): the electrons sit at
+    the bond midpoint to ten digits and the total is zero to
+    1e-18. The previous stage gave about -0.5 C/m^2.
+  - Check 6, zincblende SiC (core states, 4 occupied states),
+    rigid translation (0.03, 0.07, -0.05): every string
+    changes by 2 pi * 4 * d to all printed digits, on mesh
+    4x4x4 and on 1x4x4, where each string of axis 1 is the
+    closing link alone. Check 7: the printed total is
+    identical to nine digits.
+  - Check 8: diamond Si gives zero to 1e-15 at meshes 4 and
+    6; cubic KNbO3 gives half a quantum in each direction.
+  - Checks 3 and 9, SiC, meshes 2, 4, 6, 8, 12: smallest
+    |det| 0.44, 0.67, 0.79, 0.85, 0.92; total 3.2e-3,
+    2.0e-3, 1.2e-3, 5.8e-4 of a quantum from mesh 4 on,
+    falling toward the symmetric value of zero about as
+    1/N^2. The coherence stays near 0.9993: the strings of
+    SiC genuinely differ (standard deviation 0.037 rad), so
+    it does not approach one, and DESIGN 15.15 check 9's
+    wording on that point is too strong.
+  - Check 10, cubic KNbO3 (a = 4.024 A, mesh 4x4x4, one atom
+    moved 0.005 of the cell along c): slopes Nb +11.33,
+    K +1.04, O along the Nb-O bond -8.52, O across it -1.94;
+    their sum over the cell is -0.03, the other two
+    directions do not move, +/- displacements are odd to
+    seven digits, and 0.010 gives 11.14. On mesh 6x6x6 the Nb
+    slope is 11.04. Published values are near 9.2, 0.8 to
+    1.1, -6.6 to -7.0 and -1.7 to -2.4. So the pattern and
+    the sum rule are right and the two large charges are
+    about 20 % above the literature. NOT explained: the mesh
+    trend is downward, and basis, exchange-correlation and
+    the fitted potential were not varied.
+  - The three accumulations agree to 4e-14 or better
+    everywhere; none ever lacked a phase.
+  - `-scfmtop` agrees with `-mtop` to seven digits; a
+    spin-polarized run (xc code 150) writes two files and
+    each channel is half of the unpolarized result.
+  - An insulator test stop was seen working (silicon at
+    SiC's lattice constant is a metal).
+  Left for M7: `fullMatrixElementMult` (`matrixSubs.F90`)
+  and `O_BLASZGERC` have no caller any more.
+  Test material, not in the tree: decks under `jobs/mtop_m4/`.
 - [ ] M5. The half-cost form of the k-overlap, each atom pair
   once (PSEUDOCODE 41.5). Closed by DESIGN 15.15 check 5
   against M2.

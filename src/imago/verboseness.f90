@@ -45,7 +45,7 @@ module O_Verboseness
    ! The number of output categories that exist. Adding a category means
    !   raising this number, declaring one parameter below, and filling in
    !   one row of initCategoryTable. Nothing else moves.
-   integer, parameter :: numCategories = 3
+   integer, parameter :: numCategories = 5
 
    ! The public contract. The value of each parameter is a row of the
    !   category table, NOT a bit position. Nothing outside this module ever
@@ -56,9 +56,15 @@ module O_Verboseness
    !!                                the end-of-run timing table.
    !! VERB_RANKTIMING  "ranktiming"  The per-rank table behind each
    !!                                stage timing summary.
+   !! VERB_DETAIL      "detail"      How a result is built from its
+   !!                                contributing parts.
+   !! VERB_TRACE       "trace"       The step-by-step record behind
+   !!                                that construction.
    integer, parameter :: VERB_BANNER     = 1
    integer, parameter :: VERB_TIMING     = 2
    integer, parameter :: VERB_RANKTIMING = 3
+   integer, parameter :: VERB_DETAIL     = 4
+   integer, parameter :: VERB_TRACE      = 5
 
    ! The category table. This is the single source of truth: a category's
    !   bit IS its row index minus one, so there is no second column of bit
@@ -104,6 +110,27 @@ subroutine initCategoryTable
    !   for it by name: IMAGO_VERBOSENESS=normal,ranktiming
    categoryName(VERB_RANKTIMING)     = "ranktiming"
    categoryInNormal(VERB_RANKTIMING) = .false.
+
+   ! The next two are general, and are not names for any one property.
+   !   Any stage of the engine may gate output on them, and a run that
+   !   asks for one receives it from whichever stages it happens to run.
+   !   They stand to each other as "timing" and "ranktiming" do: a
+   !   summary of the parts, and the finer record behind it. They are
+   !   independent switches, so a run may ask for "trace" alone.
+   !
+   ! "detail" shows how a reported number is assembled from the parts
+   !   that contribute to it, for a reader who wants to see the
+   !   construction and not only the answer. In the polarization stage
+   !   that is one row per string of kpoints and one row per atom of the
+   !   ionic part. A run asks by name: IMAGO_VERBOSENESS=normal,detail
+   categoryName(VERB_DETAIL)     = "detail"
+   categoryInNormal(VERB_DETAIL) = .false.
+
+   ! "trace" is the record of the individual steps, which can be very
+   !   long. In the polarization stage it is one row for every link of
+   !   every string.
+   categoryName(VERB_TRACE)     = "trace"
+   categoryInNormal(VERB_TRACE) = .false.
 
 end subroutine initCategoryTable
 
