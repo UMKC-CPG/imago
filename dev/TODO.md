@@ -35,12 +35,14 @@ code base.
 | [`optical-properties.md`][optical] | O | Imported OLCAO optical code |
 | [`performance-parallelization.md`][perf] | PF, PA | Speed and MPI |
 | [`berry-phase-polarization.md`][berry] | M | Electric polarization |
+| [`relativistic-corrections.md`][rel] | R | Relativistic corrections |
 | [`tooling.md`](todo/tooling.md) | T | The lint helpers |
 | [`chain-layout.md`](todo/chain-layout.md) | CL | Repairs after the split |
 
 [optical]: todo/optical-properties.md
 [perf]: todo/performance-parallelization.md
 [berry]: todo/berry-phase-polarization.md
+[rel]: todo/relativistic-corrections.md
 
 ## Archive
 

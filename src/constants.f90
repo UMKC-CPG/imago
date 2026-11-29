@@ -28,6 +28,7 @@ module O_Constants
    real (kind=double) :: lightFactor
    real (kind=double) :: lightSpeed
    real (kind=double) :: fineStructure
+   real (kind=double) :: pauliPrefactor
    real (kind=double) :: smallThresh, bigThresh
    integer :: dim3
    integer :: lAngMomCount
@@ -49,6 +50,20 @@ module O_Constants
    parameter (lightSpeed = 299792458.0_double) ! m/s
    parameter (fineStructure = 7.2973525693_double) ! Fine structure (e-3).
          !   NOTE: This is also equal to (1/lightSpeed = 1/c) in atomic units.
+
+   ! The factor that multiplies both scalar-relativistic terms of the
+   !   Pauli Hamiltonian in Hartree atomic units: alpha^2/8, with alpha the
+   !   fine-structure constant. Because the speed of light in atomic units
+   !   is c = 1/alpha, this is the same number as 1/(8 c^2). The two terms
+   !   it multiplies are (DESIGN 16.1):
+   !!    mass velocity:  - pauliPrefactor * del^4
+   !!    Darwin:         + pauliPrefactor * del^2 V
+   !   where V is the potential energy of the electron. The fine-structure
+   !   constant is stored above multiplied by 1000 (as 7.297...), so the
+   !   factor 0.001 here restores its true value (0.007297...). This is the
+   !   only place where that restoring factor is applied for these terms.
+   parameter (pauliPrefactor = &
+         & (fineStructure * 0.001_double)**2 / 8.0_double)
    parameter (smallThresh=1.0E-8_double) ! Threshold value to determine if some
          !   number is big enough or negligable.
    parameter (bigThresh=1.0E20_double) ! Threshold value to initialize a search

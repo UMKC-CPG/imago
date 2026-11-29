@@ -39073,7 +39073,7 @@ end if
    subroutine massvel2CIntg(a1,a2,A,B,l1l2switch,sh)
 
    use O_Kinds
-   use O_Constants, only: pi, fineStructure
+   use O_Constants, only: pi, pauliPrefactor
 
    implicit none
 
@@ -39119,10 +39119,10 @@ end if
          & + 9.0d0/(4.0d0*zeta**2)
    preFactor22 = (PB(1)*PB(2))**2 + (PB(1)*PB(3))**2 + (PB(2)*PB(3))**2 &
          & + sum(PB(:)**2)/zeta + 3.0d0/(4.0d0*zeta**2)
-   preFactorMV = (fineStructure * 0.001d0)**2 / 8.0d0 &
+   preFactorMV = pauliPrefactor &
          & * (16*a2**4*preFactor04 - 80*a2**3*preFactor02 + 60*a2**2 &
          & + 32*a2**4 * preFactor22) * preFactorOL
-   inv_8m3c2 = (fineStructure * 0.001d0)**2 / 8.0d0
+   inv_8m3c2 = pauliPrefactor
 
 ! 0000 0000 = 128,64,32,16  8,4,2,1 for b, a
 
