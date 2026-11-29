@@ -36,6 +36,7 @@ code base.
 | [`performance-parallelization.md`][perf] | PF, PA | Speed and MPI |
 | [`berry-phase-polarization.md`][berry] | M | Electric polarization |
 | [`tooling.md`](todo/tooling.md) | T | The lint helpers |
+| [`chain-layout.md`](todo/chain-layout.md) | CL | Repairs after the split |
 
 [optical]: todo/optical-properties.md
 [perf]: todo/performance-parallelization.md
