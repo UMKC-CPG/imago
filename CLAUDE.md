@@ -301,6 +301,42 @@ Use `/focus <name>` to load context for a specific subprogram or
 script before working on it. This avoids reading the whole
 codebase unnecessarily.
 
+## Where Claude Runs Calculations
+
+`jobs/` is the programmer's working area and holds the
+programmer's own calculations. Every calculation, test run,
+benchmark or check that Claude launches goes under
+`jobs/claude/`, never beside the programmer's directories at
+the top of `jobs/`.
+
+- **One directory per piece of work**, named for it:
+  `jobs/claude/rel_r4/`, `jobs/claude/pf9/`. The runs go inside.
+- **Overlay copies go there too.** A temporary `bin` or `share`
+  made so that a test build or a changed data file can be used
+  without touching the production install belongs inside the
+  same directory (`jobs/claude/rel_r4/bin/`), not at the top of
+  `jobs/` under a name like `rel_r4_bin`.
+- **Run from inside it.** `imago.py` places its scratch files
+  under `$IMAGO_TEMP` in a tree that mirrors the run directory,
+  so runs under `jobs/claude/` keep their scratch under
+  `$IMAGO_TEMP/imago/jobs/claude/` and it can be found and
+  removed as one piece. Build logs and stand-alone test programs
+  go there too, never loose at the top of `$IMAGO_TEMP`.
+- **Cite the real path.** When a chain document, a TODO entry or
+  a campaign ledger names the place a check was run, it names
+  the `jobs/claude/...` path.
+- **Say what can go.** When a piece of work is closed, tell the
+  programmer which directories under `jobs/claude/` and which
+  scratch are no longer needed. Scratch is by far the larger
+  part: a benchmark leaves tens of gigabytes. Do not delete
+  either without being asked.
+- **Do not write into the programmer's directories.** If a check
+  needs one of the programmer's structures or decks, copy it
+  into `jobs/claude/` and run it there.
+
+Directories at the top of `jobs/` that older documents cite
+(`jobs/pf9`, `jobs/rel_r4`, ...) date from before this rule.
+
 ## Repository Layout
 
 ```
