@@ -62,21 +62,29 @@ complex build) and `imagoG` (the gamma-point-only, real build,
 which is faster and uses about half the memory). `imago.py`
 selects between them automatically from the k-point files.
 
-### Updating only the scripts
+### Updating only the scripts and data files
 
 The scripts, the `kaleidoscope` package, and the `.imago/` rc files
-are pure Python/bash, so refreshing them in `bin/` needs no compile
-and no flavor. The `imago_scripts` shell function -- defined in
-`envs.sh`, which `imagorc` sources for you -- does exactly that:
+are pure Python/bash, and the data files in `share/` are plain files,
+so refreshing them needs no compile and no flavor. The
+`imago_scripts` shell function -- defined in `envs.sh`, which
+`imagorc` sources for you -- does exactly that:
 
 ```
-imago_scripts                    # scripts + kaleidoscope + rc
+imago_scripts                    # scripts + kaleidoscope + data + rc
 imago_scripts --no-rc            # leave the .imago/ rc files alone
 imago_scripts --no-kaleidoscope  # skip the kaleidoscope package
+imago_scripts --no-data          # leave the share/ data files alone
 ```
 
-It drives CMake's install step for only the script-related install
-components, so the Fortran engine is never rebuilt -- the engine is
+The data files go with the scripts because the scripts read them and
+show them to the user (`makeinput.py` prints `share/xc_code.dat` when
+given an exchange-correlation code that is not in it), so the two
+must not be left out of step. The packed databases (`*.tgz`) are
+copied as they are and are not unpacked.
+
+It drives CMake's install step for only the install components that
+need no compiling, so the Fortran engine is never rebuilt -- the engine is
 compiled per *flavor* (see the section below), which has nothing to
 do with installing a script. The first call configures the
 production tree `build/base` if it is missing; that step is a

@@ -22,4 +22,15 @@ curve_colors.dat curve_marks.dat curve_styles.dat precursorDB.tgz
 spaceDB.tgz sybdDB.tgz
 xc_code.dat)
 
-install (PROGRAMS ${DATABASES} DESTINATION share)
+# The install is tagged with the CMake install COMPONENT "data", in the
+# same way that src/scripts/CMakeLists.txt tags the scripts.  The
+# imago_scripts helper in .imago/envs.sh installs this component along
+# with the script components, so a change to one of these files reaches
+# share/ without recompiling the Fortran engine.  That matters because
+# the scripts and these files change together: makeinput.py, for
+# example, shows xc_code.dat to the user, and a refreshed script beside
+# a stale table would show the wrong thing.  A plain "make install"
+# still installs every component, so the full install is unchanged.
+# The packed databases (*.tgz) are copied as they are; unpacking them
+# is a separate step, here exactly as after a full install.
+install (PROGRAMS ${DATABASES} DESTINATION share COMPONENT data)

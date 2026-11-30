@@ -33,5 +33,27 @@ target_include_directories(massVelKernelTest PRIVATE
 add_executable(darwinTest ../../kinds.f90 ../../constants.f90
    ../interfaces.F90 ../darwin.f90 darwinTest.f90)
 
+# Give each program that compiles the shared sources its own directory for
+#   Fortran module files. Four programs above list kinds.f90 and
+#   constants.f90 among their sources, so each of them compiles those two
+#   files and each writes o_kinds.mod and o_constants.mod. Left alone, all
+#   four write them into this one build directory. Nothing orders the four
+#   programs with respect to one another, so a parallel build (make -j)
+#   compiles them at the same moment, and two compilers then try to rename
+#   their temporary file onto the same o_constants.mod; one of them fails
+#   with "Cannot rename module file". A directory per program removes the
+#   shared file. CMake passes the directory to the compiler both as the
+#   place to write modules and as a place to look for them.
+# The engine directories (../real and ../complex) do not need this even
+#   though a library and a program there compile the same two files: the
+#   program links the library, so the library is finished before the
+#   program's first file is compiled. massVelKernelTest is left out because
+#   it compiles only its own source file and defines no module.
+foreach(auxiliary_program imagoKKc imagoRhoV gaussIntgTest darwinTest)
+   set_target_properties(${auxiliary_program} PROPERTIES
+      Fortran_MODULE_DIRECTORY
+      ${CMAKE_CURRENT_BINARY_DIR}/${auxiliary_program}_modules)
+endforeach()
+
 install(TARGETS imagoKKc imagoRhoV gaussIntgTest massVelKernelTest
    darwinTest DESTINATION bin)

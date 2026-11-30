@@ -5,7 +5,8 @@
 # envs.sh -- shell helpers for the Imago toolchain.  It defines two
 #   functions: imago_env, which switches the active toolchain between
 #   build "flavors", and imago_scripts, which refreshes the production
-#   scripts in bin/ without recompiling the Fortran engine.
+#   scripts in bin/ and the data files in share/ without recompiling the
+#   Fortran engine.
 #
 # This file is meant to be *sourced* (not executed), normally from your
 # shell startup right after sourcing the Imago rc file, e.g.:
@@ -326,23 +327,31 @@ _imago_env_update() {
 
 
 # imago_scripts -- refresh the production toolchain (the Python/bash
-#   scripts, the kaleidoscope package, and the .imago/ resource-control
-#   files) into $IMAGO_DIR/bin and $IMAGO_DIR/.imago WITHOUT recompiling
-#   the Fortran engine.
+#   scripts, the kaleidoscope package, the data files, and the .imago/
+#   resource-control files) into $IMAGO_DIR/bin, $IMAGO_DIR/share and
+#   $IMAGO_DIR/.imago WITHOUT recompiling the Fortran engine.
 #
 # The engine is compiled per *flavor* (see imago_env); rebuilding it has
 #   nothing to do with updating a script, so this path never invokes the
-#   compiler.  It drives CMake's install step for only the script-related
-#   install components -- "scripts", "kaleidoscope" and "rc", tagged in
-#   src/scripts/CMakeLists.txt -- and "cmake --install" only runs install
+#   compiler.  It drives CMake's install step for only the install
+#   components that need no compiling -- "scripts", "kaleidoscope" and
+#   "rc", tagged in src/scripts/CMakeLists.txt, and "data", tagged in
+#   src/data/CMakeLists.txt -- and "cmake --install" only runs install
 #   rules, it never builds a target.  Routing through CMake keeps a single
-#   source of truth for "what is a script" (the SCRIPTS list in that
-#   CMakeLists), so there is no parallel copy list here to drift out of
-#   step with it.
+#   source of truth for "what is a script" and "what is a data file" (the
+#   SCRIPTS and DATABASES lists in those two files), so there is no
+#   parallel copy list here to drift out of step with them.
+#
+# The data files travel with the scripts because the scripts read them
+#   and show them: makeinput.py, for example, prints share/xc_code.dat
+#   when it is given an exchange-correlation code that is not in it.  A
+#   refreshed script beside a stale data file would mislead.  The packed
+#   databases (*.tgz) are copied as they are and are NOT unpacked here.
 #
 # Options:
 #     --no-rc            leave the .imago/ resource-control files alone
 #     --no-kaleidoscope  skip the kaleidoscope flight-runner package
+#     --no-data          leave the data files in share/ alone
 #
 # The first call configures the production tree build/base if it does
 #   not exist yet.  That is a *configure*, not a build: CMake still probes
@@ -359,17 +368,18 @@ imago_scripts() {
         return 1
     fi
 
-    # Parse the two opt-out switches.  Both default to "on" so that a
+    # Parse the three opt-out switches.  All default to "on" so that a
     #   bare "imago_scripts" refreshes the whole toolchain.
-    local install_rc=1 install_kaleidoscope=1 arg
+    local install_rc=1 install_kaleidoscope=1 install_data=1 arg
     for arg in "$@"; do
         case "$arg" in
             --no-rc)           install_rc=0 ;;
             --no-kaleidoscope) install_kaleidoscope=0 ;;
+            --no-data)         install_data=0 ;;
             *)
                 echo "imago_scripts: unknown option '$arg'" >&2
                 echo "  usage: imago_scripts [--no-rc]" \
-                     "[--no-kaleidoscope]" >&2
+                     "[--no-kaleidoscope] [--no-data]" >&2
                 return 1
                 ;;
         esac
@@ -433,6 +443,20 @@ imago_scripts() {
         echo "imago_scripts: installing the kaleidoscope package ..."
         cmake --install "$tree" --prefix "$IMAGO_DIR" \
               --component kaleidoscope || return 1
+    fi
+
+    # The data component exists only in a tree configured after
+    #   src/data/CMakeLists.txt gained its COMPONENT tag.  Asking an
+    #   older tree for a component it does not know installs nothing and
+    #   reports success, so the tree is brought up to date first.  This
+    #   re-runs the configure step only: it takes about a second, uses
+    #   the compiler already recorded in the tree, and compiles nothing.
+    if [ "$install_data" -eq 1 ]; then
+        echo "imago_scripts: installing data files into" \
+             "$IMAGO_DIR/share ..."
+        cmake "$tree" > /dev/null || return 1
+        cmake --install "$tree" --prefix "$IMAGO_DIR" \
+              --component data || return 1
     fi
 
     if [ "$install_rc" -eq 1 ]; then
