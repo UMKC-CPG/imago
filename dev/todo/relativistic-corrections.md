@@ -108,6 +108,28 @@ next is started.
   message. NOT yet done: the installed `share/xc_code.dat`
   has no `Family` column until the next install, and until
   then `-rel` stops, saying the code is not in the table.
+- [ ] R11. Selection by code alone: `xc_code.dat` with bare
+  functional names, no `Family` column and its own lines of
+  explanation; `-xccode` checked against it, with the table
+  printed for a code that is not in it; `-rel` removed
+  (DESIGN 17, PSEUDOCODE 43). Supersedes the `-rel` and
+  `Family` parts of R4. CODED 2026-11-30;
+  `src/tests/test_xc_code_selection.py` (48 tests) passes.
+  Checked live in `jobs/xc_r11/` against `jobs/xc_r11_share/`,
+  a copy of the data directory holding the new table, with
+  the engine binary of R4: codes 101, 150 and 301 reproduce
+  the earlier total energies to every printed digit (150 with
+  the reference's zero spin splitting); the iteration limit
+  written for 301 is 50; `-xccode 999` prints the table.
+  STILL OPEN: the production install. `share/xc_code.dat`
+  and `bin/makeinput.py` are the old ones until then.
+- [ ] R12. `build_initial_potentials.py` keeps its own map
+  from functional names to codes (PSEUDOCODE 43.9). Decide
+  whether it should read the table instead (touches DESIGN
+  6.2.10).
+- [ ] R13. The reference manual under `docs/` documents
+  `-rel` and carries its own copy of the table of codes;
+  bring it up to date once R11 is installed.
 - [ ] R5. Measure the narrow-Gaussian stand-in for the delta
   function, element by element (DESIGN 16.13 check 3). Begins
   by reading the contracted basis file format and writing the
@@ -123,11 +145,13 @@ Open questions that are not increments:
   whole electrostatic energy to each spin direction, so the
   two do not add up to the total (PSEUDOCODE 42.13). Is the
   per-spin number used for anything?
-- [ ] R8. The relativistic layer as an input of its own,
-  separate from the exchange-correlation code, with the
-  permitted pairs of functional and layer recorded as data and
-  a forbidden pair refused by both `makeinput.py` and the
-  engine (ARCHITECTURE 15.3). Needs its own design.
+- [ ] R8. The features of a calculation (functional, spin
+  treatment, relativistic layer) as separate entries of the
+  engine's input, checked by the engine. DESIGN 17 settles
+  selection without it: one row per permitted combination,
+  chosen by code. Open only for the case where one row per combination becomes a
+  burden (ARCHITECTURE 15.3, "What remains open"). Needs its
+  own design.
 - [ ] R9. Forces omit the mass-velocity term and have not been
   examined for the Darwin term (DESIGN 16.9).
 - [ ] R10. The unpolarized and polarized forms of one

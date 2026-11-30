@@ -1,16 +1,23 @@
-Functional             XC_Code      Spin  Rel  GGA  Family
+Functional            XC_Code  Spin  Rel  GGA
 14
-Wigner(LDA)              100         1     0    0   wigner
-Ceperley-Alder(LDA)      101         1     0    0   ceperley-alder
-Hedin-Lundqvist(LDA)     102         1     0    0   hedin-lundqvist
-Ceperley-Alder(LSDA)     150         2     0    0   ceperley-alder
-von_Barth-Hedin(LSDA)    151         2     0    0   von-barth-hedin
-unknown_old_vB_H(LSDA)   152         2     0    0   old-von-barth-hedin
-PBE(GGA)                 200         1     0    1   pbe
-Wigner(rel)              300         1     1    0   wigner
-Ceperley-Alder(rel)      301         1     1    0   ceperley-alder
-Hedin-Lundqvist(rel)     302         1     1    0   hedin-lundqvist
-Ceperley-Alder(rel)      350         2     1    0   ceperley-alder
-von_Barth-Hedin(rel)     351         2     1    0   von-barth-hedin
-Old_vBarth-Hedin(rel)    352         2     1    0   old-von-barth-hedin
-PBE(rel)                 400         1     1    1   pbe
+wigner                  100      1    0    0
+ceperley-alder          101      1    0    0
+hedin-lundqvist         102      1    0    0
+ceperley-alder          150      2    0    0
+von-barth-hedin         151      2    0    0
+old-von-barth-hedin     152      2    0    0
+pbe                     200      1    0    1
+wigner                  300      1    1    0
+ceperley-alder          301      1    1    0
+hedin-lundqvist         302      1    1    0
+ceperley-alder          350      2    1    0
+von-barth-hedin         351      2    1    0
+old-von-barth-hedin     352      2    1    0
+pbe                     400      1    1    1
+
+# Spin  1 = not spin polarized;  2 = spin polarized
+# Rel   0 = no relativistic corrections
+# Rel   1 = scalar (mass-velocity and Darwin terms)
+# GGA   0 = uses the density only
+# GGA   1 = also uses the gradient of the density
+# The second line of this file is the number of rows.

@@ -6,7 +6,8 @@
 The repair of the scalar-relativistic layer: the Darwin
 addition to the potential rebuilt from DESIGN 16.4 to 16.6,
 the Darwin energy of DESIGN 16.7 added to the total, the
-output of DESIGN 16.10, and the selection of DESIGN 16.8. The
+output of DESIGN 16.10, and the engine's side of the selection
+(DESIGN 16.8; the user's side is PSEUDOCODE 43). The
 mass-velocity term is not recoded; it gains a standing test
 and loses a duplicated constant.
 
@@ -694,65 +695,21 @@ write to unit 20:
               and Darwin); core and basis non-relativistic"
 ```
 
-**Changed: `xc_code.dat`.** The header line gains `Family` as
-a sixth column name and every row gains a sixth field:
-
-```
-100, 300 : wigner
-101, 301 : ceperley-alder
-102, 302 : hedin-lundqvist
-150, 350 : ceperley-alder
-151, 351 : von-barth-hedin
-152, 352 : old-von-barth-hedin
-200, 400 : pbe
-```
-
-No family word contains a digit. The count on the second line
-is unchanged.
+**`xc_code.dat`.** The form of the table is PSEUDOCODE 43.2.
 
 **Changed: `imago.py`, `xc_code_spin`.** The row is found by
 comparing the second whitespace-separated field of each data
 line with the code, both taken as integers, and no longer by a
 substring test on the line. Lines with fewer than five fields
 (the count) and lines whose second field is not an integer
-(the header, which has six words once `Family` is added) are
-passed over. If no row matches the function stops with a
-message naming the code and the file. `relativistic_partner_code`
-below passes over lines by the same two tests, with six fields
-required in place of five.
+(the header) are passed over. If no row matches the function
+stops with a message naming the code and the file.
 
-**Changed: `makeinput.py`.** A module-level function:
-
-```
-relativistic_partner_code(xc_code, table_path):
-  read the table; for each data row build a record
-    (code, spin, rel, gga, family) with every number rebuilt
-    by int() from its text
-  find the row whose code equals xc_code
-    none: stop, naming the code and the file
-  if that row has rel == 1: return xc_code unchanged
-  find the rows with the same family, the same spin, the same
-    gga and rel == 1
-    none:      stop -- "<family> has no relativistic form in
-               <file>"
-    several:   stop -- the table is ambiguous; name the rows
-  return that row's code
-```
-
-It is called once, after all options have been read (so that
-`-xccode` and `-rel` may be given in either order), only when
-`-rel` was given, and its result replaces `self.xc_code`. The
-table path is `$IMAGO_DATA/xc_code.dat`; an unset `IMAGO_DATA`
-stops with a message. `self.rel` remains set, and
-`num_iter_main = 150` is kept.
-
-The `-rel` help text, in the argument parser and in the long
-usage text, states what the option does -- selects the
-scalar-relativistic form of the chosen functional (mass
-velocity and Darwin terms; core and basis stay
-non-relativistic), and raises the iteration limit to 150 --
-states that the default is a non-relativistic calculation, and
-no longer says the engine cannot do it.
+**`makeinput.py`.** A relativistic calculation is asked for
+with `-xccode` and a code whose row has `Rel = 1`; there is
+no `-rel` option, and the iteration limit is not raised for a
+relativistic code. The check of the code and the help text
+are PSEUDOCODE 43.4 and 43.5.
 
 ### 42.10 The tests of the Darwin module
 
@@ -898,12 +855,12 @@ is DESIGN 16.13.
    - The sum of the four parts printed under `detail` equals
      the Darwin energy line.
    - No file `fort.22` is left by a relativistic run.
-4. **Stating and selecting the layer** (42.9). `makeinput.py
-   -rel` with each of the seven functionals writes the partner
-   code; `-rel` together with an already relativistic code
-   leaves it unchanged; a code absent from the table stops
-   both `makeinput.py` and the engine with their messages;
-   `imago.py` still reports the right spin for every code.
+4. **Stating and selecting the layer** (42.9). The engine
+   prints its statement of the layer for a relativistic and a
+   non-relativistic code; a code absent from the table stops
+   the engine and `imago.py` with their messages; `imago.py`
+   reports the right spin for every code. The checks of
+   `makeinput.py` are PSEUDOCODE 43.8.
 5. **The stand-in for the delta function, measured.** *Check
    3.* This increment begins by reading the format of the
    contracted basis files, which 42.2 records as unread, and

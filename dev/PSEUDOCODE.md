@@ -76,6 +76,7 @@ section.
 | 40 | [The Stage Timing Report][40] | 9.11 |
 | 41 | [Electric Polarization by the Berry-Phase Method][41] | 15 |
 | 42 | [Scalar-Relativistic Correction (Pauli Scheme)][42] | 16 |
+| 43 | [Selecting the Exchange-Correlation Treatment][43] | 17 |
 
 [1]: pseudocode/01-generate-tetrahedra.md
 [2]: pseudocode/02-lat-tdos.md
@@ -128,6 +129,7 @@ section.
 [40]: pseudocode/40-stage-timing-report.md
 [41]: pseudocode/41-berry-phase-polarization.md
 [42]: pseudocode/42-scalar-relativistic.md
+[43]: pseudocode/43-feature-selection.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates
      the file. Numbers are never reused. -->

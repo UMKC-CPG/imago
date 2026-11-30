@@ -634,30 +634,20 @@ loop ends without setting `rel`, the spin count or the
 gradient flag, and the run continues with whatever those
 variables happened to hold.
 
-`makeinput.py -rel` is to select the partner row of whatever
-functional is otherwise chosen, by looking it up in
-`xc_code.dat` (same functional, same spin, same gradient
-flag, `Rel = 1`), and to stop with a message if there is none.
-Today the option sets a value that nothing reads. The lookup,
-not arithmetic on the code number, is the rule: the table is
-data and may grow.
+The user asks for a relativistic calculation by choosing a
+code whose row has `Rel = 1`, with `makeinput.py -xccode`;
+there is no separate option for it. The form of the table and
+what `makeinput.py` does with the code are DESIGN 17, which
+treats the relativistic layer as one column among several.
+This section keeps only what is particular to the engine.
 
-"Same functional" cannot be read from the table as it stands.
-The name column does not identify the functional: codes 152
-and 352 are the same functional under two different names. The
-table therefore gains a sixth column, `Family`, a short word
-that is identical on the rows of one functional (for example
-`wigner` on rows 100 and 300). The engine's reader takes the
-first five fields of each row and is unaffected by a sixth.
-`imago.py` finds a row by testing whether the code appears
-anywhere in the line; it is to compare the code field exactly,
-so that no added column can be mistaken for a code.
+`imago.py` finds the row of a code by comparing the code field
+exactly, never by testing whether the digits appear somewhere
+in the line.
 
-This is the mechanism for the repair only. ARCHITECTURE 15.3
-records the direction: the relativistic layer becomes an input
-of its own, separate from the exchange-correlation code. Inside
-the engine, routines test `rel` and never the code number, so
-that change will not reach the routines this section governs.
+Inside the engine, routines test `rel` and never the code
+number, so a change to how the row is chosen does not reach
+the routines this section governs.
 
 ### 16.9 What Is Not Relativistic
 
@@ -839,7 +829,9 @@ for the unpolarized case.
 - `potentialUpdate.F90:4092` and `:4244` -- the citation gives
   the page as 1054552. It is 10545.
 - `makeinput.py -rel` -- sets a value nothing reads, and its
-  help text says the engine cannot do the calculation (16.8).
+  help text says the engine cannot do the calculation. The
+  option is removed; a relativistic code is chosen with
+  `-xccode` (DESIGN 17.2).
 - `potential.f90:413-431` -- an `XC_CODE` with no row in
   `xc_code.dat` leaves `rel`, the spin count and the gradient
   flag unset and the run continues. It is to stop (16.8).

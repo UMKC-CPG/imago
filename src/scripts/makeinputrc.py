@@ -151,7 +151,6 @@ def parameters_and_defaults():
 
         # ---- Misc defaults ----
         "state_factor":     2.5,
-        "rel":              0,       # 0=non-relativistic
         "do_basis_vis":     0,
         "emu":              0,
         "no_core":          0,       # 0=core orbitals orthogonalized out

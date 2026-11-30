@@ -120,8 +120,8 @@ and 1. It is not read from the input directly. It is looked up
 from the exchange-correlation code: `xc_code.dat` carries a
 `Rel` column, each functional appears twice (once with
 `Rel = 0`, once under a different code with `Rel = 1`), and
-`potential.f90` sets `rel` from the matching row. `makeinput.py`
-has a `-rel` option that sets a value nothing reads.
+`potential.f90` sets `rel` from the matching row. The user
+chooses the row with `makeinput.py -xccode` (DESIGN 17).
 
 **What the present arrangement is for.** It is not an
 accident. Not every exchange-correlation functional can, or
@@ -131,41 +131,45 @@ forbidden pair impossible to request: a combination that has
 no row has no code. Whatever replaces the table must keep that
 property.
 
-**Direction.** VISION Goal 9 makes the layer a choice in its
-own right, and one row per permitted pair will not carry five
-layers: the table would grow by a row for every functional at
-every layer, and a user could not see which functional a code
-number meant without also learning which layer it implied.
-The layer therefore becomes its own entry in the engine's
-input file, written by `makeinput.py` from its own option.
-
-**The permitted pairs become data of their own.** Separating
-the two choices must not make a forbidden pair expressible.
-Two requirements follow, and the design of the selection has
-to meet both:
+**The layer is a choice in its own right.** VISION Goal 9
+makes it one, and it stands beside two others that bear on
+the same part of the calculation: the functional and the spin
+treatment. Not every combination of the three is permitted.
+Two requirements govern any design of the selection:
 
 1. *The permitted combinations are recorded as data, in one
-   place* -- which layers each functional may be used with --
-   not as tests scattered through the programs. Whether that
-   is a set of columns in `xc_code.dat` or a table beside it
-   is a design question.
-2. *A forbidden pair is refused twice:* by `makeinput.py`,
-   with a message that names the functional, the layer and the
-   permitted alternatives, so the user learns of it before
-   anything runs; and by the engine at input, because an input
-   file can be written or edited by hand. Both read the same
-   data.
+   place* -- which layers and which spin treatments each
+   functional may be used with -- not as tests scattered
+   through the programs.
+2. *A forbidden combination is refused twice:* by
+   `makeinput.py`, with a message that names what was asked
+   for and the permitted alternatives, so the user learns of
+   it before anything runs; and by the engine at input,
+   because an input file can be written or edited by hand.
+   Both read the same data.
 
-This is a change to the input format and to three programs
-(`makeinput.py`, the input reader, `potential.f90`), and it
-touches every stored input deck that names a relativistic
-exchange-correlation code. It is recorded here as the
-direction, accepted by the programmer on 2026-11-29 as the way
-this will probably have to go. It is NOT part of the repair in
-DESIGN 16, which leaves the existing switch where it is; when
-it is taken up it needs its own design, including what becomes
-of the existing relativistic code numbers and which pairs are
-in fact permitted.
+**How they are met.** `xc_code.dat` stays one row per
+permitted combination and is the one place (requirement 1).
+The user's one choice is a row, made by its code with
+`-xccode`; there is no option for a single feature, so a
+combination with no row cannot be asked for. `makeinput.py`
+prints the table when the code is not in it, and the engine
+stops on a code that has no row (requirement 2). DESIGN 17 is
+the design. It was chosen by the programmer on 2026-11-30
+because it is the simplest arrangement that grows -- a new
+feature changes the table and the engine and nothing between
+them -- and it changes neither the input format nor any
+stored input file.
+
+**What remains open.** One row per combination grows by a
+row for every functional at every layer and every spin
+treatment. With five layers that is some tens of rows, still
+short enough to read. Should the table become a burden, the
+alternative is to give the engine the features as separate
+entries of its input file and have it check the combination
+itself. That changes the input format, the input reader,
+`potential.f90` and every stored input file, and it needs its
+own design (TODO R8).
 
 **Parameters a layer needs.** The spin-orbit layer needs a
 coupling strength for each atom and orbital type. Those are

@@ -1,0 +1,346 @@
+"""test_xc_code_selection.py -- Tests of how the exchange-correlation
+treatment of a calculation is selected (DESIGN 17; PSEUDOCODE 43).
+
+Several choices bear on the exchange-correlation part of a calculation:
+which functional, whether the two spin directions are treated
+separately, and which relativistic corrections are included.  The table
+``xc_code.dat`` holds one row for each PERMITTED combination, and each
+row has a code of its own.  The user makes every one of those choices
+at once by naming a row with ``makeinput.py -xccode``; there is no
+separate option for any single one.  Four things are pinned here:
+
+* The table itself (``src/data/xc_code.dat``) -- it must obey the rules
+  that make a code a complete and unambiguous choice.
+* ``makeinput.read_xc_table`` and the check of ``-xccode`` -- a code in
+  the table is accepted and changes nothing else about the run; a code
+  that is not in the table is refused, and the refusal shows the user
+  the whole table.
+* ``imago.xc_code_spin`` -- reads the spin count of a code.  It must
+  match the code against the code column exactly, not against any text
+  in the row.
+* ``build_initial_potentials._FUNCTIONAL_TO_XCCODE`` -- a second place
+  where codes are written down; it must agree with the table.
+
+The tests read the table from the SOURCE tree, beside this file, so
+that they test the table that will be installed and not whatever an
+earlier installation left in ``$IMAGO_DATA``.
+
+conftest.py's ``SCRIPTS_DIR`` insertion lets us import ``makeinput``,
+``imago`` and ``build_initial_potentials`` directly.
+"""
+
+import os
+import re
+
+import pytest
+
+import build_initial_potentials
+import imago
+import makeinput
+import makeinputrc
+from makeinput import MakeinputError, read_xc_table
+
+
+# The table of exchange-correlation codes in the source tree.
+SOURCE_TABLE = os.path.normpath(os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "..", "data", "xc_code.dat"))
+
+# Every row the table is meant to hold, as
+#   code: (functional name, Spin, Rel, GGA).
+#   Written out here by hand, independently of the table, so that an
+#   accidental edit of the table is caught.
+EXPECTED_ROWS = {
+    100: ("wigner", 1, 0, 0),
+    101: ("ceperley-alder", 1, 0, 0),
+    102: ("hedin-lundqvist", 1, 0, 0),
+    150: ("ceperley-alder", 2, 0, 0),
+    151: ("von-barth-hedin", 2, 0, 0),
+    152: ("old-von-barth-hedin", 2, 0, 0),
+    200: ("pbe", 1, 0, 1),
+    300: ("wigner", 1, 1, 0),
+    301: ("ceperley-alder", 1, 1, 0),
+    302: ("hedin-lundqvist", 1, 1, 0),
+    350: ("ceperley-alder", 2, 1, 0),
+    351: ("von-barth-hedin", 2, 1, 0),
+    352: ("old-von-barth-hedin", 2, 1, 0),
+    400: ("pbe", 1, 1, 1),
+}
+
+# The form a functional name must have: lower-case letters, digits and
+#   hyphens, beginning with a letter, at most 25 characters (the length
+#   of the variable the Fortran program reads the name into).
+NAME_PATTERN = re.compile(r"[a-z][a-z0-9-]{0,24}")
+
+# The limit on SCF iterations that the resource-control file sets.  No
+#   exchange-correlation code may change it.
+RC_ITERATION_LIMIT = makeinputrc.parameters_and_defaults()["num_iter_main"]
+
+
+def _source_table_text():
+    """Return the whole text of the table in the source tree."""
+    with open(SOURCE_TABLE, "r") as source_fh:
+        return source_fh.read()
+
+
+def _source_table_rows():
+    """Return the rows of the source table as a list of
+    (name, code, spin, rel, gga), recognized exactly as the Python
+    readers recognize them: at least five fields, with a whole number in
+    the second."""
+    rows = []
+    for line in _source_table_text().splitlines():
+        fields = line.split()
+        if len(fields) < 5:
+            continue
+        try:
+            code = int(fields[1])
+        except ValueError:
+            continue
+        rows.append((fields[0], code, int(fields[2]), int(fields[3]),
+                     int(fields[4])))
+    return rows
+
+
+def _write_table(tmp_path, data_lines):
+    """Write a small table of codes with the real file's two leading
+    lines (column header, then the count of rows) and return its path."""
+    table_path = tmp_path / "xc_code.dat"
+    header = "Functional  XC_Code  Spin  Rel  GGA\n"
+    table_path.write_text(
+        header + f"{len(data_lines)}\n" + "\n".join(data_lines) + "\n")
+    return str(table_path)
+
+
+def _stage_data_directory(tmp_path, monkeypatch):
+    """Make a directory holding a copy of the source table, point
+    $IMAGO_DATA at it, and return the path of the copied table."""
+    data_dir = tmp_path / "share"
+    data_dir.mkdir()
+    table_path = data_dir / "xc_code.dat"
+    table_path.write_text(_source_table_text())
+    monkeypatch.setenv("IMAGO_DATA", str(data_dir))
+    return str(table_path)
+
+
+# ---------------------------------------------------------------------------
+# The table itself
+# ---------------------------------------------------------------------------
+
+def test_table_holds_exactly_the_expected_rows():
+    found_rows = {
+        code: (name, spin, rel, gga)
+        for name, code, spin, rel, gga in _source_table_rows()
+    }
+    assert found_rows == EXPECTED_ROWS
+
+
+def test_table_count_line_matches_its_rows():
+    """The Fortran program reads as many rows as the second line says,
+    so the count must equal the number of rows actually present."""
+    count_line = _source_table_text().splitlines()[1]
+    assert int(count_line) == len(_source_table_rows())
+
+
+def test_rows_are_where_the_fortran_program_reads_them():
+    """The Fortran program skips one line, reads the count, and then
+    reads that many lines as rows.  So the rows must be the lines that
+    immediately follow the count, with nothing else among them; the
+    lines of explanation must come after the last row."""
+    lines = _source_table_text().splitlines()
+    row_count = int(lines[1])
+    lines_read_as_rows = lines[2:2 + row_count]
+    for line, row in zip(lines_read_as_rows, _source_table_rows()):
+        fields = line.split()
+        assert len(fields) == 5
+        assert (fields[0], int(fields[1])) == (row[0], row[1])
+
+
+def test_codes_are_unique():
+    """A code names one row.  The codes are counted from the list that
+    read_xc_table returns, which keeps a repeated code visible."""
+    _, codes_in_table = read_xc_table(SOURCE_TABLE)
+    assert len(codes_in_table) == len(set(codes_in_table))
+    assert sorted(codes_in_table) == sorted(EXPECTED_ROWS)
+
+
+def test_no_two_rows_are_the_same_combination():
+    """Two rows with the same functional, spin and relativity would be
+    two codes for one calculation."""
+    combinations = [(name, spin, rel)
+                    for name, _, spin, rel, _ in _source_table_rows()]
+    assert len(combinations) == len(set(combinations))
+
+
+def test_gradient_flag_is_a_property_of_the_functional():
+    """Whether a functional uses the density gradient does not depend
+    on spin or relativity, so every row of one name agrees on GGA."""
+    gga_of_name = {}
+    for name, _, _, _, gga in _source_table_rows():
+        assert gga_of_name.setdefault(name, gga) == gga
+
+
+def test_functional_names_have_the_required_form():
+    for name, _, _, _, _ in _source_table_rows():
+        assert NAME_PATTERN.fullmatch(name), name
+
+
+def test_explanation_lines_are_not_taken_for_rows():
+    """The lines after the rows explain the columns.  None of them may
+    look like a row to the Python readers."""
+    table_text = _source_table_text()
+    assert "# Spin" in table_text and "# Rel" in table_text
+    assert len(_source_table_rows()) == len(EXPECTED_ROWS)
+
+
+# ---------------------------------------------------------------------------
+# read_xc_table
+# ---------------------------------------------------------------------------
+
+def test_read_xc_table_returns_the_file_whole_and_its_codes():
+    table_text, codes_in_table = read_xc_table(SOURCE_TABLE)
+    assert table_text == _source_table_text()
+    assert all(type(code) is int for code in codes_in_table)
+
+
+def test_read_xc_table_keeps_a_repeated_code_visible(tmp_path):
+    table_path = _write_table(tmp_path, [
+        "wigner  100  1  0  0",
+        "pbe     100  1  0  1",
+    ])
+    _, codes_in_table = read_xc_table(table_path)
+    assert codes_in_table == [100, 100]
+
+
+def test_read_xc_table_missing_file_raises(tmp_path):
+    with pytest.raises(MakeinputError, match="Cannot read"):
+        read_xc_table(str(tmp_path / "no_such_table.dat"))
+
+
+# ---------------------------------------------------------------------------
+# makeinput -xccode through the option handling
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("code", sorted(EXPECTED_ROWS))
+def test_every_code_in_the_table_is_accepted(tmp_path, monkeypatch, code):
+    """Each code is accepted as given, and choosing it changes nothing
+    else: the SCF iteration limit stays at the rc file's value whether
+    or not the code is a relativistic one."""
+    _stage_data_directory(tmp_path, monkeypatch)
+    settings = makeinput.ScriptSettings.from_options({"xccode": code})
+    assert settings.xc_code == code
+    assert type(settings.xc_code) is int
+    assert settings.num_iter_main == RC_ITERATION_LIMIT
+
+
+def test_code_on_the_command_line_is_accepted(tmp_path, monkeypatch):
+    _stage_data_directory(tmp_path, monkeypatch)
+    settings = makeinput.ScriptSettings.from_command_line(
+        ["-xccode", "351"])
+    assert settings.xc_code == 351
+
+
+def test_unknown_code_is_refused_and_shows_the_table(tmp_path, monkeypatch):
+    """The refusal names the code and the file, and carries the whole
+    text of the table so the user can pick a code from it."""
+    table_path = _stage_data_directory(tmp_path, monkeypatch)
+    with pytest.raises(MakeinputError) as refusal:
+        makeinput.ScriptSettings.from_options({"xccode": 999})
+    message = str(refusal.value)
+    assert "999" in message
+    assert table_path in message
+    assert _source_table_text() in message
+
+
+def test_xccode_with_missing_table_raises(tmp_path, monkeypatch):
+    monkeypatch.setenv("IMAGO_DATA", str(tmp_path))
+    with pytest.raises(MakeinputError, match="Cannot read"):
+        makeinput.ScriptSettings.from_options({"xccode": 100})
+
+
+def test_xccode_without_imago_data_raises(monkeypatch):
+    monkeypatch.delenv("IMAGO_DATA", raising=False)
+    with pytest.raises(MakeinputError, match="IMAGO_DATA"):
+        makeinput.ScriptSettings.from_options({"xccode": 100})
+
+
+def test_default_code_does_not_open_the_table(monkeypatch):
+    """Without -xccode the rc file's code is used as it stands, and the
+    table is not needed: $IMAGO_DATA may even be unset."""
+    monkeypatch.delenv("IMAGO_DATA", raising=False)
+    settings = makeinput.ScriptSettings.from_options({})
+    rc_default_code = makeinputrc.parameters_and_defaults()["xc_code"]
+    assert settings.xc_code == rc_default_code
+    assert settings.num_iter_main == RC_ITERATION_LIMIT
+
+
+def test_there_is_no_rel_option():
+    """A relativistic calculation is chosen by its code.  There is no
+    separate option for it, on the command line or through the callable
+    interface."""
+    with pytest.raises(MakeinputError, match="unknown makeinput option"):
+        makeinput.ScriptSettings.from_options({"rel": True})
+    with pytest.raises(SystemExit):
+        makeinput.ScriptSettings.from_command_line(["-rel"])
+
+
+# ---------------------------------------------------------------------------
+# The codes written down in build_initial_potentials
+# ---------------------------------------------------------------------------
+
+def test_functional_map_of_build_initial_potentials_agrees():
+    """build_initial_potentials holds its own map from functional names
+    to codes.  Each entry must be the table's row of that name that is
+    not spin polarized and not relativistic."""
+    functional_map = build_initial_potentials._FUNCTIONAL_TO_XCCODE
+    assert functional_map
+    for name, code in functional_map.items():
+        assert EXPECTED_ROWS[code][:3] == (name, 1, 0)
+
+
+# ---------------------------------------------------------------------------
+# imago.xc_code_spin
+# ---------------------------------------------------------------------------
+
+def _stage_run(tmp_path, monkeypatch, xc_code_text, data_lines=None):
+    """Make a run directory holding an imago.dat with the given XC_CODE
+    and point $IMAGO_DATA at a table (the source table by default)."""
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    (run_dir / "imago.dat").write_text(
+        "TITLE\nXC_CODE\n" + xc_code_text + "\nEND\n")
+    data_dir = tmp_path / "share"
+    data_dir.mkdir()
+    if data_lines is None:
+        (data_dir / "xc_code.dat").write_text(_source_table_text())
+    else:
+        _write_table(data_dir, data_lines)
+    monkeypatch.setenv("IMAGO_DATA", str(data_dir))
+    return str(run_dir)
+
+
+@pytest.mark.parametrize("code, spin", [
+    (code, row[1]) for code, row in sorted(EXPECTED_ROWS.items())
+])
+def test_xc_code_spin_for_every_code(tmp_path, monkeypatch, code, spin):
+    run_dir = _stage_run(tmp_path, monkeypatch, str(code))
+    assert imago.xc_code_spin(run_dir, run_dir, imago.FileNames()) == spin
+
+
+def test_xc_code_spin_matches_the_code_column_only(tmp_path, monkeypatch):
+    """A row whose NAME contains the digits of the wanted code, placed
+    ahead of the right row, must not be taken for it.  (A search for the
+    code text anywhere in the line would return spin 2 here.)"""
+    run_dir = _stage_run(tmp_path, monkeypatch, "100", data_lines=[
+        "decoy100  150  2  0  0",
+        "real      100  1  0  0",
+    ])
+    assert imago.xc_code_spin(run_dir, run_dir, imago.FileNames()) == 1
+
+
+def test_xc_code_spin_unknown_code_stops(tmp_path, monkeypatch):
+    run_dir = _stage_run(tmp_path, monkeypatch, "999")
+    with pytest.raises(SystemExit) as stop:
+        imago.xc_code_spin(run_dir, run_dir, imago.FileNames())
+    assert "999" in str(stop.value)
+    assert "xc_code.dat" in str(stop.value)

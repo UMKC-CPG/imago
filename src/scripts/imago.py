@@ -995,14 +995,15 @@ def xc_code_spin(proj_home, inputs, fn):
     # Search the database for the row whose code matches.  A data row
     # has at least five whitespace-separated fields:
     #
-    ##   name   code   spin   rel   gga   [family]
+    ##   name   code   spin   rel   gga
     #
     # The code is compared as a NUMBER with the second field only.
     # Testing whether the code text occurs anywhere in the line would
     # be wrong as soon as any other field could contain those digits.
     # Lines with fewer than five fields (the header's count line) and
-    # lines whose second field is not a number (the header itself)
-    # are passed over.
+    # lines whose second field is not a number (the header itself,
+    # and the lines of explanation that follow the last row) are
+    # passed over.
     try:
         wanted_code = int(xc_code)
     except ValueError:

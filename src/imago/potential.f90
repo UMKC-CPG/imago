@@ -422,10 +422,13 @@ subroutine setPotControlParameters (fbL,lastIt,corrCode,rlxFact,cTest,&
 
    ! Read each line(functional type). Once the correct one is found use
    ! it to set "spin", "rel", "GGA".
-   ! Each row of the file has a sixth item, a family word that says which
-   !   rows are the same functional (it is what makeinput uses to find the
-   !   relativistic partner of a code). This read asks for five items and
-   !   so passes over it.
+   ! Each row is one permitted combination of functional, spin treatment
+   !   and relativistic corrections, and this read takes its five items:
+   !   name, code, spin, rel, GGA. A column added after those five for a
+   !   new feature is passed over until this read is extended to take it.
+   !   The lines that follow the last row explain the columns to a person
+   !   reading the file; this loop stops at numCodes rows and never
+   !   reaches them.
    foundCode = .false.
    do i = 1, numCodes
       read (9,*) functionalName, xcCodeParam, spinParam, relParam, GGAParam
