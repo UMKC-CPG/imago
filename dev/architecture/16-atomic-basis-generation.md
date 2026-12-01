@@ -51,10 +51,18 @@ serve the one-component kind only.
 | 2 parser | `org_radwavefn.py` | `rwfn.out` | grid functions |
 | 3 fitter | `interFit.py` | grid functions | Gaussian basis text |
 
-**Each stage is a separate script and reads only files.** No
-stage imports another. A stage can therefore be rerun, replaced
-or inspected alone, and every file that crosses a boundary is
-one a person can open.
+**The driver and the fitter are separate programs that exchange
+only files.** Neither imports the other. Either can therefore be
+rerun, replaced or inspected alone, and every file that crosses
+that boundary is one a person can open.
+
+**The parser is a library, not a program.** `org_radwavefn.py`
+is imported by the fitter, which is its only user; nobody runs
+it alone. It reads `rwfn.out` and returns the orbitals to its
+caller in memory. The table above shows it as a stage because it
+is a separate step of the work with its own rules (how the j
+partners are combined, which components are kept), not because a
+file passes between it and the fitter.
 
 **The driver is the only stage that starts Grasp2K.** It is
 governed by ARCHITECTURE 13: a closed set of program names, a

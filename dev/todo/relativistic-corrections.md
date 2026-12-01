@@ -164,7 +164,8 @@ next is started.
   nucleus does not settle in `rmcdhf` (He at charge 1, Li at
   charge 2, C at charge 5). The rule never builds one beyond
   helium, so nothing is affected today; a recipe file could
-  ask for one.
+  ask for one. DROPPED by the programmer 2026-12-01: not to be
+  pursued unless such a recipe is actually wanted.
   ADDED the same day: the driver's own `inconsistency_limit`
   (DESIGN 18.6, default 1e-4), because Grasp2K reported Fe
   `q0_6s` converged with an orbital inconsistency of 0.47.
@@ -206,6 +207,53 @@ next is started.
   without weights or small components; the fitter fits the
   wrong target and measures its error on the first few grid
   points only. Needs DESIGN and PSEUDOCODE sections first.
+  DECIDED by the programmer 2026-12-01, for the design: the j
+  partners are averaged with weights l and l+1 and the result
+  rescaled to unit norm (the small components enter only
+  through the norm); a basis definition file lists each
+  orbital and the run it comes from; the smallest exponent is
+  0.12; the shared geometric series is kept for now, with s
+  and p possibly separated and other series possibly allowed
+  later; the parser stays a library; two- and four-component
+  output must not be designed out.
+  FOUND 2026-12-01 before the design was written, and it
+  reopens two of those decisions: with a smallest exponent of
+  0.12 the orbitals of the survey cannot be fitted as they
+  are. Fit error (0 perfect, 1 no resemblance) for Si with 25
+  terms: neutral 3p 0.06; at charge 1, 3d 0.22, 4s 0.39, 4p
+  0.57; at charge 3, 3d 0.007, 4s 0.10, 4p 0.14. A poor fit
+  also gains false oscillations (3d at charge 1: 14 sign
+  changes where there should be none). Some compression of
+  the numerical orbital before fitting, or a higher charge,
+  is therefore part of the first design and not a later
+  extension. The test scripts and their output are in
+  `jobs/claude/grasp_basis/fit_probe/` (`results.txt`).
+  AWAITING THE PROGRAMMER on three questions, put to him
+  2026-12-01, before DESIGN and PSEUDOCODE for the parser and
+  fitter are written:
+  (1) how to make the orbitals fit under the floor: compress
+  each numerical orbital by a smooth cutoff, just enough for
+  the fit to meet the tolerance (recommended); or higher
+  charges; or a lower floor; or compression with a moderate
+  charge;
+  (2) what fit error counts as acceptable (suggested 0.02;
+  the uncompressed neutral Si 3p reaches 0.06);
+  (3) the provisional charge to carry through (was +1; the
+  present Imago basis has radii nearer the charge-3 orbitals:
+  Si 3d 3.64, 4s 3.46, 4p 3.51 Bohr).
+  Also settled while reading the code, for the design's seam
+  inventory: the fitter's output must be the body of a `.wf`
+  file as `contract` writes it (it begins at
+  `NUM_ALPHA_S_P_D_F`; `makeinput.py` adds the rest), radial
+  functions ordered by l then n within core and valence; the
+  coefficients c_k are those of G(r) = sum c_k exp(-a_k r^2)
+  with R = r^l G and the integral of R^2 r^2 equal to 1
+  (checked numerically on an existing `contract1_si.wf`); the
+  engine multiplies only by the constant angular factor
+  (`basis.f90`, `renormalizeBasis`); the engine reads s, p, d,
+  f only. The shrinking function of `org_radwavefn.py`, lines
+  412 to 438, is the student's form of the compression and
+  has a factor of one half too many in its exponent.
 - [ ] R17. Where a finished basis is stored and how
   `makeinput.py` draws from it (ARCHITECTURE 16.6 item 2).
   Needs its own ARCHITECTURE revision.
