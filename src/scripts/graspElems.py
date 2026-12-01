@@ -144,6 +144,14 @@ PROCESSES = {
 #   further cycles the orbital needs.
 PROCESS_ACCURACY = {'fixed_ion': 1.0e-10}
 
+# How the nucleus may be described, and the two conditions under
+#   which the rule chooses a point nucleus (see default_nucleus for
+#   why): a mass number below the first number, or an atomic number
+#   up to the second.
+NUCLEUS_CHOICES = ('fermi', 'point')
+POINT_NUCLEUS_BELOW_MASS_NUMBER = 4
+POINT_NUCLEUS_UP_TO_ATOMIC_NUMBER = 2
+
 # The estimates rwfnestimate can make for an orbital it has no file
 #   for.  With start = 'parent' these are tried in turn for the
 #   target orbital: a step that does not converge from the first is
@@ -176,6 +184,19 @@ class RecipeFailure(Exception):
     what was asked for.  The caller reports the message and goes on to
     the next recipe, so that one ion that cannot be computed does not
     prevent the rest of a survey from running.
+    """
+
+
+class NoConfiguration(Exception):
+    """The configuration rule cannot build what was asked for.
+
+    Raised for a charge or a target the rule has no answer to:
+    hydrogen at charge 1, or lithium at charge 1 with a target, where
+    no electron is left outside the core to move into it.  When the
+    request came from expanding "ELEM BASIS" over a list of charges
+    the combination is left out and reported; when it came from a
+    recipe file the program stops, since there it was asked for by
+    name.
     """
 
 
@@ -768,6 +789,11 @@ def derive_configuration(element, core_text, ground_occupation_text,
 
     The rule is a default.  For an ion whose true configuration
     differs, the configuration is stated in a recipe file instead.
+
+    Raises NoConfiguration when the charge or the target cannot be
+    accommodated: more charge than there are electrons outside the
+    core, a target with no electron left to move into it, or a target
+    that is a core subshell.
     """
     occupation = parse_occupation(ground_occupation_text)
     core = [parse_subshell(token) for token in core_text.split()]
@@ -776,14 +802,14 @@ def derive_configuration(element, core_text, ground_occupation_text,
     for _ in range(charge):
         occupied = [key for key in occupation if occupation[key] > 0]
         if not occupied:
-            stop_input(
+            raise NoConfiguration(
                 f"{element} has fewer than {charge} electrons "
                 f"outside the core '{core_text}'; state the "
                 f"configuration in a recipe file.")
         occupation[max(occupied)] -= 1
 
     if target is not None and sum(occupation.values()) < 1:
-        stop_input(
+        raise NoConfiguration(
             f"{element} at charge {charge} leaves no electron to "
             f"move into {target}; state the configuration in a "
             f"recipe file.")
@@ -792,8 +818,9 @@ def derive_configuration(element, core_text, ground_occupation_text,
     if target is not None:
         target_key = parse_subshell(target)
         if target_key in core:
-            stop_input(f"the target {target} is a core subshell of "
-                       f"{element}.")
+            raise NoConfiguration(
+                f"the target {target} is a core subshell of "
+                f"{element}.")
         if occupation.get(target_key, 0) == 0:
             donors = [key for key in occupation
                       if occupation[key] > 0 and key != target_key]
@@ -884,7 +911,9 @@ class Recipe:
     occupation  electrons in each peel subshell ("3s(2) 4s(1)").
     grid        the radial grid: rnt, h, hp, points.
     stages      the optimization steps, in order.
-    parent      the name of another recipe of the same element whose
+    nucleus     how the nucleus is described: 'fermi' (a charge
+                spread over a finite size) or 'point'.
+    parent     the name of another recipe of the same element whose
                 orbitals this run takes over and holds fixed, or
                 None.  The parent is the ion without the target
                 electron.
@@ -899,6 +928,7 @@ class Recipe:
     grid: dict
     stages: list = field(default_factory=list)
     parent: object = None
+    nucleus: str = 'fermi'
 
 
 def check_grid(grid):
@@ -1061,13 +1091,107 @@ def default_recipe_name(charge, target):
     return f"q{int(charge)}_{subshell_label(*parse_subshell(target))}"
 
 
+def mass_number(element, element_table):
+    """Return the mass number of the element's isotope.
+
+    isotopes.dat names the isotope by mass number and symbol, "28Si".
+    """
+    atomic_number = _ed.get_element_z(element)
+    digits = element_table.isotopes[atomic_number-1].replace(
+        element, '')
+    if not digits.isdigit():
+        stop_input(f"the isotope of {element} in isotopes.dat has no "
+                   f"mass number.")
+    return int(digits)
+
+
+def default_nucleus(element, element_table):
+    """Choose how the nucleus of an element is described.
+
+    Grasp2K's rnucleus spreads the nuclear charge as a Fermi
+    distribution with a skin thickness of 2.3 fm and a root-mean-
+    square radius of 0.836 A^(1/3) + 0.570 fm, A being the mass
+    number.  A Fermi distribution with that skin cannot have a radius
+    below 1.81 fm, and the formula gives less than that for A below
+    4.  rnucleus then writes a meaningless size without complaint and
+    the atom has no bound orbital.  For those nuclei -- hydrogen,
+    here -- a point nucleus is used; the size of the proton changes
+    hydrogen's energies only in the tenth decimal place.
+
+    Helium gets a point nucleus too, for a different reason.  For an
+    atom with ONE electron and a finite nucleus, rmcdhf finds the
+    right energy but never brings the orbital to consistency: it
+    stays near 1e-3 where every other run reaches 1e-6 (seen for He
+    at charge 1, Li at charge 2 and C at charge 5), while with a
+    point nucleus it reaches 1e-9 at once.  The rule builds
+    one-electron atoms only for hydrogen and helium, and helium's
+    is the parent of every unoccupied helium orbital.  The whole
+    element is given the one description so that a parent and the
+    runs that use it agree.
+    """
+    if (mass_number(element, element_table)
+            < POINT_NUCLEUS_BELOW_MASS_NUMBER
+            or _ed.get_element_z(element)
+            <= POINT_NUCLEUS_UP_TO_ATOMIC_NUMBER):
+        return 'point'
+    return 'fermi'
+
+
+def electron_map(core_text, occupation_text):
+    """Return every electron of a configuration: (n, l) -> count.
+
+    Core subshells are full; the peel subshells hold what the
+    occupation text says.  Two configurations that divide the same
+    electrons differently between core and peel give the same map.
+    """
+    electrons = {}
+    for token in core_text.split():
+        key = parse_subshell(token)
+        electrons[key] = subshell_capacity(key[1])
+    electrons.update(parse_occupation(occupation_text))
+    return electrons
+
+
+def holds_one_electron(core_text, occupation_text):
+    """Say whether a configuration has exactly one electron in all.
+
+    Such an atom has no other orbital to hold fixed, so the fixed_ion
+    process treats it as a plain single step with no parent.
+    """
+    return sum(electron_map(core_text,
+                            occupation_text).values()) == 1
+
+
+def is_lone_s_electron(recipe):
+    """Say whether the atom is one electron in one s subshell.
+
+    This is the one configuration Grasp2K's csl program cannot list
+    (it crashes), so the driver writes the list itself.
+    """
+    occupation = parse_occupation(recipe.occupation)
+    if recipe.core.split() or len(occupation) != 1:
+        return False
+    (key, electrons), = occupation.items()
+    return key[1] == 0 and electrons == 1
+
+
 def make_recipe(element, charge, target, element_table, settings):
-    """Build the recipe for an element, charge and target by rule."""
+    """Build the recipe for an element, charge and target by rule.
+
+    Raises NoConfiguration when the rule cannot build it.
+    """
     atomic_number = _ed.get_element_z(element)
     core_text = element_table.coreAtoms[atomic_number-1]
     ground_text = element_table.occAtoms[atomic_number-1]
     core, peel, occupation = derive_configuration(
         element, core_text, ground_text, charge, target)
+
+    # An atom with a single electron has nothing to hold fixed; under
+    #   fixed_ion it gets the plain step, as a recipe with no target
+    #   does.
+    process_target = target
+    if holds_one_electron(core, occupation):
+        process_target = None
 
     # With the fixed_ion process a target's run holds fixed the
     #   orbitals of the ion that is left when the target electron is
@@ -1076,11 +1200,11 @@ def make_recipe(element, charge, target, element_table, settings):
     #   unit of charge removes one from -- so that ion is this
     #   element at one more unit of charge with no target.
     parent = None
-    if settings.process == 'fixed_ion' and target is not None:
+    if settings.process == 'fixed_ion' and process_target is not None:
         _, _, before_text = derive_configuration(
             element, core_text, ground_text, charge, None)
         if parse_subshell(target) in parse_occupation(before_text):
-            stop_input(
+            raise NoConfiguration(
                 f"{target} is occupied in {element} at charge "
                 f"{charge}; fixed_ion has no parent for it.")
         parent = default_recipe_name(charge + 1, None)
@@ -1090,9 +1214,11 @@ def make_recipe(element, charge, target, element_table, settings):
         charge=charge, target=target, core=core, peel=peel,
         occupation=occupation, grid=dict(settings.grid),
         stages=build_stages(
-            named_process_inputs(settings.process, settings, target),
+            named_process_inputs(settings.process, settings,
+                                 process_target),
             settings, has_parent=parent is not None),
-        parent=parent)
+        parent=parent,
+        nucleus=default_nucleus(element, element_table))
 
 
 _RECIPE_NAME_PATTERN = re.compile(r"[A-Za-z0-9_.-]+")
@@ -1123,7 +1249,7 @@ def read_recipe_file(path, element_table, settings):
         stop_input(f"{path} must hold one table, [recipe].")
     known_fields = {'name', 'element', 'charge', 'target', 'core',
                     'peel', 'occupation', 'grid', 'stage', 'process',
-                    'parent'}
+                    'parent', 'nucleus'}
     unknown = sorted(set(table) - known_fields)
     if unknown:
         stop_input(f"unknown field in {path}: {unknown[0]}.")
@@ -1159,9 +1285,13 @@ def read_recipe_file(path, element_table, settings):
         occupation = format_occupation(occupation_map)
     elif not stated:
         atomic_number = _ed.get_element_z(element)
-        core, peel, occupation = derive_configuration(
-            element, element_table.coreAtoms[atomic_number-1],
-            element_table.occAtoms[atomic_number-1], charge, target)
+        try:
+            core, peel, occupation = derive_configuration(
+                element, element_table.coreAtoms[atomic_number-1],
+                element_table.occAtoms[atomic_number-1], charge,
+                target)
+        except NoConfiguration as problem:
+            stop_input(f"{path}: {problem}")
     else:
         stop_input(f"{path}: give core, peel and occupation "
                    f"together or not at all.")
@@ -1195,7 +1325,20 @@ def read_recipe_file(path, element_table, settings):
         process = None
     else:
         process = table.get('process', settings.process)
-        stage_inputs = named_process_inputs(process, settings, target)
+        # An atom with a single electron has nothing to hold fixed.
+        if holds_one_electron(core, occupation):
+            process_target = None
+        else:
+            process_target = target
+        stage_inputs = named_process_inputs(process, settings,
+                                            process_target)
+
+    nucleus = table.get('nucleus',
+                        default_nucleus(element, element_table))
+    if nucleus not in NUCLEUS_CHOICES:
+        stop_input(f"the nucleus in {path} must be one of "
+                   f"{', '.join(NUCLEUS_CHOICES)}.")
+    nucleus = NUCLEUS_CHOICES[NUCLEUS_CHOICES.index(nucleus)]
 
     # The parent: named in the file, or, for the fixed_ion process
     #   with a target, this element at one more unit of charge.
@@ -1206,7 +1349,7 @@ def read_recipe_file(path, element_table, settings):
             stop_input(f"the parent in {path} may hold only letters, "
                        f"digits, '_', '-' and '.'.")
         parent = match.group(0)
-    elif process == 'fixed_ion' and target is not None:
+    elif process == 'fixed_ion' and process_target is not None:
         parent = default_recipe_name(charge + 1, None)
     stages = build_stages(stage_inputs, settings,
                           has_parent=parent is not None)
@@ -1214,7 +1357,7 @@ def read_recipe_file(path, element_table, settings):
     return Recipe(name=name, element=element, charge=charge,
                   target=target, core=core, peel=peel,
                   occupation=occupation, grid=grid, stages=stages,
-                  parent=parent)
+                  parent=parent, nucleus=nucleus)
 
 
 def toml_text(value):
@@ -1246,7 +1389,8 @@ def recipe_lines(recipe):
         lines.append(f'target = {toml_value(recipe.target)}')
     if recipe.parent is not None:
         lines.append(f'parent = {toml_value(recipe.parent)}')
-    lines += [f'core = {toml_value(recipe.core)}',
+    lines += [f'nucleus = {toml_value(recipe.nucleus)}',
+              f'core = {toml_value(recipe.core)}',
               f'peel = {toml_value(recipe.peel)}',
               f'occupation = {toml_value(recipe.occupation)}',
               '',
@@ -1298,21 +1442,42 @@ def expand_specs(specs, charges, targets, element_table, settings):
     were given, and otherwise the orbitals the basis lists in
     isotopes.dat.  The same (element, charge, target) is produced only
     once however many specifications lead to it.
+
+    Not every element allows every charge: hydrogen has one electron
+    to give, and lithium at charge 1 has none left outside its core to
+    move into a target.  Such a combination is left out rather than
+    ending the program, so that one list of charges can be applied to
+    many elements.  Returns the recipes and the list of what was left
+    out, each entry an (element, charge, target, reason).
     """
     pairs = build_comm_list(specs)
     recipes = []
-    produced = set()
+    skipped = []
+    outcome = {}
 
     def add(element, charge, target):
-        # A run that holds an ion's orbitals fixed needs that ion to
-        #   have been run first, so the ion goes in the list ahead
-        #   of it.
-        if settings.process == 'fixed_ion' and target is not None:
-            add(element, charge + 1, None)
-        if (element, charge, target) not in produced:
-            produced.add((element, charge, target))
-            recipes.append(make_recipe(element, charge, target,
-                                       element_table, settings))
+        """Add one recipe; return False if it had to be left out."""
+        key = (element, charge, target)
+        if key in outcome:
+            return outcome[key]
+        try:
+            recipe = make_recipe(element, charge, target,
+                                 element_table, settings)
+            # A run that holds an ion's orbitals fixed needs that ion
+            #   to have been run first, so the ion goes in the list
+            #   ahead of it.
+            if recipe.parent is not None and not add(
+                    element, charge + 1, None):
+                raise NoConfiguration(
+                    f"its parent, {element} at charge {charge + 1}, "
+                    f"cannot be built.")
+        except NoConfiguration as problem:
+            skipped.append((element, charge, target, str(problem)))
+            outcome[key] = False
+            return False
+        recipes.append(recipe)
+        outcome[key] = True
+        return True
 
     for index in range(0, len(pairs), 2):
         element, basis = pairs[index], pairs[index+1]
@@ -1338,7 +1503,7 @@ def expand_specs(specs, charges, targets, element_table, settings):
         for target in wanted:
             for charge in charges:
                 add(element, charge, target)
-    return recipes
+    return recipes, skipped
 
 
 # --------------------------------------------------------------------------- #
@@ -1729,22 +1894,61 @@ def answer_text(lines):
     return "\n".join(lines) + "\n"
 
 
-def rnucleus_answers(atomic_number, element, element_table):
+def rnucleus_answers(atomic_number, element, element_table,
+                     nucleus='fermi'):
     """Answers for rnucleus: the nucleus of the most common isotope.
 
     In order: atomic number; mass number; "n" (do not change the
     nuclear radius parameters); mass; nuclear spin; dipole moment;
     quadrupole moment; "n" (keep the default grid -- set_grid states
     the grid afterwards).
+
+    For a point nucleus the mass number given is 0, which is how
+    rnucleus is told to use one, and it then does not ask about the
+    radius parameters, so that "n" is left out.
     """
-    mass_number = element_table.isotopes[atomic_number-1].replace(
-        element, '')
+    if nucleus == 'point':
+        size_lines = ["0"]
+    else:
+        size_lines = [str(mass_number(element, element_table)), "n"]
     return answer_text([
-        str(atomic_number), mass_number, "n",
+        str(atomic_number)] + size_lines + [
         element_table.atomicMass[atomic_number-1],
         element_table.spin[atomic_number-1],
         element_table.magMoment[atomic_number-1],
         element_table.quadMoment[atomic_number-1], "n"])
+
+
+def single_s_state_list(recipe):
+    """Write the state list of one electron in one s subshell.
+
+    This is the file csl would produce for the configuration if it
+    could: csl crashes on it.  There is one state.  Its three lines
+    give the subshell and its occupation, the angular momentum of
+    that subshell (1/2, ending in column 9), and the total angular
+    momentum and parity of the state (1/2+, starting in column 10).
+    The layout was taken from files csl wrote for neighbouring
+    configurations, and rcsfblock returns the file unchanged.
+    """
+    if not is_lone_s_electron(recipe):
+        raise RecipeFailure(
+            "the state list can be written directly only for one "
+            "electron in one s subshell.")
+    (principal, _), = parse_occupation(recipe.occupation)
+    if principal > 9:
+        raise RecipeFailure(
+            "the state list of a single s electron has been checked "
+            "only for a principal quantum number below 10.")
+    label = subshell_label(principal, 0)
+    return answer_text([
+        "Core subshells:",
+        "",
+        "Peel subshells:",
+        f"  {label}",
+        "CSF(s):",
+        f"  {label} ( 1)",
+        "      1/2",
+        "         1/2+"])
 
 
 def csl_answers(recipe):
@@ -1860,21 +2064,6 @@ def run_directory(recipe):
     return os.path.join(recipe.element, recipe.name)
 
 
-def electron_map(core_text, occupation_text):
-    """Return every electron of a configuration: (n, l) -> count.
-
-    Core subshells are full; the peel subshells hold what the
-    occupation text says.  Two configurations that divide the same
-    electrons differently between core and peel give the same map.
-    """
-    electrons = {}
-    for token in core_text.split():
-        key = parse_subshell(token)
-        electrons[key] = subshell_capacity(key[1])
-    electrons.update(parse_occupation(occupation_text))
-    return electrons
-
-
 def prepare_parent(recipe, work_dir):
     """Check a recipe's parent run and bring its orbitals over.
 
@@ -1911,6 +2100,10 @@ def prepare_parent(recipe, work_dir):
         raise RecipeFailure(
             f"the parent {recipe.parent} was run on a different "
             f"radial grid.")
+    if parent_recipe.get('nucleus', 'fermi') != recipe.nucleus:
+        raise RecipeFailure(
+            f"the parent {recipe.parent} was run with a different "
+            f"description of the nucleus.")
 
     parent_electrons = electron_map(
         str(parent_recipe.get('core', '')),
@@ -2062,12 +2255,21 @@ def run_recipe(recipe, element_table):
     # The nucleus, and the grid every later program will read.
     run_grasp('rnucleus',
               rnucleus_answers(atomic_number, recipe.element,
-                               element_table), work_dir)
+                               element_table, recipe.nucleus),
+              work_dir)
     set_grid(in_run('isodata'), recipe.grid)
 
-    # The states of the configuration, sorted into groups.
-    run_grasp('csl', csl_answers(recipe), work_dir)
-    os.replace(in_run('rcsl.out'), in_run('rcsf.inp'))
+    # The states of the configuration, sorted into groups.  csl
+    #   lists them, except for a single electron in an s subshell,
+    #   which makes csl crash and which the driver writes itself.
+    if is_lone_s_electron(recipe):
+        with open(in_run('rcsf.inp'), 'w', newline="\n") as rcsf_file:
+            rcsf_file.write(single_s_state_list(recipe))
+        print("  State list of the single s electron written "
+              "directly.")
+    else:
+        run_grasp('csl', csl_answers(recipe), work_dir)
+        os.replace(in_run('rcsl.out'), in_run('rcsf.inp'))
     # "y": remove any state listed twice.
     run_grasp('rcsfblock', "y\n", work_dir)
     os.replace(in_run('rcsf.out'), in_run('rcsf.inp'))
@@ -2438,9 +2640,16 @@ def main(argv=None):
         recipes = [read_recipe_file(path, element_table, settings)
                    for path in settings.recipe_files]
     else:
-        recipes = expand_specs(settings.specs, settings.charges,
-                               settings.targets, element_table,
-                               settings)
+        recipes, skipped = expand_specs(
+            settings.specs, settings.charges, settings.targets,
+            element_table, settings)
+        if skipped:
+            print("Left out, because the configuration rule cannot "
+                  "build them:")
+            for element, charge, target, reason in skipped:
+                print(f"  {element} "
+                      f"{default_recipe_name(charge, target)}: "
+                      f"{reason}")
 
     # Execute based on mode.
     if settings.summarize:

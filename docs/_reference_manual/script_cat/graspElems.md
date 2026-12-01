@@ -88,12 +88,21 @@ not converge.
 named by `$GRASP_BIN`, or under `$GRASP_DIR/bin`; the script stops
 if neither is set.
 
-**Limitations.** Grasp2K's `csl` crashes when the only electron
-outside closed shells is a single one in an s orbital and there is
-no closed shell beneath it. Neutral hydrogen and He at charge 1
-therefore cannot be run. Neutral helium can, but its unoccupied
-orbitals cannot be produced with `fixed_ion`, whose parent is He at
-charge 1.
+**Hydrogen and helium.** Three things are done differently for
+them. Grasp2K's `csl` crashes on a single electron in a lone s
+orbital, so for that one configuration the script writes the list
+of states itself. Hydrogen and helium are given a point nucleus:
+Grasp2K's finite nucleus cannot be built for a mass number below
+4, and its one-electron atoms do not settle with a finite nucleus.
+And an atom with one electron has no parent under `fixed_ion`,
+there being nothing to hold fixed.
+
+**Charges an element does not allow.** Hydrogen has one electron
+to give and lithium at charge 1 has none left outside its core to
+move into a target. When `ELEM BASIS` with `--charges` asks for
+such a combination it is left out, the script prints what was left
+out and why, and the rest are run. A recipe file that asks for one
+stops the script.
 
 Author: Patrick Ryan Thomas. Reworked around recipes in 2026.
 
@@ -182,6 +191,7 @@ charge = 2
 target = "4p"
 name = "fe2_4p_by_hand"        # the run directory; optional
 parent = "q3_ground"           # optional; see fixed_ion
+nucleus = "fermi"              # or "point"; optional
 core = "1s 2s 2p 3s 3p"        # core, peel and occupation are
 peel = "3d 4p"                 #   given together or not at all
 occupation = "3d(5) 4p(1)"

@@ -726,6 +726,122 @@ Checks, by running under `jobs/claude/grasp_basis/`:
   `--process fixed_ion` in a directory of its own, and the
   nine runs that failed are compared.
 
+### 44.16 Hydrogen, helium and one-electron atoms (DESIGN 18.13)
+
+```
+NUCLEUS_CHOICES = { fermi, point }
+POINT_NUCLEUS_BELOW_MASS_NUMBER = 4
+POINT_NUCLEUS_UP_TO_ATOMIC_NUMBER = 2
+Recipe gains  nucleus (text)
+
+class NoConfiguration(Exception): the configuration rule
+    cannot build what was asked.  derive_configuration raises
+    it wherever 44.4 and 44.15 say "stop" for a charge or a
+    target (not for a malformed subshell, which stays a stop).
+
+mass_number(element, element_table) -> int:
+  the isotope name of the element with the element symbol
+  removed, through int();  not digits: stop
+
+default_nucleus(element, element_table) -> text:
+  "point" if mass_number < POINT_NUCLEUS_BELOW_MASS_NUMBER
+      or atomic number <= POINT_NUCLEUS_UP_TO_ATOMIC_NUMBER
+  else "fermi"
+
+prepare_parent, a fourth refusal:
+  record.recipe.nucleus (absent: "fermi") != recipe.nucleus:
+      RecipeFailure
+
+is_lone_s_electron(recipe) -> true/false:
+  recipe.core is empty and parse_occupation(recipe.occupation)
+  is one key with l == 0 and 1 electron
+
+total_electrons(recipe) = sum of electron_map(core, occupation)
+
+make_recipe:
+  configuration by derive_configuration (may raise
+      NoConfiguration)
+  nucleus = default_nucleus(...)
+  the fixed_ion branch (44.15) applies only when the
+      configuration holds more than one electron;  with one
+      electron: parent = none and the steps are those of
+      configuration_average, with fixed_ion's accuracy
+
+read_recipe_file:
+  nucleus: optional, one of NUCLEUS_CHOICES, else the default
+  NoConfiguration from the rule: stop with its message
+recipe_lines writes nucleus.
+
+expand_specs -> (recipes, skipped):
+  add(element, charge, target):
+    try make_recipe
+    on NoConfiguration: append (element, charge, target,
+        message) to skipped, once per combination;  return
+    a target whose parent was skipped is skipped with it
+  main prints, before running or writing anything:
+    "Left out, because the configuration rule cannot build
+     them:" and one line per entry;  nothing if none
+
+rnucleus_answers(atomic_number, element, element_table,
+                 nucleus):
+  fermi: as 44.9
+  point: Z, "0", mass, spin, dipole moment, quadrupole
+         moment, "n"        # no question about the radius
+
+single_s_state_list(recipe) -> text:
+  label = the one peel subshell, as "<n>s"
+  lines:
+    "Core subshells:"
+    ""
+    "Peel subshells:"
+    "  " + label
+    "CSF(s):"
+    "  " + label + " ( 1)"
+    6 blanks + "1/2"
+    9 blanks + "1/2+"
+  a principal quantum number above 9 is refused
+  (RecipeFailure): the layout has two columns for the label
+  and no such run has been checked
+
+run_recipe, in place of "run csl; rename rcsl.out":
+  if is_lone_s_electron(recipe):
+    write single_s_state_list(recipe) to rcsf.inp
+  else: as before
+  rcsfblock and everything after: unchanged
+```
+
+Tests added to `test_graspelems.py`:
+
+21. `single_s_state_list` for 1s and 2s equals the text of
+    DESIGN 18.13 with the label changed; `read_groups` on it
+    gives `[("1/2+", 1)]`; a 10s is refused.
+22. `default_nucleus`: H and He are `point`, Li and Si are
+    `fermi`.
+    `rnucleus_answers` for H has seven lines with `0` second;
+    for Si it is unchanged.
+23. `make_recipe` under `fixed_ion`: H with target 2s has no
+    parent, the plain step and accuracy 1e-10; He with target
+    2s at charge 0 has parent `q1_ground`; He with target 2s at
+    charge 1 has none.
+24. `expand_specs`: `H EB` with charges 0 and 1 gives the
+    ground recipe and the four targets at charge 0 and lists
+    the charge-1 combinations as skipped; `Li FB` with charge
+    1 skips its targets and still returns the ground recipe.
+25. Recipe round trip with `nucleus = "point"`; an unknown
+    nucleus is refused.
+
+Checks, by running under `jobs/claude/grasp_basis/`:
+
+- `graspElems.py H EB He EB --charges 0 1`: every run that is
+  not skipped converges; H 1s is -0.5000066566 Hartree, the
+  hand result, and He at charge 1 is -2.0001065141 (the hand
+  result -2.0001065003 was for a finite nucleus).
+  DONE: `jobs/claude/grasp_basis/h_he/`, 15 of 15.
+- The C, Si, Fe survey is repeated and its records are equal,
+  apart from dates and the new `nucleus` line, to those of
+  `survey_default/`. DONE: `survey_check/`, 83 records, none
+  differs.
+
 ### 44.14 Order of work, and checks
 
 1. Resource file, constants, helpers of 44.3 to 44.5, with

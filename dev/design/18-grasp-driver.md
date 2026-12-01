@@ -50,6 +50,7 @@ A recipe (ARCHITECTURE 16.3) has these fields.
 | `charge` | charge of the ion, 0 or more | 0 |
 | `target` | the orbital the run is for, e.g. `4s` | none |
 | `parent` | recipe whose orbitals are held fixed, 18.12 | none |
+| `nucleus` | `fermi` or `point`, 18.13 | by rule, 18.13 |
 | `core` | closed inner subshells | by rule, 18.4 |
 | `peel` | the remaining subshells | by rule, 18.4 |
 | `occupation` | electrons in each peel subshell | by rule, 18.4 |
@@ -574,6 +575,121 @@ Grasp2K file); `parent.w`; `*` (every orbital it holds); `2`
 (Thomas-Fermi); `*` (the rest). Established by running it: with
 `*` it takes the orbitals the file has and asks again for the
 remainder.
+
+### 18.13 Hydrogen, Helium and One-Electron Atoms
+
+*Every statement about Grasp2K below was established by running
+it; the hand runs are in `jobs/claude/grasp_basis/probe/`
+(`one_*`, `pt/`, `hep/`) and the driver's in
+`jobs/claude/grasp_basis/h_he/`, where all 15 runs of `H EB
+He EB --charges 0 1` converge.*
+
+**What fails, and why.** Three separate things.
+
+1. **`csl` crashes on a single electron in a lone s subshell
+   with no core** (18.4). That is neutral H, He at charge 1, and
+   any one-electron run whose target is an s orbital.
+2. **Hydrogen's nucleus cannot be built.** `rnucleus` describes
+   a nucleus by a Fermi distribution with a root-mean-square
+   radius of 0.836 A^(1/3) + 0.570 fm (A the mass number) and a
+   skin thickness of 2.3 fm. A Fermi distribution with that skin
+   cannot have a radius below 1.81 fm, which the formula gives
+   only from A = 4 upward. For A = 1 `rnucleus` writes a size
+   parameter of 1e-103 without complaint, and `rmcdhf` then
+   finds no bound orbital. This was hidden behind fault 1.
+3. **`fixed_ion` asks for a parent that cannot exist.** The
+   parent of a hydrogen target is a bare nucleus.
+
+**The state list of one s electron is written by the driver.**
+When the configuration is one electron in one s subshell with no
+core, `csl` is not run. The file it would have written has eight
+lines and one state:
+
+```
+Core subshells:
+
+Peel subshells:
+  2s
+CSF(s):
+  2s ( 1)
+      1/2
+         1/2+
+```
+
+`rcsfblock` is still run on it, and returns it unchanged. This
+is the only configuration for which the driver writes the list;
+a p, d or f electron alone gives two relativistic subshells and
+`csl` handles it. The layout was taken from files `csl` wrote for
+neighbouring cases and is fixed by a test.
+
+**The nucleus is a recipe field.** `nucleus` is `fermi` or
+`point`. By rule it is `point` when the mass number of the
+isotope in `isotopes.dat` is below 4 or the atomic number is 2
+or less, and `fermi` otherwise. That is hydrogen and helium. For
+a point nucleus `rnucleus` is given a mass number of 0, and does
+not ask its question about the radius. The mass, spin and
+moments are given as before. With a point nucleus hydrogen's
+levels come out as the Dirac equation gives them: 1s at
+-0.5000066566 Hartree, 2s at -0.1250020802.
+
+**Why helium too** (found when this section was coded, and not
+part of what was first agreed). For an atom with ONE electron
+and a finite nucleus, `rmcdhf` finds the right energy and never
+brings the orbital to consistency: it stays near 1e-3, above the
+limit of 18.6, where every other run reaches 1e-6. Seen for He
+at charge 1, Li at charge 2 and C at charge 5
+(`jobs/claude/grasp_basis/probe/hep/`). With a point nucleus the
+same run reaches 1e-9 in two cycles. The rule builds
+one-electron atoms only for hydrogen and helium, and helium's is
+the parent of every unoccupied helium orbital. The whole element
+is given the one description so that a parent and the runs that
+use it agree, and the driver now refuses a parent whose
+`nucleus` differs from the recipe's. For He at charge 1 the two
+descriptions differ by 1.4e-8 Hartree in the energy.
+
+*Rejected: giving `rnucleus` a radius and a skin thickness for
+hydrogen.* It would need a skin thickness chosen for the
+purpose, and the size of the proton changes these energies in
+the tenth decimal place.
+
+**An atom with one electron has no parent.** Under `fixed_ion`,
+a recipe whose configuration holds exactly one electron in all
+is given the plain single step and no parent: there is no other
+orbital to hold fixed, and nothing for the target to mix with.
+
+**A combination the rule cannot build is skipped, not fatal.**
+`ELEM BASIS` with `--charges` asks for every unoccupied orbital
+at every charge, and for some elements some charges are
+impossible: hydrogen at any charge above 0, lithium at charge 1
+with a target (no electron is left outside the core to move).
+As coded, the first such case ends the program, so `total FB
+--charges 1` stops at lithium. Instead, the expansion of 18.9
+leaves that recipe out, goes on, and the driver prints the list
+of what was left out and why before it runs anything. A recipe
+FILE that asks for an impossible configuration still ends the
+program, since there the user asked for exactly that.
+
+**What this gives** for the two elements:
+
+| Run | Configuration | How |
+| --- | --- | --- |
+| H neutral | 1s(1) | written list, point nucleus |
+| H, target 2s, 3s | 2s(1), 3s(1) | written list, point nucleus, no parent |
+| H, target 2p, 3p | 2p(1), 3p(1) | `csl`, point nucleus, no parent |
+| He neutral | 1s(2) | `csl`, point nucleus |
+| He at charge 1 (parent) | 1s(1) | written list, point nucleus |
+| He, target at charge 0 | 1s(1) 2s(1) and so on | `csl`; parent He at charge 1 |
+| He, target at charge 1 | 2s(1), 2p(1) and so on | one electron: no parent |
+
+Hydrogen has results at charge 0 only and helium at charges 0
+and 1. That is the physics and not a limitation of the driver.
+
+**Seam, additional to 18.10.** `rcsf.inp` is written by the
+driver in the one case above, in place of `csl`'s `rcsl.out`.
+The mass number comes from the isotope name already read from
+`isotopes.dat` (`1H` gives 1). `rmcdhf`'s summary says
+`point nucleus` in place of its Fermi parameters; `read_summary`
+does not read either.
 
 ### 18.11 Tests
 

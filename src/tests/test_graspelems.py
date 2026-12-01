@@ -61,6 +61,15 @@ def settings():
         process='configuration_average')
 
 
+def expanded_to_run(specs, charges, targets, element_table, settings):
+    """Expand specifications that leave nothing out; return the
+    recipes alone."""
+    recipes, skipped = ge.expand_specs(specs, charges, targets,
+                                       element_table, settings)
+    assert skipped == []
+    return recipes
+
+
 def default_stage(**changes):
     fields = dict(start='thomas_fermi',
                   levels='configuration_average', vary='all',
@@ -107,7 +116,7 @@ def test_configuration_rule_opens_the_core_for_a_lone_s_subshell():
 
 
 def test_configuration_rule_refuses_a_core_target():
-    with pytest.raises(SystemExit):
+    with pytest.raises(ge.NoConfiguration):
         ge.derive_configuration("Si", "1s 2s 2p", "3s(2) 3p(2)", 0,
                                 "2p")
 
@@ -379,10 +388,10 @@ def test_closed_shell_ion_opens_the_core():
     assert ge.derive_configuration(
         "Si", "1s 2s 2p", "3s(2) 3p(2)", 4, None) == (
             "1s 2s", "2p", "2p(6)")
-    with pytest.raises(SystemExit):
+    with pytest.raises(ge.NoConfiguration):
         ge.derive_configuration("Si", "1s 2s 2p", "3s(2) 3p(2)", 5,
                                 None)
-    with pytest.raises(SystemExit):
+    with pytest.raises(ge.NoConfiguration):
         ge.derive_configuration("Si", "1s 2s 2p", "3s(2) 3p(2)", 4,
                                 "4s")
 
@@ -410,7 +419,7 @@ def test_fixed_ion_recipe(element_table, fixed_settings):
 
 def test_fixed_ion_expansion_puts_parents_first(element_table,
                                                 fixed_settings):
-    recipes = ge.expand_specs(["Si", "MB"], [1, 2], ["4s", "4p"],
+    recipes = expanded_to_run(["Si", "MB"], [1, 2], ["4s", "4p"],
                               element_table, fixed_settings)
     assert [recipe.name for recipe in recipes] == [
         "q0_ground", "q2_ground", "q1_4s", "q3_ground", "q2_4s",
@@ -490,13 +499,14 @@ def test_guess_of_a_step(settings):
 
 
 def write_parent_record(directory, converged=True, points=590,
-                        core="1s 2s", occupation="2p(6) 3s(1)"):
+                        core="1s 2s", occupation="2p(6) 3s(1)",
+                        nucleus="fermi"):
     """Write the record and orbital file of a parent run."""
     os.makedirs(directory)
     with open(os.path.join(directory, 'record.toml'), 'w') as record:
         record.write(
             '[run]\ndate = "2026-11-30T12:00:00"\n'
-            f'[recipe]\ncore = "{core}"\n'
+            f'[recipe]\nnucleus = "{nucleus}"\ncore = "{core}"\n'
             f'occupation = "{occupation}"\n'
             '[recipe.grid]\nrnt = 2e-06\nh = 0.05\nhp = 0.0\n'
             f'points = {points}\n'
@@ -531,6 +541,7 @@ def test_prepare_parent(element_table, fixed_settings, tmp_path,
     for changes, reason in (
             (dict(converged=False), "did not converge"),
             (dict(points=400), "different radial grid"),
+            (dict(nucleus="point"), "description of the nucleus"),
             (dict(occupation="2p(6) 3s(2)"), "without its target")):
         shutil.rmtree(parent_dir)
         write_parent_record(parent_dir, **changes)
@@ -539,7 +550,7 @@ def test_prepare_parent(element_table, fixed_settings, tmp_path,
 
 
 def test_batch_families(element_table, fixed_settings):
-    recipes = ge.expand_specs(["Si", "MB"], [1, 2], ["4s", "4p"],
+    recipes = expanded_to_run(["Si", "MB"], [1, 2], ["4s", "4p"],
                               element_table, fixed_settings)
     families = ge.batch_families(recipes)
     assert [[recipe.name for recipe in family]
@@ -552,7 +563,7 @@ def test_batch_families(element_table, fixed_settings):
 def test_make_batch_writes_one_line_per_family(
         element_table, fixed_settings, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    recipes = ge.expand_specs(["Si", "MB"], [1], ["4s", "4p"],
+    recipes = expanded_to_run(["Si", "MB"], [1], ["4s", "4p"],
                               element_table, fixed_settings)
     ge.make_batch(recipes, 8)
     lines = [line for line in
@@ -567,11 +578,140 @@ def test_make_batch_writes_one_line_per_family(
 
 
 # ---------------------------------------------------------------------------
+# 21 to 25. Hydrogen, helium and one-electron atoms (DESIGN 18.13)
+# ---------------------------------------------------------------------------
+
+def one_electron_recipe(element, orbital):
+    return ge.Recipe(
+        name="q0", element=element, charge=0, target=None, core="",
+        peel=orbital, occupation=f"{orbital}(1)", grid={}, stages=[])
+
+
+def test_single_s_state_list(tmp_path):
+    text = ge.single_s_state_list(one_electron_recipe("H", "2s"))
+    assert text == ("Core subshells:\n"
+                    "\n"
+                    "Peel subshells:\n"
+                    "  2s\n"
+                    "CSF(s):\n"
+                    "  2s ( 1)\n"
+                    "      1/2\n"
+                    "         1/2+\n")
+    assert "  1s ( 1)\n" in ge.single_s_state_list(
+        one_electron_recipe("H", "1s"))
+
+    # The driver's own reader of state lists understands it.
+    list_path = tmp_path / 'rcsf.inp'
+    list_path.write_text(text)
+    assert ge.read_groups(str(list_path)) == [("1/2+", 1)]
+
+    # Only this one configuration is written by the driver.
+    with pytest.raises(ge.RecipeFailure):
+        ge.single_s_state_list(one_electron_recipe("H", "10s"))
+    with pytest.raises(ge.RecipeFailure):
+        ge.single_s_state_list(one_electron_recipe("H", "2p"))
+
+
+def test_is_lone_s_electron():
+    assert ge.is_lone_s_electron(one_electron_recipe("H", "1s"))
+    assert not ge.is_lone_s_electron(one_electron_recipe("H", "2p"))
+    # A full 1s, or an s electron above a core, goes through csl.
+    helium = one_electron_recipe("He", "1s")
+    helium.occupation = "1s(2)"
+    assert not ge.is_lone_s_electron(helium)
+    lithium = one_electron_recipe("Li", "2s")
+    lithium.core = "1s"
+    assert not ge.is_lone_s_electron(lithium)
+
+
+def test_default_nucleus(element_table):
+    # Grasp2K's finite nucleus cannot be built below mass number 4,
+    #   and its one-electron atoms do not settle with a finite
+    #   nucleus, which matters for helium's ion.
+    assert ge.default_nucleus("H", element_table) == 'point'
+    assert ge.default_nucleus("He", element_table) == 'point'
+    assert ge.default_nucleus("Li", element_table) == 'fermi'
+    assert ge.default_nucleus("Si", element_table) == 'fermi'
+
+
+def test_rnucleus_answers(element_table):
+    point = ge.rnucleus_answers(1, "H", element_table,
+                                'point').splitlines()
+    assert len(point) == 7
+    assert point[:2] == ["1", "0"]
+    assert point[-1] == "n"
+
+    fermi = ge.rnucleus_answers(14, "Si", element_table,
+                                'fermi').splitlines()
+    assert len(fermi) == 8
+    assert fermi[:3] == ["14", "28", "n"]
+
+
+def test_one_electron_atoms_have_no_parent(element_table,
+                                           fixed_settings):
+    # Hydrogen with its electron in 2s: nothing to hold fixed.
+    recipe = ge.make_recipe("H", 0, "2s", element_table,
+                            fixed_settings)
+    assert recipe.occupation == "2s(1)"
+    assert recipe.parent is None
+    assert recipe.nucleus == 'point'
+    assert recipe.stages[0].start == 'thomas_fermi'
+    assert recipe.stages[0].vary == 'all'
+    assert recipe.stages[0].accuracy == 1.0e-10
+
+    # Helium keeps one electron in 1s, so there is a parent ...
+    recipe = ge.make_recipe("He", 0, "2s", element_table,
+                            fixed_settings)
+    assert recipe.occupation == "1s(1) 2s(1)"
+    assert recipe.parent == "q1_ground"
+    # ... until it is ionized, when it too has one electron.
+    recipe = ge.make_recipe("He", 1, "2s", element_table,
+                            fixed_settings)
+    assert recipe.occupation == "2s(1)"
+    assert recipe.parent is None
+
+
+def test_impossible_combinations_are_left_out(element_table,
+                                              fixed_settings):
+    recipes, skipped = ge.expand_specs(
+        ["H", "EB"], [0, 1], [], element_table, fixed_settings)
+    assert [recipe.name for recipe in recipes] == [
+        "q0_ground", "q0_2s", "q0_2p", "q0_3s", "q0_3p"]
+    assert [(charge, target) for _, charge, target, _ in skipped] \
+        == [(1, "2s"), (1, "2p"), (1, "3s"), (1, "3p")]
+
+    # Lithium at charge 1 has no electron outside its core to move
+    #   into a target.  The neutral atom is still run.
+    recipes, skipped = ge.expand_specs(
+        ["Li", "FB"], [1], [], element_table, fixed_settings)
+    assert [recipe.name for recipe in recipes] == ["q0_ground"]
+    assert skipped and all(charge == 1
+                           for _, charge, _, _ in skipped)
+
+
+def test_recipe_round_trip_with_a_point_nucleus(
+        element_table, fixed_settings, tmp_path):
+    recipe = ge.make_recipe("H", 0, "2p", element_table,
+                            fixed_settings)
+    recipe_path = tmp_path / 'recipe.toml'
+    ge.write_recipe_file(recipe, str(recipe_path))
+    assert 'nucleus = "point"' in recipe_path.read_text()
+    assert ge.read_recipe_file(str(recipe_path), element_table,
+                               fixed_settings) == recipe
+
+    recipe_path.write_text(
+        '[recipe]\nelement = "H"\nnucleus = "liquid_drop"\n')
+    with pytest.raises(SystemExit):
+        ge.read_recipe_file(str(recipe_path), element_table,
+                            fixed_settings)
+
+
+# ---------------------------------------------------------------------------
 # 9. From specifications to recipes
 # ---------------------------------------------------------------------------
 
 def test_expand_specs(element_table, settings):
-    recipes = ge.expand_specs(["Si", "FB"], [1, 2], [],
+    recipes = expanded_to_run(["Si", "FB"], [1, 2], [],
                               element_table, settings)
     assert [recipe.name for recipe in recipes] == [
         "q0_ground", "q1_3d", "q2_3d", "q1_4s", "q2_4s", "q1_4p",
@@ -580,13 +720,13 @@ def test_expand_specs(element_table, settings):
 
 def test_expand_specs_needs_a_charge(element_table, settings):
     with pytest.raises(SystemExit):
-        ge.expand_specs(["Si", "FB"], [], [], element_table, settings)
+        expanded_to_run(["Si", "FB"], [], [], element_table, settings)
 
 
 def test_expand_specs_does_not_repeat(element_table, settings):
-    once = ge.expand_specs(["Si", "FB"], [1], [], element_table,
+    once = expanded_to_run(["Si", "FB"], [1], [], element_table,
                            settings)
-    twice = ge.expand_specs(["Si", "FB", "Si", "FB"], [1], [],
+    twice = expanded_to_run(["Si", "FB", "Si", "FB"], [1], [],
                             element_table, settings)
     assert twice == once
 
@@ -595,6 +735,6 @@ def test_minimal_basis_of_a_filled_atom_needs_no_charge(
         element_table, settings):
     # Every orbital of silicon's minimal basis is occupied in the
     #   neutral atom, so there is one recipe and no ion.
-    recipes = ge.expand_specs(["Si", "MB"], [], [], element_table,
+    recipes = expanded_to_run(["Si", "MB"], [], [], element_table,
                               settings)
     assert [recipe.name for recipe in recipes] == ["q0_ground"]

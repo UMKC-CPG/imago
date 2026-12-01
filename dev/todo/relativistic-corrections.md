@@ -152,6 +152,19 @@ next is started.
   h_he/`. A one-electron state list is simple enough for the
   driver to write itself in place of `csl`; needs design.
   The reference manual page was rewritten 2026-11-30.
+  (b) CLOSED 2026-12-01 by DESIGN 18.13 and PSEUDOCODE 44.16,
+  coded: the driver writes the one-electron state list, H and
+  He get a point nucleus, a one-electron atom has no parent,
+  and a combination the rule cannot build is left out of an
+  expansion instead of ending the program. `jobs/claude/
+  grasp_basis/h_he/`: 15 of 15 runs of `H EB He EB --charges 0
+  1` converge. `survey_check/` repeats the C, Si, Fe survey
+  with records equal to `survey_default/`. Not committed.
+  OPEN, noticed on the way: a one-electron atom with a FINITE
+  nucleus does not settle in `rmcdhf` (He at charge 1, Li at
+  charge 2, C at charge 5). The rule never builds one beyond
+  helium, so nothing is affected today; a recipe file could
+  ask for one.
   ADDED the same day: the driver's own `inconsistency_limit`
   (DESIGN 18.6, default 1e-4), because Grasp2K reported Fe
   `q0_6s` converged with an orbital inconsistency of 0.47.
