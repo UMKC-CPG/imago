@@ -5,7 +5,10 @@ functions that come from a relativistic atomic calculation, and
 ARCHITECTURE 15.4 names "the atomic programs and the basis
 database" as where those layers begin. This section places the
 programs that produce such functions. DESIGN 18 specifies the
-first of them.*
+first of them. Governed by VISION Principle 17: what these programs
+produce is stored once per element and used unchanged from one
+calculation to the next, so every choice made here is made by a
+rule for the elements in general and never for one material.*
 
 ### 16.1 What Is Being Built
 
@@ -86,10 +89,12 @@ The recipe is the unit of everything that follows:
   neutral atom); each unoccupied orbital usually has its own
   (an ion in which that orbital is occupied).
 - **A new way of making an orbital is a new field or a new value
-  in the recipe,** not a new program. This is where a later
+  in the recipe,** not a new program. This is where a
   "polarization" basis (a different list of orbitals) or a
   "compression" applied to the numerical orbital (a further
-  recipe field read by the parser) attaches.
+  recipe field read by the parser) attaches. The amount of
+  compression is set by a rule that holds for every element
+  (VISION Principle 17); the rule itself is item 5 of 16.6.
 - **A recipe is data.** It is a TOML file or is built from
   command-line options by rule; it is never executed.
 
@@ -132,10 +137,27 @@ section. None is settled by anything written above.
    draws from it.** The present database holds three nested
    lists per element (minimal, full, extended). A basis that is
    a named list of (orbital, recipe) pairs does not fit that
-   form without change.
+   form without change. VISION Principle 17 adds two things the
+   store must carry: a name for each released version of the
+   database, and a way for a calculation to record which version
+   it drew from.
 3. **The contents of `isotopes.dat` that describe orbitals
    reached by substitution** (`NUM_SUBSTITUTIONS`, `ERWF`). The
    driver of DESIGN 18 does not read them. They stay in the file
    until item 2 is settled.
 4. **The parser and the fitter.** Both exist and both need
    repair; neither is specified yet.
+5. **The compression rule and the smallest Gaussian exponent.**
+   The orbital of an ion reaches farther than a sum of Gaussians
+   with a smallest exponent of 0.12 can follow, so the numerical
+   orbital is compressed before it is fitted. How far, and
+   whether the smallest exponent is one value for every element
+   or follows from the size of the element, are decided together:
+   the smallest exponent is itself a limit on how far a basis
+   function may reach. Three things bear on the decision and
+   none has been measured: the cost of longer-ranged functions
+   (more integrals survive the negligibility cutoffs), the fact
+   that the target is an electron in a solid and not in a free
+   atom, and the near linear dependence that very diffuse
+   functions bring to the eigenvalue problem. The tests that
+   decide it are the tasks of `dev/todo/atomic-basis.md`.

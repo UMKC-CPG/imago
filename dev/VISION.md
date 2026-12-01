@@ -19,7 +19,7 @@ should do exactly that: read every file in the table.
 | --- | --- |
 | [Purpose](vision/purpose.md) | What Imago is and the current focus |
 | [Goals](vision/goals.md) | Goals 1 to 9 |
-| [Design Principles](vision/design-principles.md) | Principles 1 to 16 |
+| [Design Principles](vision/design-principles.md) | Principles 1 to 17 |
 
 <!-- Add a row here in the SAME edit that creates the file. -->
 

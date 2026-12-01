@@ -1,0 +1,73 @@
+## ATOMIC BASIS DEVELOPMENT
+
+The work of making a stable basis for every element (VISION
+Principle 17, ARCHITECTURE 16). It begins with one-component
+basis functions; the relativistic layers are not its subject. The
+tasks that build the programs themselves were opened earlier under
+the relativistic campaign and keep their numbers there: R14 (the
+Grasp2K driver), R15 (the survey of charges), R16 (the parser and
+the fitter) and R17 (where a finished basis is stored), all in
+`relativistic-corrections.md`.
+
+The entries below are the tests and judgments that decide how the
+basis is made. They are to be planned together as one programme of
+development and are not to be run one at a time as isolated
+checks (the programmer, 2026-12-01).
+
+Where the discussion stood on 2026-12-01, for the reader who
+arrives here first:
+
+- Compression of the numerical orbital before fitting is accepted,
+  provided the amount follows from a physical argument that holds
+  for the elements in general.
+- The smallest exponent may come to follow from the size of the
+  element instead of being 0.12 for all of them. Not decided.
+- The fit is to be judged by the energy error of the fitted
+  orbital as well as by the fit error itself.
+- The charge of the ion for each unoccupied orbital is open.
+- Tables of every surveyed orbital of C, Si and Fe at charges 0 to
+  3, before and after a provisional cutoff, are in
+  `jobs/claude/grasp_basis/charge_tables/tables.txt`. They show
+  that a fit under 0.12 succeeds only for a mean radius of about 3
+  Bohr or less whatever the element, that no charge up to 3 brings
+  the second added shell under that, and that the charge still
+  matters after a cutoff has been applied.
+
+- [ ] AB1. Choose the reference set of solids on which every test
+  below is run: several kinds of bonding, small atoms and large
+  ones. A judgment by the programmer. ARCHITECTURE 16.6 item 5.
+- [ ] AB2. Convergence with the size of the basis. On the reference
+  set, with the minimal, full and extended bases: the occupied
+  energies, the lowest conduction bands and the total energy.
+  What must be seen is each quantity settling as the basis grows.
+  The same comparison ranks two bases of equal size, the lower
+  total energy being the better. VISION Principle 17.
+- [ ] AB3. The smallest exponent. On the reference set, with the
+  smallest exponent varied: the cost (integrals kept, time), the
+  smallest eigenvalue of the overlap matrix, and the total energy.
+  Decides whether the smallest exponent is one value or follows
+  from the size of the element. ARCHITECTURE 16.6 item 5.
+- [ ] AB4. A large atom (potassium or caesium) and oxygen run with
+  the driver of R14, to learn whether an occupied valence orbital
+  can itself be fitted under 0.12. Bears on AB3.
+- [ ] AB5. The compression rule: the physical length it refers to
+  and the one number, the same for every element, that scales it.
+  Set from AB2 and AB3 as the tightest compression whose cost in
+  total energy stays under a stated limit. ARCHITECTURE 16.6
+  item 5; feeds the design of R16.
+- [ ] AB6. The charge of the ion for each unoccupied orbital.
+  A judgment by the programmer on the tables named above and on
+  what AB2 shows. ARCHITECTURE 16.6 item 1; continues R15.
+- [ ] AB7. The tolerance of the fit stated as an energy error of
+  the fitted orbital in its own atom, with a table relating that
+  error to the fit error for core, valence and unoccupied
+  orbitals. Feeds the design of R16.
+- [ ] AB8. Occupied energies against photoemission measurements,
+  with the basis held fixed: a report on what the method can and
+  cannot do, never a means of adjusting the basis. Spin-orbit
+  splittings of core levels serve R6 as well.
+- [ ] AB9. The potential functions. Their smallest exponents in
+  `src/data/elements.dat` were set by hand, element by element,
+  and run from 0.08 to 0.3. Bring them under VISION Principle 17
+  by a stated procedure. Later than the orbital basis; needs its
+  own ARCHITECTURE section.

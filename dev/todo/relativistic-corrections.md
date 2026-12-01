@@ -241,6 +241,12 @@ next is started.
   (3) the provisional charge to carry through (was +1; the
   present Imago basis has radii nearer the charge-3 orbitals:
   Si 3d 3.64, 4s 3.46, 4p 3.51 Bohr).
+  ANSWERED IN PART 2026-12-01: compression is accepted if its
+  amount is physically motivated and general (now VISION
+  Principle 17); the tolerance is to include an energy error;
+  the charge stays open. The tests and judgments these answers
+  call for are AB1 to AB9 in `atomic-basis.md`, and the design
+  of the parser and fitter waits on AB5 to AB7.
   Also settled while reading the code, for the design's seam
   inventory: the fitter's output must be the body of a `.wf`
   file as `contract` writes it (it begins at

@@ -36,6 +36,7 @@ code base.
 | [`performance-parallelization.md`][perf] | PF, PA | Speed and MPI |
 | [`berry-phase-polarization.md`][berry] | M | Electric polarization |
 | [`relativistic-corrections.md`][rel] | R | Relativistic corrections |
+| [`atomic-basis.md`][basis] | AB | A stable basis for every element |
 | [`tooling.md`](todo/tooling.md) | T | The lint helpers |
 | [`chain-layout.md`](todo/chain-layout.md) | CL | Repairs after the split |
 
@@ -43,6 +44,7 @@ code base.
 [perf]: todo/performance-parallelization.md
 [berry]: todo/berry-phase-polarization.md
 [rel]: todo/relativistic-corrections.md
+[basis]: todo/atomic-basis.md
 
 ## Archive
 

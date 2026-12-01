@@ -181,3 +181,33 @@
     inferred; and record the facts a judgment would want -- which build
     produced a number, which mesh a record claims -- even where nothing
     compares them.
+17. **The basis and the potential functions are a stable property
+    of the element, not a setting of the calculation.** The atomic
+    orbitals an element contributes, and the Gaussian functions
+    that represent its potential and charge density (their
+    exponents; the coefficients are found by each calculation), are
+    made once by a stated procedure, stored, and then used unchanged
+    from one calculation to the next. They are not adjusted to a material,
+    to a property, or toward agreement with a measurement. A
+    quantity that may be adjusted until a result looks right has
+    become a fitting parameter, and a result obtained with it says
+    as much about the adjustment as about the material. Stable does
+    not mean frozen. The stored functions are expected to improve
+    as better procedures are found, and a revision is welcome when
+    three things hold. The reason is physical and applies to the
+    elements in general, not to one system. The evidence comes from
+    tests the revision could have failed -- a lower total energy, a
+    better-conditioned overlap matrix, occupied energies that stop
+    moving when the basis is enlarged -- and not from closer
+    agreement with one experiment. And the revision is released as
+    a new named version of the database, so that every result
+    records which version produced it and an older result can be
+    reproduced. A researcher may still depart from the stored
+    functions, for instance to study the basis itself; that is a
+    deliberate act, visible in the record of the run, and not a
+    default. Comparison with experiment keeps its place: with the
+    basis held fixed it measures what the method can and cannot do,
+    and a deviation found that way points at missing physics. It is
+    not a dial for the basis. The cost is accepted: for any single
+    material a tuned basis would do somewhat better than the stored
+    one.
