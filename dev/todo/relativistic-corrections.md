@@ -130,6 +130,72 @@ next is started.
 - [ ] R13. The reference manual under `docs/` documents
   `-rel` and carries its own copy of the table of codes;
   bring it up to date once R11 is installed.
+- [ ] R14. The Grasp2K driver `graspElems.py` reworked around
+  recipes: ionized configurations by rule, sorted state list,
+  configuration average, stated grid, kept output and a run
+  record, one code path for batch runs. ARCHITECTURE 16,
+  DESIGN 18; the increments and their checks are PSEUDOCODE
+  44.14.
+  CODED 2026-11-30, not committed, not installed. Both checks
+  of 44.14 pass (`jobs/claude/grasp_basis/check/`): the Si
+  3s(2) 3p(1) 4s(1) run gives the level energies of the hand
+  run in 7 cycles, and a batch job file gives records equal to
+  the direct run's. 34 tests in `src/tests/test_graspelems.py`.
+  STILL OPEN: (a) `bin/graspElems.py` is the old one until the
+  scripts are installed; (b) neutral hydrogen and He at charge
+  1 cannot be run, because `csl` crashes on a single electron
+  in a lone s subshell and there is no core to open (DESIGN
+  18.4 step 5). Neutral helium runs, but its unoccupied
+  orbitals cannot be made with `fixed_ion`, whose parent is He
+  at charge 1; hydrogen's cannot either, its parent having no
+  electron at all. Seen in `jobs/claude/grasp_basis/check/
+  h_he/`. A one-electron state list is simple enough for the
+  driver to write itself in place of `csl`; needs design.
+  The reference manual page was rewritten 2026-11-30.
+  ADDED the same day: the driver's own `inconsistency_limit`
+  (DESIGN 18.6, default 1e-4), because Grasp2K reported Fe
+  `q0_6s` converged with an orbital inconsistency of 0.47.
+- [ ] R15. Survey of C, Si and Fe: every unoccupied orbital of
+  the extended basis at charges 0 to 3, run with the driver of
+  R14 under `jobs/claude/grasp_basis/`. Its purpose is the rule
+  for which charge to use (ARCHITECTURE 16.6 item 1). A
+  judgment by the programmer on the table it produces.
+  RUN 2026-11-30: `jobs/claude/grasp_basis/survey/`, 71 runs,
+  62 converged under the 1e-4 limit; the table is
+  `survey_table.txt` there and is reprinted by the command in
+  `command` with `-s` added. Charges 1 and 3: all 17 target
+  runs converged at each. The nine that did not are all at
+  charge 0 or 2: C `q2_3s`, `q0_3p`; Si `q2_4s`, `q0_4p`,
+  `q2_5s`, `q0_5p`; Fe `q2_4d`, `q0_5s`, `q0_6s`. In every one
+  the target has the same l as another partly filled subshell
+  (2s(1) 3s(1), 3p(1) 4p(1), 3d(5) 4d(1)). Not proven to be
+  the cause. If it is, the remedy is the step of DESIGN 18.6
+  that was considered and not done: hold the ion's own
+  orbitals fixed and vary the target alone. The judgment on
+  the charge rule is open; note that a fixed charge cannot
+  serve every element, since the rule needs at least one
+  electron left outside the core (sodium allows only 0).
+  FIXED-ION PROCESS (DESIGN 18.12, PSEUDOCODE 44.15) CODED the
+  same day and the survey repeated: `survey_fixed/` (57 of 68
+  target runs converged) and `survey_fixed_tight/`, which adds
+  `--accuracy 1e-10` (66 of 68; Fe `q1_5p` and Fe `q0_6s`
+  fail). Eight of the nine original failures are cured.
+  DECIDED by the programmer and coded the same day: `fixed_ion`
+  carries the 1e-10 accuracy, is the default process, and
+  retries a failed step from a second first guess. The survey
+  with only `--charges` given is `survey_default/`: 67 of 68
+  target runs converge (82 of 83 with the parents). Fe `q1_5p`
+  is recovered by the second guess. Fe `q0_6s` (mean radius 30
+  Bohr, inconsistency 0.47) fails from both.
+- [ ] R16. The parser `org_radwavefn.py` and the fitter
+  `interFit.py` (ARCHITECTURE 16.6 item 4). Known faults: the
+  parser drops the last grid point and averages the j partners
+  without weights or small components; the fitter fits the
+  wrong target and measures its error on the first few grid
+  points only. Needs DESIGN and PSEUDOCODE sections first.
+- [ ] R17. Where a finished basis is stored and how
+  `makeinput.py` draws from it (ARCHITECTURE 16.6 item 2).
+  Needs its own ARCHITECTURE revision.
 - [ ] R5. Measure the narrow-Gaussian stand-in for the delta
   function, element by element (DESIGN 16.13 check 3). Begins
   by reading the contracted basis file format and writing the

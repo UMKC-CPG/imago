@@ -1,0 +1,454 @@
+
+ RMCDHF
+ This program determines the radial orbitals   
+ and the expansion coefficients of the CSFs         
+ in a self-onsistent field proceedure               
+ Input file:  isodata, rcsf.inp, rwfn.inp, mcp.30, ...
+ Outputfiles: rwfn.out, rmix.out, rmcdhf.sum, rmcdhf.log
+
+ Loading CSF file ... Header only
+ There are/is            8  relativistic subshells;
+ Loading CSF File for ALL blocks 
+ There are            4  relativistic CSFs... load complete;
+ Loading Radial WaveFunction File ...
+
+ Average energy =  -2.8917352790D+02 Hartrees
+ Average energy =  -2.8916705146D+02 Hartrees
+ Average energy =  -2.8917253822D+02 Hartrees
+
+Optimise on the following level(s):
+
+Level  1    Energy = -2.891735278953D+02    Weight =  8.33333D-02
+Level  1    Energy = -2.891732168634D+02    Weight =  2.50000D-01
+Level  2    Energy = -2.891608860577D+02    Weight =  2.50000D-01
+Level  1    Energy = -2.891725382198D+02    Weight =  4.16667D-01
+
+Weights of major contributors to ASF:
+
+Block Level J Parity      CSF contributions
+
+  1     1     0 -       1.0000
+                             1
+  2     1     1 -       0.8385     0.5449
+                             1          2
+  2     2     1 -       0.8385    -0.5449
+                             2          1
+  3     1     2 -       1.0000
+                             1
+
+Weighted average energy of these levels =  -2.8916987731D+02
+
+Generalised occupation numbers:
+
+   2.0000D+00  2.0000D+00  2.0000D+00  4.0000D+00  2.0000D+00  3.3333D-01
+   6.6667D-01  1.0000D+00
+
+ Iteration number   1
+ --------------------
+
+Include Lagrange multipliers between:
+
+                1s    4s 
+                2s    4s 
+                2p-   3p-
+                2p    3p 
+                3s    4s 
+
+Lagrange multipliers:
+
+                1s    4s    6.995812544D-05
+                2s    4s    4.860603110D-04
+                2p-   3p-   4.064359163D-03
+                2p    3p    8.163786304D-03
+                3s    4s    4.645230482D-03
+                                         Self-            Damping
+Subshell    Energy    Method   P0    consistency  Norm-1  factor  JP MTP INV NNP
+
+  1s    6.8743577D+01  1  1.054D+02  2.91D-01  5.99D-02 0.000   225   328  0  0
+  2s    6.1061391D+00  1  2.798D+01  1.37D-02  1.52D-03 0.000   256   334  0  1
+  2p-   4.1830104D+00  1  4.913D-02  7.59D-02  2.43D-02 0.000   261   330  0  0
+  2p    4.2182434D+00  1  8.630D+01  9.66D-02  2.23D-02 0.000   261   330  0  0
+  3s    6.1497116D-01  1  7.529D+00  2.67D-01  2.37D-01 0.000   283   339  0  2
+  3p-   3.9162825D-01  2  1.326D-02  5.22D-02  0.00D+00 0.000   289   337  0  1
+  3p    3.9053334D-01  2  2.309D+01  7.02D-02 -4.44D-16 0.000   289   337  0  1
+  4s    9.8240313D-02  1  1.231D+00  1.35D+00  3.26D+00 0.000   310   347  0  3
+  4s    1.0543501D-01  1  1.760D+00  5.01D-02 -8.08D-02 0.100   309   347  0  3
+
+ Average energy =  -2.8930374377D+02 Hartrees
+ Average energy =  -2.8930013106D+02 Hartrees
+ Average energy =  -2.8930248183D+02 Hartrees
+
+Optimise on the following level(s):
+
+Level  1    Energy = -2.893037437729D+02    Weight =  8.33333D-02
+Level  1    Energy = -2.893033798057D+02    Weight =  2.50000D-01
+Level  2    Energy = -2.892968823073D+02    Weight =  2.50000D-01
+Level  1    Energy = -2.893024818258D+02    Weight =  4.16667D-01
+
+Weights of major contributors to ASF:
+
+Block Level J Parity      CSF contributions
+
+  1     1     0 -       1.0000
+                             1
+  2     1     1 -       0.8669     0.4985
+                             1          2
+  2     2     1 -       0.8669    -0.4985
+                             2          1
+  3     1     2 -       1.0000
+                             1
+
+Weighted average energy of these levels =  -2.8930141160D+02
+
+Generalised occupation numbers:
+
+   2.0000D+00  2.0000D+00  2.0000D+00  4.0000D+00  2.0000D+00  3.3333D-01
+   6.6667D-01  1.0000D+00
+
+ Iteration number   2
+ --------------------
+
+Lagrange multipliers:
+
+                1s    4s    1.276521312D-05
+                2s    4s    1.155740142D-04
+                2p-   3p-   3.637334747D-03
+                2p    3p    7.210987387D-03
+                3s    4s    1.942931383D-03
+                                         Self-            Damping
+Subshell    Energy    Method   P0    consistency  Norm-1  factor  JP MTP INV NNP
+
+  1s    6.9321398D+01  1  1.054D+02  1.11D-03  1.75D-04 0.000   225   328  0  0
+  2s    6.4302833D+00  1  2.823D+01  1.46D-02 -2.87D-03 0.000   256   336  0  1
+  2p-   4.5075611D+00  1  4.984D-02  2.17D-02 -2.86D-03 0.100   260   333  0  0
+  2p    4.4670517D+00  1  8.697D+01  1.88D-02 -2.01D-03 0.100   261   333  0  0
+  3s    6.9084254D-01  1  7.572D+00  2.99D-02 -1.81D-02 0.100   283   342  0  2
+  3p-   4.3515270D-01  2  1.216D-02  9.95D-03  0.00D+00 0.000   289   340  0  1
+  3p    4.3383603D-01  2  2.131D+01  1.39D-02  4.44D-16 0.000   289   340  0  1
+  4s    1.0765723D-01  1  1.880D+00  3.71D-02 -8.26D-02 0.050   309   346  0  3
+  4s    1.0804823D-01  1  1.947D+00  7.00D-03 -1.53D-02 0.025   308   346  0  3
+
+ Average energy =  -2.8931074048D+02 Hartrees
+ Average energy =  -2.8930669257D+02 Hartrees
+ Average energy =  -2.8930937887D+02 Hartrees
+
+Optimise on the following level(s):
+
+Level  1    Energy = -2.893107404845D+02    Weight =  8.33333D-02
+Level  1    Energy = -2.893103449701D+02    Weight =  2.50000D-01
+Level  2    Energy = -2.893030401666D+02    Weight =  2.50000D-01
+Level  1    Energy = -2.893093788699D+02    Weight =  4.16667D-01
+
+Weights of major contributors to ASF:
+
+Block Level J Parity      CSF contributions
+
+  1     1     0 -       1.0000
+                             1
+  2     1     1 -       0.8649     0.5020
+                             1          2
+  2     2     1 -       0.8649    -0.5020
+                             2          1
+  3     1     2 -       1.0000
+                             1
+
+Weighted average energy of these levels =  -2.8930814919D+02
+
+Generalised occupation numbers:
+
+   2.0000D+00  2.0000D+00  2.0000D+00  4.0000D+00  2.0000D+00  3.3333D-01
+   6.6667D-01  1.0000D+00
+
+ Iteration number   3
+ --------------------
+
+Lagrange multipliers:
+
+                1s    4s    1.685769032D-05
+                2s    4s    1.412662517D-04
+                2p-   3p-   3.081180474D-03
+                2p    3p    6.202981296D-03
+                3s    4s    2.084955475D-03
+                                         Self-            Damping
+Subshell    Energy    Method   P0    consistency  Norm-1  factor  JP MTP INV NNP
+
+  1s    6.9180304D+01  1  1.054D+02  7.50D-04 -8.39D-05 0.000   225   328  0  0
+  2s    6.3739118D+00  1  2.820D+01  3.20D-03  7.18D-04 0.100   256   336  0  1
+  2p-   4.4601149D+00  1  4.980D-02  1.57D-03  3.00D-04 0.190   260   332  0  0
+  2p    4.4358022D+00  1  8.695D+01  1.03D-03  1.37D-04 0.190   261   332  0  0
+  3s    6.8450304D-01  1  7.633D+00  3.80D-03 -2.91D-03 0.190   283   341  0  2
+  3p-   4.2992175D-01  2  1.201D-02  2.76D-03  0.00D+00 0.100   289   339  0  1
+  3p    4.2856942D-01  2  2.102D+01  3.82D-03 -2.22D-16 0.100   289   339  0  1
+  4s    1.0815398D-01  1  1.961D+00  1.36D-03 -2.87D-03 0.013   308   346  0  3
+  3p    4.2841052D-01  2  2.091D+01  1.25D-03 -2.22D-16 0.050   289   339  0  1
+
+ Average energy =  -2.8931088939D+02 Hartrees
+ Average energy =  -2.8930677525D+02 Hartrees
+ Average energy =  -2.8930955730D+02 Hartrees
+
+Optimise on the following level(s):
+
+Level  1    Energy = -2.893108893929D+02    Weight =  8.33333D-02
+Level  1    Energy = -2.893105014510D+02    Weight =  2.50000D-01
+Level  2    Energy = -2.893030490396D+02    Weight =  2.50000D-01
+Level  1    Energy = -2.893095572977D+02    Weight =  4.16667D-01
+
+Weights of major contributors to ASF:
+
+Block Level J Parity      CSF contributions
+
+  1     1     0 -       1.0000
+                             1
+  2     1     1 -       0.8636     0.5042
+                             1          2
+  2     2     1 -       0.8636    -0.5042
+                             2          1
+  3     1     2 -       1.0000
+                             1
+
+Weighted average energy of these levels =  -2.8930827728D+02
+
+Generalised occupation numbers:
+
+   2.0000D+00  2.0000D+00  2.0000D+00  4.0000D+00  2.0000D+00  3.3333D-01
+   6.6667D-01  1.0000D+00
+
+ Iteration number   4
+ --------------------
+
+Lagrange multipliers:
+
+                1s    4s    1.723273564D-05
+                2s    4s    1.435926198D-04
+                2p-   3p-   2.994232982D-03
+                2p    3p    6.019170941D-03
+                3s    4s    2.083220342D-03
+                                         Self-            Damping
+Subshell    Energy    Method   P0    consistency  Norm-1  factor  JP MTP INV NNP
+
+  1s    6.9191878D+01  1  1.054D+02  7.02D-05  7.26D-06 0.000   225   328  0  0
+  2s    6.3777951D+00  1  2.819D+01  6.49D-05  1.41D-05 0.050   256   336  0  1
+  2p-   4.4628410D+00  1  4.980D-02  8.10D-05  1.25D-05 0.095   260   332  0  0
+  2p    4.4376904D+00  1  8.696D+01  5.42D-05 -8.96D-07 0.095   261   332  0  0
+  3s    6.8517977D-01  1  7.645D+00  1.30D-03 -9.63D-04 0.095   283   341  0  2
+  3p-   4.2958275D-01  2  1.195D-02  9.74D-04 -1.11D-16 0.050   289   339  0  1
+  3p    4.2823507D-01  2  2.087D+01  4.10D-04 -3.33D-16 0.025   289   339  0  1
+  4s    1.0818899D-01  1  1.962D+00  4.23D-04 -9.21D-04 0.006   308   346  0  3
+  3s    6.8519465D-01  1  7.647D+00  1.99D-04 -1.48D-04 0.048   283   341  0  2
+
+ Average energy =  -2.8931090733D+02 Hartrees
+ Average energy =  -2.8930677428D+02 Hartrees
+ Average energy =  -2.8930956577D+02 Hartrees
+
+Optimise on the following level(s):
+
+Level  1    Energy = -2.893109073256D+02    Weight =  8.33333D-02
+Level  1    Energy = -2.893105158017D+02    Weight =  2.50000D-01
+Level  2    Energy = -2.893030327591D+02    Weight =  2.50000D-01
+Level  1    Energy = -2.893095657654D+02    Weight =  4.16667D-01
+
+Weights of major contributors to ASF:
+
+Block Level J Parity      CSF contributions
+
+  1     1     0 -       1.0000
+                             1
+  2     1     1 -       0.8633     0.5047
+                             1          2
+  2     2     1 -       0.8633    -0.5047
+                             2          1
+  3     1     2 -       1.0000
+                             1
+
+Weighted average energy of these levels =  -2.8930828182D+02
+
+Generalised occupation numbers:
+
+   2.0000D+00  2.0000D+00  2.0000D+00  4.0000D+00  2.0000D+00  3.3333D-01
+   6.6667D-01  1.0000D+00
+
+ Iteration number   5
+ --------------------
+
+Lagrange multipliers:
+
+                1s    4s    1.723854370D-05
+                2s    4s    1.435482721D-04
+                2p-   3p-   2.976039539D-03
+                2p    3p    5.986559880D-03
+                3s    4s    2.079688362D-03
+                                         Self-            Damping
+Subshell    Energy    Method   P0    consistency  Norm-1  factor  JP MTP INV NNP
+
+  1s    6.9191590D+01  1  1.054D+02  1.50D-06  2.32D-07 0.000   225   328  0  0
+  2s    6.3775289D+00  1  2.819D+01  6.32D-06 -1.30D-06 0.025   256   336  0  1
+  2p-   4.4624625D+00  1  4.980D-02  2.82D-05  5.37D-06 0.048   260   332  0  0
+  2p    4.4373251D+00  1  8.696D+01  2.38D-05  3.08D-06 0.048   261   332  0  0
+  3s    6.8517951D-01  1  7.648D+00  1.35D-05 -9.51D-06 0.024   283   341  0  2
+  3p-   4.2950391D-01  2  1.193D-02  3.03D-04 -1.11D-16 0.025   289   339  0  1
+  3p    4.2815095D-01  2  2.086D+01  1.30D-04 -1.11D-16 0.013   289   339  0  1
+  4s    1.0819418D-01  1  1.962D+00  5.64D-05 -1.17D-04 0.003   308   346  0  3
+  3p-   4.2949547D-01  2  1.193D-02  8.46D-05  0.00D+00 0.013   289   339  0  1
+
+ Average energy =  -2.8931091177D+02 Hartrees
+ Average energy =  -2.8930677272D+02 Hartrees
+ Average energy =  -2.8930956736D+02 Hartrees
+
+Optimise on the following level(s):
+
+Level  1    Energy = -2.893109117731D+02    Weight =  8.33333D-02
+Level  1    Energy = -2.893105190650D+02    Weight =  2.50000D-01
+Level  2    Energy = -2.893030263822D+02    Weight =  2.50000D-01
+Level  1    Energy = -2.893095673583D+02    Weight =  4.16667D-01
+
+Weights of major contributors to ASF:
+
+Block Level J Parity      CSF contributions
+
+  1     1     0 -       1.0000
+                             1
+  2     1     1 -       0.8632     0.5049
+                             1          2
+  2     2     1 -       0.8632    -0.5049
+                             2          1
+  3     1     2 -       1.0000
+                             1
+
+Weighted average energy of these levels =  -2.8930828208D+02
+
+Generalised occupation numbers:
+
+   2.0000D+00  2.0000D+00  2.0000D+00  4.0000D+00  2.0000D+00  3.3333D-01
+   6.6667D-01  1.0000D+00
+
+ Iteration number   6
+ --------------------
+
+Lagrange multipliers:
+
+                1s    4s    1.725238171D-05
+                2s    4s    1.436469812D-04
+                2p-   3p-   2.970033012D-03
+                2p    3p    5.976173318D-03
+                3s    4s    2.080450182D-03
+                                         Self-            Damping
+Subshell    Energy    Method   P0    consistency  Norm-1  factor  JP MTP INV NNP
+
+  1s    6.9191924D+01  1  1.054D+02  1.44D-06  1.71D-07 0.000   225   328  0  0
+  2s    6.3777394D+00  1  2.820D+01  8.77D-06 -1.96D-06 0.013   256   336  0  1
+  2p-   4.4626602D+00  1  4.980D-02  6.84D-06 -1.35D-06 0.024   260   332  0  0
+  2p    4.4375039D+00  1  8.696D+01  9.52D-06 -1.33D-06 0.024   261   332  0  0
+  3s    6.8523783D-01  1  7.648D+00  3.75D-05 -2.45D-05 0.012   283   341  0  2
+  3p-   4.2948830D-01  2  1.193D-02  2.38D-05  2.22D-16 0.006   289   339  0  1
+  3p    4.2813479D-01  2  2.086D+01  3.81D-05 -2.22D-16 0.006   289   339  0  1
+  4s    1.0819577D-01  1  1.962D+00  1.88D-05 -4.13D-05 0.002   308   346  0  3
+  3p    4.2813230D-01  2  2.086D+01  9.10D-06 -3.33D-16 0.003   289   339  0  1
+
+ Average energy =  -2.8931091208D+02 Hartrees
+ Average energy =  -2.8930677231D+02 Hartrees
+ Average energy =  -2.8930956782D+02 Hartrees
+
+Optimise on the following level(s):
+
+Level  1    Energy = -2.893109120770D+02    Weight =  8.33333D-02
+Level  1    Energy = -2.893105194169D+02    Weight =  2.50000D-01
+Level  2    Energy = -2.893030251938D+02    Weight =  2.50000D-01
+Level  1    Energy = -2.893095678166D+02    Weight =  4.16667D-01
+
+Weights of major contributors to ASF:
+
+Block Level J Parity      CSF contributions
+
+  1     1     0 -       1.0000
+                             1
+  2     1     1 -       0.8631     0.5050
+                             1          2
+  2     2     1 -       0.8631    -0.5050
+                             2          1
+  3     1     2 -       1.0000
+                             1
+
+Weighted average energy of these levels =  -2.8930828208D+02
+
+Generalised occupation numbers:
+
+   2.0000D+00  2.0000D+00  2.0000D+00  4.0000D+00  2.0000D+00  3.3333D-01
+   6.6667D-01  1.0000D+00
+
+ Iteration number   7
+ --------------------
+
+Lagrange multipliers:
+
+                1s    4s    1.725248211D-05
+                2s    4s    1.436451279D-04
+                2p-   3p-   2.968982256D-03
+                2p    3p    5.973991884D-03
+                3s    4s    2.080414912D-03
+                                         Self-            Damping
+Subshell    Energy    Method   P0    consistency  Norm-1  factor  JP MTP INV NNP
+
+  1s    6.9191878D+01  1  1.054D+02  2.69D-07 -2.84D-08 0.000   225   328  0  0
+  2s    6.3777284D+00  1  2.820D+01  7.65D-07  1.59D-07 0.006   256   336  0  1
+  2p-   4.4626514D+00  1  4.980D-02  1.42D-06  2.63D-07 0.012   260   332  0  0
+  2p    4.4375024D+00  1  8.696D+01  8.37D-07  1.09D-07 0.012   261   332  0  0
+  3s    6.8524292D-01  1  7.648D+00  5.55D-06 -3.87D-06 0.006   283   341  0  2
+  3p-   4.2948501D-01  2  1.193D-02  6.64D-06  0.00D+00 0.003   289   339  0  1
+  3p    4.2813153D-01  2  2.086D+01  2.50D-06 -3.33D-16 0.002   289   339  0  1
+  4s    1.0819605D-01  1  1.962D+00  3.59D-06 -7.97D-06 0.001   308   346  0  3
+  3p-   4.2948456D-01  2  1.193D-02  1.73D-06 -2.22D-16 0.002   289   339  0  1
+
+ Average energy =  -2.8931091216D+02 Hartrees
+ Average energy =  -2.8930677226D+02 Hartrees
+ Average energy =  -2.8930956786D+02 Hartrees
+
+Optimise on the following level(s):
+
+Level  1    Energy = -2.893109121600D+02    Weight =  8.33333D-02
+Level  1    Energy = -2.893105194789D+02    Weight =  2.50000D-01
+Level  2    Energy = -2.893030250311D+02    Weight =  2.50000D-01
+Level  1    Energy = -2.893095678607D+02    Weight =  4.16667D-01
+
+Weights of major contributors to ASF:
+
+Block Level J Parity      CSF contributions
+
+  1     1     0 -       1.0000
+                             1
+Note: The following floating-point exceptions are signalling: IEEE_UNDERFLOW_FLAG IEEE_DENORMAL
+ Default settings?  (y/n)  There are            3  blocks  (block   J/Parity   NCF):
+  1    0-     1       2    1-     2       3    2-     1
+
+ Enter ASF serial numbers for each block
+ Block            1    ncf =            1  id =    0-
+ Block            2    ncf =            2  id =    1-
+ Block            3    ncf =            1  id =    2-
+ level weights (1 equal;  5 standard;  9 user)
+ Radial functions
+ 1s 2s 2p- 2p 3s 3p- 3p 4s
+ Enter orbitals to be varied (Updating order)
+ Which of these are spectroscopic orbitals?
+ Enter the maximum number of SCF cycles:
+  2     1     1 -       0.8631     0.5050
+                             1          2
+  2     2     1 -       0.8631    -0.5050
+                             2          1
+  3     1     2 -       1.0000
+                             1
+
+Weighted average energy of these levels =  -2.8930828208D+02
+
+Generalised occupation numbers:
+
+   2.0000D+00  2.0000D+00  2.0000D+00  4.0000D+00  2.0000D+00  3.3333D-01
+   6.6667D-01  1.0000D+00
+
+ Wall time:
+        0 seconds
+
+ Finish Date and Time:
+   Date (Yr/Mon/Day): 2026/11/30
+   Time (Hr/Min/Sec): 22/45/25.421
+   Zone: -0600
+
+ RMCDHF: Execution complete.

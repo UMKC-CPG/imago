@@ -1,0 +1,75 @@
+
+ There are 14 electrons in the cloud
+  in 4 relativistic CSFs
+  based on 8 relativistic subshells.
+
+The atomic number is  14.0000000000;
+ the mass of the nucleus is  5.099881721979D+04 electron masses;
+  Fermi nucleus:
+  c = 5.915074298472D-05 Bohr radii,
+  a = 9.890591365424D-06 Bohr radii;
+  there are 70 tabulation points in the nucleus.
+
+Speed of light =  137.0359990740D+00 atomic units.
+
+Radial grid: R(I) = RNT*(exp((I-1)*H)-1), I = 1, ..., N;
+
+ RNT  =  2.000000000000D-06 Bohr radii;
+ H    =  5.000000000000D-02 Bohr radii;
+ N    =  590;
+ R(1) =  0.000000000000D+00 Bohr radii;
+ R(2) =  1.025421927520D-07 Bohr radii;
+ R(N) =  1.233111896689D+07 Bohr radii.
+
+ EOL calculation.
+ 4 levels will be optimised;
+  their indices are: 1, 1, 2, 1.
+ Each is assigned its statistical weight;
+
+Radial wavefunction summary:
+
+                                                                   Self
+Subshell      e             p0     gamma     P(2)       Q(2)   Consistency MTP
+
+  1s   6.9191878176D+01  1.054D+02  1.00  1.081D-05 -9.213D-10  2.693D-07  328
+  2s   6.3777284434D+00  2.820D+01  1.00  2.891D-06 -3.286D-10  7.647D-07  336
+  2p-  4.4626514000D+00  4.980D-02  1.00  1.276D-11  9.996D-08  1.422D-06  332
+  2p   4.4375024433D+00  8.696D+01  2.00  9.143D-13 -1.039D-16  8.374D-07  332
+  3s   6.8524292345D-01  7.648D+00  1.00  7.842D-07 -8.912D-11  5.549D-06  341
+  3p-  4.2948456390D-01  1.193D-02  1.00  3.057D-12  2.394D-08  1.733D-06  339
+  3p   4.2813152914D-01  2.086D+01  2.00  2.193D-13 -2.492D-17  2.502D-06  339
+  4s   1.0819604660D-01  1.962D+00  1.00  2.012D-07 -2.287D-11  3.591D-06  346
+
+                  -3              -1                             2              4     Generalised
+Subshell    <  r  >        <  r  >        <  r  >        <  r  >        <  r  >      occupation
+
+  1s      0.00000D+00    1.36507D+01    1.11054D-01    1.66023D-02    7.16465D-04    2.00000D+00
+  2s      0.00000D+00    2.60651D+00    5.60652D-01    3.74284D-01    2.55003D-01    2.00000D+00
+  2p-     0.00000D+00    2.46891D+00    5.33470D-01    3.57298D-01    2.79297D-01    2.00000D+00
+  2p      4.73642D+01    2.45649D+00    5.35544D-01    3.59931D-01    2.83183D-01    4.00000D+00
+  3s      0.00000D+00    6.36193D-01    2.09001D+00    5.03712D+00    4.19467D+01    2.00000D+00
+  3p-     0.00000D+00    5.24589D-01    2.50176D+00    7.31927D+00    9.33047D+01    3.33333D-01
+  3p      2.57933D+00    5.23240D-01    2.50734D+00    7.35136D+00    9.41010D+01    6.66667D-01
+  4s      0.00000D+00    1.73187D-01    7.16690D+00    5.79469D+01    5.13124D+03    1.00000D+00
+
+Eigenenergies:
+
+Level  J Parity       Hartrees              Kaysers                eV
+
+  1       0 -    -2.893109121600D+02  -6.349640579787D+07  -7.872550632847D+03
+  1       1 -    -2.893105194789D+02  -6.349631961432D+07  -7.872539947448D+03
+  2       1 -    -2.893030250311D+02  -6.349467477316D+07  -7.872336013145D+03
+  1       2 -    -2.893095678607D+02  -6.349611075827D+07  -7.872514052600D+03
+
+Weights of major contributors to ASF:
+
+Block Level J Parity      CSF contributions
+
+  1     1     0 -       1.0000
+                             1
+  2     1     1 -       0.8631     0.5050
+                             1          2
+  2     2     1 -       0.8631    -0.5050
+                             2          1
+  3     1     2 -       1.0000
+                             1

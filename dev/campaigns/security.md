@@ -1595,6 +1595,56 @@ failed predictions is worth less than one that keeps them.
 
 ---
 
+## Changes to code this ledger covers
+
+Not findings. Each entry records that code an earlier finding
+touched was changed, and how the change stands against
+ARCHITECTURE 13.
+
+### 2026-11-30: `graspElems.py` reworked (DESIGN 18, PSEUDOCODE 44)
+
+The driver was rewritten around recipes. What bears on SEC-006,
+SEC-007 and SEC-008:
+
+* **`run_grasp` keeps its shape.** Closed set of program names
+  (`rcsfblock` added, seven in all), a one-element list
+  argument vector, `shell=False` written out, the answers
+  written to a file and passed as `stdin=`, the refusal of shell
+  metacharacters in the answers. Two changes: the child's output
+  now goes to a file opened by the driver (`stdout=` an open
+  file, `stderr=subprocess.STDOUT`) instead of being captured
+  and dropped; and a step number may be placed in the names of
+  the answer and output files, rebuilt as `int(tag)` first.
+* **One new child process: `git describe --always --dirty`,**
+  to put the version of the source in the run record. The
+  program name is the module constant `GIT_PROGRAM`, the
+  arguments are constants, the argument vector is a list,
+  `shell=False`, nothing read from a file or the command line
+  reaches the call, and any failure yields the text "unknown".
+* **A new input file: the recipe (TOML).** Read with `tomllib`.
+  Every value is checked and rebuilt before use: the element is
+  taken from the script's own element list, subshells and
+  occupations are parsed to numbers and written out again, the
+  orbital labels for `rmcdhf` are reassembled from the parts a
+  pattern matched, numbers go through `int` and `float`, and an
+  unknown key is refused. The recipe's `name` becomes a
+  directory name; it must match `[A-Za-z0-9_.-]+` and may not
+  be `.` or `..`, so it cannot leave the element's directory.
+  A test covers the refusal of `../elsewhere`.
+* **Batch job files are now lines that start this script on a
+  recipe file.** The shell text that repeated the whole Grasp2K
+  sequence (the subject of SEC-008) is gone. The script path,
+  the directory of the `cd`, and each recipe and log path are
+  passed through `shlex.quote`.
+* **`isodata` is rewritten by the driver** to state the radial
+  grid. The values written are formatted from floats and an
+  int; the file is one the driver's own child just wrote.
+
+Not examined by a scanner. No prediction is made about what one
+would report.
+
+---
+
 ## Found in passing -- not yet triaged
 
 New entries land here first, get an ID and a severity when

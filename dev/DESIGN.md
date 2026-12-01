@@ -33,6 +33,7 @@ governs this file and its directory is stated once, in `README.md`.
 | 15 | [Electric Polarization by the Berry-Phase Method][15] |
 | 16 | [Scalar-Relativistic Correction (Pauli Scheme)][16] |
 | 17 | [Selecting the Exchange-Correlation Treatment][17] |
+| 18 | [The Grasp2K Driver: Recipes, Configurations and Run Records][18] |
 | — | [References][references] |
 
 [1]: design/01-lat-kpoint-integration.md
@@ -52,6 +53,7 @@ governs this file and its directory is stated once, in `README.md`.
 [15]: design/15-berry-phase-polarization.md
 [16]: design/16-scalar-relativistic.md
 [17]: design/17-feature-selection.md
+[18]: design/18-grasp-driver.md
 [references]: design/references.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates
