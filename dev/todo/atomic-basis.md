@@ -33,9 +33,15 @@ arrives here first:
   the second added shell under that, and that the charge still
   matters after a cutoff has been applied.
 
-- [ ] AB1. Choose the reference set of solids on which every test
+- [x] AB1. Choose the reference set of solids on which every test
   below is run: several kinds of bonding, small atoms and large
   ones. A judgment by the programmer. ARCHITECTURE 16.6 item 5.
+  DECIDED 2026-12-02, now ARCHITECTURE 16.7: a calibration set
+  and a validation set; three levels, Level 1 of 20 atoms or
+  fewer; H, C, N and O settled first as anchors, so the first
+  wave is H, C, N, O, Si, Fe; one library of structures shared
+  with the initial-potential database. The systems of the first
+  wave are listed there. Later waves are chosen as they come.
 - [ ] AB2. Convergence with the size of the basis. On the reference
   set, with the minimal, full and extended bases: the occupied
   energies, the lowest conduction bands and the total energy.
@@ -71,3 +77,14 @@ arrives here first:
   and run from 0.08 to 0.3. Bring them under VISION Principle 17
   by a stated procedure. Later than the orbital basis; needs its
   own ARCHITECTURE section.
+- [ ] AB10. The tags of a reference system in the curation
+  manifest (set, level, elements served, kind of bonding), and
+  which program runs the basis tests on a selection of them. An
+  amendment to DESIGN 5.7, then ARCHITECTURE 8.5 checked against
+  it. ARCHITECTURE 16.6 item 6.
+- [ ] AB11. The structures of the first wave brought into the
+  library: database numbers for the crystals, structure files for
+  the molecules, the layer, the slab and the nanotube. Atom counts
+  and space groups in ARCHITECTURE 16.7 confirmed against each.
+- [ ] AB12. Nitrogen run with the driver of R14 at charges 0 to
+  3, as carbon was (oxygen is in AB4). The anchors need it.

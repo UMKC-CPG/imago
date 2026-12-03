@@ -161,3 +161,122 @@ section. None is settled by anything written above.
    atom, and the near linear dependence that very diffuse
    functions bring to the eigenvalue problem. The tests that
    decide it are the tasks of `dev/todo/atomic-basis.md`.
+6. **The fields that tag a reference system, and the program
+   that runs the tests on them** (16.7).
+
+### 16.7 The Reference Systems
+
+A basis is judged by calculations on real systems, and the
+systems are chosen once so that two candidate bases are always
+compared on the same ground.
+
+**Two sets with two jobs.** A basis function responds to the
+surroundings of its own atom: which neighbours it has, how far
+away, how many, what charge the atom carries, and whether it
+faces empty space. The lattice type and the space group do not
+reach it directly; they exercise the program, not the basis.
+
+- **The calibration set** spans kinds of surroundings with the
+  smallest cells that show them. It is the only set whose results
+  may decide how the basis is made.
+- **The validation set** spans what the program must handle: the
+  lattice types, a range of space groups, systems whose electrons
+  are of special interest (superconductors, topological
+  insulators), nanostructures, and amorphous models. It is run
+  with a basis that is already fixed, and it reports what the
+  method can and cannot do (VISION Principle 17).
+
+Two kinds of system belong in the calibration set because they
+strain a basis most: a system that faces empty space (a molecule
+in a box, a single layer), where compression costs most, and a
+solid at reduced volume, where the functions of neighbouring
+atoms come closest to duplicating one another.
+
+**Three levels.**
+
+| Level | Run | Holds, for each element |
+| --- | --- | --- |
+| 1 quick | on every candidate basis | three or four cells |
+| 2 thorough | before a basis is called stable | the wider range |
+| 3 validation | on stable elements only | the validation set |
+
+- **Level 1** takes minutes. Cells of 20 atoms or fewer: the
+  elemental solid, a compound with a partner that takes electrons,
+  a compound with a partner of another kind, and the elemental
+  solid at three volumes.
+- **Level 2** takes hours. Other charge states and numbers of
+  neighbours, other crystal forms of the same compound, a
+  molecule, a layer or thin slab, and at least one cell of 20 to
+  50 atoms.
+- **Level 3** is the validation set. Its systems are added as the
+  elements they contain become stable.
+
+**The set grows around stable elements.** The Level 1 systems of
+an element contain, besides that element, only elements whose
+basis is already stable. Hydrogen, carbon, nitrogen and oxygen are
+therefore settled first: nearly every hydride, carbide, nitride
+and oxide needs one of them. They are called the anchors.
+
+**Every system is run at its measured geometry.** Nothing is
+relaxed. A geometry that moved with the basis would mix two
+changes into one comparison.
+
+**One library of structures serves every use.** A reference
+system is declared in the curation manifest (DESIGN 5.7), either
+by its number in the Crystallography Open Database or by the path
+of a structure file; the second form is how a molecule or a layer
+enters. The structure is materialized under
+`share/curation/structures/` (8.1). The same declarations already
+supply the reference solids of the initial-potential database
+(8.5). Each declaration carries tags -- the set, the level, the
+elements it serves, the kind of bonding -- and each use selects
+by tag. There is no second list. The fields that hold the tags
+are an amendment to DESIGN 5.7 and are not yet designed (16.6
+item 6); 8.5 is to be checked against this section when they are.
+
+**The first wave: H, C, N, O, Si, Fe.** The list is kept here
+until the manifest can carry the tags. Atom counts are for the
+primitive cell; counts and space groups are to be confirmed
+against each structure when it is fetched.
+
+Level 1:
+
+| System | Atoms | Space group | Serves |
+| --- | --- | --- | --- |
+| diamond | 2 | Fd-3m | C |
+| graphene | 2 | single layer | C, empty space |
+| silicon | 2 | Fd-3m | Si |
+| 3C-SiC | 2 | F-43m | C, Si; carbide |
+| alpha-quartz | 9 | P3_2 21 | Si, O; oxide |
+| bcc Fe, ferromagnetic | 1 | Im-3m | Fe; magnetic metal |
+| fcc Fe, non-magnetic | 1 | Fm-3m | Fe; close-packed metal |
+| Fe3Si | 4 | Fm-3m | Fe, Si |
+| Fe4N | 5 | Pm-3m | Fe, N; nitride |
+| H2, N2, O2 | 2 | molecule | H, N, O |
+| CH4, H2O, NH3 | 3 to 5 | molecule | H, C, N, O |
+
+Level 2:
+
+| System | Atoms | Space group | Serves |
+| --- | --- | --- | --- |
+| graphite | 4 | P6_3/mmc | C; weak overlap of layers |
+| 2H-SiC | 4 | P6_3 mc | C, Si; hexagonal form |
+| stishovite | 6 | P4_2/mnm | Si with six neighbours |
+| beta-Si3N4 | 14 | P6_3/m | Si, N; nitride |
+| FeSi | 8 | P2_1 3 | Fe, Si; narrow gap |
+| Fe3C | 16 | Pnma | Fe, C; carbide |
+| hematite | 10 | R-3c | Fe, O; antiferromagnetic |
+| dry ice | 12 | Pa-3 | C, O; molecular solid |
+| benzene, SiH4 | 12, 5 | molecule | C, H, Si |
+| a silicon slab | 12 to 20 | slab | Si; surface |
+| a small carbon nanotube | 16 to 20 | tube | C; curvature |
+
+Level 3 is chosen as elements arrive. Three limits apply to it
+from the start. A topological insulator needs spin-orbit
+coupling, which the engine does not have, so it waits for the
+two-component layer (15.4). A metal depends on how the engine
+fills partly occupied bands, and iron brings that into the first
+wave. And hematite is a solid that the local density
+approximation describes poorly; the calibration measures (total
+energy, the overlap matrix, the settling of occupied energies)
+hold there all the same.
