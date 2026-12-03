@@ -391,8 +391,17 @@ density:
 The occupations q_a are those of the run's configuration as its
 record states it, an occupation of an orbital with l > 0 being
 shared between its two partners in the proportion 2l to 2l + 2.
-The derivative of the fitted function is exact; that of a
-numerical function is taken by finite differences in t.
+The derivative P' is taken by the same finite-difference formula
+in t for all three functions, the fitted one included (it is
+first evaluated on the grid). An error of the formula then
+enters the three energies alike and leaves their differences
+clean; the exact derivative of the fitted function serves as a
+test of the formula.
+
+**The measures describe the numbers that are written.** The
+exponents are rounded to the digits of the file before the fit
+is made, and the coefficients are rounded to the digits of the
+file before any measure is computed.
 
 This energy is a measuring stick and not a physical result. The
 same V is used for the three functions of one orbital, so the
@@ -512,26 +521,39 @@ each.
   `<run>/record.toml`, written by the driver (DESIGN 18.8).
 - **The atomic number:** `element_data.ElementData`, as in the
   driver.
-- **The orbitals of each basis:** the `VALE` lines of
-  `isotopes.dat`, through the driver's reader (DESIGN 18.10).
-- **Which orbitals are core:** `ElementData.get_core_orbitals`,
-  counts by l, from `elements.dat`.
+- **The orbitals of each basis and which of them are core:**
+  the `VALE` and `CORE` lines of `isotopes.dat`, the file the
+  driver takes its targets from. The parser has its own short
+  reader of those lines, because the driver and the fitter do
+  not import one another (ARCHITECTURE 16.2).
 - **Defaults:** `interFitrc.py` in `$IMAGO_RC`, rewritten for
   the fields of 19.3.
 - **`<name>.wf`:** written by the fitter; read by `makeinput.py`
   and then by `readRadialFns` in the engine.
 
-**Two meanings of "core" meet here.** The driver's `core` is the
-set of closed inner subshells Grasp2K is told about. The role
-`core` in a basis definition is the set of orbitals the engine
-orthogonalizes out of its eigenvalue problem. They need not be
-the same set. The second comes from `elements.dat` and from
-nowhere else.
+**Two meanings of "core" meet here.** The role `core` in a basis
+definition is the set of orbitals the engine orthogonalizes out
+of its eigenvalue problem; it is the `CORE` line of
+`isotopes.dat`. The `core` of a driver recipe is the set of
+closed inner subshells Grasp2K is told about, which the driver
+derives from that line and may alter (DESIGN 18.4). They need
+not be the same set, and the fitter uses only the first.
 
-**To be verified when PSEUDOCODE 45 is written,** since nothing
-above has yet been checked against all elements: that the
-orbitals `isotopes.dat` lists for a basis are the ones the
-counts in `elements.dat` imply.
+**`isotopes.dat` and `elements.dat` describe the same orbitals
+for 100 of the 103 elements** (checked 2026-12-03 by comparing
+the `CORE` and `VALE` lines of the one with the counts by l of
+the other). They differ for three. For francium and radium
+`isotopes.dat` puts both 6s and 7s in the minimal basis where
+`elements.dat` counts one s orbital. For actinium `isotopes.dat`
+lists a `6f` in the full basis where `elements.dat` counts a
+further d orbital and no f. For actinium `elements.dat` is the
+right one (the programmer, 2026-12-03; a later basis with
+polarization functions may change that), so its lines in
+`isotopes.dat` are to be corrected. Francium and radium are
+open: `elements.dat` leaves the occupied 7s out of the minimal
+basis, unlike caesium and barium, whose 5s and 6s are both in
+it. The fitter follows `isotopes.dat`, as the driver does, and
+none of this blocks anything before those elements are reached.
 
 **The `.wf` file** is the body of what `contract` writes as
 `waveFn.dat`; `makeinput.py` copies it whole into the engine's
@@ -564,11 +586,20 @@ the first exponent as the smallest of the type
 engine reads s, p, d and f only. The third and fourth integers
 are written as `contract` writes them for the present basis.
 
-**Also to be read before PSEUDOCODE 45:** how `makeinput.py`
-counts states from this file, and the routine of the present
-`interFit.py` that writes a potential block
-(`write_imago_pot_type`). The potential functions are outside
-this section (task AB9).
+**`makeinput.py` reads this file by counting lines**
+(`_print_basis_set`): the counts are on the second line, the
+exponents and each set of coefficients are four to a line
+without exception, the first of the three core counts and the
+third of the three valence counts are the ones it uses, and the
+`NL_RADIAL_FUNCTIONS` line is absent when the core count is
+zero. The file must keep that layout exactly.
+
+**The present `interFit.py` writes a different file:** a whole
+input for one atom, with the atom-type lines before the basis
+and a potential block after it that only restates the range of
+potential exponents from `elements.dat`. That form is withdrawn.
+`makeinput.py` supplies both parts for every calculation, and
+the potential functions are outside this section (task AB9).
 
 **Files from elsewhere.** Both programs read files they did not
 write. They are read as data only: `tomllib` for the two TOML
