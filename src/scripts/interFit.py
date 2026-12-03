@@ -61,9 +61,9 @@ extended functions of higher l need least.
 """
 
 import argparse as ap
-import hashlib
 import math
 import os
+import subprocess
 import sys
 import tomllib
 from datetime import datetime
@@ -78,15 +78,9 @@ from element_data import ElementData
 #                              Constants                                 #
 # --------------------------------------------------------------------- #
 
-# The version of the fitting procedure, kept by hand. It is raised
-#   whenever a change to this file or to org_radwavefn.py could alter
-#   the numbers of a basis: the fit itself, the compression, the way
-#   the j partners are combined, the rounding. It is written into
-#   every fit record. A change that alters no number (a message, a
-#   comment, a new option left at its default) does not raise it; the
-#   fingerprints of ``source_fingerprints`` still tell such copies of
-#   the code apart.
-FITTER_VERSION = 1
+# The only program this script ever starts, and only to learn its own
+#   version for the fit record.
+GIT_PROGRAM = "git"
 
 REFERENCES = ("valence_radius", "bohr")
 APPLIES_TO = ("valence", "added", "none")
@@ -134,38 +128,27 @@ def record_command():
         cmd.write("\n\n")
 
 
-def source_fingerprints():
-    """Return a fingerprint of each source file that shapes a basis.
+def source_version():
+    """Return a short description of the version of this script.
 
-    The fingerprint of a file is the SHA-256 hash of its bytes, written
-    as 64 hexadecimal digits: any change to the file, however small,
-    gives a different one. The two files are this script and the
-    library it reads the orbitals with. Their fingerprints go into the
-    fit record, so that a stored basis can be matched to the exact code
-    that made it, and two bases can be seen to come from the same code.
-
-    Nothing outside these two files is consulted, so the answer is the
-    same for a copy in the source tree and for an installed copy, and
-    it does not depend on any version-control program being present.
-    To learn the fingerprint of a copy of a file, run ``sha256sum`` on
-    it.
-
-    Returns
-    -------
-    dict
-        File name -> fingerprint; "unreadable" if a file cannot be
-        read, so that a fit is never stopped over a label.
+    Asks git about the directory this file is in. The answer goes in
+    the fit record so that a basis can be matched to the code that
+    made it; the driver states its own version in each run's record
+    the same way. Any failure -- no git, not a repository -- gives the
+    text "unknown" rather than stopping a fit over a label.
     """
-    fingerprints = {}
-    for path in (os.path.abspath(__file__),
-                 os.path.abspath(orw.__file__)):
-        try:
-            with open(path, "rb") as handle:
-                digest = hashlib.sha256(handle.read()).hexdigest()
-        except OSError:
-            digest = "unreadable"
-        fingerprints[os.path.basename(path)] = digest
-    return fingerprints
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    try:
+        result = subprocess.run(
+            [GIT_PROGRAM, 'describe', '--always', '--dirty'],
+            cwd=script_dir, capture_output=True, text=True,
+            shell=False, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    version = result.stdout.strip()
+    if result.returncode != 0 or not version:
+        return "unknown"
+    return version
 
 
 # --------------------------------------------------------------------- #
@@ -943,7 +926,17 @@ def fit_group(radii, weights, exponents, power, targets, rcond):
     coefficients = []
     for column in range(solution.shape[1]):
         values = solution[:, column] / lengths
-        values = values / math.sqrt(exact_norm(exponents, power, values))
+        norm = exact_norm(exponents, power, values)
+        if not math.isfinite(norm) or norm <= 0.0:
+            # The exponents are so nearly dependent that the
+            #   coefficients are huge and cancel, and the sum for the
+            #   norm has lost every digit. The fit is unusable:
+            #   not-a-number coefficients make every measure
+            #   not-a-number, which ``judge`` counts as failing, so
+            #   this trial fails and the search goes on.
+            coefficients.append(np.full(len(values), math.nan))
+            continue
+        values = values / math.sqrt(norm)
         coefficients.append(np.array([rounded(value)
                                       for value in values]))
     condition = float(singular[0] / singular[-1]) if singular[-1] > 0 \
@@ -1512,12 +1505,9 @@ def write_fit_record(path, definition, runs, valence_radius, best,
              " Hartree, radii in Bohr.", "[fit]"]
     lines += toml_pairs({
         "date": datetime.now().isoformat(timespec="seconds"),
-        "fitter_version": FITTER_VERSION,
+        "fitter_version": source_version(),
         "passed": best["passed"], "failing": best["failing"],
         "worst_ratio": best["worst_ratio"]})
-    lines += ["", "[fit.source_sha256]"]
-    lines += [f"{toml_text(name)} = {toml_text(digest)}"
-              for name, digest in source_fingerprints().items()]
 
     lines += ["", "[definition]"]
     lines += definition_lines(definition, prefix="definition.")

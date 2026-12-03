@@ -59,9 +59,14 @@ def parameters_and_defaults():
             "series": "widening",        # provisional
             # For a widening series: the last step between neighbours
             #   over the first, in the logarithm. 1 is the geometric
-            #   series. One number, or a pair as a range searched.
-            "growth": [1.0, 8.0],        # provisional
-            "growth_trials": 4,          # provisional
+            #   series. One number, or a pair as a range searched,
+            #   with `growth_trials` values evenly spaced in the
+            #   logarithm (here 1, 1.8, 3.2, 5.6 and 10). On carbon,
+            #   silicon and iron most of the gain is reached between
+            #   6 and 10; above 10 the most diffuse exponents crowd
+            #   together.
+            "growth": [1.0, 10.0],       # provisional
+            "growth_trials": 5,          # provisional
             # The smallest exponent is never searched.
             "smallest": 0.12,            # provisional
             # One number is used as given; a pair is a range searched.

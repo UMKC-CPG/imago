@@ -506,18 +506,15 @@ Into the directory the fitter is started in:
   identity of the code that made it (below).
 - A table of the measures on standard output.
 
-**The code that made a basis is identified without help from
-any other program.** The fit record carries two things. The
-first is a version number of the fitting procedure, an integer
-kept by hand in the fitter and raised whenever a change could
-alter the numbers of a basis. The second is a fingerprint (the
-SHA-256 hash of the file's bytes) of the fitter and of the
-parser library, each as it was loaded. The number says which
-procedure was meant; the fingerprints say exactly which code
-ran, and are the same for a copy in the source tree and an
-installed copy. The version-control program is not consulted:
-it may be absent where the fitter is installed, and a basis
-should not depend on it for its pedigree.
+**The code that made a basis is identified by its git version.**
+The fit record carries the answer of `git describe --always
+--dirty` for the directory the fitter is in, which is how the
+driver identifies itself in each run's record (DESIGN 18). One
+scheme serves both programs, so the fit record states the
+fitter's version and each run's driver version in the same
+terms. Where git is absent or the fitter is not in a
+repository, the version is recorded as "unknown" and the fit
+goes on.
 
 **An orbital from a run that did not converge is refused**
 unless its entry in the definition says `accept_unconverged =
@@ -652,8 +649,11 @@ the potential functions are outside this section (task AB9).
 **Files from elsewhere.** Both programs read files they did not
 write. They are read as data only: `tomllib` for the two TOML
 files, and for `rwfn.out` a reader that accepts integers and
-real numbers and nothing else (ARCHITECTURE 13). Neither program
-starts another program.
+real numbers and nothing else (ARCHITECTURE 13). The fitter
+starts one program, `git`, to learn its own version for the fit
+record, in the same way as the driver: a fixed name, a list of
+fixed arguments, `shell=False`, and nothing from any file it has
+read. The library starts none.
 
 ### 19.14 What Was Rejected
 
@@ -703,7 +703,7 @@ Decided 2026-12-03:
    | multiple, power | 2.0, 4 |
    | smallest exponent | 0.12 |
    | series | `widening` (2026-12-03, after the probe of 19.7) |
-   | growth, searched | 1 to 8, 4 trials |
+   | growth, searched | 1 to 10, 5 trials (see below) |
    | largest exponent, searched | 1e3 to 1e7, 9 trials |
    | terms, searched | 12 to 30 |
    | `rcond` | the default of `numpy` |
@@ -715,6 +715,23 @@ Decided 2026-12-03:
    | core | 0.001 | 0.001 |
    | valence | 0.01 | 0.001 |
    | added | 0.02 | 0.005 |
+
+   The growth range comes from scans at fixed growth on carbon,
+   silicon and iron (extended basis, added orbitals from the
+   doubly charged ion). Most of the gain is reached by a growth
+   of 6 to 10: silicon is smallest at 6 to 10 (18 exponents for
+   s), iron at 10 to 16 (25 at 10, 23 at 16), carbon is nearly
+   level from 6 upward. Above 10 the most diffuse exponents
+   crowd to a ratio of 1.1 or less between neighbours and the
+   coefficients grow, for one or two terms saved at most. The
+   upper bound of 10 was the programmer's choice on 2026-12-03;
+   a broader search is left for a return to this point.
+   Potassium and caesium fail at every growth from 1 to 32,
+   because their outer orbitals cannot be fitted with a smallest
+   exponent of 0.12; that belongs to the tests of the smallest
+   exponent, not to the spacing. The scans are in
+   `jobs/claude/grasp_basis/fitter_check/growth_scan.txt` and
+   `jobs/claude/grasp_basis/growth_scan/`.
 
    The energy limit is the requirement; 0.001 Hartree is about
    the size of the energy differences per atom a calculation is

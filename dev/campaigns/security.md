@@ -1647,7 +1647,7 @@ would report.
 
 DESIGN 19, PSEUDOCODE 45. No earlier finding touched these two
 scripts. They are entered here because both read files they did
-not write.
+not write and one starts a child process.
 
 * **Files read.** `rwfn.out` (text written by Grasp2K's
   `readrwf`), `record.toml` (written by the driver), a basis
@@ -1671,11 +1671,12 @@ not write.
   covers `../escape`, `a/b` and `..`. The `runs` directory
   itself is taken as given: it is where the person running the
   fitter says the runs are, and it is only read from.
-* **No child process.** Neither script imports `subprocess` or
-  starts a program. The fit record identifies the code by a
-  version number kept in the fitter and by the SHA-256 of the
-  two source files, which the fitter reads as bytes from the
-  paths it was itself loaded from.
+* **One child process: `git describe --always --dirty`,** for
+  the version in the fit record, exactly as in the driver:
+  `GIT_PROGRAM` a module constant, constant arguments, a list,
+  `shell=False`, nothing from any file or option reaches the
+  call, and a failure yields "unknown". The library starts no
+  program.
 * **The compression method is looked up by name** in the
   module's table `COMPRESSION_METHODS` after the name has been
   matched against that table's keys. No name from a file is

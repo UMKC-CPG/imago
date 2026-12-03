@@ -20,7 +20,7 @@ The charges are chosen so that every function is compact enough to be
 fitted well with a smallest exponent of 0.12.
 """
 
-import hashlib
+import math
 import os
 import sys
 import tomllib
@@ -163,6 +163,26 @@ class TestFit:
         assert series[0] == 0.12 and series[-1] == 2.0e5
         ratios = np.array(series[1:]) / np.array(series[:-1])
         assert np.allclose(ratios, ratios[0], rtol=1e-6)
+
+    def test_unusable_fit_fails_instead_of_stopping(self, monkeypatch):
+        # With nearly dependent exponents the coefficients can be so
+        #   large and cancelling that the computed norm is not
+        #   positive. That is forced here. The fit must then hand back
+        #   not-a-number coefficients, which fail every limit, and
+        #   must not raise: a search over many trials goes on.
+        mesh = make_mesh()
+        exponents = fit.geometric_series(0.12, 1.0e3, 6)
+        target = hydrogen_1s(mesh["r"], 2.0)
+        monkeypatch.setattr(fit, "exact_norm",
+                            lambda exponents, power, values: -1.0e-3)
+        coefficients, _ = fit.fit_group(
+            mesh["r"], mesh["weights"], exponents, 1, [target], None)
+        assert len(coefficients[0]) == 6
+        assert np.all(np.isnan(coefficients[0]))
+        assert fit.judge({"fit_error": math.nan, "energy_error": None,
+                          "signs_target": 0, "signs_fitted": 0},
+                         {"fit_error": 0.01,
+                          "energy_error": None})[0] is False
 
     def test_widening_series(self):
         series = fit.widening_series(0.12, 1.0e5, 18, 6.0)
@@ -588,16 +608,10 @@ class TestOutput:
         record = tomllib.loads((written[1] / 'trial.fit.toml').read_text())
         assert record["fit"]["passed"] is True
         assert record["fit"]["failing"] == []
-        # The code is identified by a version number and by the
-        #   SHA-256 of the two source files, with no other program.
-        assert record["fit"]["fitter_version"] == fit.FITTER_VERSION
-        fingerprints = record["fit"]["source_sha256"]
-        assert sorted(fingerprints) == ['interFit.py',
-                                        'org_radwavefn.py']
-        with open(fit.__file__, 'rb') as handle:
-            assert fingerprints['interFit.py'] == hashlib.sha256(
-                handle.read()).hexdigest()
-        assert not hasattr(fit, 'subprocess')
+        # The code is identified by its git version, a text that is
+        #   "unknown" where git cannot answer.
+        assert record["fit"]["fitter_version"] == fit.source_version()
+        assert record["fit"]["fitter_version"] != ""
         assert [run["name"] for run in record["run"]] == [
             'q0_ground', 'q1_3d']
         assert all(run["converged"] for run in record["run"])

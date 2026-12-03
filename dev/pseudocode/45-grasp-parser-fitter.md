@@ -364,10 +364,20 @@ fit_group(grid, weights, exponents, power, targets, rcond)
                                                  rcond)
   coefficients = (solution / lengths[:, none]) as rows
   for each row c:
-    c = c / sqrt(exact_norm(exponents, power, c))
-    c = [rounded(x) for x in c]
+    norm = exact_norm(exponents, power, c)
+    if norm is not finite or norm <= 0:
+      c = all not-a-number          # see below
+    else:
+      c = c / sqrt(norm)
+      c = [rounded(x) for x in c]
   condition = largest / smallest singular value
   return coefficients, condition
+  # A norm that is not positive means the exponents are so nearly
+  #   dependent that the coefficients are huge and cancel, and
+  #   the sum for the norm has lost every digit. Such a fit is
+  #   unusable. Not-a-number coefficients make every measure
+  #   not-a-number, which `judge` counts as failing, so the trial
+  #   fails and the search goes on to the next one.
 
 exact_norm(exponents, power, c):
   # integral of ( r^power sum c_k exp(-a_k r^2) )^2 dr
@@ -575,10 +585,8 @@ count of its l.
 ```
 write_fit_record(path, definition, runs, reference_length,
                  trial, items, overlaps):
-  [fit]         date, fitter_version (the constant
-                FITTER_VERSION), passed, failing labels
-  [fit.source_sha256]   one entry per file of
-                source_fingerprints()
+  [fit]         date, fitter_version (source_version()),
+                passed, failing labels
   [definition]  every field, as write_definition writes them
   [[run]]       name, date, driver_version, converged -- copied
                 from each run's record.toml
@@ -590,17 +598,17 @@ write_fit_record(path, definition, runs, reference_length,
 ```
 
 ```
-FITTER_VERSION = 1      # an integer kept by hand; raised when a
-                        #   change could alter the numbers of a
-                        #   basis
+GIT_PROGRAM = "git"     # the only program the fitter starts
 
-source_fingerprints() -> {file name: text}:
-  for interFit.py and org_radwavefn.py, each at the path it was
-  loaded from: the SHA-256 of the file's bytes as hexadecimal
-  text; "unreadable" if the file cannot be read
+source_version() -> text:
+  run [GIT_PROGRAM, describe, --always, --dirty] in the
+  directory the fitter is in: a list, shell=False, a time limit
+  return its output with the surrounding space removed, or
+  "unknown" if git cannot be started, fails or prints nothing
 ```
 
-The fitter starts no other program (DESIGN 19.11).
+This is how the driver states its version (PSEUDOCODE 44.10), so
+both programs do so in the same terms (DESIGN 19.11).
 
 The TOML is written by a small writer in the fitter (texts
 quoted and escaped, numbers by `repr`, lists, tables, arrays of
