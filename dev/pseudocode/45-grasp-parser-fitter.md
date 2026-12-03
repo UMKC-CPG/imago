@@ -42,7 +42,7 @@ COMPRESSION_METHODS = { "none":   compress_none,
                         "cutoff": compress_cutoff }     # 45.6
 REFERENCES = { valence_radius, bohr }
 APPLIES_TO = { valence, added, none }
-SERIES = { geometric, explicit }
+SERIES = { geometric, widening, explicit }
 CLASSES = [ core, valence, added ]
 VALUES_PER_LINE = 4                  # fixed by makeinput.py
 ```
@@ -55,7 +55,8 @@ provisional in a comment:
 kind, runs ("."), reference_run ("q0_ground"),
 compression = {method, reference, multiple, power, applies_to},
 exponents = {series, smallest, largest [low, high],
-             terms [low, high], largest_trials},
+             terms [low, high], largest_trials,
+             growth [low, high], growth_trials},
 tolerance = {core: {fit_error, energy_error},
              valence: {...}, added: {...}},
 rcond (none = numpy's default), norm_limit, sign_threshold
@@ -200,6 +201,8 @@ definition = record of:
   name, element, kind, runs, reference_run,
   compression = {method, reference, multiple, power, applies_to}
   exponents = {series, smallest, largest, terms, largest_trials}
+           or the same with series: widening, growth,
+              growth_trials
            or {series: explicit, values, terms_by_l}
   tolerance = {class: {fit_error or none, energy_error or none}}
   rcond, norm_limit, sign_threshold
@@ -250,6 +253,9 @@ validate(definition) -> definition, rebuilt field by field:
   geometric: largest a number or an ascending pair, all above
     smallest; terms an integer >= 2 or an ascending pair;
     largest_trials >= 1
+  widening: as geometric, and growth a number >= 1 or an
+    ascending pair with the lower >= 1; growth_trials >= 1.
+    A geometric series keeps no growth field.
   explicit: values strictly ascending, all > 0; terms_by_l four
     integers, non-increasing, the first equal to len(values);
     a search is not possible and tolerance still applies
@@ -334,6 +340,18 @@ geometric_series(smallest, largest, count) -> list:
   [ rounded(smallest * (largest / smallest)^(k / (count - 1)))
     for k in 0 .. count - 1 ]
 
+widening_series(smallest, largest, count, growth) -> list:
+  # count - 1 steps in ln(exponent), growing linearly from
+  #   d to growth * d
+  count == 2: return [rounded(smallest), rounded(largest)]
+  weights = [1 + (growth - 1) * k / (count - 2)
+             for k in 0 .. count - 2]
+  d = ln(largest / smallest) / sum(weights)
+  logs = ln(smallest) + running sum of d * weights, from 0
+  return [rounded(exp(x)) for x in logs]
+  # the first and last are set to rounded(smallest) and
+  #   rounded(largest) exactly
+
 fit_group(grid, weights, exponents, power, targets, rcond)
       -> coefficients, one row per target; condition number:
   # `exponents` is the beginning of the list that this l uses
@@ -379,15 +397,24 @@ derivative(function, run grid) -> dP/dr on the grid:
 
 potential(run, atomic_number) -> V on the grid:
   n = radial_density(run)
-  inner[i] = integral of n from 0 to r_i     (running trapezoid
-                                              sum in t)
-  outer[i] = integral of n / r from r_i out  (the same, from
-             the far end; the integrand at r = 0 is 0)
+  inner[i] = integral of n from 0 to r_i     (running_integral)
+  outer[i] = integral of n / r from r_i out  (the whole
+             running_integral minus its value at i; the
+             integrand at r = 0 is 0)
   hartree = inner / r + outer;  at r = 0: outer[0]
   exchange = -(3 n / (4 pi^2 r^2))^(1/3); at r = 0 the value
              of the next point
   nuclear = -atomic_number / r;  at r = 0: 0 (see below)
   return nuclear + hartree + exchange
+
+running_integral(values, run grid) -> integral from 0 to each
+                                      point:
+  g = values * slope                     # the integrand in t
+  each interval [t_i, t_i+1] contributes
+      (h / 24) (-g[i-1] + 13 g[i] + 13 g[i+1] - g[i+2]),
+  the first and the last
+      (h / 24) (9 g[0] + 19 g[1] - 5 g[2] + g[3])  and its mirror
+  return the running sum, starting at 0
 
 energy(function, l, V, run grid) -> (total, kinetic):
   slope_part = 0.5 * derivative(function)^2
@@ -396,6 +423,16 @@ energy(function, l, V, run grid) -> (total, kinetic):
   total = kinetic + sum(weights * V * function^2)
   return (total, kinetic)
 ```
+
+The running integral is not a running trapezoid sum. The
+trapezoid rule owes its accuracy in 45.3 to integrands that
+vanish at both ends; a running integral stops where the
+integrand is large, and there the trapezoid rule is good only to
+about one part in 10^4 on this grid. The interval rule above is
+exact for cubics. Measured when the code was written, with h =
+0.05: the kinetic energy of a hydrogen-like function is right to
+about one part in 10^6, and the potential of one hydrogen
+electron to 10^-6 Hartree.
 
 At r = 0 every P is zero and P^2 / r and P^2 / r^2 tend to zero
 for the powers that occur, so each term of the integrand is set
@@ -462,13 +499,18 @@ search(items, definition, potentials) -> trial:
   term_counts = [terms] or low .. high
   largest_values = [largest] or `largest_trials` values evenly
       spaced in the logarithm from low to high, ends included
+  growth_values = [none] for a geometric series; for a widening
+      one [growth] or `growth_trials` values evenly spaced in
+      the logarithm from low to high, ends included
   best = none
   for count in term_counts:
     for largest in largest_values:
-      exponents = geometric_series(smallest, largest, count)
-      counts = [count for l <= highest_l, else 0]
-      this = trial(items, exponents, counts, ...)
-      if best is none or better(this, best): best = this
+      for growth in growth_values:
+        exponents = geometric_series(smallest, largest, count)
+            or widening_series(smallest, largest, count, growth)
+        counts = [count for l <= highest_l, else 0]
+        this = trial(items, exponents, counts, ...)
+        if best is none or better(this, best): best = this
     if best.passed: break                 # smallest count wins
   if best.passed and `terms` was a pair:
     for l in 1 .. highest_l:
@@ -483,8 +525,10 @@ search(items, definition, potentials) -> trial:
   return best
 ```
 
-When `best.passed` is set inside the loop over `largest`, the
-loop over that count still finishes, so that the best `largest`
+The trial records the `largest` and `growth` it used, and the
+fit record carries them, since a search chose them. When
+`best.passed` is set inside the loops over `largest` and
+`growth`, the loops over that count still finish, so that the best `largest`
 for the count is the one kept. The lowering of the counts runs
 only when a range of terms was given: a single number of terms
 is a request for exactly that basis.
@@ -531,8 +575,10 @@ count of its l.
 ```
 write_fit_record(path, definition, runs, reference_length,
                  trial, items, overlaps):
-  [fit]         date, fitter_version (git describe, as the
-                driver does), passed, failing labels
+  [fit]         date, fitter_version (the constant
+                FITTER_VERSION), passed, failing labels
+  [fit.source_sha256]   one entry per file of
+                source_fingerprints()
   [definition]  every field, as write_definition writes them
   [[run]]       name, date, driver_version, converged -- copied
                 from each run's record.toml
@@ -542,6 +588,19 @@ write_fit_record(path, definition, runs, reference_length,
                 every field of its measure record, coefficients
   [[overlap]]   the two labels, numerical, fitted
 ```
+
+```
+FITTER_VERSION = 1      # an integer kept by hand; raised when a
+                        #   change could alter the numbers of a
+                        #   basis
+
+source_fingerprints() -> {file name: text}:
+  for interFit.py and org_radwavefn.py, each at the path it was
+  loaded from: the SHA-256 of the file's bytes as hexadecimal
+  text; "unreadable" if the file cannot be read
+```
+
+The fitter starts no other program (DESIGN 19.11).
 
 The TOML is written by a small writer in the fitter (texts
 quoted and escaped, numbers by `repr`, lists, tables, arrays of

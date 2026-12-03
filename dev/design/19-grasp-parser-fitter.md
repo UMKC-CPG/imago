@@ -283,7 +283,7 @@ of them, the most diffuse ones. This is fixed by the file the
 engine reads (19.13), which holds one list and four counts, with
 N_s >= N_p >= N_d >= N_f.
 
-The list is stated in one of two ways.
+The list is stated in one of three ways.
 
 - `series = "geometric"`: N exponents from `smallest` to
   `largest`,
@@ -297,6 +297,41 @@ The list is stated in one of two ways.
   `smallest` is always one number. It is never searched: it is a
   property of the basis that the tests of task AB3 set, and a
   search would move it wherever the fit happened to be best.
+- `series = "widening"`: N exponents from `smallest` to
+  `largest`, closely spaced at the diffuse end and steadily
+  wider toward the tight end. The step from one exponent to the
+  next, measured in the logarithm, grows by the same amount each
+  time:
+
+  ```
+    ln a_(k+1) - ln a_k = d * ( 1 + (growth - 1) (k-1)/(N-2) ),
+  ```
+
+  k = 1 .. N-1, with d fixed by the two ends. `growth` is the
+  last step over the first; `growth = 1` is the geometric
+  series. It is one number or a pair to be searched, like
+  `largest`. The list still has a fixed, small number of
+  parameters whatever its length (three: the two ends and
+  `growth`), so it remains a rule and not a set of adjustable
+  exponents.
+
+  *Why it helps.* The functions of an element make opposite
+  demands on one shared list. A core orbital needs very large
+  exponents, but few of them: near the nucleus it is smooth on a
+  logarithmic scale. A valence orbital, above all a compressed
+  one with several sign changes, needs many closely spaced small
+  exponents. A geometric series spaced closely enough for the
+  second spends most of its terms where only the first is
+  served. Measured on silicon (extended basis, added orbitals
+  from the doubly charged ion, the provisional compression and
+  tolerances, every function using the whole list): one
+  geometric series passes with 36 exponents; a widening list
+  passes with 18 (`growth = 6`, neighbouring ratios from 1.26
+  to 3.95). A list of two geometric parts joined at an exponent
+  of 3 passes with 22. The probe is
+  `jobs/claude/grasp_basis/fitter_check/series_probe.py`. One
+  element is not a rule; whether the gain holds across the
+  elements is for the tests to show.
 - `series = "explicit"`: `values`, the list itself, and
   `terms_by_l`, the four counts. Nothing is searched. This form
   lets two bases differ in exactly one exponent, which the map
@@ -434,7 +469,8 @@ looks for the smallest basis that passes:
 
 1. For N from the lower to the upper bound of `terms`: for each
    trial `largest` (values evenly spaced in the logarithm
-   across its range; how many is an input), fit every function
+   across its range; how many is an input) and, for a widening
+   series, each trial `growth` (likewise), fit every function
    with all N exponents. If any trial passes, keep the one whose
    worst orbital is furthest inside its limit, and stop
    increasing N.
@@ -465,9 +501,23 @@ Into the directory the fitter is started in:
   was read, its name, its date, the driver version and whether
   it converged, copied from that run's `record.toml`; the
   reference length of the compression; the exponents and the
-  four counts; every measure of 19.9 for every orbital; and
-  whether each orbital and the basis as a whole passed.
+  four counts; every measure of 19.9 for every orbital;
+  whether each orbital and the basis as a whole passed; and the
+  identity of the code that made it (below).
 - A table of the measures on standard output.
+
+**The code that made a basis is identified without help from
+any other program.** The fit record carries two things. The
+first is a version number of the fitting procedure, an integer
+kept by hand in the fitter and raised whenever a change could
+alter the numbers of a basis. The second is a fingerprint (the
+SHA-256 hash of the file's bytes) of the fitter and of the
+parser library, each as it was loaded. The number says which
+procedure was meant; the fingerprints say exactly which code
+ran, and are the same for a copy in the source tree and an
+installed copy. The version-control program is not consulted:
+it may be absent where the fitter is installed, and a basis
+should not depend on it for its pedigree.
 
 **An orbital from a run that did not converge is refused**
 unless its entry in the definition says `accept_unconverged =
@@ -503,6 +553,8 @@ default charge, as in the driver.
 | `--applies-to WHICH` | `added`, `valence`, `none` |
 | `--smallest X` | smallest exponent |
 | `--largest X [X]` | one value, or a range to search |
+| `--series NAME` | `geometric` or `widening` |
+| `--growth X [X]` | one value, or a range to search |
 | `--terms N [N]` | one value, or a range to search |
 | `--write-definition` | write the definition; fit nothing |
 
@@ -650,6 +702,8 @@ Decided 2026-12-03:
    | reference length | `valence_radius` |
    | multiple, power | 2.0, 4 |
    | smallest exponent | 0.12 |
+   | series | `widening` (2026-12-03, after the probe of 19.7) |
+   | growth, searched | 1 to 8, 4 trials |
    | largest exponent, searched | 1e3 to 1e7, 9 trials |
    | terms, searched | 12 to 30 |
    | `rcond` | the default of `numpy` |

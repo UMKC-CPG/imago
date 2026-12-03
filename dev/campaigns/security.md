@@ -1643,6 +1643,51 @@ SEC-007 and SEC-008:
 Not examined by a scanner. No prediction is made about what one
 would report.
 
+### 2026-12-03: `org_radwavefn.py` and `interFit.py` rewritten
+
+DESIGN 19, PSEUDOCODE 45. No earlier finding touched these two
+scripts. They are entered here because both read files they did
+not write.
+
+* **Files read.** `rwfn.out` (text written by Grasp2K's
+  `readrwf`), `record.toml` (written by the driver), a basis
+  definition (TOML, written by a person or by the fitter), and
+  `isotopes.dat`. The two TOML files are read with `tomllib`.
+  `rwfn.out` is read by `to_int` and `to_real`, which accept one
+  integer or one real number per field and stop on anything
+  else; a test puts Python source in a data line and checks the
+  refusal. `isotopes.dat` yields orbital labels only, each
+  rebuilt from the parts a pattern matched.
+* **The definition is rebuilt, not tested.** `validate` returns
+  a new definition: numbers through `float` and `int`, choices
+  as the matching member of a closed tuple, orbital labels
+  reassembled by `format_label(*parse_label(...))`, and an
+  unknown key at any depth refused.
+* **Three values become parts of file paths:** the name of the
+  basis (the output files), the element and each run name (the
+  run directories read). The names must match
+  `[A-Za-z0-9_.-]+` and may not be `.` or `..`; the element must
+  be one `ElementData` knows and is then capitalized. A test
+  covers `../escape`, `a/b` and `..`. The `runs` directory
+  itself is taken as given: it is where the person running the
+  fitter says the runs are, and it is only read from.
+* **No child process.** Neither script imports `subprocess` or
+  starts a program. The fit record identifies the code by a
+  version number kept in the fitter and by the SHA-256 of the
+  two source files, which the fitter reads as bytes from the
+  paths it was itself loaded from.
+* **The compression method is looked up by name** in the
+  module's table `COMPRESSION_METHODS` after the name has been
+  matched against that table's keys. No name from a file is
+  resolved any other way.
+* **The resource file `interFitrc.py` is imported as Python**
+  from the current directory or `$IMAGO_RC`, as every script's
+  resource file is. That convention is unchanged by this work
+  and is not assessed here.
+
+Not examined by a scanner. No prediction is made about what one
+would report.
+
 ---
 
 ## Found in passing -- not yet triaged

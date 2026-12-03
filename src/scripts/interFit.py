@@ -2,1061 +2,1814 @@
 ## SPDX-License-Identifier: ECL-2.0
 ## Copyright (c) 2026 Paul Rulis
 
-"""interFit.py -- Gaussian fitting of Grasp2K relativistic orbitals.
+"""interFit.py -- Fit Grasp2K orbitals with Gaussians to make a basis.
 
-Reads relativistic orbital data from Grasp2K (via org_radwavefn), performs a
-parameter sweep over maximum Gaussian exponent and number of terms per angular
-momentum channel, and finds the expansion with the lowest weighted RMSE.
+One run of this program makes one basis for one element. It reads
+orbitals that the driver ``graspElems.py`` has already computed (through
+the library ``org_radwavefn``), fits each with a sum of Gaussians, judges
+the fits, and writes the basis in the form the engine reads.
 
-The fitting uses a geometric series of Gaussian exponents (alphas) and solves
-the minimum-norm least squares system  A^T A x = A^T B  via pivotless LU
-decomposition, where A[i,j] = exp(-alpha_j * r_i^2) and B is the matrix of
-orbital function values on the radial grid.
+The steps
+---------
+1. A *basis definition* says which orbital is taken from which run and
+   how the basis is to be made. It is a TOML file, or it is built by
+   rule from ``ELEM BASIS --charge Q``.
+2. Each orbital is read as a radial function P(r) = r R(r) of unit norm
+   on Grasp2K's radial grid.
+3. If the definition asks, a valence orbital is *compressed*: changed so
+   that it reaches less far, since an electron in a solid is confined by
+   its neighbours and an electron of a free atom or ion is not.
+4. Each function is fitted by
 
-Usage::
+   ##  P_fit(r) = r^(l+1) * sum_k c_k exp(-a_k r^2)
 
-    interFit.py -comp 1              # single-component (averaged j)
-    interFit.py -comp 2              # two-component (separate j)
-    interFit.py -comp 4              # four-component (large + small)
-    interFit.py -comp 1 -shrink 5 1  # with shrinking function (rc=5, sigma=1)
-    interFit.py -tol 1e-4            # tighter fitting tolerance
+   with one ascending list of exponents a_k shared by every function of
+   the element. A function of angular momentum l uses the first N_l of
+   them (the most diffuse). The coefficients are those that make the
+   integral of (P - P_fit)^2 over r smallest.
+5. Each fit is measured (see ``measure``) and judged against a
+   tolerance. If ranges were given for the number of terms or for the
+   largest exponent, the smallest basis that passes is searched for.
+6. The basis file, a record of the fit, and a table are written.
 
-Performance notes
------------------
-The following optimizations have been identified but not yet implemented:
+What is written, into the current directory
+-------------------------------------------
+  <name>.definition.toml  the definition with every field filled in;
+                          running it again repeats the fit
+  <name>.wf               the basis as the engine reads it
+  <name>_nocore.wf        the same with no orbital assigned to the core
+  <name>.fit.toml         every measure of every fit, and the identity
+                          of every run that was read
 
-1. **Vectorize get_A**: Replace the nested Python loop with numpy broadcasting:
-   ``np.exp(-alphas[np.newaxis,:] * grid[:,np.newaxis]**2)``.
-   The same applies to the RMSE summation in get_prefactor_coefficients.
+Nothing is decided inside this program
+--------------------------------------
+The compression, the exponents and the tolerance are all inputs. A
+field the definition leaves out comes from the resource file
+``interFitrc.py``. The charge of the ion an orbital is taken from is
+not a setting at all: it is chosen by naming the run (``q2_4s`` is the
+4s orbital of the doubly charged ion).
 
-2. **Vectorize pivotless_lu_decomp**:
-   - Replace ``copy.deepcopy(A)`` with ``A.copy()`` (deepcopy pickles/unpickles
-     numpy arrays, which is far slower than a direct memory copy).
-   - Move the ``U[j,j]==0`` guard before the division (currently the division
-     executes first, silently producing inf/nan).
-   - Fold L into U in-place rather than allocating a separate L and adding at
-     the end (L's diagonal is zero and the two triangles don't overlap).
-   - Wrap the function with ``@numba.njit``.  The matrix is small (max 25x25)
-     but the function is called ~360,000 times; Numba eliminates the Python
-     loop overhead and typically gives 50-100x speedup for this pattern.
-   - Note: scipy.linalg.lu_factor cannot be used as a replacement because it
-     always applies partial pivoting (LAPACK dgetrf), which would disrupt the
-     specific structure of the A^T A matrix in this application.
-
-3. **Avoid unnecessary deep copies**: In get_prefactor_coefficients, the
-   ``copy.deepcopy`` calls on numpy arrays (alphas, A, ATA, AT, functions)
-   should use ``.copy()``.  The B matrix deep copy on the caller side
-   (fitting_procedure) is also redundant since get_prefactor_coefficients
-   already copies it.
-
-4. **Parallelize the outer alpha loop**: The ``for maximum_alpha in
-   self.loop_max_alpha`` loop is the natural parallelization target.  The
-   itct early-exit counter resets per alpha value, so each alpha iteration is
-   nearly independent.  The only cross-iteration dependency is the global
-   best_RMSE/best_weight used for pruning; without it, workers do slightly
-   more work but the result is correct.  Approach: split loop_max_alpha into
-   N chunks (one per core), run each chunk with multiprocessing.Pool or
-   concurrent.futures.ProcessPoolExecutor, then merge results by picking the
-   global best across all workers.
-
-Decoupling s and p term counts
-------------------------------
-Historically, s and p channels have always shared the same number of Gaussian
-terms (the ``sp`` variable in fitting_procedure).  There is no physical reason
-for this constraint, and allowing them to differ may improve fitting quality.
-The constraint should be s >= p >= d >= f >= g.
-
-Analysis of what would need to change:
-
-- **Solver (get_prefactor_coefficients)**: Already l-aware.  ``num_terms[l]``
-  is used per orbital (line ~564, ~576) and the LU solve block operates per-l
-  with ``num_terms[i]``.  No changes needed.
-
-- **Output (write_imago_atom_type)**: Already writes s and p counts separately
-  via ``num_terms[0]`` and ``num_terms[1]``.  No changes needed.
-
-- **Sweep loop (fitting_procedure)**: Currently ``sp`` controls both s and p
-  and drives the A matrix / LU construction.  With decoupled counts, p becomes
-  an inner loop (p ranges from s down to min_num_terms).  The A matrix and LU
-  decomposition depend only on s (the largest term count), so they do NOT need
-  rebuilding when only p changes — only when s changes.
-
-- **Weight function**: ``4*sp`` would split into separate s and p terms, e.g.
-  ``2*s + 2*p`` (or another weighting to be determined).
-
-- **_generate_term_sweeps**: p would become the outermost sweep channel
-  (between s and d), maintaining s >= p >= d >= f >= g.
-
-- **Search space**: Adding a separate p loop introduces up to 18 additional
-  iterations per s value (~18x more work).  This makes the parallelization
-  improvements (item 4 above) and the vectorization / Numba improvements
-  (items 1-3) significantly more important.
-
-- **RMSE loop concern**: In get_prefactor_coefficients (line ~587), the RMSE
-  summation uses ``range(num_terms[0])`` (the s count) for ALL orbitals.  With
-  s >= p this doesn't break, but the intent is unclear — it may be summing
-  residuals over only the first s grid points rather than the full grid.  This
-  should be verified against expected RMSE values before the s/p decoupling is
-  implemented, as it may be a latent bug.
+On the number of terms for each l
+---------------------------------
+The engine's file holds one list of exponents and a count for each of
+s, p, d and f, with N_s >= N_p >= N_d >= N_f. There is no physical
+reason for s and p to use the same number of terms, and here they need
+not: the search first finds the list every function can be fitted with
+and then lowers the count of each l > 0 as far as its functions still
+pass. Lowering a count drops the largest exponents, which the more
+extended functions of higher l need least.
 """
 
 import argparse as ap
-import numpy as np
-import scipy
-import time
-import copy
+import hashlib
+import math
 import os
 import sys
-import math
-import pandas as pd
+import tomllib
 from datetime import datetime
-try:
-    import make_veusz_graph
-except ImportError:
-    make_veusz_graph = None
-import org_radwavefn
 
+import numpy as np
+
+import org_radwavefn as orw
 from element_data import ElementData
-from org_radwavefn import lktol, sktol, ltosk, ltok, ltolsym
-
-from scipy.linalg import lu_solve
-
-start=time.time()
 
 
-# Define the main class that holds script data structures and settings.
-class ScriptSettings():
-    """The instance variables of this object are the user settings that
-       control the program. The variable values are pulled from a list
-       that is created within a resource control file and that are then
-       reconciled with command line parameters."""
+# --------------------------------------------------------------------- #
+#                              Constants                                 #
+# --------------------------------------------------------------------- #
+
+# The version of the fitting procedure, kept by hand. It is raised
+#   whenever a change to this file or to org_radwavefn.py could alter
+#   the numbers of a basis: the fit itself, the compression, the way
+#   the j partners are combined, the rounding. It is written into
+#   every fit record. A change that alters no number (a message, a
+#   comment, a new option left at its default) does not raise it; the
+#   fingerprints of ``source_fingerprints`` still tell such copies of
+#   the code apart.
+FITTER_VERSION = 1
+
+REFERENCES = ("valence_radius", "bohr")
+APPLIES_TO = ("valence", "added", "none")
+SERIES = ("geometric", "widening", "explicit")
+CLASSES = ("core", "valence", "added")
+ROLES = ("core", "valence")
+
+# makeinput.py reads the basis file by counting lines and expects the
+#   exponents and the coefficients four to a line without exception.
+VALUES_PER_LINE = 4
+
+# The engine reads s, p, d and f functions only.
+NUM_ANG_MOM = 4
+
+# The fields a definition may hold. A key that is not here is refused,
+#   so that a misspelled field cannot pass unnoticed.
+TOP_KEYS = {"name", "element", "kind", "runs", "reference_run",
+            "compression", "exponents", "tolerance", "rcond",
+            "norm_limit", "sign_threshold", "orbital"}
+COMPRESSION_KEYS = {"method", "reference", "multiple", "power",
+                    "applies_to"}
+EXPONENT_KEYS = {"series", "smallest", "largest", "terms",
+                 "largest_trials", "growth", "growth_trials",
+                 "values", "terms_by_l"}
+TOLERANCE_KEYS = {"fit_error", "energy_error"}
+ORBITAL_KEYS = {"label", "run", "role", "basis", "compression",
+                "accept_unconverged"}
 
 
-    def __init__(self):
-        """Define default values for the parameters by pulling them
-        from the resource control file in the default location:
-        $IMAGO_RC/interFitrc.py or from the current working directory
-        if a local copy of interFitrc.py is present."""
+def record_command():
+    """Append the command line of this run to the file ``command``.
 
-        # Read default variables from the resource control file.
-        rc_dir = os.getenv('IMAGO_RC')
-        if not rc_dir:
-            sys.exit("Error: $IMAGO_RC is not set. See instructions.")
-        sys.path.insert(1, rc_dir)
-        from interFitrc import parameters_and_defaults
-        default_rc = parameters_and_defaults()
-
-        # Assign values to the settings from the rc defaults file.
-        self.assign_rc_defaults(default_rc)
-
-        # Parse the command line.
-        args = self.parse_command_line()
-
-        # Reconcile the command line arguments with the rc file.
-        self.reconcile(args)
-
-        # At this point, the command line parameters are set and accepted.
-        #   When this initialization subroutine returns the script will
-        #   start running. So, we use this as a good spot to record the
-        #   command line parameters that were used.
-        self.recordCLP()
+    Called from the real entry point at the bottom of the file and not
+    from main(), so that the words recorded are the ones this process
+    was started with and so that a test calling main() directly leaves
+    no stray ``command`` file behind.
+    """
+    with open("command", "a") as cmd:
+        now = datetime.now()
+        formatted_dt = now.strftime("%b. %d, %Y: %H:%M:%S")
+        cmd.write(f"Date: {formatted_dt}\n")
+        cmd.write("Cmnd:")
+        for argument in sys.argv:
+            cmd.write(f" {argument}")
+        cmd.write("\n\n")
 
 
-    def assign_rc_defaults(self, default_rc):
+def source_fingerprints():
+    """Return a fingerprint of each source file that shapes a basis.
 
-        # Component mode default.
-        self.number_components = default_rc["comp"]
+    The fingerprint of a file is the SHA-256 hash of its bytes, written
+    as 64 hexadecimal digits: any change to the file, however small,
+    gives a different one. The two files are this script and the
+    library it reads the orbitals with. Their fingerprints go into the
+    fit record, so that a stored basis can be matched to the exact code
+    that made it, and two bases can be seen to come from the same code.
 
-        # Shrinking function defaults.
-        self.shrink_rc = default_rc["shrink_rc"]
-        self.shrink_sig = default_rc["shrink_sig"]
-        self.tolerance = default_rc["tolerance"]
+    Nothing outside these two files is consulted, so the answer is the
+    same for a copy in the source tree and for an installed copy, and
+    it does not depend on any version-control program being present.
+    To learn the fingerprint of a copy of a file, run ``sha256sum`` on
+    it.
+
+    Returns
+    -------
+    dict
+        File name -> fingerprint; "unreadable" if a file cannot be
+        read, so that a fit is never stopped over a label.
+    """
+    fingerprints = {}
+    for path in (os.path.abspath(__file__),
+                 os.path.abspath(orw.__file__)):
+        try:
+            with open(path, "rb") as handle:
+                digest = hashlib.sha256(handle.read()).hexdigest()
+        except OSError:
+            digest = "unreadable"
+        fingerprints[os.path.basename(path)] = digest
+    return fingerprints
 
 
-    def parse_command_line(self):
+# --------------------------------------------------------------------- #
+#                        Numbers as the file holds them                  #
+# --------------------------------------------------------------------- #
 
-        # Create the parser tool.
-        prog_name = "interFit.py"
+def fortran_e(v):
+    """Format a float in Fortran E18.8 style (e.g. '    0.12000000E+00').
 
-        description_text = """
-Gaussian fitting of Grasp2K relativistic orbitals for Imago.
+    Produces the same output format as Fortran's E18.8 descriptor:
+    a leading-zero mantissa (0.dddddddd) with an explicit exponent.
+    The result is right-justified to 18 characters, matching the
+    column layout used by the contract program's waveFn.dat writer.
 
-Reads relativistic orbital data from Grasp2K (via org_radwavefn), performs a
-parameter sweep over maximum Gaussian exponent and number of terms per angular
-momentum channel, and finds the expansion with the lowest weighted RMSE.
+    Parameters
+    ----------
+    v : float
+        Value to format.
 
-The fitting uses a geometric series of Gaussian exponents (alphas) and solves
-the minimum-norm least squares system  A^T A x = A^T B  via pivotless LU
-decomposition, where A[i,j] = exp(-alpha_j * r_i^2) and B is the matrix of
-orbital function values on the radial grid.
+    Returns
+    -------
+    str
+        18-character right-justified Fortran-style E-notation string.
+    """
+    if v == 0.0:
+        return '0.00000000E+00'.rjust(18)
+    sign = '-' if v < 0 else ''
+    av = abs(v)
+    exp = int(math.floor(math.log10(av))) + 1
+    mantissa = av / (10.0 ** exp)
+    mstr = f'{mantissa:.8f}'
+    # Guard against rounding producing mantissa >= 1.0
+    if float(mstr) >= 1.0:
+        exp += 1
+        mantissa /= 10.0
+        mstr = f'{mantissa:.8f}'
+    return f'{sign}{mstr}E{exp:+03d}'.rjust(18)
 
-Operation modes:
 
-  -comp 1/2/4
-    Designates the amount of components to generate
-     one, two, or four.
-    1: Averages together to large components into a
-       single orbital.
-       -comp 1
-    2: Fits only the large components.
-       -comp 2
-    3: Fits all four components.
-       -comp 4
+def rounded(value):
+    """Return a number as the basis file will hold it (eight digits).
 
-  -shrink rc sig
-    Performs a shrinking function operation where rc
-     is the critical radii and sig is the shrinking
-     parameter.
+    The exponents are rounded before the fit is made and the
+    coefficients before any measure is computed, so that every measure
+    describes the numbers that are actually written.
+    """
+    return float(fortran_e(float(value)))
 
-           |          2
-           |    (r-rc)
-           |    ------
-           |         2
-           |    2*sig
-     s(r)= |1-e         r .leq. rc
-           |0           r > rc
 
-     A file (shrink.inf) must be present with a list
-      of all orbitals and corresponding rc sig in comma
-      delimited columns.
+# --------------------------------------------------------------------- #
+#                           A small TOML writer                          #
+# --------------------------------------------------------------------- #
+
+def toml_text(value):
+    """Quote a text for TOML, escaping what a basic string must."""
+    escaped = []
+    for character in str(value):
+        if character == '\\':
+            escaped.append('\\\\')
+        elif character == '"':
+            escaped.append('\\"')
+        elif ord(character) < 0x20 or ord(character) == 0x7f:
+            escaped.append(f'\\u{ord(character):04x}')
+        else:
+            escaped.append(character)
+    return '"' + ''.join(escaped) + '"'
+
+
+def toml_value(value):
+    """Write one value as TOML: a truth value, number, text or list."""
+    if isinstance(value, (bool, np.bool_)):
+        return 'true' if value else 'false'
+    if isinstance(value, (int, np.integer)):
+        return str(int(value))
+    if isinstance(value, (float, np.floating)):
+        number = float(value)
+        if math.isnan(number):
+            return 'nan'
+        if math.isinf(number):
+            return 'inf' if number > 0 else '-inf'
+        return repr(number)
+    if isinstance(value, (list, tuple, np.ndarray)):
+        return '[' + ', '.join(toml_value(item) for item in value) + ']'
+    return toml_text(value)
+
+
+def toml_pairs(table, keys=None):
+    """Return ``key = value`` lines for the plain entries of a dict.
+
+    Entries whose value is None are left out: TOML has no way to write
+    "nothing", and an absent key means exactly that here.
+    """
+    lines = []
+    for key in (keys if keys is not None else table):
+        value = table.get(key)
+        if value is None or isinstance(value, dict):
+            continue
+        lines.append(f'{key} = {toml_value(value)}')
+    return lines
+
+
+# --------------------------------------------------------------------- #
+#                         The basis definition                           #
+# --------------------------------------------------------------------- #
+
+def refuse_unknown(table, allowed, where):
+    """Stop if a table holds a key the definition does not have."""
+    if not isinstance(table, dict):
+        raise ValueError(f"{where} must be a table")
+    for key in table:
+        if key not in allowed:
+            raise ValueError(f"{where}: '{key}' is not a field of a"
+                             " basis definition")
+
+
+def positive(value, what):
+    """Rebuild a number as a float and require it to be above zero."""
+    if isinstance(value, bool):
+        raise ValueError(f"{what} must be a number")
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{what} must be a number") from None
+    if not (number > 0.0) or math.isinf(number):
+        raise ValueError(f"{what} must be greater than zero")
+    return number
+
+
+def whole(value, what, least):
+    """Rebuild a number as an int and require it to be at least
+    ``least``."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{what} must be a whole number")
+    if value < least:
+        raise ValueError(f"{what} must be at least {least}")
+    return int(value)
+
+
+def checked_name(value, what):
+    """Rebuild a name that will become part of a file path."""
+    if value is None:
+        raise ValueError(f"{what} is not given")
+    text = str(value)
+    if orw.NAME_PATTERN.fullmatch(text) is None or text in (".", ".."):
+        raise ValueError(f"{what} '{text}' may hold only letters,"
+                         " digits, '_', '-' and '.'")
+    return text
+
+
+def one_of(value, choices, what):
+    """Return the member of ``choices`` equal to ``value``, or stop."""
+    for choice in choices:
+        if value == choice:
+            return choice
+    raise ValueError(f"{what} '{value}' is not one of: "
+                     + ", ".join(choices))
+
+
+def validate_compression(table, fallback, where):
+    """Rebuild a compression table, taking absent fields from
+    ``fallback``."""
+    refuse_unknown(table, COMPRESSION_KEYS, where)
+    merged = dict(fallback)
+    merged.update(table)
+    return {
+        "method": one_of(merged.get("method"),
+                         tuple(COMPRESSION_METHODS), f"{where}.method"),
+        "reference": one_of(merged.get("reference"), REFERENCES,
+                            f"{where}.reference"),
+        "multiple": positive(merged.get("multiple"),
+                             f"{where}.multiple"),
+        "power": positive(merged.get("power"), f"{where}.power"),
+        "applies_to": one_of(merged.get("applies_to"), APPLIES_TO,
+                             f"{where}.applies_to"),
+    }
+
+
+def validate_exponents(table):
+    """Rebuild the exponents table of a definition."""
+    refuse_unknown(table, EXPONENT_KEYS, "exponents")
+    series = one_of(table.get("series"), SERIES, "exponents.series")
+    if series == "explicit":
+        values = table.get("values")
+        counts = table.get("terms_by_l")
+        if not isinstance(values, list) or len(values) < 2:
+            raise ValueError("exponents.values must list at least two"
+                             " exponents")
+        values = [rounded(positive(value, "an exponent"))
+                  for value in values]
+        if any(later <= earlier
+               for earlier, later in zip(values, values[1:])):
+            raise ValueError("exponents.values must ascend")
+        if not isinstance(counts, list) or len(counts) != NUM_ANG_MOM:
+            raise ValueError("exponents.terms_by_l must hold four"
+                             " counts, for s, p, d and f")
+        counts = [whole(count, "a count of terms", 0)
+                  for count in counts]
+        if counts[0] != len(values):
+            raise ValueError("the s count of exponents.terms_by_l must"
+                             " equal the number of exponents")
+        if any(later > earlier
+               for earlier, later in zip(counts, counts[1:])):
+            raise ValueError("exponents.terms_by_l must not increase"
+                             " from s to f")
+        return {"series": series, "values": values,
+                "terms_by_l": counts}
+
+    smallest = positive(table.get("smallest"), "exponents.smallest")
+
+    def number_or_range(value, what, build):
+        if isinstance(value, list):
+            if len(value) != 2:
+                raise ValueError(f"{what} must be one number or a pair")
+            low, high = build(value[0]), build(value[1])
+            if not low < high:
+                raise ValueError(f"the pair {what} must ascend")
+            return [low, high]
+        return build(value)
+
+    largest = number_or_range(
+        table.get("largest"), "exponents.largest",
+        lambda value: positive(value, "exponents.largest"))
+    lowest_largest = largest[0] if isinstance(largest, list) else largest
+    if not lowest_largest > smallest:
+        raise ValueError("exponents.largest must exceed"
+                         " exponents.smallest")
+    terms = number_or_range(
+        table.get("terms"), "exponents.terms",
+        lambda value: whole(value, "exponents.terms", 2))
+    result = {"series": series, "smallest": smallest,
+              "largest": largest, "terms": terms,
+              "largest_trials": whole(table.get("largest_trials"),
+                                      "exponents.largest_trials", 1)}
+    if series == "widening":
+        growth = number_or_range(
+            table.get("growth"), "exponents.growth",
+            lambda value: positive(value, "exponents.growth"))
+        lowest_growth = growth[0] if isinstance(growth, list) else growth
+        if lowest_growth < 1.0:
+            raise ValueError("exponents.growth must be at least 1; at"
+                             " 1 the series is geometric")
+        result["growth"] = growth
+        result["growth_trials"] = whole(table.get("growth_trials"),
+                                        "exponents.growth_trials", 1)
+    return result
+
+
+def validate_tolerance(table):
+    """Rebuild the tolerance: limits for core, valence, added."""
+    refuse_unknown(table, set(CLASSES), "tolerance")
+    result = {}
+    for orbital_class in CLASSES:
+        limits = table.get(orbital_class, {})
+        refuse_unknown(limits, TOLERANCE_KEYS,
+                       f"tolerance.{orbital_class}")
+        result[orbital_class] = {
+            key: (None if limits.get(key) is None else positive(
+                limits[key], f"tolerance.{orbital_class}.{key}"))
+            for key in sorted(TOLERANCE_KEYS)}
+    return result
+
+
+def validate(data, defaults):
+    """Return a complete definition rebuilt from ``data``.
+
+    Every field absent from ``data`` is taken from ``defaults`` (the
+    resource file). Every value is checked and built afresh -- a number
+    by float() or int(), a choice by picking the matching member of its
+    closed set, a name against the pattern of names -- so that what
+    this function returns is safe to use in a file path or a
+    calculation whatever the file it came from held.
+
+    An orbital may carry its own ``compression`` table. The fields it
+    states replace those of the general table for that orbital alone;
+    the ones it omits keep the general values.
+    """
+    refuse_unknown(data, TOP_KEYS, "the definition")
+
+    def field(key):
+        return data[key] if key in data else defaults.get(key)
+
+    element_data = ElementData()
+    element_data.init_element_data()
+    element = str(field("element"))
+    atomic_number = element_data.get_element_z(element)
+    if atomic_number is None:
+        raise ValueError(f"'{element}' is not an element")
+    element = element.capitalize()
+
+    compression = validate_compression(
+        data.get("compression", {}), defaults.get("compression", {}),
+        "compression")
+    exponent_table = dict(defaults.get("exponents", {}))
+    given_exponents = data.get("exponents", {})
+    refuse_unknown(given_exponents, EXPONENT_KEYS, "exponents")
+    exponent_table.update(given_exponents)
+    tolerance_table = dict(defaults.get("tolerance", {}))
+    given_tolerance = data.get("tolerance", {})
+    refuse_unknown(given_tolerance, set(CLASSES), "tolerance")
+    tolerance_table.update(given_tolerance)
+
+    rcond = field("rcond")
+    orbitals = []
+    seen = set()
+    given_orbitals = data.get("orbital", [])
+    if not isinstance(given_orbitals, list) or not given_orbitals:
+        raise ValueError("a definition needs at least one [[orbital]]")
+    for entry in given_orbitals:
+        refuse_unknown(entry, ORBITAL_KEYS, "an orbital")
+        label = orw.format_label(*orw.parse_label(entry.get("label")))
+        if label in seen:
+            raise ValueError(f"the orbital {label} is listed twice")
+        seen.add(label)
+        role = one_of(entry.get("role"), ROLES, f"the role of {label}")
+        basis = whole(entry.get("basis"), f"the basis of {label}", 1)
+        if basis > len(orw.BASIS_NAMES):
+            raise ValueError(f"the basis of {label} must be 1, 2 or 3")
+        if role == "core" and basis != 1:
+            raise ValueError(f"the core orbital {label} must have"
+                             " basis 1")
+        own = entry.get("compression")
+        orbitals.append({
+            "label": label,
+            "run": checked_name(entry.get("run"), f"the run of {label}"),
+            "role": role,
+            "basis": basis,
+            "compression": (None if own is None else validate_compression(
+                own, compression, f"the compression of {label}")),
+            "accept_unconverged": entry.get("accept_unconverged",
+                                            False) is True,
+        })
+
+    return {
+        "name": checked_name(field("name"), "the name"),
+        "element": element,
+        "atomic_number": int(atomic_number),
+        "kind": one_of(field("kind"), orw.KINDS, "kind"),
+        "runs": str(field("runs")),
+        "reference_run": checked_name(field("reference_run"),
+                                      "reference_run"),
+        "compression": compression,
+        "exponents": validate_exponents(exponent_table),
+        "tolerance": validate_tolerance(tolerance_table),
+        "rcond": None if rcond is None else positive(rcond, "rcond"),
+        "norm_limit": positive(field("norm_limit"), "norm_limit"),
+        "sign_threshold": positive(field("sign_threshold"),
+                                   "sign_threshold"),
+        "orbitals": orbitals,
+    }
+
+
+def load_definition(path, defaults):
+    """Read a basis definition from a TOML file and complete it."""
+    with open(path, "rb") as handle:
+        data = tomllib.load(handle)
+    return validate(data, defaults)
+
+
+def occupied_labels(record_path):
+    """Return the labels of the orbitals that hold electrons in a run."""
+    try:
+        with open(record_path, "rb") as handle:
+            recipe = tomllib.load(handle)["recipe"]
+        occupations = orw.occupations_by_kappa(
+            str(recipe.get("core", "")), str(recipe["occupation"]))
+    except FileNotFoundError:
+        raise ValueError(f"the reference run was looked for at"
+                         f" {record_path} and is not there") from None
+    except KeyError:
+        raise ValueError(f"{record_path}: the record lacks its"
+                         " recipe") from None
+    return {orw.format_label(principal, orw.lktol(kappa))
+            for (principal, kappa), electrons in occupations.items()
+            if electrons > 0.0}
+
+
+def rule_definition(element, basis_name, charge, defaults,
+                    isotopes_file=None):
+    """Build a basis definition by rule from ``ELEM BASIS --charge Q``.
+
+    The orbitals, and the smallest basis each belongs to, are the ones
+    ``isotopes.dat`` lists for the element -- the same lists the driver
+    takes its target orbitals from. An orbital that holds electrons in
+    the reference run (the neutral atom) is taken from that run. Every
+    other orbital is taken from the run ``q<charge>_<orbital>``: the
+    ion of that charge in which the orbital is occupied.
+    """
+    basis_name = one_of(basis_name, tuple(orw.BASIS_NAMES), "the basis")
+    wanted = orw.BASIS_NAMES.index(basis_name) + 1
+    charge = whole(charge, "the charge", 0)
+    lists = orw.read_basis_lists(element, isotopes_file)
+    reference_run = checked_name(defaults.get("reference_run"),
+                                 "reference_run")
+    runs_dir = str(defaults.get("runs"))
+    element_dir = str(element).capitalize()
+    occupied = occupied_labels(os.path.join(
+        runs_dir, checked_name(element_dir, "the element"),
+        reference_run, "record.toml"))
+
+    chosen = [(label, "core", 1) for label in lists["core"]]
+    chosen += [(label, "valence", number)
+               for label, number in lists["basis"].items()
+               if number <= wanted]
+    # Order by angular momentum, then by principal quantum number.
+    chosen.sort(key=lambda item: orw.parse_label(item[0])[::-1])
+    orbitals = [{"label": label, "role": role, "basis": number,
+                 "run": (reference_run if label in occupied
+                         else f"q{charge}_{label}")}
+                for label, role, number in chosen]
+    data = {"element": element_dir, "orbital": orbitals}
+    if defaults.get("name") is None:
+        data["name"] = f"q{charge}_{basis_name}"
+    return validate(data, defaults)
+
+
+def definition_lines(definition, prefix=""):
+    """Return the lines of a definition as TOML.
+
+    ``prefix`` is put before every table name, so that the same lines
+    can stand alone as a definition file or sit inside the fit record
+    under ``[definition]``.
+    """
+    lines = toml_pairs(definition, ["name", "element", "kind", "runs",
+                                    "reference_run", "rcond",
+                                    "norm_limit", "sign_threshold"])
+    lines += ["", f"[{prefix}compression]"]
+    lines += toml_pairs(definition["compression"])
+    lines += ["", f"[{prefix}exponents]"]
+    lines += toml_pairs(definition["exponents"])
+    for orbital_class in CLASSES:
+        lines += ["", f"[{prefix}tolerance.{orbital_class}]"]
+        lines += toml_pairs(definition["tolerance"][orbital_class])
+    for orbital in definition["orbitals"]:
+        lines += ["", f"[[{prefix}orbital]]"]
+        lines += toml_pairs(orbital, ["label", "run", "role", "basis",
+                                      "accept_unconverged"])
+        if orbital["compression"] is not None:
+            lines += [f"[{prefix}orbital.compression]"]
+            lines += toml_pairs(orbital["compression"])
+    return lines
+
+
+def write_definition(definition, path):
+    """Write a complete definition as a TOML file.
+
+    The file is itself a valid definition: ``load_definition`` reads it
+    back to the same definition, so running it repeats the fit.
+    """
+    with open(path, "w") as handle:
+        handle.write("# A basis definition written by interFit.py with"
+                     " every field filled in.\n")
+        handle.write("\n".join(definition_lines(definition)) + "\n")
+
+
+def apply_options(definition, args, defaults):
+    """Replace fields of a definition by the options that were given.
+
+    An option given on the command line overrides the same field of a
+    definition file. The result is validated afresh.
+    """
+    data = {key: definition[key]
+            for key in ("name", "element", "kind", "runs",
+                        "reference_run", "rcond", "norm_limit",
+                        "sign_threshold")
+            if definition[key] is not None}
+    data["compression"] = dict(definition["compression"])
+    data["exponents"] = dict(definition["exponents"])
+    data["tolerance"] = {
+        orbital_class: {key: value for key, value in limits.items()
+                        if value is not None}
+        for orbital_class, limits in definition["tolerance"].items()}
+    data["orbital"] = [
+        {key: value for key, value in orbital.items()
+         if value is not None}
+        for orbital in definition["orbitals"]]
+
+    for key in ("name", "kind", "runs"):
+        if getattr(args, key, None) is not None:
+            data[key] = getattr(args, key)
+    for option, key in (("compression", "method"),
+                        ("multiple", "multiple"), ("power", "power"),
+                        ("reference", "reference"),
+                        ("applies_to", "applies_to")):
+        if getattr(args, option, None) is not None:
+            data["compression"][key] = getattr(args, option)
+    if getattr(args, "smallest", None) is not None:
+        data["exponents"]["smallest"] = args.smallest
+    if getattr(args, "series", None) is not None:
+        data["exponents"]["series"] = args.series
+    for key in ("largest", "terms", "growth"):
+        given = getattr(args, key, None)
+        if given is not None:
+            if len(given) not in (1, 2):
+                raise ValueError(f"--{key} takes one value or two")
+            data["exponents"][key] = (given[0] if len(given) == 1
+                                      else list(given))
+    # The tolerance of a complete definition replaces the defaults
+    #   whole, so an absent limit stays absent. The defaults still
+    #   supply what a change of series newly needs (the growth of a
+    #   widening series, say, when the definition was geometric).
+    cleared = dict(defaults)
+    cleared["tolerance"] = {}
+    return validate(data, cleared)
+
+
+# --------------------------------------------------------------------- #
+#                Loading the functions and compressing them              #
+# --------------------------------------------------------------------- #
+
+def compress_none(radii, weights, function, rule, length):
+    """Return the function as Grasp2K gave it."""
+    return function
+
+
+def compress_cutoff(radii, weights, function, rule, length):
+    """Compress a function by a smooth cutoff and restore its norm.
+
+    The function is multiplied by
+
+    ##  exp( -(r / r_cut)^power ),   r_cut = multiple * length ,
+
+    and divided by the square root of the integral of its square. The
+    factor is 1 at the nucleus, is never exactly zero, and it and all
+    its derivatives are continuous: nothing is set to zero at any
+    radius. Well inside r_cut the orbital is nearly untouched (at half
+    of r_cut with power 4 the factor is 0.94); beyond r_cut it falls
+    away quickly. ``power`` sets how sharply.
+
+    ``length`` is the reference length in Bohr: the valence radius of
+    the neutral atom, or 1.
+    """
+    cut_radius = rule["multiple"] * length
+    changed = function * np.exp(-(radii / cut_radius) ** rule["power"])
+    return changed / np.sqrt(np.sum(weights * changed**2))
+
+
+# Every way of compressing an orbital, by name. A further method is a
+#   further function with this signature and a further entry here; no
+#   other part of the fitter changes.
+COMPRESSION_METHODS = {"none": compress_none, "cutoff": compress_cutoff}
+
+
+def load_functions(definition):
+    """Read the runs of a definition and prepare every function.
+
+    Returns
+    -------
+    runs : dict
+        Run name -> the run as ``org_radwavefn.read_run`` returns it,
+        all extended to one common grid.
+    items : list of dict
+        One per function to be fitted. Each has ``orbital`` (its entry
+        in the definition), ``class`` (core, valence or added),
+        ``label``, ``power`` (the function behaves as r^power at the
+        nucleus), ``run`` (the run name), ``original`` (as Grasp2K gave
+        it), ``target`` (what is fitted: the compressed function, or
+        the original) and ``compressed`` (whether they differ).
+    valence_radius : float or None
+        The largest mean radius among the valence orbitals taken from
+        the reference run, in Bohr: the reference length of the
+        compression.
+
+    An orbital is of class *added* when the run it comes from was made
+    for it (it is that run's target): an orbital unoccupied in the
+    neutral atom, computed in an ion.
+    """
+    element = checked_name(definition["element"], "the element")
+    names = {orbital["run"] for orbital in definition["orbitals"]}
+    names.add(definition["reference_run"])
+    runs = {}
+    for name in sorted(names):
+        run_dir = os.path.join(definition["runs"], element, name)
+        if not os.path.isfile(os.path.join(run_dir, "record.toml")):
+            if name == definition["reference_run"] and name not in {
+                    orbital["run"] for orbital in definition["orbitals"]}:
+                continue
+            raise ValueError(f"there is no finished run at {run_dir}")
+        runs[name] = orw.read_run(run_dir, definition["norm_limit"])
+
+    # Runs used together must share one grid law.
+    names_read = sorted(runs)
+    first = runs[names_read[0]]
+    for name in names_read[1:]:
+        other = runs[name]
+        if (other["rnt"], other["h"], other["hp"]) != (
+                first["rnt"], first["h"], first["hp"]):
+            raise ValueError(f"the runs {names_read[0]} and {name} were"
+                             " made on different radial grids")
+    radii = max((run["r"] for run in runs.values()), key=len)
+    for run in runs.values():
+        orw.extend_run(run, radii)
+    weights = first["weights"]
+
+    items = []
+    for orbital in definition["orbitals"]:
+        run = runs[orbital["run"]]
+        if not run["converged"] and not orbital["accept_unconverged"]:
+            raise ValueError(
+                f"the run {orbital['run']} did not converge; an orbital"
+                " from it is used only if its entry in the definition"
+                " says accept_unconverged = true")
+        principal, ang_mom = orw.parse_label(orbital["label"])
+        if orbital["role"] == "core":
+            orbital_class = "core"
+        elif run["target"] == orbital["label"]:
+            orbital_class = "added"
+        else:
+            orbital_class = "valence"
+        for entry in orw.entries(run, principal, ang_mom,
+                                 definition["kind"]):
+            items.append({"orbital": orbital, "class": orbital_class,
+                          "label": entry["label"],
+                          "power": entry["power"],
+                          "run": orbital["run"],
+                          "original": entry["function"]})
+
+    # The reference length: the reach of the neutral atom's valence.
+    #   Small components are left out; their norm is not 1.
+    candidates = [
+        orw.mean_radius(runs[item["run"]], item["original"])
+        for item in items
+        if item["class"] == "valence"
+        and item["run"] == definition["reference_run"]
+        and not item["label"].endswith(":small")
+        and definition["kind"] != "four_component"]
+    valence_radius = max(candidates) if candidates else None
+
+    for item in items:
+        rule = item["orbital"]["compression"] or definition["compression"]
+        wanted = item["class"] != "core" and (
+            rule["applies_to"] == "valence"
+            or (rule["applies_to"] == "added"
+                and item["class"] == "added"))
+        if wanted and rule["method"] != "none":
+            if rule["reference"] == "valence_radius":
+                if valence_radius is None:
+                    raise ValueError(
+                        "the compression refers to the valence radius,"
+                        " but no valence orbital of the definition is"
+                        f" taken from {definition['reference_run']}")
+                length = valence_radius
+            else:
+                length = 1.0
+            item["target"] = COMPRESSION_METHODS[rule["method"]](
+                radii, weights, item["original"], rule, length)
+            item["compressed"] = True
+        else:
+            item["target"] = item["original"]
+            item["compressed"] = False
+    return runs, items, valence_radius
+
+
+# --------------------------------------------------------------------- #
+#                       The exponents and the fit                        #
+# --------------------------------------------------------------------- #
+
+def geometric_series(smallest, largest, count):
+    """Return ``count`` exponents in a geometric series, ascending.
+
+    ##  a_k = smallest * (largest / smallest)^(k / (count - 1)),
+    ##        k = 0 .. count - 1
+
+    Each is rounded to the digits of the basis file.
+    """
+    return [rounded(smallest * (largest / smallest) ** (
+        index / (count - 1.0))) for index in range(count)]
+
+
+def widening_series(smallest, largest, count, growth):
+    """Return ``count`` exponents that are closely spaced at the
+    diffuse end and steadily wider toward the tight end.
+
+    The step from one exponent to the next, measured in the logarithm,
+    grows by the same amount each time:
+
+    ##  ln a_(k+1) - ln a_k = d * (1 + (growth - 1) * k / (count - 2)),
+    ##        k = 0 .. count - 2
+
+    with d fixed by the two ends. ``growth`` is the last step over the
+    first; with growth = 1 every step is the same and the list is the
+    geometric series.
+
+    Why this shape. The functions of one element make opposite demands
+    on the one list they share. A core orbital needs very large
+    exponents, but few of them: near the nucleus it is smooth on a
+    logarithmic scale. A valence orbital, above all a compressed one
+    with several sign changes, needs many closely spaced small
+    exponents. A geometric series that is spaced closely enough for
+    the second spends most of its terms where only the first is
+    served.
+
+    Each exponent is rounded to the digits of the basis file, and the
+    two ends are exactly ``smallest`` and ``largest``.
+    """
+    if count == 2:
+        return [rounded(smallest), rounded(largest)]
+    step_sizes = 1.0 + (growth - 1.0) * np.arange(count - 1) / (
+        count - 2.0)
+    step_sizes *= math.log(largest / smallest) / step_sizes.sum()
+    logs = math.log(smallest) + np.concatenate(
+        ([0.0], np.cumsum(step_sizes)))
+    exponents = [rounded(value) for value in np.exp(logs)]
+    exponents[0] = rounded(smallest)
+    exponents[-1] = rounded(largest)
+    return exponents
+
+
+def exact_norm(exponents, power, coefficients):
+    """Return the exact integral of the square of a fitted function.
+
+    The function is r^power * sum_k c_k exp(-a_k r^2), and
+
+    ##  integral_0^inf r^(2 power) exp(-(a_j + a_k) r^2) dr
+    ##      = Gamma(power + 1/2) / ( 2 (a_j + a_k)^(power + 1/2) ) .
+    """
+    exponents = np.asarray(exponents)
+    sums = exponents[:, None] + exponents[None, :]
+    pair = math.gamma(power + 0.5) / (2.0 * sums ** (power + 0.5))
+    return float(coefficients @ pair @ coefficients)
+
+
+def evaluate_fit(radii, exponents, power, coefficients):
+    """Return a fitted function on the grid.
+
+    ##  P_fit(r) = r^power * sum_k c_k exp(-a_k r^2)
+    """
+    gaussians = np.exp(-np.outer(radii**2, np.asarray(exponents)))
+    return radii**power * (gaussians @ np.asarray(coefficients))
+
+
+def fit_group(radii, weights, exponents, power, targets, rcond):
+    """Fit several functions of one power with one list of exponents.
+
+    For each target P the coefficients c_k are those that make the
+    integral of (P - P_fit)^2 smallest. On the grid that is a linear
+    least-squares problem: the matrix has one row per grid point and
+    one column per exponent, and every row is multiplied by the square
+    root of its integration weight, so that the plain sum of squares
+    the solver minimizes is the integral.
+
+    Each column is first divided by its length; Gaussians of very
+    different exponents differ enormously in size, and this keeps the
+    solver from being governed by that alone. The problem is solved by
+    singular value decomposition. Gaussians in a geometric series are
+    nearly dependent on one another, and the more direct route through
+    the squared matrix A^T A would square that difficulty.
+
+    Each solution is then rescaled to unit norm with the exact integral
+    of ``exact_norm`` and rounded to the digits of the basis file.
+
+    Parameters
+    ----------
+    exponents : sequence
+        The beginning of the element's list that this power uses.
+    targets : list of arrays
+        The functions to fit, on the grid.
+    rcond : float or None
+        Cutoff on small singular values; None is numpy's default.
+
+    Returns
+    -------
+    coefficients : list of arrays, one per target
+    condition : float
+        Largest singular value of the matrix over the smallest.
+    """
+    exponents = np.asarray(exponents)
+    root_weights = np.sqrt(weights)
+    matrix = (root_weights[:, None] * radii[:, None] ** power
+              * np.exp(-np.outer(radii**2, exponents)))
+    lengths = np.linalg.norm(matrix, axis=0)
+    matrix = matrix / lengths
+    right_side = root_weights[:, None] * np.column_stack(targets)
+    solution, _, _, singular = np.linalg.lstsq(matrix, right_side,
+                                               rcond=rcond)
+    coefficients = []
+    for column in range(solution.shape[1]):
+        values = solution[:, column] / lengths
+        values = values / math.sqrt(exact_norm(exponents, power, values))
+        coefficients.append(np.array([rounded(value)
+                                      for value in values]))
+    condition = float(singular[0] / singular[-1]) if singular[-1] > 0 \
+        else math.inf
+    return coefficients, condition
+
+
+# --------------------------------------------------------------------- #
+#                              The measures                              #
+# --------------------------------------------------------------------- #
+
+def sign_changes(function, threshold):
+    """Count the sign changes of a function.
+
+    Only values above ``threshold`` times the largest magnitude are
+    looked at, so that the noise of a vanishing tail is not counted. A
+    poor fit shows itself in oscillations the orbital does not have.
+    """
+    largest = np.max(np.abs(function))
+    if largest == 0.0:
+        return 0
+    signs = np.sign(function[np.abs(function) > threshold * largest])
+    return int(np.sum(signs[1:] != signs[:-1]))
+
+
+def derivative(function, mesh):
+    """Return dP/dr of a function on the grid.
+
+    The derivative is taken in the grid variable t, in which the points
+    are evenly spaced by h, with five-point formulas (fourth order in
+    h): the central one,
+
+    ##  f'(t_i) = (f[i-2] - 8 f[i-1] + 8 f[i+1] - f[i+2]) / (12 h) ,
+
+    and one-sided ones at the two points next to each end. Then
+    dP/dr = (dP/dt) / (dr/dt).
+
+    The same formula is used for the orbital as Grasp2K gave it, the
+    compressed one and the fitted one, so that an error of the formula
+    enters the three energies alike and leaves their differences clean.
+    """
+    f = function
+    slope_t = np.empty_like(f)
+    slope_t[2:-2] = f[:-4] - 8.0 * f[1:-3] + 8.0 * f[3:-1] - f[4:]
+    slope_t[0] = (-25.0 * f[0] + 48.0 * f[1] - 36.0 * f[2]
+                  + 16.0 * f[3] - 3.0 * f[4])
+    slope_t[1] = (-3.0 * f[0] - 10.0 * f[1] + 18.0 * f[2]
+                  - 6.0 * f[3] + f[4])
+    slope_t[-1] = (25.0 * f[-1] - 48.0 * f[-2] + 36.0 * f[-3]
+                   - 16.0 * f[-4] + 3.0 * f[-5])
+    slope_t[-2] = (3.0 * f[-1] + 10.0 * f[-2] - 18.0 * f[-3]
+                   + 6.0 * f[-4] - f[-5])
+    slope_t /= 12.0 * mesh["h"]
+    return slope_t / orw.grid_slope(mesh["r"], mesh["rnt"], mesh["hp"])
+
+
+def running_integral(values, mesh):
+    """Return the integral of ``values`` from 0 to each grid point.
+
+    The integral is formed in the grid variable t, one interval at a
+    time, and accumulated. Each interval is integrated through the
+    cubic that passes through its two ends and the point beyond each:
+
+    ##  integral over [t_i, t_i+1] of g
+    ##      = (h / 24) (-g[i-1] + 13 g[i] + 13 g[i+1] - g[i+2]) ,
+
+    and the first and last intervals, which lack a point on one side,
+    through the cubic of the four nearest points:
+
+    ##  (h / 24) (9 g[0] + 19 g[1] - 5 g[2] + g[3]) .
+
+    The plain trapezoid rule is exact enough for a whole integral of a
+    function that vanishes at both ends, but not for a running one,
+    which stops where the integrand is large.
+    """
+    g = values * orw.grid_slope(mesh["r"], mesh["rnt"], mesh["hp"])
+    steps = np.empty(len(g) - 1)
+    steps[1:-1] = -g[:-3] + 13.0 * g[1:-2] + 13.0 * g[2:-1] - g[3:]
+    steps[0] = 9.0 * g[0] + 19.0 * g[1] - 5.0 * g[2] + g[3]
+    steps[-1] = 9.0 * g[-1] + 19.0 * g[-2] - 5.0 * g[-3] + g[-4]
+    steps *= mesh["h"] / 24.0
+    return np.concatenate(([0.0], np.cumsum(steps)))
+
+
+def potential(run, atomic_number):
+    """Return the potential used to measure the energy of an orbital.
+
+    ##  V(r) = -Z/r + V_H(r) + V_x(r)
+
+    V_H is the electrostatic potential of the electrons of the run the
+    orbital came from, and V_x the exchange potential of the local
+    density approximation for the same electrons. With n(r) the radial
+    density (electrons per unit of r):
+
+    ##  V_H(r) = (1/r) integral_0^r n ds + integral_r^inf (n/s) ds
+    ##  V_x(r) = -( 3 n / (4 pi^2 r^2) )^(1/3)
+
+    in Hartree. (The density per unit volume is n / 4 pi r^2, and the
+    exchange potential is -(3 rho / pi)^(1/3).)
+
+    This potential is a measuring stick and not a physical result: the
+    nucleus is a point and exchange is local, where Grasp2K uses a
+    finite nucleus and exact exchange. It is used to compare functions
+    of one orbital with one another, never to report an orbital energy.
+
+    At r = 0, the first grid point, the nuclear term is set to zero.
+    Every function it multiplies is zero there, and so is the product.
+    """
+    radii = run["r"]
+    density = orw.radial_density(run)
+    safe_radii = np.where(radii > 0.0, radii, 1.0)
+
+    inner = running_integral(density, run)
+    over_r = np.where(radii > 0.0, density / safe_radii, 0.0)
+    outward = running_integral(over_r, run)
+    outer = outward[-1] - outward
+    hartree = np.where(radii > 0.0, inner / safe_radii, 0.0) + outer
+
+    exchange = -np.cbrt(3.0 * density / (4.0 * math.pi**2
+                                         * safe_radii**2))
+    exchange[radii <= 0.0] = exchange[1]
+
+    nuclear = np.where(radii > 0.0, -atomic_number / safe_radii, 0.0)
+    return nuclear + hartree + exchange
+
+
+def energy(function, ang_mom, potential_values, mesh):
+    """Return the energy of a radial function and its kinetic part.
+
+    ##  E[P] = integral ( (1/2) P'^2 + l(l+1) P^2 / (2 r^2)
+    ##                    + V(r) P^2 ) dr
+
+    in Hartree, for a unit-norm P(r) = r R(r) of angular momentum l.
+    The first two terms are the kinetic energy (non-relativistic). At
+    r = 0 every P is zero and P^2 / r^2 tends to zero for the functions
+    that occur, so that term is set to zero there.
+
+    Returns (total, kinetic).
+    """
+    radii = mesh["r"]
+    weights = mesh["weights"]
+    safe_radii = np.where(radii > 0.0, radii, 1.0)
+    slope_part = 0.5 * derivative(function, mesh) ** 2
+    centrifugal = np.where(
+        radii > 0.0,
+        ang_mom * (ang_mom + 1.0) * function**2 / (2.0 * safe_radii**2),
+        0.0)
+    kinetic = float(np.sum(weights * (slope_part + centrifugal)))
+    total = kinetic + float(np.sum(weights * potential_values
+                                   * function**2))
+    return total, kinetic
+
+
+def measure(item, exponents, coefficients, mesh, potential_values,
+            definition):
+    """Compute every measure of one fit.
+
+    All refer to functions P on the grid. *Target* is the function that
+    was fitted: the compressed orbital if compression was applied, the
+    orbital as Grasp2K gave it otherwise.
+
+      fit_error       square root of the integral of
+                      (P_fit - P_target)^2: 0 for identical functions,
+                      1.41 for unit-norm functions with no overlap
+      signs_*         sign changes of the target and of the fit
+      radius_*        mean radius of the original, target and fit
+      energy_*        energy of each of the three (see ``energy``)
+      kinetic_*       its kinetic part, which depends on no model of
+                      the potential
+      compression_cost          energy_target - energy_original: what
+                                the compression costs in the orbital's
+                                own atom
+      energy_error              energy_fit - energy_target
+      *_kinetic                 the kinetic parts of those two
+      grid_norm       the norm of the fit on the grid (1 if the
+                      rounding of the coefficients did no harm)
+      largest_coefficient       the largest magnitude among the
+                      coefficients; large values of alternating sign
+                      mean the function is built from cancelling terms
+
+    The energies are left out (None) for the four-component kind: the
+    energy above is defined for a single radial function.
+    """
+    radii = mesh["r"]
+    weights = mesh["weights"]
+    fitted = evaluate_fit(radii, exponents, item["power"], coefficients)
+    threshold = definition["sign_threshold"]
+
+    def radius(function):
+        return float(np.sum(weights * function**2 * radii))
+
+    record = {
+        "fit_error": float(np.sqrt(np.sum(
+            weights * (fitted - item["target"]) ** 2))),
+        "signs_target": sign_changes(item["target"], threshold),
+        "signs_fitted": sign_changes(fitted, threshold),
+        "radius_original": radius(item["original"]),
+        "radius_target": radius(item["target"]),
+        "radius_fitted": radius(fitted),
+        "grid_norm": float(np.sum(weights * fitted**2)),
+        "largest_coefficient": float(np.max(np.abs(coefficients))),
+    }
+    energy_keys = ("energy_original", "energy_target", "energy_fitted",
+                   "kinetic_original", "kinetic_target",
+                   "kinetic_fitted", "compression_cost",
+                   "compression_cost_kinetic", "energy_error",
+                   "energy_error_kinetic")
+    if definition["kind"] == "four_component":
+        record.update({key: None for key in energy_keys})
+    else:
+        ang_mom = item["power"] - 1
+        total_o, kinetic_o = energy(item["original"], ang_mom,
+                                    potential_values, mesh)
+        if item["compressed"]:
+            total_t, kinetic_t = energy(item["target"], ang_mom,
+                                        potential_values, mesh)
+        else:
+            total_t, kinetic_t = total_o, kinetic_o
+        total_f, kinetic_f = energy(fitted, ang_mom, potential_values,
+                                    mesh)
+        record.update({
+            "energy_original": total_o, "energy_target": total_t,
+            "energy_fitted": total_f, "kinetic_original": kinetic_o,
+            "kinetic_target": kinetic_t, "kinetic_fitted": kinetic_f,
+            "compression_cost": total_t - total_o,
+            "compression_cost_kinetic": kinetic_t - kinetic_o,
+            "energy_error": total_f - total_t,
+            "energy_error_kinetic": kinetic_f - kinetic_t})
+    return record, fitted
+
+
+def judge(record, limits):
+    """Decide whether one fit passes.
+
+    A fit passes if it is within every limit stated for its class and
+    the fitted function has the same number of sign changes as the
+    target. The last condition needs no model, and a poor fit is known
+    to break it.
+
+    Returns (passed, ratio). ``ratio`` is the largest of value / limit
+    over the stated limits (0 if none is stated): below 1 the fit is
+    inside its limits, and the smaller the further inside.
+    """
+    ratios = [0.0]
+    if limits["fit_error"] is not None:
+        ratios.append(record["fit_error"] / limits["fit_error"])
+    if (limits["energy_error"] is not None
+            and record["energy_error"] is not None):
+        ratios.append(abs(record["energy_error"])
+                      / limits["energy_error"])
+    # A measure that is not a number can be within no limit.
+    ratio = math.inf if any(math.isnan(value)
+                            for value in ratios) else max(ratios)
+    passed = bool(ratio <= 1.0 and record["signs_fitted"]
+                  == record["signs_target"])
+    return passed, ratio
+
+
+def onsite_overlaps(items, results, weights):
+    """Return the overlaps between the functions on one atom.
+
+    For every pair of functions of the same power: the integral of the
+    product of the two targets, beside that of the two fits. A valence
+    function is made orthogonal to the core functions inside the
+    engine, so an error in a core function passes into every valence
+    function of that angular momentum; this table shows it. Nothing is
+    corrected on account of it.
+    """
+    overlaps = []
+    for first in range(len(items)):
+        for second in range(first + 1, len(items)):
+            if items[first]["power"] != items[second]["power"]:
+                continue
+            overlaps.append({
+                "first": items[first]["label"],
+                "second": items[second]["label"],
+                "numerical": float(np.sum(
+                    weights * items[first]["target"]
+                    * items[second]["target"])),
+                "fitted": float(np.sum(
+                    weights * results[first]["fitted"]
+                    * results[second]["fitted"]))})
+    return overlaps
+
+
+# --------------------------------------------------------------------- #
+#                       One trial, and the search                        #
+# --------------------------------------------------------------------- #
+
+def count_for_power(terms_by_l, power):
+    """Return how many exponents a function of this power uses.
+
+    The power is l + 1. A small component can have l = 4, one beyond
+    the four counts the engine's file holds; it then uses the f count.
+    """
+    return terms_by_l[min(power - 1, NUM_ANG_MOM - 1)]
+
+
+def trial(items, exponents, terms_by_l, definition, mesh, potentials):
+    """Fit every item with one list of exponents and judge the result.
+
+    Returns a dict with ``exponents``, ``terms_by_l``, ``results`` (one
+    per item, in order: its coefficients, the fitted function, its
+    measure record, whether it passed and its ratio), ``conditions``
+    (the condition number of the fit's matrix for each power),
+    ``failing`` (the labels that did not pass), ``worst_ratio`` and
+    ``passed``.
+    """
+    results = [None] * len(items)
+    conditions = {}
+    for power in sorted({item["power"] for item in items}):
+        members = [index for index, item in enumerate(items)
+                   if item["power"] == power]
+        used = exponents[:count_for_power(terms_by_l, power)]
+        coefficients, condition = fit_group(
+            mesh["r"], mesh["weights"], used, power,
+            [items[index]["target"] for index in members],
+            definition["rcond"])
+        conditions[power] = condition
+        for index, values in zip(members, coefficients):
+            item = items[index]
+            record, fitted = measure(item, used, values, mesh,
+                                     potentials[item["run"]],
+                                     definition)
+            record["condition"] = condition
+            passed, ratio = judge(
+                record, definition["tolerance"][item["class"]])
+            results[index] = {"coefficients": values, "fitted": fitted,
+                              "record": record, "passed": passed,
+                              "ratio": ratio}
+    failing = [item["label"] for item, result in zip(items, results)
+               if not result["passed"]]
+    return {"exponents": list(exponents),
+            "terms_by_l": list(terms_by_l), "results": results,
+            "conditions": conditions, "failing": failing,
+            "worst_ratio": max([result["ratio"] for result in results],
+                               default=0.0),
+            "passed": not failing}
+
+
+def better(first, second):
+    """Say whether one trial is better than another.
+
+    Fewer failing functions is better; with the same number, the
+    smaller worst ratio.
+    """
+    return (len(first["failing"]), first["worst_ratio"]) < (
+        len(second["failing"]), second["worst_ratio"])
+
+
+def search(items, definition, mesh, potentials):
+    """Find the smallest basis that passes the tolerance.
+
+    With an explicit list of exponents, or with single numbers for the
+    number of terms and the largest exponent, the fit is made once and
+    judged. Otherwise:
+
+    1. For each number of terms N, from the lower bound up: for each
+       trial value of the largest exponent (evenly spaced in the
+       logarithm across its range) and, for a widening series, each
+       trial value of the growth (likewise), fit every function with
+       all N exponents. Once some N has a trial that passes, the best trial
+       of that N is kept and N is not increased further. The cost of a
+       basis in the engine grows with the number of exponents, which
+       is why the smallest passing basis is wanted.
+    2. With that list fixed, the count of p is lowered as far as every
+       p function still passes, then d (no higher than p), then f.
+       This runs only when a range of terms was given: a single number
+       of terms is a request for exactly that basis.
+
+    If nothing passes, the trial that came closest is returned, with
+    ``passed`` false.
+
+    On s and p counts: historically the s and p functions always
+    shared one number of terms. There is no physical reason for that
+    constraint, and step 2 removes it while keeping
+    N_s >= N_p >= N_d >= N_f, which the engine's file requires.
+    """
+    highest_l = min(max(item["power"] for item in items) - 1,
+                    NUM_ANG_MOM - 1)
+    table = definition["exponents"]
+    if table["series"] == "explicit":
+        return trial(items, table["values"], table["terms_by_l"],
+                     definition, mesh, potentials)
+
+    terms = table["terms"]
+    term_counts = (list(range(terms[0], terms[1] + 1))
+                   if isinstance(terms, list) else [terms])
+    largest = table["largest"]
+    if isinstance(largest, list):
+        largest_values = list(np.logspace(
+            math.log10(largest[0]), math.log10(largest[1]),
+            table["largest_trials"]))
+    else:
+        largest_values = [largest]
+    # A geometric series has no growth to try; None stands for that.
+    growth_values = [None]
+    if table["series"] == "widening":
+        growth = table["growth"]
+        if isinstance(growth, list):
+            growth_values = list(np.logspace(
+                math.log10(growth[0]), math.log10(growth[1]),
+                table["growth_trials"]))
+        else:
+            growth_values = [growth]
+
+    best = None
+    for count in term_counts:
+        counts = [count if ang_mom <= highest_l else 0
+                  for ang_mom in range(NUM_ANG_MOM)]
+        for value in largest_values:
+            for growth_value in growth_values:
+                if growth_value is None:
+                    exponents = geometric_series(table["smallest"],
+                                                 value, count)
+                else:
+                    exponents = widening_series(
+                        table["smallest"], value, count, growth_value)
+                this = trial(items, exponents, counts, definition,
+                             mesh, potentials)
+                # A search chose these two; the fit record states them.
+                this["largest_used"] = float(value)
+                this["growth_used"] = (None if growth_value is None
+                                       else float(growth_value))
+                if best is None or better(this, best):
+                    best = this
+        if best["passed"]:
+            break
+
+    if best["passed"] and isinstance(terms, list):
+        counts = list(best["terms_by_l"])
+        for ang_mom in range(1, highest_l + 1):
+            members = [item for item in items
+                       if min(item["power"] - 1,
+                              NUM_ANG_MOM - 1) == ang_mom]
+            counts[ang_mom] = min(counts[ang_mom], counts[ang_mom - 1])
+            if not members:
+                continue
+            kept = counts[ang_mom]
+            for count in range(counts[ang_mom] - 1, 1, -1):
+                attempt = list(counts)
+                attempt[ang_mom] = count
+                if not trial(members, best["exponents"], attempt,
+                             definition, mesh, potentials)["passed"]:
+                    break
+                kept = count
+            counts[ang_mom] = kept
+        chosen = (best["largest_used"], best["growth_used"])
+        best = trial(items, best["exponents"], counts, definition,
+                     mesh, potentials)
+        best["largest_used"], best["growth_used"] = chosen
+    return best
+
+
+# --------------------------------------------------------------------- #
+#                         Writing the basis file                         #
+# --------------------------------------------------------------------- #
+
+def write_values(handle, values):
+    """Write numbers in Fortran E18.8 form, four to a line."""
+    values = list(values)
+    for start in range(0, len(values), VALUES_PER_LINE):
+        handle.write("".join(
+            fortran_e(float(value))
+            for value in values[start:start + VALUES_PER_LINE]) + "\n")
+
+
+def write_functions(handle, functions):
+    """Write a list of radial functions in the engine's form.
+
+    For each: a line with the number of components (1) and the number
+    of the smallest basis the function belongs to; a line with n, l,
+    2l, the number of states 2(2l + 1), and the component index (1);
+    then the coefficients. The third and fourth integers are written
+    as the contract program writes them for the present basis; the
+    engine uses only n and l.
+    """
+    for function in functions:
+        principal, ang_mom = function["n"], function["l"]
+        handle.write(f"{1:>8}{function['basis']:>8}\n")
+        handle.write(f"{principal:>8}{ang_mom:>8}{2 * ang_mom:>8}"
+                     f"{(2 * ang_mom + 1) * 2:>8}{1:>8}\n")
+        write_values(handle, function["coefficients"])
+
+
+def write_wf(path, best, items, with_core):
+    """Write the basis in the form the engine reads.
+
+    The layout, which makeinput.py reads by counting lines and which
+    must therefore be kept exactly:
+
+    ##  NUM_ALPHA_S_P_D_F
+    ##     N_s N_p N_d N_f
+    ##  ALPHAS
+    ##     the N_s exponents, ascending, four to a line
+    ##  NUM_CORE_RADIAL_FNS
+    ##     count in MB, in FB, in EB   (each includes the one before)
+    ##  NL_RADIAL_FUNCTIONS            (absent when the count is 0)
+    ##     the core functions
+    ##  NUM_VALE_RADIAL_FNS
+    ##     count in MB, in FB, in EB
+    ##  NL_RADIAL_FUNCTIONS
+    ##     the valence functions
+
+    Functions are ordered by l, then by n. The coefficients are those
+    of G(r) = sum c_k exp(-a_k r^2), where the basis function is
+    R = r^l G and the integral of R^2 r^2 is 1.
+
+    With ``with_core`` false no function is assigned to the core:
+    those that were core are listed as valence functions of the
+    minimal basis. makeinput.py uses a file of this form for an atom
+    whose core is excited.
+    """
+    functions = []
+    for item, result in zip(items, best["results"]):
+        principal, ang_mom = orw.parse_label(item["orbital"]["label"])
+        role = item["orbital"]["role"] if with_core else "valence"
+        functions.append({"n": principal, "l": ang_mom,
+                          "basis": item["orbital"]["basis"],
+                          "role": role,
+                          "coefficients": result["coefficients"]})
+    functions.sort(key=lambda function: (function["l"], function["n"]))
+    core = [function for function in functions
+            if function["role"] == "core"]
+    vale = [function for function in functions
+            if function["role"] != "core"]
+
+    with open(path, "w") as handle:
+        handle.write("NUM_ALPHA_S_P_D_F\n")
+        handle.write("".join(f"{count:>8}"
+                             for count in best["terms_by_l"]) + "\n")
+        handle.write("ALPHAS\n")
+        write_values(handle, best["exponents"])
+        handle.write("NUM_CORE_RADIAL_FNS\n")
+        handle.write(f"{len(core):>8}" * 3 + "\n")
+        if core:
+            handle.write("NL_RADIAL_FUNCTIONS\n")
+            write_functions(handle, core)
+        handle.write("NUM_VALE_RADIAL_FNS\n")
+        handle.write("".join(
+            f"{sum(1 for f in vale if f['basis'] <= number):>8}"
+            for number in (1, 2, 3)) + "\n")
+        if vale:
+            handle.write("NL_RADIAL_FUNCTIONS\n")
+            write_functions(handle, vale)
+
+
+# --------------------------------------------------------------------- #
+#                     The fit record and the table                       #
+# --------------------------------------------------------------------- #
+
+def write_fit_record(path, definition, runs, valence_radius, best,
+                     items, overlaps):
+    """Write the record of a fit as TOML.
+
+    The record lets a stored basis be traced to the runs it was made
+    from and the quality of every fit be read afterwards. It holds the
+    verdict; the definition as it was run; for each run that was read,
+    its name, date, driver version and whether it converged (copied
+    from the run's own record); the reference length of the
+    compression; the exponents; every measure of every function; and
+    the overlaps on the atom.
+    """
+    lines = ["# Written by interFit.py: how this basis was made and"
+             " how well each", "#   orbital was fitted. Energies in"
+             " Hartree, radii in Bohr.", "[fit]"]
+    lines += toml_pairs({
+        "date": datetime.now().isoformat(timespec="seconds"),
+        "fitter_version": FITTER_VERSION,
+        "passed": best["passed"], "failing": best["failing"],
+        "worst_ratio": best["worst_ratio"]})
+    lines += ["", "[fit.source_sha256]"]
+    lines += [f"{toml_text(name)} = {toml_text(digest)}"
+              for name, digest in source_fingerprints().items()]
+
+    lines += ["", "[definition]"]
+    lines += definition_lines(definition, prefix="definition.")
+
+    for name in sorted(runs):
+        record = runs[name]["record"]
+        lines += ["", "[[run]]"]
+        lines += toml_pairs({
+            "name": name,
+            "date": str(record.get("run", {}).get("date", "unknown")),
+            "driver_version": str(record.get("run", {}).get(
+                "driver_version", "unknown")),
+            "converged": runs[name]["converged"]})
+
+    lines += ["", "[compression]"]
+    lines += toml_pairs({"valence_radius": valence_radius})
+
+    lines += ["", "[exponents]"]
+    lines += toml_pairs({"values": best["exponents"],
+                         "terms_by_l": best["terms_by_l"],
+                         "largest_used": best.get("largest_used"),
+                         "growth_used": best.get("growth_used")})
+
+    for item, result in zip(items, best["results"]):
+        lines += ["", "[[orbital]]"]
+        lines += toml_pairs({
+            "label": item["label"], "class": item["class"],
+            "run": item["run"], "compressed": item["compressed"],
+            "passed": result["passed"], "ratio": result["ratio"]})
+        lines += toml_pairs(result["record"])
+        lines += toml_pairs({"coefficients": result["coefficients"]})
+
+    for overlap in overlaps:
+        lines += ["", "[[overlap]]"]
+        lines += toml_pairs(overlap)
+
+    with open(path, "w") as handle:
+        handle.write("\n".join(lines) + "\n")
+
+
+def print_table(definition, valence_radius, best, items):
+    """Print the measures of every function and the verdict."""
+    print(f"Basis {definition['name']} for {definition['element']}"
+          f" ({definition['kind']})")
+    if valence_radius is not None:
+        print(f"Valence radius of the reference run:"
+              f" {valence_radius:.3f} Bohr")
+    print("Mean radius in Bohr as Grasp2K gave the orbital, as fitted"
+          " to (after any")
+    print("compression) and of the fit. Energies in Hartree.")
+    print(f"{'orb':10s}{'class':8s}{'run':12s}{'<r> orig':>9s}"
+          f"{'target':>8s}{'fit':>8s}{'fit err':>10s}{'signs':>7s}"
+          f"{'compr cost':>12s}{'energy err':>12s}  verdict")
+
+    def number(value):
+        return "           -" if value is None else f"{value:12.2e}"
+
+    for item, result in zip(items, best["results"]):
+        record = result["record"]
+        signs = f"{record['signs_target']}/{record['signs_fitted']}"
+        cost = record["compression_cost"] if item["compressed"] else None
+        print(f"{item['label']:10s}{item['class']:8s}{item['run']:12s}"
+              f"{record['radius_original']:9.3f}"
+              f"{record['radius_target']:8.3f}"
+              f"{record['radius_fitted']:8.3f}"
+              f"{record['fit_error']:10.2e}{signs:>7s}"
+              f"{number(cost)}{number(record['energy_error'])}"
+              f"  {'pass' if result['passed'] else 'FAIL'}")
+    print(f"Terms for s, p, d, f: "
+          + " ".join(str(count) for count in best["terms_by_l"]))
+    exponents = np.array(best["exponents"])
+    ratios = exponents[1:] / exponents[:-1]
+    print(f"Exponents from {exponents[0]:.6g} to {exponents[-1]:.6g};"
+          f" ratio between neighbours {ratios.min():.3f} to"
+          f" {ratios.max():.3f}")
+    if best["passed"]:
+        print("Every orbital is within its tolerance.")
+    else:
+        print("THE TOLERANCE WAS NOT MET by: "
+              + ", ".join(best["failing"]))
+
+
+# --------------------------------------------------------------------- #
+#                      Entry point and settings                          #
+# --------------------------------------------------------------------- #
+
+def load_defaults():
+    """Read the default values from the resource control file.
+
+    The file is ``interFitrc.py`` in the current directory if a local
+    copy is present, else in ``$IMAGO_RC``.
+    """
+    rc_dir = os.getenv('IMAGO_RC')
+    if not rc_dir:
+        sys.exit("Error: $IMAGO_RC is not set. See instructions.")
+    sys.path.insert(1, rc_dir)
+    from interFitrc import parameters_and_defaults
+    return parameters_and_defaults()
+
+
+def parse_command_line(argv, defaults):
+    """Build the argument parser and read the command line."""
+    compression = defaults["compression"]
+    exponents = defaults["exponents"]
+    description_text = """
+Fit orbitals computed by Grasp2K with Gaussians, to make one basis for
+one element.
+
+The orbitals must already exist as finished runs of graspElems.py. A
+basis definition (a TOML file) says which orbital is taken from which
+run, how valence orbitals are compressed, which Gaussian exponents are
+used and what counts as an acceptable fit. Given ELEM BASIS --charge Q
+instead, a definition is built by rule: orbitals occupied in the neutral
+atom come from the run of the neutral atom, and every other orbital from
+the run q<Q>_<orbital>.
+
+Each fit is measured by its fit error (the square root of the integral
+of the squared difference of the two unit-norm functions: 0 identical,
+1.41 no overlap), by the energy it costs, and by whether the fit has as
+many sign changes as the orbital.
+
+Written into the current directory:
+  <name>.definition.toml   the definition, every field filled in
+  <name>.wf                the basis as the engine reads it
+  <name>_nocore.wf         the same with no orbital in the core
+  <name>.fit.toml          every measure of every fit
+The exit status is 0 if every orbital met its tolerance and 1 if not;
+the files are written either way.
 """
-
-        epilog_text = """
+    epilog_text = """
 Examples:
-    interFit.py -comp 1              # single-component (averaged j)
-    interFit.py -comp 2              # two-component (separate j)
-    interFit.py -comp 4              # four-component (large + small)
-    interFit.py -comp 1 -shrink 5 1  # with shrinking function (rc=5, sigma=1)
-    interFit.py -tol 1e-4            # tighter fitting tolerance
+    interFit.py Si EB --charge 2 --runs ../survey_default
+    interFit.py --definition si_trial.toml --smallest 0.08
+    interFit.py Si FB --charge 2 --write-definition
 
 Originally written by Ryan Thomas.
 Please contact Paul Rulis (rulisp@umkc.edu) regarding questions.
 Defaults are given in ./interFitrc.py or $IMAGO_RC/interFitrc.py.
 """
+    parser = ap.ArgumentParser(
+        prog="interFit.py",
+        formatter_class=ap.RawDescriptionHelpFormatter,
+        description=description_text, epilog=epilog_text)
+    parser.add_argument(
+        'spec', nargs='*', metavar='ELEM BASIS',
+        help='Element symbol and basis (MB, FB or EB), to build a'
+        ' definition by rule. Needs --charge. Default: none; give'
+        ' this or --definition.')
+    parser.add_argument(
+        '--definition', metavar='FILE', default=None,
+        help='A basis definition file. Default: none.')
+    parser.add_argument(
+        '--charge', type=int, default=None, metavar='Q',
+        help='Charge of the ion each orbital unoccupied in the neutral'
+        ' atom is taken from, with ELEM BASIS. There is no default.')
+    parser.add_argument(
+        '--runs', default=None, metavar='DIR',
+        help='Directory holding the driver runs as'
+        f' DIR/<element>/<run>/. Default: {defaults["runs"]}')
+    parser.add_argument(
+        '--name', default=None, metavar='NAME',
+        help='Name of the basis and of the files written. Default:'
+        ' q<Q>_<BASIS> by rule, or the name in the definition.')
+    parser.add_argument(
+        '--kind', default=None, choices=orw.KINDS,
+        help=f'Kind of basis. Default: {defaults["kind"]}')
+    parser.add_argument(
+        '--compression', default=None,
+        choices=sorted(COMPRESSION_METHODS),
+        help=f'How valence orbitals are compressed before fitting.'
+        f' Default: {compression["method"]}')
+    parser.add_argument(
+        '--multiple', type=float, default=None, metavar='X',
+        help='The cutoff radius is X times the reference length.'
+        f' Default: {compression["multiple"]}')
+    parser.add_argument(
+        '--power', type=float, default=None, metavar='X',
+        help='The cutoff factor is exp(-(r / r_cut)^X). Default:'
+        f' {compression["power"]}')
+    parser.add_argument(
+        '--reference', default=None, choices=REFERENCES,
+        help='Reference length of the compression: the largest mean'
+        ' radius of the neutral atom\'s valence orbitals, or 1 Bohr.'
+        f' Default: {compression["reference"]}')
+    parser.add_argument(
+        '--applies-to', dest='applies_to', default=None,
+        choices=APPLIES_TO,
+        help='Which orbitals are compressed: every valence orbital,'
+        ' only those unoccupied in the neutral atom, or none.'
+        f' Default: {compression["applies_to"]}')
+    parser.add_argument(
+        '--smallest', type=float, default=None, metavar='X',
+        help=f'Smallest exponent. Default: {exponents["smallest"]}')
+    parser.add_argument(
+        '--largest', type=float, nargs='+', default=None, metavar='X',
+        help='Largest exponent: one value, or two as a range to'
+        f' search. Default: {exponents["largest"]}')
+    parser.add_argument(
+        '--series', default=None, choices=("geometric", "widening"),
+        help='How the exponents are spaced between the smallest and'
+        ' the largest: in one ratio throughout (geometric), or closely'
+        ' at the diffuse end and steadily wider toward the tight end'
+        f' (widening). Default: {exponents["series"]}')
+    parser.add_argument(
+        '--growth', type=float, nargs='+', default=None, metavar='X',
+        help='For a widening series, the last step between'
+        ' neighbouring exponents over the first, in the logarithm:'
+        ' one value, or two as a range to search. 1 is the geometric'
+        f' series. Default: {exponents["growth"]}')
+    parser.add_argument(
+        '--terms', type=int, nargs='+', default=None, metavar='N',
+        help='Number of exponents: one value, or two as a range to'
+        f' search. Default: {exponents["terms"]}')
+    parser.add_argument(
+        '--write-definition', dest='write_definition',
+        action='store_true',
+        help='Write the complete definition and fit nothing. Default:'
+        ' off.')
+    return parser.parse_args(argv)
 
-        parser = ap.ArgumentParser(prog = prog_name,
-                formatter_class=ap.RawDescriptionHelpFormatter,
-                description = description_text,
-                epilog = epilog_text)
 
-        # Add arguments to the parser.
-        self.add_parser_arguments(parser)
+def run_fit(definition):
+    """Make the basis a complete definition describes.
 
-        # Parse the arguments and return the results.
-        return parser.parse_args()
+    Returns the best trial, the items, the runs and the valence radius,
+    after writing the basis files, the fit record and the table.
+    """
+    runs, items, valence_radius = load_functions(definition)
+    any_run = next(iter(runs.values()))
+    mesh = {key: any_run[key]
+            for key in ("r", "weights", "rnt", "h", "hp")}
+    potentials = {name: potential(run, definition["atomic_number"])
+                  for name, run in runs.items()}
+    best = search(items, definition, mesh, potentials)
+    overlaps = onsite_overlaps(items, best["results"], mesh["weights"])
 
-
-    def add_parser_arguments(self, parser):
-
-        # Define the component argument.
-        parser.add_argument('-comp', dest='number_components',
-                            type=int, default=self.number_components,
-                            choices=[1, 2, 4],
-                            help='Number of components to generate: '
-                            '1=averaged j, 2=large components only, '
-                            f'4=all four components. '
-                            f'Default: {self.number_components}')
-
-        # Define the shrinking function argument.
-        parser.add_argument('-shrink', nargs=2, dest='shrink',
-                            type=float, default=None,
-                            metavar=('RC', 'SIG'),
-                            help='Apply shrinking function with critical '
-                            'radius RC and sigma SIG. '
-                            f'Default: {self.shrink_rc} {self.shrink_sig}')
-
-        # Define the tolerance argument.
-        parser.add_argument('-tol', dest='tolerance',
-                            type=float, default=self.tolerance,
-                            metavar='TOL',
-                            help='RMSE tolerance for fitting acceptance. '
-                            f'Default: {self.tolerance}')
+    name = definition["name"]
+    if definition["kind"] == "one_component":
+        write_wf(f"{name}.wf", best, items, with_core=True)
+        write_wf(f"{name}_nocore.wf", best, items, with_core=False)
+    write_fit_record(f"{name}.fit.toml", definition, runs,
+                     valence_radius, best, items, overlaps)
+    print_table(definition, valence_radius, best, items)
+    return best, items, runs, valence_radius
 
 
-    def reconcile(self, args):
-        self.number_components = args.number_components
-        self.tolerance = args.tolerance
+def main(argv=None, defaults=None):
+    """Run the fitter. Returns the exit status.
 
-        if args.shrink is not None:
-            self.shrink_rc = args.shrink[0]
-            self.shrink_sig = args.shrink[1]
-            self.apply_shrink = True
+    0: every orbital met its tolerance. 1: the files were written but
+    the tolerance was not met. 2: the request could not be carried out.
+    """
+    if defaults is None:
+        defaults = load_defaults()
+    args = parse_command_line(argv, defaults)
+    try:
+        if args.runs is not None:
+            defaults = dict(defaults)
+            defaults["runs"] = args.runs
+        if args.definition is not None:
+            if args.spec:
+                raise ValueError("give either --definition or ELEM"
+                                 " BASIS, not both")
+            definition = load_definition(args.definition, defaults)
+        elif len(args.spec) == 2:
+            if args.charge is None:
+                raise ValueError(
+                    "there is no default charge: say with --charge"
+                    " which ion the unoccupied orbitals are taken from")
+            rule_defaults = dict(defaults)
+            rule_defaults["name"] = args.name
+            definition = rule_definition(args.spec[0], args.spec[1],
+                                         args.charge, rule_defaults)
         else:
-            self.apply_shrink = (self.shrink_rc != 0.0
-                                 or self.shrink_sig != 0.0)
-
-
-    def recordCLP(self):
-        with open("command", "a") as cmd:
-            now = datetime.now()
-            formatted_dt = now.strftime("%b. %d, %Y: %H:%M:%S")
-            cmd.write(f"Date: {formatted_dt}\n")
-            cmd.write(f"Cmnd:")
-            for argument in sys.argv:
-                cmd.write(f" {argument}")
-            cmd.write("\n\n")
-
-
-#==========================
-# PRINTING FUNCTIONS:
-#==========================
-
-def print_line(number_lines):
-  for i in range(number_lines):
-    print("==================================================================================")
-
-def print_callout(callout_text):
-  print_line(1)
-  print(callout_text)
-
-def printStats(MaxA,numberTerms,Weight):
-  print(str("%.8E"%MaxA) + "\t" + str(numberTerms[0]) + "\t" +
-        str(numberTerms[1]) + "\t" + str(numberTerms[2]) + "\t" +
-        str(numberTerms[3]) + "\t" + str(numberTerms[4]) + "\t" +
-        str(Weight) + "\n")
-
-def printProgress(minAlpha,maxAlpha,currentA,step):
-  perc=((float(currentA)-float(minAlpha))/(float(maxAlpha)-float(minAlpha)))*100.0
-  if perc%10==0:
-    print(str("%.2f"%perc)+"%\t("+str(minAlpha)+"\t- "+str(currentA)+" -\t"+str(maxAlpha)+")")
-
-
-#==========================
-# ELEMENT INFO FUNCTIONS:
-#==========================
-def get_max_alpha(Z):
-  """Return the maximum Gaussian exponent (alpha) for relativistic fitting.
-
-  This table is specific to Grasp2K → Imago relativistic fitting and differs
-  from the non-relativistic max_term_wf values in elements.dat.  Values
-  increase with Z because heavier atoms have more tightly bound core orbitals
-  requiring steeper Gaussians.
-  """
-  alphas={'1': 10000.0, '2': 10000.0, '3': 50000.0, '4': 50000.0, '5': 50000.0, '6': 50000.0, '7': 50000.0, '8': 50000.0, '9': 50000.0, '10': 50000.0, '11': 100000.0, '12': 100000.0, '13': 100000.0, '14': 200000.0, '15': 100000.0, '16': 100000.0, '17': 100000.0, '18': 100000.0, '19': 500000.0, '20': 500000.0, '21': 500000.0, '22': 500000.0, '23': 500000.0, '24': 500000.0, '25': 500000.0, '26': 500000.0, '27': 500000.0, '28': 500000.0, '29': 500000.0, '30': 1000000.0, '31': 1000000.0, '32': 1000000.0, '33': 1000000.0, '34': 1000000.0, '35': 1000000.0, '36': 1000000.0, '37': 5000000.0, '38': 5000000.0, '39': 5000000.0, '40': 5000000.0, '41': 5000000.0, '42': 5000000.0, '43': 5000000.0, '44': 5000000.0, '45': 5000000.0, '46': 5000000.0, '47': 5000000.0, '48': 5000000.0, '49': 5000000.0, '50': 5000000.0, '51': 5000000.0, '52': 5000000.0, '53': 5000000.0, '54': 5000000.0, '55': 10000000.0, '56': 10000000.0, '57': 10000000.0, '58': 10000000.0, '59': 10000000.0, '60': 10000000.0, '61': 10000000.0, '62': 10000000.0, '63': 10000000.0, '64': 10000000.0, '65': 10000000.0, '66': 10000000.0, '67': 10000000.0, '68': 10000000.0, '69': 10000000.0, '70': 10000000.0, '71': 50000000.0, '72': 50000000.0, '73': 50000000.0, '74': 50000000.0, '75': 50000000.0, '76': 50000000.0, '77': 50000000.0, '78': 50000000.0, '79': 50000000.0, '80': 50000000.0, '81': 50000000.0, '82': 50000000.0, '83': 50000000.0, '84': 50000000.0, '85': 50000000.0, '86': 50000000.0, '87': 50000000.0, '88': 50000000.0, '89': 50000000.0, '90': 50000000.0, '91': 50000000.0, '92': 50000000.0, '93': 50000000.0, '94': 50000000.0, '95': 50000000.0, '96': 50000000.0, '97': 50000000.0, '98': 50000000.0, '99': 50000000.0, '100': 50000000.0, '101': 50000000.0, '102': 50000000.0, '103': 50000000.0,}
-
-  return alphas[str(Z)]
-
-
-#==========================
-# FORMATTING FUNCTIONS:
-#==========================
-
-def fortran_e(v):
-  """Format a float in Fortran E18.8 style (e.g. '    0.12000000E+00').
-
-  Produces the same output format as Fortran's E18.8 descriptor:
-  a leading-zero mantissa (0.dddddddd) with an explicit exponent.
-  The result is right-justified to 18 characters, matching the
-  column layout used by the contract program's waveFn.dat writer.
-
-  Parameters
-  ----------
-  v : float
-      Value to format.
-
-  Returns
-  -------
-  str
-      18-character right-justified Fortran-style E-notation string.
-  """
-  if v == 0.0:
-    return '0.00000000E+00'.rjust(18)
-  sign = '-' if v < 0 else ''
-  av = abs(v)
-  exp = int(math.floor(math.log10(av))) + 1
-  mantissa = av / (10.0 ** exp)
-  mstr = f'{mantissa:.8f}'
-  # Guard against rounding producing mantissa >= 1.0
-  if float(mstr) >= 1.0:
-    exp += 1
-    mantissa /= 10.0
-    mstr = f'{mantissa:.8f}'
-  return f'{sign}{mstr}E{exp:+03d}'.rjust(18)
-
-
-#==========================
-# FITTING FUNCTIONS:
-#==========================
-
-def get_alpha_list(amin,amax,n,mode):
-  """Generate a geometric series of Gaussian exponents from amin to amax.
-
-  Parameters
-  ----------
-  amin : float
-      Minimum exponent value.
-  amax : float
-      Maximum exponent value.
-  n : int
-      Number of terms in the series.
-  mode : str
-      Series type; currently only 'geometric' is supported.
-
-  Returns
-  -------
-  list of float
-      Exponent values: amin * (amax/amin)^((i-1)/(n-1)) for i=1..n.
-  """
-  a=[]
-  if mode=='geometric':
-    for i in range(1,n+1):
-      r=amin*((float(amax/amin))**((i-1.0)/(n-1.0)))
-      a.append(r)
-    return a
-
-
-def get_A(numS,radialGrid,GCoeffs):
-  """Construct the A matrix for least squares: A[i,j] = exp(-alpha_j * r_i^2).
-
-  Parameters
-  ----------
-  numS : int
-      Number of Gaussian terms (columns).
-  radialGrid : list of float
-      Radial grid points (rows).
-  GCoeffs : list of float
-      Gaussian exponent values (alphas).
-
-  Returns
-  -------
-  numpy.ndarray
-      Matrix of shape (len(radialGrid), numS).
-  """
-  AMAT=np.zeros((len(radialGrid),numS),dtype="d")
-
-  for j in range(numS):
-    for i in range(len(radialGrid)):
-      AMAT[i,j]=np.exp(-1.0*GCoeffs[j]*(radialGrid[i]**2.0))
-
-  return AMAT
-
-
-def pivotless_lu_decomp(A):
-  """Pivotless LU decomposition returning L+U combined matrix.
-
-  Performs Gaussian elimination without pivoting.  The result is a single
-  matrix containing both L (lower triangle, unit diagonal implicit) and U
-  (upper triangle), suitable for use with scipy.linalg.lu_solve when
-  paired with a trivial pivot vector.
-
-  Parameters
-  ----------
-  A : numpy.ndarray
-      Square matrix to decompose.
-
-  Returns
-  -------
-  numpy.ndarray
-      Combined L+U matrix.
-  """
-  dim=np.shape(A)[0]
-
-  L=np.zeros((dim,dim),dtype="d")
-  U=copy.deepcopy(A)
-
-  for j in range(dim-1):
-    for i in range(j,dim-1):
-      tc=(U[i+1,j]/U[j,j])
-      if U[j,j]==0 or tc==0:
-        continue
-      else:
-        U[i+1,:]=U[i+1,:]-tc*U[j,:]
-        L[i+1,j]=tc
-
-        # Adding this in to make truly upper triangular
-        if U[i+1,j]<=1e-13 and U[i+1,j]>=-1e-13:
-          U[i+1,j]=0.0
-
-  return L+U
-
-
-class orbital_fitting:
-  """Gaussian fitting of Grasp2K relativistic orbitals to Imago basis functions.
-
-  Performs a parameter sweep over the maximum Gaussian exponent and number of
-  terms per angular momentum channel (s/p, d, f, g) to find the expansion
-  that minimizes the total weighted RMSE.
-
-  After fitting, results are stored as:
-
-  - ``best_coefficients``: numpy matrix of fitted Gaussian coefficients
-  - ``best_alphas``: list of Gaussian exponent values
-  - ``best_num_terms``: [sp, sp, d, f, g] term counts
-  - ``best_orbital_RMSEs``: per-orbital RMSE values
-  - ``best_total_RMSE``: total weighted RMSE
-  """
-
-  def __init__(self, settings):
-    self.apply_shrink=settings.apply_shrink
-    self.shrink_critical_radius=settings.shrink_rc
-    self.shrink_sigma=settings.shrink_sig
-    self.number_components=settings.number_components
-
-    self.element_data = ElementData()
-    self.element_data.init_element_data()
-
-    self.grasp_description=org_radwavefn.atomic_system('isodata', 'rwfn.out')
-
-    self.min_alpha=0.12
-    self.max_alpha=get_max_alpha(str(self.grasp_description.atomic_info.atomic_number))
-
-    self.fitting_columns=['min_alpha', 'max_alpha', 'num_terms', 'num_s',
-                          'num_p', 'num_d', 'num_f', 'num_g', 'weight',
-                          'total_RMSE', 'RMSE', 'time']
-    self.fitting_results=[]
-
-    self.RMSE=1E100
-    self.weight_factors=[1,3,5,7,9]
-    self.weight=1E100
-    self.fits=[]
-    self.number_terms=[0,0,0,0,0]
-    self.fitted_max_alpha=0
-
-    self.orb_fit_tolerance=settings.tolerance
-    self.alpha_step_size=int(self.max_alpha*0.001)
-
-    self.loop_max_alpha=np.arange(0.3*self.max_alpha,
-                                  20*self.max_alpha + self.alpha_step_size,
-                                  self.alpha_step_size)
-    self.max_num_terms=25
-    self.min_num_terms=7
-
-    # Best-fit results (populated by fitting_procedure)
-    self.best_coefficients = None
-    self.best_alphas = []
-    self.best_num_terms = [0,0,0,0,0]
-    self.best_orbital_RMSEs = []
-    self.best_total_RMSE = 0.0
-
-
-  def organize_orbitals(self):
-    organize_time=time.time()
-
-    if self.number_components==1:
-      self.grasp_description.orbital_info.single_component()
-    elif self.number_components==2:
-      self.grasp_description.orbital_info.two_component()
-    elif self.number_components==4:
-      self.grasp_description.orbital_info.four_component()
-
-    if self.apply_shrink:
-      shrinking_time=time.time()
-      self.grasp_description.orbital_info.apply_shrinking_function(self.shrink_critical_radius,self.shrink_sigma)
-      print("  Shrinking Orbitals Complete:\t"+str('%.8E'%(time.time()-shrinking_time))+"s. / "+str('%.8E'%(time.time()-start))+"s.")
-    else:
-      for i in range(len(self.grasp_description.orbital_info.fitting_l_list)):
-        for j in range(len(self.grasp_description.orbital_info.interpolated_radial_grid)):
-          self.grasp_description.orbital_info.fitting_functions[i][j]=self.grasp_description.orbital_info.fitting_functions[i][j]/(self.grasp_description.orbital_info.interpolated_radial_grid[j]**float(self.grasp_description.orbital_info.fitting_l_list[i]))
-
-    print("  Organizing Orbitals Complete:\t"+str('%.8E'%(time.time()-organize_time))+"s. / "+str('%.8E'%(time.time()-start))+"s.")
-
-
-  def setup_calculation(self):
-    calc_time=time.time()
-    print(' Calculation Setup:')
-    self.organize_orbitals()
-    print(" Calculation Setup Complete:\t"+str('%.8E'%(time.time()-calc_time))+"s. / "+str('%.8E'%(time.time()-start))+"s.")
-
-
-  def get_prefactor_coefficients(self,LU_matrix,A_matrix,AT_matrix,B_matrix,num_terms,alpha_list):
-    """Solve the minimum-norm least squares system A^T A x = A^T B via LU.
-
-    Each column of B is one orbital's function values on the radial grid.
-    The system is solved block-wise: orbitals sharing the same l use the
-    same number of Gaussian terms (and thus the same LU sub-block).
-
-    Parameters
-    ----------
-    LU_matrix : numpy.ndarray
-        LU decomposition of A^T A.
-    A_matrix : numpy.ndarray
-        The A matrix (Gaussians evaluated on the grid).
-    AT_matrix : numpy.ndarray
-        Transpose of A.
-    B_matrix : numpy.ndarray
-        Matrix of orbital function values (columns = orbitals).
-    num_terms : list of int
-        [sp, sp, d, f, g] number of terms per l-channel.
-    alpha_list : list of float
-        Gaussian exponent values.
-
-    Returns
-    -------
-    tuple
-        (coefficient_matrix, total_RMSE, per_orbital_RMSE, elapsed_time)
-    """
-    prefactor_time=time.time()
-
-    alphas=copy.deepcopy(alpha_list)
-    A=copy.deepcopy(A_matrix)
-    ATA=copy.deepcopy(LU_matrix)
-    AT=copy.deepcopy(AT_matrix)
-    functions=copy.deepcopy(B_matrix)
-    num_orbitals=copy.deepcopy(self.grasp_description.orbital_info.fitting_lvals)
-
-    RMSE=[]
-
-    function_number_terms=[]
-
-    for l in self.grasp_description.orbital_info.fitting_l_list:
-      function_number_terms.append(num_terms[l])
-
-    AT_B=np.zeros((len(alphas),len(function_number_terms)),dtype="d")
-
-    for j in range(len(function_number_terms)):
-      for i in range(function_number_terms[j]):
-        AT_B[i,j]=np.dot(AT[i,:],functions[:,j])
-
-    coefficient_matrix=np.zeros((len(alphas),len(function_number_terms)),dtype="d")
-
-    for i in range(len(num_orbitals)-1,-1,-1):
-      if num_orbitals[i]!=0:
-        x=num_terms[i]
-        y1=sum(num_orbitals[i:])-num_orbitals[i]
-        y2=y1+num_orbitals[i]
-        PIV=np.arange(x)
-
-        coefficient_matrix[:x,y1:y2]=scipy.linalg.lu_solve((ATA[:x,:x],PIV),AT_B[:x,y1:y2])
-
-    RMSE=[0]*len(function_number_terms)
-    RM=np.dot(A,coefficient_matrix)-functions
-
-    for j in range(len(function_number_terms)):
-      for i in range(num_terms[0]):
-        RMSE[j]+=RM[i,j]**2.0
-      RMSE[j]=np.sqrt(RMSE[j])
-
-    total_RMSE=0.0
-
-    for i in range(len(RMSE)):
-      total_RMSE+=self.weight_factors[self.grasp_description.orbital_info.fitting_l_list[i]]*RMSE[i]
-
-    return (coefficient_matrix,total_RMSE,RMSE,time.time()-prefactor_time)
-
-
-  def _generate_term_sweeps(self, sp, fitting_max_l):
-    """Generate all valid (d, f, g) term count combinations.
-
-    Yields tuples of (d, f, g) where each is between sp (or previous
-    channel) and min_num_terms, maintaining d >= f >= g.  For lower
-    fitting_max_l, unused channels yield 0.
-
-    Parameters
-    ----------
-    sp : int
-        Number of terms for s and p channels.
-    fitting_max_l : int
-        Maximum angular momentum to fit (0=s, 1=p, 2=d, 3=f, 4=g).
-
-    Yields
-    ------
-    tuple of (int, int, int)
-        (d_terms, f_terms, g_terms)
-    """
-    if fitting_max_l <= 1:
-      yield (0, 0, 0)
-    elif fitting_max_l == 2:
-      for d in range(sp, self.min_num_terms, -1):
-        yield (d, 0, 0)
-    elif fitting_max_l == 3:
-      for d in range(sp, self.min_num_terms, -1):
-        for f in range(d, self.min_num_terms, -1):
-          yield (d, f, 0)
-    elif fitting_max_l >= 4:
-      for d in range(sp, self.min_num_terms, -1):
-        for f in range(d, self.min_num_terms, -1):
-          for g in range(f, self.min_num_terms, -1):
-            yield (d, f, g)
-
-
-  def fitting_procedure(self):
-    """Sweep over max alpha and term counts to find optimal Gaussian expansion.
-
-    Performs a parameter sweep over:
-    1. Maximum alpha in the geometric series (0.3x to 20x of reference max_alpha)
-    2. Number of terms for s/p channel (shared), then d, f, g channels
-
-    The weight function penalizes more terms in higher-l channels:
-    weight = 4*sp + 5*d + 7*f + 9*g.  Early-exit after 5 non-improving
-    iterations per alpha value.
-
-    Results are stored in self.best_coefficients, self.best_alphas,
-    self.best_num_terms, self.best_orbital_RMSEs, and self.best_total_RMSE.
-    """
-    sweep_time=time.time()
-
-    best_weight=self.weight
-    best_RMSE=self.RMSE
-    orbital_RMSEs=[]
-
-    fitting_max_l = self.grasp_description.orbital_info.fitting_max_l
-
-    # Channel display names
-    channel_names = ['s', 'p', 'd', 'f', 'g']
-    active_channels = channel_names[:fitting_max_l + 1]
-
-    print_line(1)
-    print(' Fitting Procedure:')
-    print_line(1)
-    print(f'Fitted Orbitals: {",".join(active_channels)}')
-    print('Number of Orbitals:'
-          + ''.join(f' {channel_names[l]}:{self.grasp_description.orbital_info.fitting_lvals[l]}'
-                    for l in range(min(fitting_max_l + 1, 5))))
-
-    best_coefficients = None
-    best_alphas = []
-
-    for maximum_alpha in self.loop_max_alpha:
-
-      itct=0
-      for sp in range(self.max_num_terms,self.min_num_terms,-1):
-
-        fit_loop_time=time.time()
-
-        if itct>=5:
-          # For s/p-only (fitting_max_l<=1) the original code used 'break'.
-          # For higher l the original used 'continue' on sp but 'break' on
-          # inner loops.  Using 'break' here is equivalent since itct stays
-          # >= 5 for all remaining sp values anyway.
-          break
-
-        alphas=get_alpha_list(self.min_alpha,maximum_alpha,sp,'geometric')
-        A=get_A(sp, self.grasp_description.orbital_info.interpolated_radial_grid,alphas)
-        AT=np.transpose(A)
-        ATA=np.dot(AT,A)
-        LU=pivotless_lu_decomp(ATA)
-        B=np.transpose(np.array(copy.deepcopy(
-            self.grasp_description.orbital_info.fitting_functions)))
-
-        for d, f, g in self._generate_term_sweeps(sp, fitting_max_l):
-          if itct>=5:
-            break
-
-          current_weight=4*sp+5*d+7*f+9*g
-
-          if current_weight > best_weight:
-            continue
-
-          current_num_terms=[sp,sp,d,f,g]
-
-          coefficients,total_RMSE,current_RMSE,fit_loop_time = \
-                  self.get_prefactor_coefficients(LU,A,AT,B,current_num_terms,alphas)
-
-          orbital_RMSEs.append(current_RMSE)
-
-          if total_RMSE < best_RMSE or abs(total_RMSE - best_RMSE) <= self.orb_fit_tolerance:
-            if round((maximum_alpha/max(self.loop_max_alpha))*100,2)%20==0:
-              progress_args = [str('%.2f'%((maximum_alpha/max(self.loop_max_alpha))*100))+'%',
-                    maximum_alpha, max(self.loop_max_alpha), sp]
-              if fitting_max_l >= 2:
-                progress_args.append(d)
-              if fitting_max_l >= 3:
-                progress_args.append(f)
-              if fitting_max_l >= 4:
-                progress_args.append(g)
-              progress_args.append('%.5E'%total_RMSE)
-              print(*progress_args)
-            best_weight=current_weight
-            best_RMSE=total_RMSE
-            self.fitted_max_alpha=maximum_alpha
-            self.number_terms=current_num_terms
-            best_coefficients=coefficients
-            best_alphas=copy.deepcopy(alphas)
-            itct=0
-          else:
-            itct+=1
-
-          self.fits.append([0.12,maximum_alpha,sp,sp,sp,d,f,g,
-                            current_weight,total_RMSE,current_RMSE,
-                            time.time()-fit_loop_time])
-
-    # Store best results
-    self.best_coefficients = best_coefficients
-    self.best_alphas = best_alphas
-    self.best_num_terms = self.number_terms
-    self.best_orbital_RMSEs = orbital_RMSEs[-1] if orbital_RMSEs else []
-    self.best_total_RMSE = best_RMSE
-
-    # Write RMSE data
-    if orbital_RMSEs:
-      orb_frame_RMSE=pd.DataFrame(data=orbital_RMSEs,
-          columns=self.grasp_description.orbital_info.fitting_orbital_names)
-      orb_frame_RMSE.insert(0, 'iteration', range(1, len(orb_frame_RMSE) + 1))
-      orb_frame_RMSE.to_csv('RMSE.plot', index=False, sep=' ')
-
-    self.fitting_results=pd.DataFrame(data=self.fits,
-                                      columns=self.fitting_columns)
-
-    self.fitting_results.to_csv('fitting_results.plot', index=False, sep=' ')
-
-    print(self.fitting_results.describe())
-
-    if best_coefficients is not None:
-      print("coefficients")
-      print(best_coefficients)
-      print("alphas")
-      print(best_alphas)
-
-    print(" Fitting Orbitals Complete:\t"+str('%.8E'%(time.time()-sweep_time))+"s. / "+str('%.8E'%(time.time()-start))+"s.")
-
-
-  #==========================
-  # Imago OUTPUT WRITER:
-  #==========================
-
-  def _parse_orbital_info(self):
-    """Parse fitting results into structured orbital metadata.
-
-    Returns a list of dicts sorted by (l ascending, n ascending) to match
-    the imago.dat orbital ordering used by the contract program.  Each
-    dict has keys: 'name', 'n', 'l', 'coeff_index'.
-
-    Returns
-    -------
-    list of dict
-    """
-    orbitals = []
-    names = self.grasp_description.orbital_info.fitting_orbital_names
-    l_list = self.grasp_description.orbital_info.fitting_l_list
-
-    for idx, (name, l) in enumerate(zip(names, l_list)):
-      # Names are like "1s", "2p", "3d", "10s" — everything up to the
-      # last character is n, the last character is the l symbol.
-      n = int(name[:-1])
-      orbitals.append({'name': name, 'n': n, 'l': l, 'coeff_index': idx})
-
-    orbitals.sort(key=lambda o: (o['l'], o['n']))
-    return orbitals
-
-
-  def _classify_orbitals(self, orbitals, Z):
-    """Classify orbitals as core or valence and assign basis codes.
-
-    Uses element_data core_orbitals[Z] to determine which orbitals are
-    core (basisCode=1, present in all basis sets) and which are valence.
-    Valence orbitals are assigned basis codes 1 (MB), 2 (FB), or 3 (EB)
-    based on element_data vale_orbitals counts.
-
-    Parameters
-    ----------
-    orbitals : list of dict
-        Sorted orbital info from _parse_orbital_info.
-    Z : int
-        Atomic number.
-
-    Returns
-    -------
-    tuple of (list of dict, list of dict)
-        (core_orbitals, valence_orbitals), each with added 'basis_code'.
-    """
-    ed = self.element_data
-    core_counts = ed.core_orbitals[Z]  # [n_s, n_p, n_d, n_f]
-
-    l_seen = {}
-    core_orbs = []
-    vale_orbs = []
-
-    for orb in orbitals:
-      l = orb['l']
-      l_seen[l] = l_seen.get(l, 0) + 1
-
-      if l <= 3 and l_seen[l] <= core_counts[l]:
-        orb['basis_code'] = 1
-        core_orbs.append(orb)
-      else:
-        # Determine basis code from vale_orbitals counts
-        vale_idx = l_seen[l] - (core_counts[l] if l <= 3 else 0)
-        mb = ed.vale_orbitals[1][Z][l] if l <= ed.max_qn_l else 0
-        fb = ed.vale_orbitals[2][Z][l] if l <= ed.max_qn_l else 0
-        if vale_idx <= mb:
-          orb['basis_code'] = 1
-        elif vale_idx <= mb + fb:
-          orb['basis_code'] = 2
-        else:
-          orb['basis_code'] = 3
-        vale_orbs.append(orb)
-
-    return core_orbs, vale_orbs
-
-
-  def write_imago_atom_type(self, f):
-    """Write the imago atom type section to a file object.
-
-    Writes NUM_ATOM_TYPES, ATOM_TYPE_ID, ATOM_TYPE_LABEL, NUM_ALPHA_S_P_D_F,
-    ALPHAS, core radial functions, and valence radial functions in the format
-    expected by atomicTypes.f90.  Quantum number encoding follows
-    contract/printResults.f90: QN_2j = 2*l (non-relativistic/single-component),
-    numStates = (2l+1)*2, componentIndex = 1.
-
-    Parameters
-    ----------
-    f : file-like object
-        Open file to write to.
-    """
-    Z = self.grasp_description.atomic_info.atomic_number
-    ed = self.element_data
-    elem_name = ed.element_names[Z]
-    num_terms = self.best_num_terms  # [sp, sp, d, f, g]
-    alphas = self.best_alphas
-
-    orbitals = self._parse_orbital_info()
-    core_orbs, vale_orbs = self._classify_orbitals(orbitals, Z)
-
-    # Header
-    f.write("NUM_ATOM_TYPES\n")
-    f.write("1    \n")
-    f.write("ATOM_TYPE_ID__SEQUENTIAL_NUMBER\n")
-    f.write("1     1     1         1\n")
-    f.write("ATOM_TYPE_LABEL\n")
-    f.write(f"{elem_name}1_1\n")
-
-    # Alpha counts: s, p, d, f (drop g; lAngMomCount=4 in Fortran)
-    f.write("NUM_ALPHA_S_P_D_F\n")
-    f.write(f"{num_terms[0]:>8}{num_terms[1]:>8}{num_terms[2]:>8}{num_terms[3]:>8}\n")
-
-    # Alphas (4 per line, Fortran E18.8 format)
-    f.write("ALPHAS\n")
-    for i in range(0, len(alphas), 4):
-      chunk = alphas[i:i+4]
-      f.write("".join(fortran_e(a) for a in chunk) + "\n")
-
-    # Core radial functions
-    nc = len(core_orbs)
-    f.write("NUM_CORE_RADIAL_FNS\n")
-    f.write(f"{nc:>8}{nc:>8}{nc:>8}\n")
-
-    if nc > 0:
-      f.write("NL_RADIAL_FUNCTIONS\n")
-      for orb in core_orbs:
-        n, l = orb['n'], orb['l']
-        f.write(f"{1:>8}{orb['basis_code']:>8}\n")
-        f.write(f"{n:>8}{l:>8}{2*l:>8}{(2*l+1)*2:>8}{1:>8}\n")
-        nc_l = num_terms[l]
-        idx = orb['coeff_index']
-        coeffs = [float(self.best_coefficients[j, idx]) for j in range(nc_l)]
-        for ci in range(0, len(coeffs), 4):
-          chunk = coeffs[ci:ci+4]
-          f.write("".join(fortran_e(c) for c in chunk) + "\n")
-
-    # Valence radial functions (cumulative counts per basis level)
-    mb_vale = sum(1 for o in vale_orbs if o['basis_code'] <= 1)
-    fb_vale = sum(1 for o in vale_orbs if o['basis_code'] <= 2)
-    eb_vale = len(vale_orbs)
-    f.write("NUM_VALE_RADIAL_FNS\n")
-    f.write(f"{mb_vale:>8}{fb_vale:>8}{eb_vale:>8}\n")
-
-    if eb_vale > 0:
-      f.write("NL_RADIAL_FUNCTIONS\n")
-      for orb in vale_orbs:
-        n, l = orb['n'], orb['l']
-        f.write(f"{1:>8}{orb['basis_code']:>8}\n")
-        f.write(f"{n:>8}{l:>8}{2*l:>8}{(2*l+1)*2:>8}{1:>8}\n")
-        nc_l = num_terms[l]
-        idx = orb['coeff_index']
-        coeffs = [float(self.best_coefficients[j, idx]) for j in range(nc_l)]
-        for ci in range(0, len(coeffs), 4):
-          chunk = coeffs[ci:ci+4]
-          f.write("".join(fortran_e(c) for c in chunk) + "\n")
-
-
-  def write_imago_pot_type(self, f):
-    """Write the imago potential type section to a file object.
-
-    Writes NUM_POTENTIAL_TYPES, POTENTIAL_TYPE_ID, POTENTIAL_TYPE_LABEL,
-    NUCLEAR_CHARGE__ALPHA, COVALENT_RADIUS, NUM_ALPHAS, and ALPHAS in the
-    format expected by potTypes.f90.  The nuclear alpha is always 20.0
-    (standard imago convention).  Potential alpha range and count come from
-    element_data (num_terms_pot, min_term_pot, max_term_pot).
-
-    Parameters
-    ----------
-    f : file-like object
-        Open file to write to.
-    """
-    Z = self.grasp_description.atomic_info.atomic_number
-    ed = self.element_data
-    elem_name = ed.element_names[Z]
-
-    f.write("NUM_POTENTIAL_TYPES\n")
-    f.write("1    \n")
-    f.write("POTENTIAL_TYPE_ID__SEQUENTIAL_NUMBER\n")
-    f.write("1     1     1         1\n")
-    f.write("POTENTIAL_TYPE_LABEL\n")
-    f.write(f"{elem_name}1_1\n")
-    f.write("NUCLEAR_CHARGE__ALPHA\n")
-    f.write(f"{float(Z):f} {20.0:f}\n")
-    f.write("COVALENT_RADIUS\n")
-    f.write(f"{ed.coval_radii[Z]:f}\n")
-    f.write("NUM_ALPHAS\n")
-    f.write(f"{ed.num_terms_pot[Z]}\n")
-    f.write("ALPHAS\n")
-    f.write(f"{ed.min_term_pot[Z]:e} {ed.max_term_pot[Z]:e}\n")
-
-
-  def write_imago_snippet(self, filename=None):
-    """Write combined atom type + potential type sections.
-
-    This is the primary output method: it produces a file containing the
-    atomic basis function and potential type data in the format read by
-    Imago's atomicTypes.f90 and potTypes.f90.
-
-    Parameters
-    ----------
-    filename : str, optional
-        Output file path.  If None, writes to stdout.
-
-    Raises
-    ------
-    RuntimeError
-        If called before fitting_procedure has completed.
-    """
-    if self.best_coefficients is None:
-      raise RuntimeError(
-          "No fitting results available. Run fitting_procedure first.")
-
-    if filename:
-      with open(filename, 'w') as f:
-        self.write_imago_atom_type(f)
-        self.write_imago_pot_type(f)
-      print(f"  Imago snippet written to {filename}")
-    else:
-      self.write_imago_atom_type(sys.stdout)
-      self.write_imago_pot_type(sys.stdout)
-
-
-#==========================
-# PROGRAM OPERATIONS:
-#==========================
-
-def main():
-
-    # Get script settings from a combination of the resource control file
-    #   and parameters given by the user on the command line.
-    settings = ScriptSettings()
-
-    print_line(1)
-    print_callout("\t\tI N T E R F I T    F I T T I N G    P R O G R A M")
-    print_line(1)
-
-    # Start executing the main activities of the program.
-    element_system=orbital_fitting(settings)
-
-    element_system.setup_calculation()
-
-    element_system.fitting_procedure()
-
-    element_system.write_imago_snippet('waveFn.dat')
-
-    # Finalize the program activities and quit.
-    print_callout("Total Time: "+str('%.8E'%(time.time()-start))+"s.")
-    print_line(1)
-    print_line(1)
+            raise ValueError("give --definition FILE or ELEM BASIS")
+        definition = apply_options(definition, args, defaults)
+        write_definition(definition,
+                         f"{definition['name']}.definition.toml")
+        if args.write_definition:
+            return 0
+        best = run_fit(definition)[0]
+    except (ValueError, OSError, tomllib.TOMLDecodeError) as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 2
+    return 0 if best["passed"] else 1
 
 
 if __name__ == '__main__':
-    # Everything before this point was a subroutine definition or a request
-    #   to import information from external modules. Only now do we actually
-    #   start running the program. The purpose of this is to allow another
-    #   python program to import *this* script and call its functions
-    #   internally.
-    main()
+    # Everything before this point was a subroutine definition or a
+    #   request to import information from external modules. Only now do
+    #   we actually start running the program. The purpose of this is to
+    #   allow another python program to import *this* script and call its
+    #   functions internally.
+    record_command()
+    sys.exit(main())
