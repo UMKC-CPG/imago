@@ -53,6 +53,19 @@ arrives here first:
   smallest eigenvalue of the overlap matrix, and the total energy.
   Decides whether the smallest exponent is one value or follows
   from the size of the element. ARCHITECTURE 16.6 item 5.
+  The programmer's expectation (2026-12-02), not yet tested:
+  exponents below 0.12 cannot be used in a solid, because the
+  functions of neighbouring atoms become nearly linearly
+  dependent. The test must therefore go below 0.12 and map where
+  the overlap matrix fails, not only confirm that 0.12 is safe.
+  To be examined in it: whether the limit is on the exponent
+  itself or on the exponent times the square of the distance to
+  the neighbour, which is what the overlap of two Gaussians on
+  neighbouring atoms depends on. The two differ most for a large
+  atom (AB4). The test needs a measure of the conditioning of
+  the overlap matrix at each k-point. A quick search of
+  `src/imago/` found none printed today; to be confirmed, and if
+  absent it goes down the chain like any change to the engine.
 - [x] AB4. A large atom (potassium or caesium) and oxygen run with
   the driver of R14, to learn whether an occupied valence orbital
   can itself be fitted under 0.12. Bears on AB3.
