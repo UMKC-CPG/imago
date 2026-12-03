@@ -53,9 +53,28 @@ arrives here first:
   smallest eigenvalue of the overlap matrix, and the total energy.
   Decides whether the smallest exponent is one value or follows
   from the size of the element. ARCHITECTURE 16.6 item 5.
-- [ ] AB4. A large atom (potassium or caesium) and oxygen run with
+- [x] AB4. A large atom (potassium or caesium) and oxygen run with
   the driver of R14, to learn whether an occupied valence orbital
   can itself be fitted under 0.12. Bears on AB3.
+  RUN 2026-12-02 with default options and `--charges 0 1 2 3`:
+  oxygen in `jobs/claude/grasp_basis/anchors/` (with AB12),
+  potassium and caesium in `jobs/claude/grasp_basis/large_atom/`
+  (62 of 66 runs converged). The answer is no: the neutral K 4s
+  (mean radius 5.22 Bohr) fits with error 0.27 and the neutral
+  Cs 6s (6.08 Bohr) with 0.38, against 0.05 for Fe 4s and 0.03
+  for Si 3p. Tables for all seven elements are in
+  `jobs/claude/grasp_basis/charge_tables/tables.txt`.
+  OPEN, found on the way:
+  (a) for K and Cs the driver builds charges 1 to 3 by removing
+  3p or 5p electrons, since the rule counts that shell as
+  outside the core. Whether an ion with a hole in that shell is
+  a sensible source of basis orbitals is part of AB6;
+  (b) K `q0_3d` and `q0_4p` stop inside `rmcdhf` ("Error in
+  SUBROUTINE IMPROV, Convergence not obtained") from both first
+  guesses; Cs `q0_7s` and `q1_8s` do not converge (orbital
+  inconsistency 0.5), like Fe `q0_6s`;
+  (c) Cs `q0_8s` is reported converged but has 9 sign changes
+  where an 8s orbital has 7. Not examined.
 - [ ] AB5. The compression rule: the physical length it refers to
   and the one number, the same for every element, that scales it.
   Set from AB2 and AB3 as the tightest compression whose cost in
@@ -86,5 +105,9 @@ arrives here first:
   library: database numbers for the crystals, structure files for
   the molecules, the layer, the slab and the nanotube. Atom counts
   and space groups in ARCHITECTURE 16.7 confirmed against each.
-- [ ] AB12. Nitrogen run with the driver of R14 at charges 0 to
+- [x] AB12. Nitrogen run with the driver of R14 at charges 0 to
   3, as carbon was (oxygen is in AB4). The anchors need it.
+  RUN 2026-12-02 in `jobs/claude/grasp_basis/anchors/` with
+  oxygen: 42 of 42 runs converged. Nitrogen and oxygen follow
+  carbon: the 3s and 3p fit under 0.12 from charge 2 (errors
+  0.008 to 0.024), the 4s and 4p at no charge up to 3.
