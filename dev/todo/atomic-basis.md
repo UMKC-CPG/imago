@@ -33,6 +33,63 @@ arrives here first:
   the second added shell under that, and that the charge still
   matters after a cutoff has been applied.
 
+### The test programme
+
+Agreed 2026-12-03. The plan lives here; ARCHITECTURE 16 receives
+the conclusions as each stage delivers them. Every stage uses the
+basis made from Grasp2K by the parser and fitter of R16 and no
+other. The present basis of `makeBDB.py` and `contract` is not
+used as a vehicle for any test, so that only one way of making a
+basis is probed and changed at a time. The potential functions
+stay as they are throughout (AB9 follows afterwards), so that two
+compared runs differ in one thing only.
+
+**Stage 0. Instruments.** Nothing is measured.
+
+- R16 designed and coded (DESIGN 19, PSEUDOCODE 45) with the open
+  quantities as inputs and nothing fixed in the program: the
+  compression, the charge of the ion, the smallest exponent, the
+  tolerance of the fit. Only their values wait on the stages
+  below.
+- A trial basis made by R16 reaches a calculation. This is the
+  part of R17 the programme cannot do without; a provisional
+  route is enough for the tests.
+- The engine reports the conditioning of the overlap matrix at
+  each k-point (AB13).
+- The tags and the program that runs a basis over a selection of
+  reference systems (AB10); the structures (AB11).
+
+**Stage 1. The stability and cost map (AB3).** The smallest
+exponent varied above and below 0.12 (about 0.20, 0.12, 0.08,
+0.05, 0.03; the values are settled when the stage is prepared),
+with the compression and the charge held at one provisional
+choice. On Level 1, including the three volumes of each elemental
+solid, and with potassium and caesium brought forward for this
+stage alone: their elemental metals and one compound of each with
+a small anchor atom (systems to be chosen), because they tell a
+limit on the exponent apart from a limit on the exponent times
+the square of the neighbour distance. Measured: the smallest
+eigenvalue of the overlap matrix, the integrals kept, the time,
+the total energy, and whether the SCF converges. Delivers: where
+the calculation fails and what the boundary follows.
+
+**Stage 2. The tolerance of the fit (AB7).** Atoms only. A table
+of fit error against the energy error of the fitted orbital, for
+core, valence and unoccupied orbitals. Needs only R16, so it can
+run beside Stage 1.
+
+**Stage 3. Compression and charge (AB5, AB6, AB2).** A small grid
+of compression against charge, inside what Stage 1 allows; the
+anchors first, then Si and Fe. Measured: the total energy, the
+conditioning, and the occupied energies settling from the minimal
+to the full to the extended basis. Delivers: the tightest
+compression whose cost in total energy stays under a limit that
+is stated before the runs are made.
+
+**Stage 4. Confirmation.** Level 2 with the chosen rule before
+any element is called stable; then the comparison with
+photoemission (AB8) with the basis fixed.
+
 - [x] AB1. Choose the reference set of solids on which every test
   below is run: several kinds of bonding, small atoms and large
   ones. A judgment by the programmer. ARCHITECTURE 16.6 item 5.
@@ -63,9 +120,8 @@ arrives here first:
   the neighbour, which is what the overlap of two Gaussians on
   neighbouring atoms depends on. The two differ most for a large
   atom (AB4). The test needs a measure of the conditioning of
-  the overlap matrix at each k-point. A quick search of
-  `src/imago/` found none printed today; to be confirmed, and if
-  absent it goes down the chain like any change to the engine.
+  the overlap matrix at each k-point (AB13). Stage 1 of the
+  programme above.
 - [x] AB4. A large atom (potassium or caesium) and oxygen run with
   the driver of R14, to learn whether an occupied valence orbital
   can itself be fitted under 0.12. Bears on AB3.
@@ -124,3 +180,11 @@ arrives here first:
   oxygen: 42 of 42 runs converged. Nitrogen and oxygen follow
   carbon: the 3s and 3p fit under 0.12 from charge 2 (errors
   0.008 to 0.024), the 4s and 4p at no charge up to 3.
+- [ ] AB13. The engine reports the conditioning of the overlap
+  matrix at each k-point. Today it reports only the error code of
+  the solver when the solution fails outright (`solveZHEGV` in
+  `interfaces.F90` and its real counterpart); nothing says how
+  near a calculation is to that. An engine change: DESIGN and
+  PSEUDOCODE first, with the seam inventory, and the ELPA path
+  and the valence-only dimension (the overlap after the core is
+  orthogonalized out) both covered. Stage 0.
