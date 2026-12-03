@@ -1647,8 +1647,8 @@ CORE
 1s 2s 2p 3s 3p 3d 4s 4p 4d 4f 5s 5p 5d 6s
 VALE
 6p 6d 7s
-6p 6d 6f 7s 7p 8s
-6p 6d 6f 7s 7p 7d 8s 8p 9s
+6p 6d 7s 7p 7d 8s
+6p 6d 7s 7p 7d 8s 8p 8d 9s
 OCCUPATION
 6p(6) 6d(1) 7s(2)
 NUM_SUBSTITUTIONS

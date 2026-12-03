@@ -540,20 +540,16 @@ derives from that line and may alter (DESIGN 18.4). They need
 not be the same set, and the fitter uses only the first.
 
 **`isotopes.dat` and `elements.dat` describe the same orbitals
-for 100 of the 103 elements** (checked 2026-12-03 by comparing
-the `CORE` and `VALE` lines of the one with the counts by l of
-the other). They differ for three. For francium and radium
-`isotopes.dat` puts both 6s and 7s in the minimal basis where
-`elements.dat` counts one s orbital. For actinium `isotopes.dat`
-lists a `6f` in the full basis where `elements.dat` counts a
-further d orbital and no f. For actinium `elements.dat` is the
-right one (the programmer, 2026-12-03; a later basis with
-polarization functions may change that), so its lines in
-`isotopes.dat` are to be corrected. Francium and radium are
-open: `elements.dat` leaves the occupied 7s out of the minimal
-basis, unlike caesium and barium, whose 5s and 6s are both in
-it. The fitter follows `isotopes.dat`, as the driver does, and
-none of this blocks anything before those elements are reached.
+for all 103 elements.** The comparison is of the `CORE` and
+`VALE` lines of the one with the counts by l of the other, and
+it is worth repeating when either file is edited: on 2026-12-03
+it found three elements in disagreement, since corrected on the
+programmer's ruling. Francium and radium have both 6s and 7s in
+the minimal basis (the 7s is occupied; `elements.dat` had
+counted one s orbital). Actinium has no f orbital in any basis
+(`isotopes.dat` had listed a `6f`); a later basis with
+polarization functions may change that. The fitter follows
+`isotopes.dat`, as the driver does.
 
 **The `.wf` file** is the body of what `contract` writes as
 `waveFn.dat`; `makeinput.py` copies it whole into the engine's
