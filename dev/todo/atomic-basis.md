@@ -192,7 +192,7 @@ photoemission (AB8) with the basis fixed.
   oxygen: 42 of 42 runs converged. Nitrogen and oxygen follow
   carbon: the 3s and 3p fit under 0.12 from charge 2 (errors
   0.008 to 0.024), the 4s and 4p at no charge up to 3.
-- [ ] AB13. The engine reports the conditioning of the overlap
+- [x] AB13. The engine reports the conditioning of the overlap
   matrix at each k-point. Today it reports only the error code of
   the solver when the solution fails outright (`solveZHEGV` in
   `interfaces.F90` and its real counterpart); nothing says how
@@ -200,3 +200,45 @@ photoemission (AB8) with the basis fixed.
   PSEUDOCODE first, with the seam inventory, and the ELPA path
   and the valence-only dimension (the overlap after the core is
   orthogonalized out) both covered. Stage 0.
+  DESIGN 21 and PSEUDOCODE 47. Ruled 2026-12-05: LAPACK's
+  estimate of the reciprocal condition number, printed under the
+  `detail` category of `IMAGO_VERBOSENESS`, and one warning line
+  in any run below a provisional limit of 1.0e-8.
+  CODED 2026-12-05 and checked in `jobs/claude/overlap_cond/`
+  with engines built there (`build_serial`, `build_mpi`), on
+  silicon, two atoms, valence dimension 26, tests numbered as
+  DESIGN 21.7:
+  1, 2. `src/tests/test_overlap_rcond.py`, 33 tests, pass.
+  3. `si_new`, `si_detail`: the report appears once, only with
+  `detail`; the iteration file is identical to the production
+  engine's (`si_old`). Worst `rcond` 9.9e-5 at k-point 2.
+  4. `si_mpi_detail`, eight k-points dealt among four ranks: the
+  same numbers as serial.
+  5. `si_gamma_serial`, `si_gamma_mpi`: the collective ELPA solve
+  on four ranks reports 6.3059e-4, as the serial run does;
+  `si_gamma_mpi_normal` prints nothing.
+  6. `si_detail` with `-sybd`: the band path reports its own 296
+  k-points. A stage that runs the self-consistent solve again at
+  iteration 1 reports again each time.
+  7. The stored overlap of `si_detail` read with numpy: norm and
+  exact reciprocal condition number agree with the engine to all
+  five printed digits at all eight k-points, and the smallest
+  eigenvalue lies within the bounds of DESIGN 21.2.
+  8. NOT DONE: no run has yet fallen below the limit, so the
+  warning has not been seen to print in a run. Silicon squeezed
+  to a lattice constant of 1.5 Angstrom reached 2.1e-8
+  (`si_warn_d_1.5`); two attempts to go lower (`si_warn_1.3`, and
+  `si_fit_0.005` with a fitted basis down to exponent 0.005)
+  were stopped unfinished for their cost. Stage 1 (AB3) will
+  cross the limit as a matter of course; confirm the warning
+  there.
+- [ ] AB14. The exact smallest and largest eigenvalue of the
+  overlap matrix at each k-point, as an option beside the estimate
+  of AB13. AB3 is worded for the smallest eigenvalue and other
+  codes quote it; the estimate bounds it only within a factor of
+  the square root of the valence dimension. It costs a second
+  eigenproblem and a second full matrix for each k-point (DESIGN
+  21.8), so it must be asked for. Not designed: how it is asked
+  for, and whether the collective ELPA path can supply it. Wanted
+  if Stage 1 finds the estimate too coarse, or for comparison
+  with another code.

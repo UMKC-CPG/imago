@@ -69,15 +69,83 @@ module O_LAPACKZHEGV
          real        (kind=double), dimension (3*N-2) :: RWORK
          integer     :: INFO
       end subroutine zhegv
+
+      ! The 1-norm (largest column sum of magnitudes) of a Hermitian
+      !   matrix of which only the triangle named by UPLO is stored.
+      function zlanhe (NORM,UPLO,N,A,LDA,WORK)
+         use O_Kinds
+         real (kind=double) :: zlanhe
+         character*1 :: NORM
+         character*1 :: UPLO
+         integer     :: N
+         integer     :: LDA
+         complex     (kind=double), dimension (LDA,N) :: A
+         real        (kind=double), dimension (N) :: WORK
+      end function zlanhe
+
+      ! The Cholesky factoring A = U^H U of a Hermitian positive
+      !   definite matrix. INFO > 0 names the leading minor that is
+      !   not positive definite.
+      subroutine zpotrf (UPLO,N,A,LDA,INFO)
+         use O_Kinds
+         character*1 :: UPLO
+         integer     :: N
+         integer     :: LDA
+         complex     (kind=double), dimension (LDA,N) :: A
+         integer     :: INFO
+      end subroutine zpotrf
+
+      ! The estimate of the reciprocal condition number (in the
+      !   1-norm) of a Hermitian positive definite matrix, from its
+      !   Cholesky factor in A and the 1-norm ANORM of the matrix
+      !   before it was factored.
+      subroutine zpocon (UPLO,N,A,LDA,ANORM,RCOND,WORK,RWORK,INFO)
+         use O_Kinds
+         character*1 :: UPLO
+         integer     :: N
+         integer     :: LDA
+         complex     (kind=double), dimension (LDA,N) :: A
+         real        (kind=double) :: ANORM
+         real        (kind=double) :: RCOND
+         complex     (kind=double), dimension (2*N) :: WORK
+         real        (kind=double), dimension (N) :: RWORK
+         integer     :: INFO
+      end subroutine zpocon
    end interface
 
    contains
 
-subroutine solveZHEGV(N,resultDim,A,B,eigenValues)
+! Solve the generalized eigenproblem A c = E B c for a Hermitian A
+!   (the Hamiltonian) and a Hermitian positive definite B (the overlap
+!   of the valence functions after the core has been orthogonalized
+!   out), and measure on the way how close B is to singular.
+!
+! LAPACK begins the solution by factoring B = U^H U and leaves U in
+!   the array B was passed in. That factor is exactly what is needed
+!   to estimate the reciprocal condition number of B,
+!
+!!   overlapRcond = 1 / ( ||B||_1 * ||B^(-1)||_1 )
+!
+!   which is 1 for a perfectly conditioned matrix and falls toward
+!   the rounding unit (about 1e-16) as the basis functions approach
+!   linear dependence. A solution loses about log10(1/overlapRcond)
+!   of its sixteen digits. The estimate costs two operations of order
+!   N^2 beside a solve of order N^3, so it is made on every call
+!   (DESIGN 21.3, PSEUDOCODE 47.3). The product
+!   overlapRcond * overlapNorm bounds the smallest eigenvalue of B
+!   from below, and sqrt(N) times it bounds it from above.
+!
+! On return: the leading resultDim columns of A are the eigenvectors,
+!   eigenValues holds the lowest resultDim eigenvalues, and the upper
+!   triangle of B holds the factor U (B itself is destroyed).
+!   kPointIndex is used only to say which k-point failed.
+subroutine solveZHEGV(N,resultDim,A,B,eigenValues,kPointIndex,&
+      & overlapNorm,overlapRcond)
 
    ! Use necessary modules.
    use O_Kinds
    use O_LAPACKParameters, only: blockSize
+   use O_MPI, only: stopMPI
 
    ! Make sure no funny variables are defined.
    implicit none
@@ -86,8 +154,11 @@ subroutine solveZHEGV(N,resultDim,A,B,eigenValues)
    integer, intent(IN) :: N
    integer, intent(IN) :: resultDim
    complex (kind=double), dimension (N,N), intent(INOUT) :: A
-   complex (kind=double), dimension (N,N), intent(IN)    :: B
+   complex (kind=double), dimension (N,N), intent(INOUT) :: B
    real    (kind=double), dimension (resultDim) , intent(OUT)   :: eigenValues
+   integer, intent(IN) :: kPointIndex
+   real    (kind=double), intent(OUT) :: overlapNorm
+   real    (kind=double), intent(OUT) :: overlapRcond
 
    ! Define local variables.
    integer :: lwork !LAPACK
@@ -95,6 +166,9 @@ subroutine solveZHEGV(N,resultDim,A,B,eigenValues)
    real    (kind=double), allocatable, dimension (:)   :: rwork     !LAPACK
    complex (kind=double), allocatable, dimension (:)   :: work      !LAPACK
    real    (kind=double), allocatable, dimension (:)   :: tempLambda
+   real    (kind=double), allocatable, dimension (:)   :: normWork
+   complex (kind=double), allocatable, dimension (:)   :: rcondWork
+   character (len=200) :: message
 
    ! Get the optimal block size.
    lwork = blockSize
@@ -103,13 +177,43 @@ subroutine solveZHEGV(N,resultDim,A,B,eigenValues)
    allocate (work (lwork))
    allocate (rwork (3 * N - 2))
    allocate (tempLambda (N))
+   allocate (normWork (N))
+   allocate (rcondWork (2 * N))
 
+   ! The 1-norm of the overlap must be taken now: the solver is about
+   !   to replace the overlap with its factor. Only the upper triangle
+   !   is read, which is all that the callers fill.
+   overlapNorm = zlanhe ('1','U',N,B(:,:),N,normWork)
 
    call zhegv (1,'V','U',N,A(:,:),N,B(:,:),N,tempLambda,work,lwork,rwork,info)
 
+   ! A code above N says that the factoring of the overlap itself
+   !   failed: the overlap is not positive definite to working
+   !   accuracy, which for a basis of atomic functions means that some
+   !   combination of them is numerically zero at this k-point. Say
+   !   that in words, because it is the failure a user can act on (by
+   !   removing the most diffuse functions from the basis).
+   if (info > N) then
+      write (message,fmt="(a,i0,a,i0,a,i0,a)") &
+            & 'The overlap matrix at k-point ',kPointIndex,&
+            & ' is not positive definite (leading minor of order ',&
+            & info-N,' of ',N,&
+            & '). The basis is linearly dependent there.'
+      call stopMPI (trim(message))
+   elseif (info /= 0) then
+      write (message,fmt="(a,i0,a,i0,a)") 'ZHEGV failed at k-point ',&
+            & kPointIndex,' with error code ',info,'.'
+      call stopMPI (trim(message))
+   endif
+
+   ! Estimate the reciprocal condition number of the overlap from the
+   !   factor that the solver left in the upper triangle of B.
+   call zpocon ('U',N,B(:,:),N,overlapNorm,overlapRcond,rcondWork,&
+         & normWork,info)
    if (info /= 0) then
-      write (20,*) 'ZHEGV error code=',info
-      stop
+      write (message,fmt="(a,i0,a,i0,a)") 'ZPOCON failed at k-point ',&
+            & kPointIndex,' with error code ',info,'.'
+      call stopMPI (trim(message))
    endif
 
    ! Copy the result from the temp array.
@@ -119,8 +223,74 @@ subroutine solveZHEGV(N,resultDim,A,B,eigenValues)
    deallocate (tempLambda)
    deallocate (work)
    deallocate (rwork)
+   deallocate (normWork)
+   deallocate (rcondWork)
 
 end subroutine solveZHEGV
+
+
+! Estimate the reciprocal condition number of an overlap matrix that
+!   has NOT been through solveZHEGV, by factoring it here. This serves
+!   the one solve that LAPACK does not make: the collective ELPA solve
+!   at a single k-point, after which root still holds the whole
+!   overlap but no factor of it (DESIGN 21.4, PSEUDOCODE 47.4).
+!
+! The factoring is serial and of order N^3 / 3, so unlike the estimate
+!   inside solveZHEGV this is not free, and the caller makes it only
+!   when the number has been asked for.
+!
+! B is destroyed (its upper triangle becomes the factor). A matrix
+!   that is not positive definite to working accuracy is reported as
+!   singular (overlapRcond = 0) and does not stop the run: the solve
+!   that matters has already succeeded by the time this is called.
+subroutine estimateOverlapRcond(N,B,overlapNorm,overlapRcond)
+
+   ! Use necessary modules.
+   use O_Kinds
+   use O_MPI, only: stopMPI
+
+   ! Make sure no funny variables are defined.
+   implicit none
+
+   ! Define passed parameters.
+   integer, intent(IN) :: N
+   complex (kind=double), dimension (N,N), intent(INOUT) :: B
+   real    (kind=double), intent(OUT) :: overlapNorm
+   real    (kind=double), intent(OUT) :: overlapRcond
+
+   ! Define local variables.
+   integer :: info  !LAPACK
+   real    (kind=double), allocatable, dimension (:)   :: normWork
+   complex (kind=double), allocatable, dimension (:)   :: rcondWork
+   character (len=200) :: message
+
+   allocate (normWork (N))
+   allocate (rcondWork (2 * N))
+
+   ! The norm first, because the factoring overwrites the matrix.
+   overlapNorm = zlanhe ('1','U',N,B(:,:),N,normWork)
+
+   call zpotrf ('U',N,B(:,:),N,info)
+   if (info > 0) then
+      overlapRcond = 0.0_double
+   elseif (info < 0) then
+      write (message,fmt="(a,i0,a)") &
+            & 'ZPOTRF was given a malformed argument (',info,').'
+      call stopMPI (trim(message))
+   else
+      call zpocon ('U',N,B(:,:),N,overlapNorm,overlapRcond,rcondWork,&
+            & normWork,info)
+      if (info /= 0) then
+         write (message,fmt="(a,i0,a)") &
+               & 'ZPOCON failed with error code ',info,'.'
+         call stopMPI (trim(message))
+      endif
+   endif
+
+   deallocate (normWork)
+   deallocate (rcondWork)
+
+end subroutine estimateOverlapRcond
 
 end module O_LAPACKZHEGV
 
@@ -148,16 +318,70 @@ module O_LAPACKDSYGV
          real        (kind=double), dimension (LWORK) :: WORK
          integer     :: INFO
       end subroutine dsygv
+
+      ! The 1-norm (largest column sum of magnitudes) of a symmetric
+      !   matrix of which only the triangle named by UPLO is stored.
+      function dlansy (NORM,UPLO,N,A,LDA,WORK)
+         use O_Kinds
+         real (kind=double) :: dlansy
+         character*1 :: NORM
+         character*1 :: UPLO
+         integer     :: N
+         integer     :: LDA
+         real        (kind=double), dimension (LDA,N) :: A
+         real        (kind=double), dimension (N) :: WORK
+      end function dlansy
+
+      ! The Cholesky factoring A = U^T U of a symmetric positive
+      !   definite matrix. INFO > 0 names the leading minor that is
+      !   not positive definite.
+      subroutine dpotrf (UPLO,N,A,LDA,INFO)
+         use O_Kinds
+         character*1 :: UPLO
+         integer     :: N
+         integer     :: LDA
+         real        (kind=double), dimension (LDA,N) :: A
+         integer     :: INFO
+      end subroutine dpotrf
+
+      ! The estimate of the reciprocal condition number (in the
+      !   1-norm) of a symmetric positive definite matrix, from its
+      !   Cholesky factor in A and the 1-norm ANORM of the matrix
+      !   before it was factored.
+      subroutine dpocon (UPLO,N,A,LDA,ANORM,RCOND,WORK,IWORK,INFO)
+         use O_Kinds
+         character*1 :: UPLO
+         integer     :: N
+         integer     :: LDA
+         real        (kind=double), dimension (LDA,N) :: A
+         real        (kind=double) :: ANORM
+         real        (kind=double) :: RCOND
+         real        (kind=double), dimension (3*N) :: WORK
+         integer, dimension (N) :: IWORK
+         integer     :: INFO
+      end subroutine dpocon
    end interface
 
    contains
 
+! The real-arithmetic twin of solveZHEGV, for a calculation at the
+!   gamma k-point only, where the Hamiltonian and overlap are real
+!   symmetric. See solveZHEGV in this file for what is measured and
+!   why; everything said there holds here with the transpose in place
+!   of the Hermitian conjugate (DESIGN 21.3, PSEUDOCODE 47.3).
+!
+! On return: the leading numStates columns of valeValeGamma are the
+!   eigenvectors, eigenValues holds the lowest numStates eigenvalues,
+!   and the upper triangle of valeValeOLGamma holds the Cholesky
+!   factor of the overlap (the overlap itself is destroyed).
+!   kPointIndex is used only to say which k-point failed.
 subroutine solveDSYGV(valeDim,numStates,valeValeGamma,valeValeOLGamma,&
-      & eigenValues)
+      & eigenValues,kPointIndex,overlapNorm,overlapRcond)
 
    ! Use necessary modules.
    use O_Kinds
    use O_LAPACKParameters, only: blockSize
+   use O_MPI, only: stopMPI
 
    ! Make sure no funny variables are defined.
    implicit none
@@ -167,16 +391,22 @@ subroutine solveDSYGV(valeDim,numStates,valeValeGamma,valeValeOLGamma,&
    integer :: numStates
    real (kind=double), dimension (valeDim,valeDim), intent(INOUT) :: &
          & valeValeGamma
-   real (kind=double), dimension (valeDim,valeDim), intent(IN)    :: &
+   real (kind=double), dimension (valeDim,valeDim), intent(INOUT) :: &
          & valeValeOLGamma
    real (kind=double), dimension (valeDim)        , intent(OUT)   :: &
          & eigenValues
+   integer, intent(IN) :: kPointIndex
+   real (kind=double), intent(OUT) :: overlapNorm
+   real (kind=double), intent(OUT) :: overlapRcond
 
    ! Define local variables.
    integer :: lwork !LAPACK
    integer :: info  !LAPACK
    real    (kind=double), allocatable, dimension (:)   :: workGamma !LAPACK
    real    (kind=double), allocatable, dimension (:)   :: tempEigenValues
+   real    (kind=double), allocatable, dimension (:)   :: rcondWork
+   integer, allocatable, dimension (:) :: rcondIntWork
+   character (len=200) :: message
 
    ! Get the optimal block size.
    lwork = blockSize
@@ -184,13 +414,41 @@ subroutine solveDSYGV(valeDim,numStates,valeValeGamma,valeValeOLGamma,&
    ! Allocate space for temporary work.
    allocate (workGamma (lwork))
    allocate (tempEigenValues (valeDim))
+   allocate (rcondWork (3 * valeDim))
+   allocate (rcondIntWork (valeDim))
+
+   ! The 1-norm of the overlap must be taken now: the solver is about
+   !   to replace the overlap with its factor. Only the upper triangle
+   !   is read, which is all that the callers fill.
+   overlapNorm = dlansy ('1','U',valeDim,valeValeOLGamma(:,:),valeDim,&
+         & rcondWork)
 
    call dsygv (1,'V','U',valeDim,valeValeGamma(:,:),valeDim,&
          & valeValeOLGamma(:,:),valeDim,tempEigenValues,workGamma,lwork,info)
 
+   ! A code above valeDim says that the factoring of the overlap itself
+   !   failed: the basis is linearly dependent to working accuracy.
+   if (info > valeDim) then
+      write (message,fmt="(a,i0,a,i0,a,i0,a)") &
+            & 'The overlap matrix at k-point ',kPointIndex,&
+            & ' is not positive definite (leading minor of order ',&
+            & info-valeDim,' of ',valeDim,&
+            & '). The basis is linearly dependent there.'
+      call stopMPI (trim(message))
+   elseif (info /= 0) then
+      write (message,fmt="(a,i0,a,i0,a)") 'DSYGV failed at k-point ',&
+            & kPointIndex,' with error code ',info,'.'
+      call stopMPI (trim(message))
+   endif
+
+   ! Estimate the reciprocal condition number of the overlap from the
+   !   factor that the solver left in its upper triangle.
+   call dpocon ('U',valeDim,valeValeOLGamma(:,:),valeDim,overlapNorm,&
+         & overlapRcond,rcondWork,rcondIntWork,info)
    if (info /= 0) then
-      write (20,*) 'DSYGV error code=',info
-      stop
+      write (message,fmt="(a,i0,a,i0,a)") 'DPOCON failed at k-point ',&
+            & kPointIndex,' with error code ',info,'.'
+      call stopMPI (trim(message))
    endif
 
    ! Copy the result from the temp array.
@@ -199,8 +457,69 @@ subroutine solveDSYGV(valeDim,numStates,valeValeGamma,valeValeOLGamma,&
    ! Deallocate unnecessary arrays and matrices.
    deallocate (workGamma)
    deallocate (tempEigenValues)
+   deallocate (rcondWork)
+   deallocate (rcondIntWork)
 
 end subroutine solveDSYGV
+
+
+! The real-arithmetic twin of estimateOverlapRcond in O_LAPACKZHEGV:
+!   the estimate for an overlap matrix that has not been through
+!   solveDSYGV, made by factoring it here (DESIGN 21.4, PSEUDOCODE
+!   47.4). The overlap is destroyed. A matrix that is not positive
+!   definite to working accuracy is reported as singular
+!   (overlapRcond = 0) and does not stop the run.
+subroutine estimateOverlapRcond(valeDim,valeValeOLGamma,overlapNorm,&
+      & overlapRcond)
+
+   ! Use necessary modules.
+   use O_Kinds
+   use O_MPI, only: stopMPI
+
+   ! Make sure no funny variables are defined.
+   implicit none
+
+   ! Define passed parameters.
+   integer, intent(IN) :: valeDim
+   real (kind=double), dimension (valeDim,valeDim), intent(INOUT) :: &
+         & valeValeOLGamma
+   real (kind=double), intent(OUT) :: overlapNorm
+   real (kind=double), intent(OUT) :: overlapRcond
+
+   ! Define local variables.
+   integer :: info  !LAPACK
+   real    (kind=double), allocatable, dimension (:)   :: rcondWork
+   integer, allocatable, dimension (:) :: rcondIntWork
+   character (len=200) :: message
+
+   allocate (rcondWork (3 * valeDim))
+   allocate (rcondIntWork (valeDim))
+
+   ! The norm first, because the factoring overwrites the matrix.
+   overlapNorm = dlansy ('1','U',valeDim,valeValeOLGamma(:,:),valeDim,&
+         & rcondWork)
+
+   call dpotrf ('U',valeDim,valeValeOLGamma(:,:),valeDim,info)
+   if (info > 0) then
+      overlapRcond = 0.0_double
+   elseif (info < 0) then
+      write (message,fmt="(a,i0,a)") &
+            & 'DPOTRF was given a malformed argument (',info,').'
+      call stopMPI (trim(message))
+   else
+      call dpocon ('U',valeDim,valeValeOLGamma(:,:),valeDim,overlapNorm,&
+            & overlapRcond,rcondWork,rcondIntWork,info)
+      if (info /= 0) then
+         write (message,fmt="(a,i0,a)") &
+               & 'DPOCON failed with error code ',info,'.'
+         call stopMPI (trim(message))
+      endif
+   endif
+
+   deallocate (rcondWork)
+   deallocate (rcondIntWork)
+
+end subroutine estimateOverlapRcond
 
 end module O_LAPACKDSYGV
 

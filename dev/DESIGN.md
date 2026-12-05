@@ -36,6 +36,7 @@ governs this file and its directory is stated once, in `README.md`.
 | 18 | [The Grasp2K Driver: Recipes, Configurations and Run Records][18] |
 | 19 | [From Grasp2K Orbitals to a Gaussian Basis: Parser and Fitter][19] |
 | 20 | [A Fitted Basis Database Reaches a Calculation][20] |
+| 21 | [Reporting the Conditioning of the Overlap Matrix][21] |
 | — | [References][references] |
 
 [1]: design/01-lat-kpoint-integration.md
@@ -58,6 +59,7 @@ governs this file and its directory is stated once, in `README.md`.
 [18]: design/18-grasp-driver.md
 [19]: design/19-grasp-parser-fitter.md
 [20]: design/20-fitted-basis-database.md
+[21]: design/21-overlap-conditioning.md
 [references]: design/references.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates

@@ -29,9 +29,18 @@ target_include_directories(massVelKernelTest PRIVATE
 #   around it. That module needs only the precision kinds, the physical
 #   constants and the LAPACK solver wrapper that lives in ../interfaces.F90.
 #   The LAPACK library itself is supplied by the project-wide linker flags,
-#   exactly as it is for the engine.
+#   exactly as it is for the engine. The solver wrappers in that file end
+#   a failed solve through stopMPI, so ../mpi.F90 comes with it.
 add_executable(darwinTest ../../kinds.f90 ../../constants.f90
-   ../interfaces.F90 ../darwin.f90 darwinTest.f90)
+   ../mpi.F90 ../interfaces.F90 ../darwin.f90 darwinTest.f90)
+
+# The overlap conditioning test drives the eigensolver wrappers of
+#   ../interfaces.F90 with a matrix whose condition number is known in
+#   closed form (src/tests/test_overlap_rcond.py judges the result). It
+#   needs only the precision kinds, the wrappers, and ../mpi.F90 for
+#   their abort.
+add_executable(overlapRcondTest ../../kinds.f90 ../mpi.F90
+   ../interfaces.F90 overlapRcondTest.f90)
 
 # Give each program that compiles the shared sources its own directory for
 #   Fortran module files. Four programs above list kinds.f90 and
@@ -49,11 +58,12 @@ add_executable(darwinTest ../../kinds.f90 ../../constants.f90
 #   program links the library, so the library is finished before the
 #   program's first file is compiled. massVelKernelTest is left out because
 #   it compiles only its own source file and defines no module.
-foreach(auxiliary_program imagoKKc imagoRhoV gaussIntgTest darwinTest)
+foreach(auxiliary_program imagoKKc imagoRhoV gaussIntgTest darwinTest
+      overlapRcondTest)
    set_target_properties(${auxiliary_program} PROPERTIES
       Fortran_MODULE_DIRECTORY
       ${CMAKE_CURRENT_BINARY_DIR}/${auxiliary_program}_modules)
 endforeach()
 
 install(TARGETS imagoKKc imagoRhoV gaussIntgTest massVelKernelTest
-   darwinTest DESTINATION bin)
+   darwinTest overlapRcondTest DESTINATION bin)

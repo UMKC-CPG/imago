@@ -31,6 +31,26 @@ module O_SecularEquation
    real (kind=double), allocatable, dimension (:,:,:) :: valeValeMMGamma
 #endif
 
+   ! The conditioning of the overlap matrix (DESIGN 21, PSEUDOCODE 47).
+   !   Every solve returns an estimate of the reciprocal condition
+   !   number of the overlap matrix it was given: 1 for a perfectly
+   !   conditioned basis, falling toward the rounding unit (about
+   !   1e-16) as the basis functions approach linear dependence.
+   !
+   ! Below overlapRcondWarnLimit a run prints one line of warning
+   !   whatever output was asked for. At 1e-8 about half of the
+   !   sixteen digits of the arithmetic are lost in the solution. The
+   !   value is PROVISIONAL: where calculations actually go wrong is
+   !   what the basis test programme is to measure (task AB3 in
+   !   dev/todo/atomic-basis.md), and this number should be revisited
+   !   with that evidence.
+   real (kind=double), parameter :: overlapRcondWarnLimit = 1.0e-8_double
+
+   ! The mark of a k-point that the present pass did not solve (it was
+   !   found complete on a restart), and so did not measure. A measured
+   !   reciprocal condition number is never negative.
+   real (kind=double), parameter :: notMeasured = -1.0_double
+
    !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
    ! Begin list of module subroutines.!
    !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
@@ -56,6 +76,7 @@ subroutine secularEqnSCF(spinDirection, numStates)
          & recvDblVecMPI, solveTask, mpiTagHam, mpiTagOvlp, &
          & mpiTagVals, mpiTagVecs
    use O_ELPASolve, only: elpaAvailable, rootCollectiveSolve
+   use O_Verboseness, only: isVerbose, VERB_DETAIL
 #ifndef GAMMA
    use O_MPI, only: recvCmplxBlockMPI
    use O_LAPACKZHEGV
@@ -112,6 +133,16 @@ subroutine secularEqnSCF(spinDirection, numStates)
 #endif
    real (kind=double) :: minSolveSeconds, maxSolveSeconds
 
+   ! The conditioning of the overlap matrix at each k-point (PSEUDOCODE
+   !   47.6): its 1-norm and the estimate of its reciprocal condition
+   !   number, as each solve returns them. They are collected by
+   !   k-point index because dealt k-points come back in the order of
+   !   the deal, and the report is made in the order of the k-points.
+   real (kind=double), allocatable, dimension (:) :: kPointOverlapNorm
+   real (kind=double), allocatable, dimension (:) :: kPointOverlapRcond
+   logical :: reportNow ! Whether this pass reports the conditioning.
+   integer :: clockBefore, clockAfter, clockRate
+
    ! Record the date and time that we start.
    call timeStampStart (15)
 
@@ -122,6 +153,19 @@ subroutine secularEqnSCF(spinDirection, numStates)
 #else
    dim1 = 1
 #endif
+
+   ! The overlap matrix does not change during the self-consistent
+   !   cycle and is the same for both spin directions, so its
+   !   conditioning is reported once: after the solves of the first
+   !   iteration, for the first spin direction. (A run restarted from
+   !   a stored potential begins again at iteration 1 and reports too.)
+   !   The two arrays are filled on every pass regardless, because the
+   !   solver returns the numbers at no cost.
+   reportNow = (currIteration == 1) .and. (spinDirection == 1)
+   allocate (kPointOverlapNorm  (numKPoints))
+   allocate (kPointOverlapRcond (numKPoints))
+   kPointOverlapNorm(:)  = notMeasured
+   kPointOverlapRcond(:) = notMeasured
 
    ! Only allocate for first spin to prevent double allocation.  These arrays
    !   will be deallocated in the makeValenceRho subroutine to accomodate the
@@ -210,7 +254,10 @@ subroutine secularEqnSCF(spinDirection, numStates)
    numRounds = (j + dealWidth - 1) / dealWidth
 
    if (numShipped > 0) then
-      allocate (valsPlusTime (numStates + 1))
+      ! A worker's reply: the eigenvalues, then the seconds its solve
+      !   took, then the 1-norm of the overlap and the estimate of its
+      !   reciprocal condition number (PSEUDOCODE 47.5).
+      allocate (valsPlusTime (numStates + 3))
 #ifndef GAMMA
       allocate (eigVecBlock (valeDim, numStates))
 #else
@@ -338,6 +385,31 @@ subroutine secularEqnSCF(spinDirection, numStates)
                & valeValeOLGamma(:,:),&
                & energyEigenValues(:,i,spinDirection))
 #endif
+
+         ! The collective solve factors the overlap in distributed
+         !   pieces and hands back no estimate of its conditioning.
+         !   Root still holds the whole overlap, untouched, so the
+         !   estimate is made from that by a serial factoring
+         !   (PSEUDOCODE 47.4). Unlike the estimate inside the LAPACK
+         !   solve this one costs real time (order valeDim^3 / 3), so
+         !   it is made only when the report was asked for, and the
+         !   time it took is printed with it. The overlap is destroyed
+         !   by it; nothing below reads the overlap on this path.
+         if (reportNow .and. isVerbose(VERB_DETAIL)) then
+            call system_clock (clockBefore, clockRate)
+#ifndef GAMMA
+            call estimateOverlapRcond (valeDim, valeValeOL(:,:),&
+                  & kPointOverlapNorm(i), kPointOverlapRcond(i))
+#else
+            call estimateOverlapRcond (valeDim, valeValeOLGamma(:,:),&
+                  & kPointOverlapNorm(i), kPointOverlapRcond(i))
+#endif
+            call system_clock (clockAfter)
+            write (20,fmt="(a,f12.2,a)") &
+                  & ' Overlap factored for the conditioning estimate in',&
+                  & real (clockAfter - clockBefore, double) / &
+                  & real (clockRate, double), ' s'
+         endif
       else
 #ifndef GAMMA
 !write(20,*) "valeValeSCF"
@@ -348,10 +420,12 @@ subroutine secularEqnSCF(spinDirection, numStates)
 !   write(20,*)
 !enddo
       call solveZHEGV(valeDim,numStates,valeVale(:,:,spinDirection),&
-            & valeValeOL(:,:),energyEigenValues(:,i,spinDirection))
+            & valeValeOL(:,:),energyEigenValues(:,i,spinDirection),i,&
+            & kPointOverlapNorm(i),kPointOverlapRcond(i))
 #else
       call solveDSYGV(valeDim,numStates,valeValeGamma(:,:,spinDirection),&
-            & valeValeOLGamma(:,:),energyEigenValues(:,i,spinDirection))
+            & valeValeOLGamma(:,:),energyEigenValues(:,i,spinDirection),i,&
+            & kPointOverlapNorm(i),kPointOverlapRcond(i))
 #endif
       endif
 
@@ -447,6 +521,8 @@ subroutine secularEqnSCF(spinDirection, numStates)
                & valsPlusTime(numStates+1))
          maxSolveSeconds = max (maxSolveSeconds,&
                & valsPlusTime(numStates+1))
+         kPointOverlapNorm(i)  = valsPlusTime(numStates+2)
+         kPointOverlapRcond(i) = valsPlusTime(numStates+3)
 
          ! Write the energy eigenValues onto disk in a.u.
          call h5dwrite_f (eigenValues_did(i,spinDirection),&
@@ -498,6 +574,15 @@ subroutine secularEqnSCF(spinDirection, numStates)
       deallocate (eigVecBlockGamma)
 #endif
    endif
+
+   ! Report how close the overlap matrix came to singular at each
+   !   k-point, and warn if any came too close (PSEUDOCODE 47.8).
+   if (reportNow) then
+      call reportOverlapConditioning (numKPoints, valeDim,&
+            & kPointOverlapNorm, kPointOverlapRcond)
+   endif
+   deallocate (kPointOverlapNorm)
+   deallocate (kPointOverlapRcond)
 
    ! Once all kpoints are done, we need to reset the attributes so that the
    !   next iteration doesn't think that all the kpoints are done already.
@@ -677,7 +762,12 @@ subroutine solveServerLoop
    allocate (packedOvlp (dim1, valeDim*(valeDim+1)/2))
    allocate (hamiltonian (valeDim, valeDim))
    allocate (overlap     (valeDim, valeDim))
-   allocate (valsPlusTime (numStates + 1))
+
+   ! The reply to root: the eigenvalues, then the seconds the solve
+   !   took, then the 1-norm of the overlap and the estimate of its
+   !   reciprocal condition number (PSEUDOCODE 47.5). Root allocates
+   !   the same length in secularEqnSCF.
+   allocate (valsPlusTime (numStates + 3))
 
    do
       call recvCtrlMPI (code, kPointIndex, 0)
@@ -741,10 +831,12 @@ subroutine solveServerLoop
       call system_clock (clockBefore, clockRate)
 #ifndef GAMMA
       call solveZHEGV (valeDim, numStates, hamiltonian, overlap,&
-            & valsPlusTime(1:numStates))
+            & valsPlusTime(1:numStates), kPointIndex,&
+            & valsPlusTime(numStates+2), valsPlusTime(numStates+3))
 #else
       call solveDSYGV (valeDim, numStates, hamiltonian, overlap,&
-            & valsPlusTime(1:numStates))
+            & valsPlusTime(1:numStates), kPointIndex,&
+            & valsPlusTime(numStates+2), valsPlusTime(numStates+3))
 #endif
       call system_clock (clockAfter)
       valsPlusTime(numStates+1) = real (clockAfter - clockBefore,&
@@ -821,6 +913,15 @@ subroutine secularEqnPSCF(spinDirection,numStates,numComponents,ol_did,&
    real    (kind=double), allocatable, dimension (:,:)   :: tempPackedValeVale
 !complex(kind=double), allocatable, dimension(:,:) :: identity
 
+   ! The conditioning of the overlap matrix at each k-point (PSEUDOCODE
+   !   47.7): its 1-norm and the estimate of its reciprocal condition
+   !   number, as each solve returns them. The k-points of this stage
+   !   (a band path, a denser mesh) are not those of the
+   !   self-consistent cycle and may be worse conditioned than they
+   !   were, so this stage makes its own report.
+   real (kind=double), allocatable, dimension (:) :: kPointOverlapNorm
+   real (kind=double), allocatable, dimension (:) :: kPointOverlapRcond
+
    ! Record the date and time that we start.
    call timeStampStart (15)
 
@@ -831,6 +932,11 @@ subroutine secularEqnPSCF(spinDirection,numStates,numComponents,ol_did,&
 #else
    dim1 = 1
 #endif
+
+   allocate (kPointOverlapNorm  (numKPoints))
+   allocate (kPointOverlapRcond (numKPoints))
+   kPointOverlapNorm(:)  = notMeasured
+   kPointOverlapRcond(:) = notMeasured
 
    ! These three arrays span all spins in their last dimension, so
    !   they are allocated ONCE, on the first spin, and each spin fills
@@ -953,10 +1059,12 @@ subroutine secularEqnPSCF(spinDirection,numStates,numComponents,ol_did,&
 !   write(20,*)
 !enddo
       call solveZHEGV(valeDim,numStates,valeVale(:,:,spinDirection),&
-            & valeValeOL(:,:),energyEigenValues(:,i,spinDirection))
+            & valeValeOL(:,:),energyEigenValues(:,i,spinDirection),i,&
+            & kPointOverlapNorm(i),kPointOverlapRcond(i))
 #else
       call solveDSYGV(valeDim,numStates,valeValeGamma(:,:,spinDirection),&
-            & valeValeOLGamma(:,:),energyEigenValues(:,i,spinDirection))
+            & valeValeOLGamma(:,:),energyEigenValues(:,i,spinDirection),i,&
+            & kPointOverlapNorm(i),kPointOverlapRcond(i))
 #endif
 
 !! Test normalization.
@@ -1046,6 +1154,20 @@ subroutine secularEqnPSCF(spinDirection,numStates,numComponents,ol_did,&
       if (hdferr /= 0) stop 'Failed to close eigenvector attribute PSCF.'
    enddo ! Loop i over kpoints.
 
+   ! Report how close the overlap matrix came to singular at each
+   !   k-point, and warn if any came too close (PSEUDOCODE 47.8). The
+   !   overlap is the same for both spin directions, so the first
+   !   reports for both. The loop above marks each k-point's progress
+   !   without ending the line and ends it only at every fiftieth, so
+   !   the open line is ended here first.
+   if (spinDirection == 1) then
+      if (mod(numKPoints,50) /= 0) write (20,*)
+      call reportOverlapConditioning (numKPoints, valeDim,&
+            & kPointOverlapNorm, kPointOverlapRcond)
+   endif
+   deallocate (kPointOverlapNorm)
+   deallocate (kPointOverlapRcond)
+
    ! Deallocate unnecessary arrays and matrices.  The overlap work
    !   array is allocated and freed on every call.  The eigenvector
    !   array spans all spins and is allocated on the first spin, so it
@@ -1065,6 +1187,127 @@ subroutine secularEqnPSCF(spinDirection,numStates,numComponents,ol_did,&
    call timeStampEnd (15)
 
 end subroutine secularEqnPSCF
+
+
+! Report how close the overlap matrix of the valence functions came to
+!   singular at each k-point of a pass of solves, and warn if any came
+!   too close (DESIGN 21.5, PSEUDOCODE 47.8). Called on root only.
+!
+! WHY THIS MATTERS. A basis that holds diffuse functions on
+!   neighbouring atoms comes close to linear dependence: some
+!   combination of the functions is nearly zero everywhere, and the
+!   overlap matrix comes close to having a zero eigenvalue. The
+!   solution of the secular equation begins by factoring the overlap,
+!   and it loses accuracy long before that factoring fails outright.
+!   The numbers printed here say how near a calculation that RAN was
+!   to that edge.
+!
+! WHAT IS PRINTED. For each k-point that this pass solved:
+!
+!!   1-norm       the largest column sum of magnitudes of the overlap
+!!   rcond        LAPACK's estimate of 1 / (norm * norm of the inverse):
+!!                1 is perfect, about 1e-16 is singular, and a solution
+!!                loses about log10(1/rcond) of its sixteen digits
+!!   rcond*norm   a lower bound on the smallest eigenvalue of the
+!!                overlap; sqrt(valeDim) times it is an upper bound
+!
+!   The table is printed only when the "detail" category of
+!   IMAGO_VERBOSENESS was asked for. Its last line names the worst
+!   k-point; that line is the one a program reading this file needs.
+!   The warning is printed in every run, but only when the worst rcond
+!   is below overlapRcondWarnLimit.
+!
+! A k-point marked notMeasured (it was found complete on a restart, so
+!   this pass did not solve it) has no row and takes no part.
+subroutine reportOverlapConditioning (numKPoints, valeDim, overlapNorm,&
+      & overlapRcond)
+
+   ! Import necessary modules.
+   use O_Kinds
+   use O_Verboseness, only: isVerbose, VERB_DETAIL
+
+   ! Make sure that no funny variables are defined.
+   implicit none
+
+   ! Define the passed parameters.
+   integer, intent(in) :: numKPoints
+   integer, intent(in) :: valeDim
+   real (kind=double), dimension (numKPoints), intent(in) :: overlapNorm
+   real (kind=double), dimension (numKPoints), intent(in) :: overlapRcond
+
+   ! Define the local variables used in this subroutine.
+   integer :: i
+   integer :: worstKPoint ! 0 until a measured k-point has been seen.
+   real (kind=double) :: worstRcond
+   real (kind=double) :: digitsLost ! Decimal digits, for the warning.
+
+   ! Find the measured k-point with the smallest reciprocal condition
+   !   number.
+   worstKPoint = 0
+   worstRcond = 0.0_double
+   do i = 1, numKPoints
+      if (overlapRcond(i) < 0.0_double) cycle
+      if ((worstKPoint == 0) .or. (overlapRcond(i) < worstRcond)) then
+         worstKPoint = i
+         worstRcond = overlapRcond(i)
+      endif
+   enddo
+
+   ! Nothing was measured: every k-point was already complete, or the
+   !   one solve was made collectively without the report being asked
+   !   for (see secularEqnSCF). There is then nothing to say.
+   if (worstKPoint == 0) return
+
+   if (isVerbose(VERB_DETAIL)) then
+      write (20,fmt="(a,i8,a)") &
+            & ' Overlap matrix conditioning (valence dimension',valeDim,')'
+
+      ! Say how to read the numbers, for a reader meeting them for the
+      !   first time: which direction is bad, and what a value costs.
+      write (20,fmt="(a)") &
+            & '   rcond is 1 for a perfectly conditioned basis and falls'
+      write (20,fmt="(a)") &
+            & '   toward 1E-16 as the basis functions approach linear'
+      write (20,fmt="(a)") &
+            & '   dependence. Smaller is worse: about log10(1/rcond) of the'
+      write (20,fmt="(a)") &
+            & '   16 digits of the arithmetic are lost in the solution.'
+      write (20,fmt="(a)") &
+            & '   rcond*norm is a lower bound on the smallest eigenvalue of'
+      write (20,fmt="(a)") '   the overlap matrix.'
+      write (20,fmt="(a)") &
+            & '   k-point         1-norm          rcond     rcond*norm'
+      do i = 1, numKPoints
+         if (overlapRcond(i) < 0.0_double) cycle
+         write (20,fmt="(i10,3es15.4)") i, overlapNorm(i),&
+               & overlapRcond(i), overlapNorm(i) * overlapRcond(i)
+      enddo
+      write (20,fmt="(a,i6,a,es15.4)") '   worst k-point',worstKPoint,&
+            & '   rcond',worstRcond
+   endif
+
+   if (worstRcond < overlapRcondWarnLimit) then
+      write (20,fmt="(a)") ' WARNING: the overlap matrix is close to&
+            & singular. Worst rcond'
+      write (20,fmt="(a,es15.4,a,i6,a,es13.4,a)") '    ',worstRcond,&
+            & ' at k-point',worstKPoint,' (warning limit',&
+            & overlapRcondWarnLimit,').'
+
+      ! What the number means: each factor of ten in 1/rcond is about
+      !   one decimal digit of the solution lost to rounding. A matrix
+      !   reported as exactly singular has lost them all.
+      if (worstRcond > 0.0_double) then
+         digitsLost = min (16.0_double,-log10 (worstRcond))
+      else
+         digitsLost = 16.0_double
+      endif
+      write (20,fmt="(a,f5.1,a)") '     The basis functions are nearly&
+            & linearly dependent: about',digitsLost,' of 16'
+      write (20,fmt="(a)") '     digits are lost in the solution of the&
+            & secular equation.'
+   endif
+
+end subroutine reportOverlapConditioning
 
 
 ! This subroutine will update the plusUJ term values on the basis of the charge
