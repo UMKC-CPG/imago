@@ -226,7 +226,8 @@ rule_definition(element, basis_name, charge, defaults, lists)
     basis = 1 for a core label, else lists.basis[label]
     run = defaults.reference_run if the label is occupied
           there (below), else "q<charge>_<label>"
-  name = "q<charge>_<basis_name>" unless given
+  name = the one given, if one was given (else left out, so
+         that validate supplies it)
   all else from defaults
   return validate(definition)
 ```
@@ -245,8 +246,11 @@ apply_options(definition, args) -> definition:
   return validate(definition)
 
 validate(definition) -> definition, rebuilt field by field:
-  name matches NAME_PATTERN
   element is a symbol ElementData knows
+  name = the one given, which must match NAME_PATTERN; if none
+         was given (absent from the definition and absent or
+         nothing in the defaults), ElementData's own lower-case
+         symbol of the element (DESIGN 19.3)
   kind in KINDS; method in COMPRESSION_METHODS;
   reference in REFERENCES; applies_to in APPLIES_TO
   multiple > 0; power > 0; smallest > 0

@@ -505,7 +505,9 @@ class TestDefinition:
         chosen = {orbital["label"]: (orbital["run"], orbital["role"],
                                      orbital["basis"])
                   for orbital in definition["orbitals"]}
-        assert definition["name"] == "q1_FB"
+        # With no name given the basis is named after its element, in
+        #   lower case: the file name a basis set directory needs.
+        assert definition["name"] == "b"
         assert chosen["1s"] == ("q0_ground", "core", 1)
         assert chosen["2p"] == ("q0_ground", "valence", 1)
         # 2s holds no electron in the made-up neutral atom.
@@ -655,6 +657,19 @@ class TestOutput:
         assert record["fit"]["passed"] is False
         assert "1s" in record["fit"]["failing"]
         assert (tmp_path / 'trial.wf').is_file()
+
+    def test_name_defaults_to_the_element_in_lower_case(
+            self, boron_runs, defaults):
+        """A definition that states no name is named after its
+        element, in the table's own lower-case spelling, whatever
+        letter case the definition used; a stated name is kept."""
+        unnamed = boron_data(boron_runs)
+        del unnamed["name"]
+        unnamed["element"] = "B"
+        unnamed_defaults = dict(defaults, name=None)
+        assert fit.validate(unnamed, unnamed_defaults)["name"] == "b"
+        assert fit.validate(boron_data(boron_runs),
+                            unnamed_defaults)["name"] == "trial"
 
     def test_options_override_the_definition(self, boron_runs, defaults,
                                              tmp_path, monkeypatch):

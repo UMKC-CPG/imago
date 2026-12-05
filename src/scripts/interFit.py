@@ -40,6 +40,11 @@ What is written, into the current directory
   <name>_nocore.wf        the same with no orbital assigned to the core
   <name>.fit.toml         every measure of every fit, and the identity
                           of every run that was read
+<name> is the symbol of the element in lower case (si) unless the
+definition or --name gives another. A fitted basis set is a directory
+with one directory per element; running this program inside the
+directory of an element therefore writes the files makeinput.py looks
+for there (si/si.wf), with nothing more to say.
 
 Nothing is decided inside this program
 --------------------------------------
@@ -438,6 +443,18 @@ def validate(data, defaults):
         raise ValueError(f"'{element}' is not an element")
     element = element.capitalize()
 
+    # The name sets the names of the files written and nothing else. When
+    #   none is given it is the element's symbol in lower case, taken from
+    #   the table of elements itself, so that the fitter run in an
+    #   element's directory of a fitted basis set writes "si.wf", the file
+    #   makeinput.py looks for there. The strategy by which a basis set is
+    #   made is named by the top directory of the set, never by this name.
+    given_name = field("name")
+    if given_name is None:
+        basis_name = element_data.element_names[atomic_number]
+    else:
+        basis_name = checked_name(given_name, "the name")
+
     compression = validate_compression(
         data.get("compression", {}), defaults.get("compression", {}),
         "compression")
@@ -482,7 +499,7 @@ def validate(data, defaults):
         })
 
     return {
-        "name": checked_name(field("name"), "the name"),
+        "name": basis_name,
         "element": element,
         "atomic_number": int(atomic_number),
         "kind": one_of(field("kind"), orw.KINDS, "kind"),
@@ -558,9 +575,10 @@ def rule_definition(element, basis_name, charge, defaults,
                  "run": (reference_run if label in occupied
                          else f"q{charge}_{label}")}
                 for label, role, number in chosen]
+    # No name is set here: a name given with --name arrives through the
+    #   defaults, and without one validate() names the basis after its
+    #   element.
     data = {"element": element_dir, "orbital": orbitals}
-    if defaults.get("name") is None:
-        data["name"] = f"q{charge}_{basis_name}"
     return validate(data, defaults)
 
 
@@ -1634,6 +1652,8 @@ Written into the current directory:
   <name>.wf                the basis as the engine reads it
   <name>_nocore.wf         the same with no orbital in the core
   <name>.fit.toml          every measure of every fit
+<name> is the symbol of the element in lower case (si) unless the
+definition or --name gives another.
 The exit status is 0 if every orbital met its tolerance and 1 if not;
 the files are written either way.
 """
@@ -1669,8 +1689,10 @@ Defaults are given in ./interFitrc.py or $IMAGO_RC/interFitrc.py.
         f' DIR/<element>/<run>/. Default: {defaults["runs"]}')
     parser.add_argument(
         '--name', default=None, metavar='NAME',
-        help='Name of the basis and of the files written. Default:'
-        ' q<Q>_<BASIS> by rule, or the name in the definition.')
+        help='Name of the files written (NAME.wf and the others).'
+        ' Default: the name in the definition, or else the symbol of'
+        ' the element in lower case (si), which is the name a basis'
+        ' set directory needs.')
     parser.add_argument(
         '--kind', default=None, choices=orw.KINDS,
         help=f'Kind of basis. Default: {defaults["kind"]}')

@@ -74,7 +74,7 @@ definition with every field filled in is written beside the
 output, so that running that file repeats the fit.
 
 ```toml
-name = "q2_m2.0_a0.12"
+name = "si"                     # optional; see below
 element = "Si"
 kind = "one_component"
 runs = "../survey_default"      # holds <element>/<run>/
@@ -116,6 +116,22 @@ basis = 2
 
 The numbers in this example are placeholders. No value of any
 field is decided by this section.
+
+**`name` and `element` are different things.** `element` says
+which atom the basis is for: it selects the directory of driver
+runs that is read and must be a symbol of the table of elements.
+`name` only sets the names of the files written (19.11). When it
+is left out it is the element's symbol in lower case, so that the
+fitter run in an element's directory of a fitted basis database
+writes `si.wf`, the name `makeinput.py` looks for (DESIGN 20.2).
+This one default is the element itself and so is not a value kept
+in the resource file. The programmer ruled on 2026-12-04 that the
+strategy by which a basis set is made is named by the top
+directory of that set and never by the names of files inside an
+element's directory, so within a basis set `name` is always left
+at its default. A different name remains available for work
+outside a basis set. (Until 2026-12-04 a definition built by rule
+was named `q<Q>_<BASIS>`.)
 
 **The charge of the ion is not a field.** It is chosen by naming
 the run an orbital is taken from: `q2_4s` is the 4s orbital of
@@ -542,7 +558,7 @@ default charge, as in the driver.
 | Option | Meaning |
 | --- | --- |
 | `--runs DIR` | where the driver runs are |
-| `--name NAME` | name of the basis |
+| `--name NAME` | name of the files written (19.3) |
 | `--kind KIND` | `one_component`, `two_component`, ... |
 | `--compression METHOD` | 19.6 |
 | `--multiple X`, `--power X` | parameters of `cutoff` |
