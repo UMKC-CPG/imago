@@ -140,7 +140,15 @@ section. None is settled by anything written above.
    form without change. VISION Principle 17 adds two things the
    store must carry: a name for each released version of the
    database, and a way for a calculation to record which version
-   it drew from.
+   it drew from. **Settled in part on 2026-12-04:** a basis set
+   is one directory named for the strategy that made it, holding
+   one directory per element, and basis sets live at
+   `$IMAGO_DATA/atomicBDB/<name of the basis set>/`; the present
+   contraction inputs will move to
+   `$IMAGO_DATA/atomicBDB/contracted/`. `makeinput.py` draws
+   from one through `-basisdb` (DESIGN 20). The name of a basis
+   set, the move, and the change of the default remain open
+   (DESIGN 20.8).
 3. **The contents of `isotopes.dat` that describe orbitals
    reached by substitution** (`NUM_SUBSTITUTIONS`, `ERWF`). The
    driver of DESIGN 18 does not read them. They stay in the file

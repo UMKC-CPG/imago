@@ -52,8 +52,20 @@ compared runs differ in one thing only.
   tolerance of the fit. Only their values wait on the stages
   below.
 - A trial basis made by R16 reaches a calculation. This is the
-  part of R17 the programme cannot do without; a provisional
-  route is enough for the tests.
+  part of R17 the programme cannot do without. **Done 2026-12-04**
+  (DESIGN 20, PSEUDOCODE 46): `makeinput.py -basisdb` accepts a
+  fitted basis database, one directory per element holding the
+  fitter's files, and copies the basis instead of running
+  `contract`; no option was added. Unit tests in
+  `src/tests/test_makeinput_fitted_basis.py`. Live check in
+  `jobs/claude/grasp_basis/route_check/`: silicon through
+  `-basisdb ../fitted_db` (`si_basisdb/`) gives inputs identical
+  byte for byte to those of the hand-placed experiment
+  (`si_fitted/`) and the same iterations (total energy -7.71417509
+  Hartree in 5); the contraction route (`si_contract_regress/`)
+  writes the same `imago.dat` as before the change. The release of
+  a basis and the change of the default of `-basisdb` stay with
+  R17 (DESIGN 20.8).
 - The engine reports the conditioning of the overlap matrix at
   each k-point (AB13).
 - The tags and the program that runs a basis over a selection of

@@ -539,6 +539,15 @@ class ScriptSettings:
         self.emu = rc["emu"]
         self.no_core = rc["no_core"]
 
+        # The fitted basis database (DESIGN 20, PSEUDOCODE 46.2).  When the
+        #   database that -basisdb names holds finished, fitter-made basis
+        #   files, the basis step stores the database's absolute path here
+        #   and the names of the fit records it copied into .inputTemp/.
+        #   The empty text means "the database is a contraction database",
+        #   which is what every reader of these two attributes tests for.
+        self.fitted_basis_db = ""
+        self.fit_records = []
+
         # Slurm resources (ranks-only parallelism; DESIGN 14).
         #   The rank count and cores-per-node are read by fallback so
         #   that an existing makeinputrc.py still carrying the old
@@ -594,7 +603,26 @@ OPTIONS EXPLANATIONS
 ====================
 
 -basisdb    Supply the location of an alternate atomic basis functions
-            database.  The default value is $IMAGO_DATA/atomicBDB.
+            database.  The default value is $IMAGO_DATA/atomicBDB.  A
+            basis database holds one directory per element, named with the
+            element's symbol in lower case, and there are two kinds:
+              * A contraction database (the default one) holds inputs to
+                the contract program, e.g. si/contract1_si.  The contract
+                program is run to make the basis of each element.
+              * A fitted database holds finished basis files that the
+                interFit.py program wrote, e.g. si/si.wf, si/si_nocore.wf
+                and the record of the fit si/si.fit.toml.  The files are
+                used as they are and the contract program is not run.
+            The kind is recognized from the contents: an element whose
+            directory holds <element>.wf has a fitted basis.  Every element
+            of the structure must come from the one database, so a database
+            with a fitted basis for some of the structure's elements and
+            none for the others stops the program, as does an element
+            directory that holds both kinds.  With a fitted database the
+            fit record of each element is copied to inputs/basis_record/,
+            the -nocore option and XANES calculations need the
+            <element>_nocore.wf files, and the -subbasis and -basisVis
+            options are refused because they act on the contract program.
 
 -potdb      Supply the location of an alternate potential function database.
             The default value is $IMAGO_DATA/atomicPDB.
@@ -901,11 +929,22 @@ Defaults are given in ./makeinputrc.py or $IMAGO_RC/makeinputrc.py.
         # ---- Database paths ----
         # The -basisdb option allows the user to supply the location of
         # another atomic basis functions database.  The default value is
-        # $IMAGO_DATA/atomicBDB.
+        # $IMAGO_DATA/atomicBDB.  The database may be of either kind: one
+        # that holds inputs to the contract program, or one that holds
+        # finished basis files made by interFit.py.  makeinput recognizes
+        # the kind from the contents of the element directories.
         parser.add_argument("-basisdb", dest="basisdb", type=str,
                             default=None,
                             help="Path to alternate atomic basis function "
-                                 "database.  Default: $IMAGO_DATA/atomicBDB.")
+                                 "database.  Default: $IMAGO_DATA/atomicBDB."
+                                 "  The database holds one directory per "
+                                 "element, with either inputs to the "
+                                 "contract program (contract1_<element>) "
+                                 "or a finished fitted basis "
+                                 "(<element>.wf, used as it is).  The two "
+                                 "kinds are never mixed: every element of "
+                                 "the structure must come from the one "
+                                 "database.")
         # The -potdb option allows the user to supply the location of
         # another potential function database.  The default value is
         # $IMAGO_DATA/atomicPDB.
@@ -1870,6 +1909,24 @@ Defaults are given in ./makeinputrc.py or $IMAGO_RC/makeinputrc.py.
 # Directory names.
 INPUT_TEMP = ".inputTemp"
 INPUTS_DIR = "inputs"
+
+# Names used when the basis database is a fitted one (DESIGN 20,
+#   PSEUDOCODE 46.2).  A fitted database holds, in the directory of each
+#   element, the finished basis file that the fitter (interFit.py) wrote:
+#   <element>.wf, <element>_nocore.wf and the fit record
+#   <element>.fit.toml.  makeinput copies them into .inputTemp/ under the
+#   prefixed names below, which differ from the contraction route's
+#   "contract1_<element>.wf" so that a working directory used first with
+#   one kind of database and then with the other cannot pick up a stale
+#   file.  The presence of CONTRACT_INPUT_STEM + <element> in an element's
+#   directory is the mark of the other kind, a contraction database.
+FITTED_PREFIX        = "fitted_"
+FITTED_NOCORE_PREFIX = "fitted_nocore_"
+BASIS_FILE_EXT       = ".wf"
+NOCORE_SUFFIX        = "_nocore"
+FIT_RECORD_EXT       = ".fit.toml"
+CONTRACT_INPUT_STEM  = "contract1_"
+BASIS_RECORD_DIR     = "basis_record"
 
 # File names for Imago input generation.
 IMAGO_SKL      = "imago.skl"
@@ -3814,8 +3871,11 @@ def print_imago(settings, sc):
     # ---- Step 2: Generate k-point meshes (once for all file sets) -----
     _make_kp(settings, sc)
 
-    # ---- Step 3: Contract the basis set for each unique element -------
-    _contract_basis(settings, sc)
+    # ---- Step 3: Prepare the basis set for each unique element --------
+    # The basis database is either a contraction database, in which case
+    # the contract program is run for each element, or a fitted database,
+    # in which case the finished basis files are copied (DESIGN 20).
+    _prepare_basis(settings, sc)
 
     # ---- Step 4: Copy potential information from the database ----------
     _obtain_pot_info(settings, sc)
@@ -3833,6 +3893,12 @@ def print_imago(settings, sc):
 
         # Create the inputs directory for this file set.
         os.makedirs(INPUTS_DIR, exist_ok=True)
+
+        # Keep the pedigree of a fitted basis with this file set.  This
+        # is done for every file set because, for XANES, each set's
+        # inputs directory is moved away before the next one is made.
+        # It does nothing when the basis came from a contraction database.
+        _record_fitted_basis(settings)
 
         # 5a. Cumulative type counts.
         cumulative_num_types, total_num_types = _get_cumulative_types(settings, h)
@@ -4558,6 +4624,315 @@ def _print_kp_in_file(settings, sc, kp_mesh_request, kp_group):
                  f" {kp_mesh_request[3]}\n")
         kp.write(f"{settings.kp_shift}\n")
         kp.write(f"{do_gamma}\n")
+
+
+def _table_element_name(sc, elem_name):
+    """Return the table of elements' own spelling of an element's name.
+
+    The element names of a structure come from a file that someone else
+    may have written, and the basis step joins them into file paths.  So
+    a name is never used as it arrived.  It is looked up in the table of
+    elements that the structure object carries, and the text returned is
+    the table's entry, which this program's own data file supplied.  A
+    name that is not in the table is refused before any path exists
+    (ARCHITECTURE 13, "validate by rebuilding"; PSEUDOCODE 46.3).
+
+    Parameters
+    ----------
+    sc : StructureControl
+        Supplies ``element_data``, the table of elements.
+    elem_name : str
+        An element name as the structure gave it (any letter case).
+
+    Returns
+    -------
+    str
+        The lower-case element symbol taken from the table.
+
+    Raises
+    ------
+    MakeinputError
+        If the name is not the symbol of any element in the table.
+    """
+    atomic_number = sc.element_data.get_element_z(elem_name)
+    if atomic_number is None:
+        raise MakeinputError(
+            f"{elem_name!r} is not in the table of elements, so no basis "
+            f"can be looked up for it")
+    return sc.element_data.element_names[atomic_number]
+
+
+def _classify_basis_db(settings, sc):
+    """Decide whether the basis database is a fitted or a contraction one.
+
+    A basis database holds one directory per element.  In a *contraction*
+    database (the kind ``makeBDB.py`` makes) that directory holds inputs
+    to the ``contract`` program, such as ``si/contract1_si``.  In a
+    *fitted* database it holds a finished basis file that ``interFit.py``
+    wrote from Grasp2K orbitals, ``si/si.wf``.  The finished file is the
+    mark of a fitted database; no separate marker file exists that could
+    be forgotten or could disagree with the contents (DESIGN 20.2).
+
+    The decision is made for the whole structure at once, and it must be
+    unanimous.  A calculation that took a fitted basis for one element
+    and a contracted one for another would be attributed to one database
+    and would measure neither, so that case stops the program rather than
+    being repaired by drawing the missing elements from somewhere else.
+    An incomplete fitted database is reported the same way.
+
+    This function must be called from the directory makeinput was started
+    in, BEFORE the basis step changes into ``.inputTemp/``: it turns the
+    database's path into an absolute one, and a relative path means
+    "relative to where the command was issued" (DESIGN 20.5).
+
+    Parameters
+    ----------
+    settings : ScriptSettings
+        Supplies ``atomic_bdb``, ``num_elements`` and ``element_list``
+        (the last indexed from one).
+    sc : StructureControl
+        Supplies the table of elements.
+
+    Returns
+    -------
+    tuple of (str, bool)
+        The absolute path of the database, and ``True`` if it is a fitted
+        database or ``False`` if it is a contraction database.
+
+    Raises
+    ------
+    MakeinputError
+        If an element's directory holds both kinds, or if some elements
+        of the structure have a fitted basis and others do not.
+    """
+    database = os.path.abspath(settings.atomic_bdb)
+
+    # Sort the structure's elements by whether the database holds a
+    #   finished (fitted) basis file for them.
+    with_fitted = []
+    without_fitted = []
+    for element in range(1, settings.num_elements + 1):
+        name = _table_element_name(sc, settings.element_list[element])
+        element_dir = os.path.join(database, name)
+        has_fitted = os.path.isfile(
+            os.path.join(element_dir, name + BASIS_FILE_EXT))
+        has_contract = os.path.isfile(
+            os.path.join(element_dir, CONTRACT_INPUT_STEM + name))
+
+        # The two kinds of database are kept in separate directories.  A
+        #   directory that holds both cannot say which basis was meant.
+        if has_fitted and has_contract:
+            raise MakeinputError(
+                f"{element_dir} holds both a fitted basis "
+                f"({name}{BASIS_FILE_EXT}) and a contraction input "
+                f"({CONTRACT_INPUT_STEM}{name}); the two kinds of basis "
+                f"database are kept in separate directories")
+
+        if has_fitted:
+            with_fitted.append(name)
+        else:
+            without_fitted.append(name)
+
+    # A structure has at least one element, so the two lists are never
+    #   both empty.
+    if not without_fitted:
+        return database, True
+    if not with_fitted:
+        return database, False
+    raise MakeinputError(
+        f"the basis database {database} has a fitted basis for "
+        f"{', '.join(with_fitted)} but none for "
+        f"{', '.join(without_fitted)}; a calculation takes every element "
+        f"from one database")
+
+
+def _copy_fitted_basis(settings, sc, database):
+    """Take every element's basis from a fitted basis database.
+
+    This is the basis step for a fitted database (DESIGN 20.3,
+    PSEUDOCODE 46.5).  It stands where ``_contract_basis`` stands for a
+    contraction database and leaves behind exactly what that function
+    leaves: the basis files present in ``.inputTemp/``, and the tables
+    ``settings.basis_files`` and ``settings.basis_files_nc`` filled for
+    every element and species.  ``_print_basis_set``, which reads them
+    later, cannot tell which of the two functions ran.
+
+    The differences from the contraction route are these:
+
+    * No program is run.  The fitter already produced the file in the
+      layout the engine reads, so it is copied as it is.
+    * Every species of an element uses the one file.  A fitted database
+      has a single basis per element, so ``-subbasis`` (which picks among
+      numbered contraction inputs) has nothing to pick and is refused,
+      as is ``-basisVis`` (which asks ``contract`` for plot files).
+    * The copy is always made, replacing any file of the same name that
+      an earlier run left in ``.inputTemp/``, so that the database named
+      on the command line is the one that is used.
+    * The record of each fit (``<element>.fit.toml``) is copied too.  It
+      holds the settings and the measures of the fit, and it is what
+      lets a calculation state the pedigree of its basis (VISION
+      Principle 17).  A basis with no record is refused.
+
+    The basis with no core (``<element>_nocore.wf``, in which the core
+    orbitals are listed with the valence ones) is needed in the same two
+    cases as on the contraction route: under ``-nocore``, where it is
+    stored under the ordinary name, and for XANES, where the atom whose
+    core electron is excited must have its core orbitals in the valence
+    section.  Only in those cases must the file exist.
+
+    Unlike ``_contract_basis`` this function does not change directory.
+
+    Parameters
+    ----------
+    settings : ScriptSettings
+        Read: ``basis_sub_out``, ``do_basis_vis``, ``no_core``,
+        ``xanes_atoms``, ``num_elements``, ``element_list``,
+        ``num_species``.  Written: ``basis_files``, ``basis_files_nc``,
+        ``fit_records``, ``fitted_basis_db``.
+    sc : StructureControl
+        Supplies the table of elements.
+    database : str
+        Absolute path of the fitted database, from ``_classify_basis_db``,
+        which has already found ``<element>.wf`` for every element.
+
+    Raises
+    ------
+    MakeinputError
+        For ``-subbasis`` or ``-basisVis``, a missing fit record, or a
+        missing no-core file when one is needed.
+    """
+    print("      Copying Fitted Elemental Wave Functions")
+    print(f"      Fitted basis database: {database}")
+
+    # Refuse the options that act on the contract program.
+    if settings.basis_sub_out:
+        raise MakeinputError(
+            f"-subbasis picks among contraction inputs; the fitted basis "
+            f"database {database} has one basis per element")
+    if settings.do_basis_vis == 1:
+        raise MakeinputError(
+            f"-basisVis asks the contract program for plots; the contract "
+            f"program is not run with the fitted basis database {database}")
+
+    # The no-core variant is needed for -nocore and for XANES.
+    need_nocore = (settings.no_core == 1 or len(settings.xanes_atoms) > 0)
+
+    # Initialise the basis file name arrays (1-indexed [element][species]).
+    settings.basis_files = [None]
+    settings.basis_files_nc = [None]
+    settings.fit_records = []
+
+    for element in range(1, settings.num_elements + 1):
+        name = _table_element_name(sc, settings.element_list[element])
+        element_dir = os.path.join(database, name)
+
+        # The three files of this element in the database.
+        with_core_path = os.path.join(element_dir, name + BASIS_FILE_EXT)
+        no_core_path = os.path.join(
+            element_dir, name + NOCORE_SUFFIX + BASIS_FILE_EXT)
+        record_path = os.path.join(element_dir, name + FIT_RECORD_EXT)
+
+        # The names of their copies in .inputTemp/.
+        copy_with_core = FITTED_PREFIX + name + BASIS_FILE_EXT
+        copy_no_core = FITTED_NOCORE_PREFIX + name + BASIS_FILE_EXT
+        copy_record = FITTED_PREFIX + name + FIT_RECORD_EXT
+
+        if not os.path.isfile(record_path):
+            raise MakeinputError(
+                f"the fitted basis of {name} has no fit record "
+                f"{record_path}")
+        if need_nocore and not os.path.isfile(no_core_path):
+            raise MakeinputError(
+                f"this calculation needs the basis of {name} with no core, "
+                f"and {no_core_path} does not exist")
+
+        # Under -nocore the no-core basis is stored under the ordinary
+        #   name, exactly as the contraction route stores it.
+        if settings.no_core == 1:
+            source_path = no_core_path
+        else:
+            source_path = with_core_path
+        shutil.copyfile(source_path,
+                        os.path.join(INPUT_TEMP, copy_with_core))
+        if need_nocore:
+            shutil.copyfile(no_core_path,
+                            os.path.join(INPUT_TEMP, copy_no_core))
+        shutil.copyfile(record_path, os.path.join(INPUT_TEMP, copy_record))
+        settings.fit_records.append(copy_record)
+
+        # Every species of the element uses the one file.  The no-core
+        #   name is recorded whether or not that copy was made, as the
+        #   contraction route records it; it is read only for an atom
+        #   whose core is excited, and then the copy exists.
+        elem_files = [None]
+        elem_files_nc = [None]
+        for species in range(1, settings.num_species[element] + 1):
+            elem_files.append(copy_with_core)
+            elem_files_nc.append(copy_no_core)
+        settings.basis_files.append(elem_files)
+        settings.basis_files_nc.append(elem_files_nc)
+
+    # Mark the calculation as one that drew from a fitted database.
+    settings.fitted_basis_db = database
+
+
+def _record_fitted_basis(settings):
+    """Copy the fit records of a fitted basis into ``inputs/``.
+
+    Called once for each file set, directly after its ``inputs/``
+    directory is made.  The records were staged in ``.inputTemp/`` by
+    ``_copy_fitted_basis`` because ``inputs/`` does not yet exist when
+    the basis step runs.  They are stored in ``inputs/basis_record/``
+    under the names the fitter gave them (``si.fit.toml``), so that the
+    calculation keeps the pedigree of its basis even if the database is
+    later changed or removed (DESIGN 20.4, PSEUDOCODE 46.6).
+
+    When the basis came from a contraction database this does nothing.
+
+    Parameters
+    ----------
+    settings : ScriptSettings
+        Read: ``fitted_basis_db`` and ``fit_records``.
+    """
+    if settings.fitted_basis_db == "":
+        return
+
+    record_dir = os.path.join(INPUTS_DIR, BASIS_RECORD_DIR)
+    os.makedirs(record_dir, exist_ok=True)
+    for copy_record in settings.fit_records:
+        # "fitted_si.fit.toml" -> "si.fit.toml".
+        plain_name = copy_record[len(FITTED_PREFIX):]
+        shutil.copyfile(os.path.join(INPUT_TEMP, copy_record),
+                        os.path.join(record_dir, plain_name))
+
+
+def _prepare_basis(settings, sc):
+    """Prepare the basis of every element from the basis database.
+
+    The database that ``-basisdb`` names (or the default one) is of one
+    of two kinds, and each has its own way of producing the basis files
+    that ``imago.dat`` will contain (DESIGN 20, PSEUDOCODE 46.7):
+
+    * a contraction database -> ``_contract_basis`` runs the ``contract``
+      program for each element;
+    * a fitted database -> ``_copy_fitted_basis`` copies the finished
+      files.
+
+    The path of the database is made absolute here, once, because
+    ``_contract_basis`` changes into ``.inputTemp/`` before it reads the
+    database and a relative path would then point at the wrong place.
+
+    Parameters
+    ----------
+    settings : ScriptSettings
+    sc : StructureControl
+    """
+    database, is_fitted = _classify_basis_db(settings, sc)
+    settings.atomic_bdb = database
+    if is_fitted:
+        _copy_fitted_basis(settings, sc, database)
+    else:
+        _contract_basis(settings, sc)
 
 
 def _contract_basis(settings, sc):
@@ -7407,6 +7782,13 @@ def print_summary(settings, sc):
         # Type count for the base file set.
         f.write(f"Number of Types         =  {sd0['total_num_types']}"
                 f"   (For the {proj_home} case)\n")
+
+        # The source of the basis, stated only when it is a fitted basis
+        # database so that the summary of a calculation whose basis was
+        # made by the contract program reads as it always has.
+        if settings.fitted_basis_db != "":
+            f.write(f"Fitted Basis Database   =  "
+                    f"{settings.fitted_basis_db}\n")
 
         # XANES details.
         if num_xanes_atoms > 0:

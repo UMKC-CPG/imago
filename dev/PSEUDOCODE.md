@@ -79,6 +79,7 @@ section.
 | 43 | [Selecting the Exchange-Correlation Treatment][43] | 17 |
 | 44 | [The Grasp2K Driver][44] | 18 |
 | 45 | [From Grasp2K Orbitals to a Gaussian Basis][45] | 19 |
+| 46 | [A Fitted Basis Database in makeinput][46] | 20 |
 
 [1]: pseudocode/01-generate-tetrahedra.md
 [2]: pseudocode/02-lat-tdos.md
@@ -134,6 +135,7 @@ section.
 [43]: pseudocode/43-feature-selection.md
 [44]: pseudocode/44-grasp-driver.md
 [45]: pseudocode/45-grasp-parser-fitter.md
+[46]: pseudocode/46-fitted-basis-database.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates
      the file. Numbers are never reused. -->

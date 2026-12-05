@@ -1689,6 +1689,42 @@ not write and one starts a child process.
 Not examined by a scanner. No prediction is made about what one
 would report.
 
+### 2026-12-04: `makeinput.py` reads a fitted basis database
+
+DESIGN 20, PSEUDOCODE 46. `makeinput.py` is the subject of
+SEC-002 and SEC-003; neither construct is touched. The change is
+entered here because it reads files this program did not write.
+
+* **Files read.** For each element of the structure, from the
+  directory `-basisdb` names: `<element>.wf`,
+  `<element>_nocore.wf` and `<element>.fit.toml`. All three are
+  copied whole with `shutil.copyfile` and none is parsed by the
+  new code. The `.wf` file is later read by `_print_basis_set`,
+  which is unchanged and reads a contracted basis the same way.
+* **One value becomes part of file paths: the element's name,**
+  which comes from the structure file. It is looked up in the
+  table of elements (`ElementData.get_element_z`) and the
+  table's own entry is what the paths are built from
+  (`_table_element_name`); a name not in the table is refused
+  before any path exists. A test covers `../si`,
+  `si/../../etc`, an unknown symbol and the empty text. The
+  database directory itself is taken as given: it is where the
+  person running makeinput says the database is, and it is only
+  read from.
+* **No program is started** by the new code. With a fitted
+  database the two calls of `contract` are not reached.
+* **Seen and not changed:** those two calls, in
+  `_contract_basis`, are made with a string and `shell=True`.
+  The string is the path of `contract` from the resource file
+  and the number 0 or 1; nothing from a structure or a database
+  is in it. They do not have the shape ARCHITECTURE 13 asks
+  for. The programmer's ruling of 2026-12-03 is that the
+  contraction route is not changed during the tests of the
+  fitted basis, so they are recorded here and left.
+
+Not examined by a scanner. No prediction is made about what one
+would report.
+
 ---
 
 ## Found in passing -- not yet triaged
