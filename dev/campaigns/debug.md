@@ -3187,9 +3187,23 @@ underflow really does reach exactly zero.
             a box, a slab with vacuum -- and two neighbouring
             atoms that differ by one cell in all three directions
             once each is moved to its nearest lattice point.
-- Status:   OPEN. Found 2026-12-06 by the Stage 1 basis rounds
-            (AB3). Repair designed as DESIGN 23 / PSEUDOCODE 49,
-            task AB20; not yet reviewed by the programmer.
+- Status:   FIXED 2026-12-06 (commit `b1a20cd`), installed by the
+            programmer the same day. Found by the Stage 1 basis
+            rounds (AB3); repaired as DESIGN 23 / PSEUDOCODE 49,
+            task AB20.
+- Verified: all five checks of PSEUDOCODE 49.5, in
+            `jobs/claude/xc_ray/`. Ammonia at 0.16 in the middle
+            of its box gives -11.56006 Hartree; fourteen other
+            runs (five molecules, five crystals) keep energy and
+            iteration count (`results_new.txt`). Ray by ray
+            against the engine of `a91e94e`
+            (`compare_mesh.py`): 3C-SiC and ammonia at 0.12 agree
+            to 1e-15 Bohr; ammonia at 0.16 differs only in 28
+            rays of the one hydrogen, all shorter, by up to 2.4
+            Bohr. Covalent radii of 0.2 and 3.0 end the run with
+            the message and no result. The real build and runs
+            on four ranks give the same energies
+            (`results_new_engine.txt`, `results_ranks.txt`).
 - Evidence: `jobs/claude/stage1/direct/results_moved.txt`: with
             the basis of smallest exponent 0.16 ammonia gives
             -11.54457 Hartree in the middle of its box and

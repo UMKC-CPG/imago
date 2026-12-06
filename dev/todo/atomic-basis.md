@@ -490,13 +490,14 @@ photoemission (AB8) with the basis fixed.
   much as the basis work. Until then, confirm the atom count
   of every converted structure by eye, as was done for the
   first wave.
-- [ ] AB20. Repair the neighbour search of the
+- [x] AB20. Repair the neighbour search of the
   exchange-correlation mesh (BUG-033 of
   `dev/campaigns/debug.md`): DESIGN 23, PSEUDOCODE 49. Found by
-  AB3; until it is installed, a molecule built in the exact
-  middle of its box can give a wrong energy with a large smallest
-  exponent. Checks are PSEUDOCODE 49.5, to be run in
-  `jobs/claude/xc_ray/`.
+  AB3. Coded, committed (`b1a20cd`) and installed 2026-12-06; all
+  five checks of PSEUDOCODE 49.5 pass in `jobs/claude/xc_ray/`
+  (the ledger entry lists them). Energies of molecules from
+  rounds 1 to 3 with a smallest exponent of 0.20 or 0.16 were
+  computed before the repair; only ammonia is known to change.
 - [ ] AB17. When AB10 closes, list what the basis test runner had
   to copy or imitate from `build_initial_potentials.py`, and
   decide from that list whether the producer is to be turned
