@@ -38,6 +38,7 @@ governs this file and its directory is stated once, in `README.md`.
 | 20 | [A Fitted Basis Database Reaches a Calculation][20] |
 | 21 | [Reporting the Conditioning of the Overlap Matrix][21] |
 | 22 | [Reference System Tags and the Basis Test Runner][22] |
+| 23 | [The Exchange-Correlation Mesh: Which Atoms Bound a Ray][23] |
 | — | [References][references] |
 
 [1]: design/01-lat-kpoint-integration.md
@@ -62,6 +63,7 @@ governs this file and its directory is stated once, in `README.md`.
 [20]: design/20-fitted-basis-database.md
 [21]: design/21-overlap-conditioning.md
 [22]: design/22-basis-test-runner.md
+[23]: design/23-xc-mesh-ray-bounds.md
 [references]: design/references.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates

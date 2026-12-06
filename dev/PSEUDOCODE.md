@@ -82,6 +82,7 @@ section.
 | 46 | [A Fitted Basis Database in makeinput][46] | 20 |
 | 47 | [Reporting the Conditioning of the Overlap Matrix][47] | 21 |
 | 48 | [Reference System Tags and the Basis Test Runner][48] | 22 |
+| 49 | [The Exchange-Correlation Mesh: Which Atoms Bound a Ray][49] | 23 |
 
 [1]: pseudocode/01-generate-tetrahedra.md
 [2]: pseudocode/02-lat-tdos.md
@@ -140,6 +141,7 @@ section.
 [46]: pseudocode/46-fitted-basis-database.md
 [47]: pseudocode/47-overlap-conditioning.md
 [48]: pseudocode/48-basis-test-runner.md
+[49]: pseudocode/49-xc-mesh-ray-bounds.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates
      the file. Numbers are never reused. -->

@@ -187,6 +187,48 @@ photoemission (AB8) with the basis fixed.
   did not notice (0.02 mHa). NOT TESTED: the same with the
   compression turned off, where the expectation of a failure
   below 0.12 was formed.
+  THIRD ROUND RUN 2026-12-06 (workspace `round3/`, plan
+  `plan_nocomp.toml`, bases `nocomp_<exponent>/`): the same
+  seventy runs with the compression OFF and the tight tolerance
+  kept. (The compression of rounds 1 and 2 was the fitter's
+  default: every valence orbital times exp(-(r/r_cut)^4), r_cut
+  twice the largest mean radius of the neutral atom's valence
+  orbitals -- 3.0 Bohr for H, 3.5 C, 2.9 N, 2.5 O, 5.6 Si.) NONE
+  of the twenty-five fits meets its tolerance, at thirty terms:
+  the orbitals of the charge-2 ions reach 6 to 9 Bohr, hydrogen's
+  13.5, and the 4p of C, N and O is fitted to 435-569 mHa at
+  0.20 and still 5-14 mHa at 0.08. All were run with
+  `--allow-failed-fit`. This is where the basis FAILS, and it
+  fails at the LARGE end, not the small one: of seventy runs 13
+  stopped in the secular equation (nine of them at 0.20), 15
+  more "converged" to an absurd energy (CH4 -3775 Ha, diamond
+  -71 Ha, graphene -3855 Ha), and one did not converge; the
+  sound-looking results are nearly all at 0.10 and 0.08. Silicon
+  alone is sound at all five. Two findings beyond the basis:
+  (a) the conditioning estimate does NOT flag the bad runs --
+  CH4 at 0.10 reports rcond 3.1e-4, better than a sound diamond
+  run, with the kinetic energy sane and the ELECTROSTATIC energy
+  -3770 Ha; where the breakdown enters is not yet found; (b) the
+  engine reports "converged" on these, so an absurd energy
+  passes for a result. Where the uncompressed runs are sound the
+  conditioning is about 3e-6 for diamond against 1.4e-4
+  compressed, and the energy 7 mHa lower.
+  FIT SURVEY 2026-12-06 (`jobs/claude/stage1/fit_survey/`, fits
+  only, no engine): C, O and Si; added orbitals from the 1+, 2+
+  and 3+ ion; cutoff at 2, 3 and 4 times the valence radius and
+  none; the five smallest exponents; default tolerance. (a) A
+  fit succeeds when the mean radius of the most diffuse orbital,
+  after compression, times the square root of the smallest
+  exponent is below about 1.7; above it no number of terms
+  helps. (b) The cutoff at 2 moves the occupied valence orbital
+  energies by 33 (C), 59 (O) and 12 (Si) mHa; at 3 by 7, 11 and
+  2; at 4 by 2, 3 and 1. (c) With the number of terms FIXED the
+  error falls steadily (carbon, cutoff 3, smallest 0.12: 5.5 mHa
+  at 12 terms, 1.4 at 16, 0.4 at 20, 0.02 at 24); the scatter of
+  round 1 came from the search stopping at the first list that
+  passes. (d) The charge of the ion sets the radius before
+  compression (carbon 9.6, 7.0, 5.6 Bohr) and matters little
+  after a cutoff at 2 or 3.
   UNEXPLAINED, in both rounds: NH3 is 15.6 mHa higher at 0.20
   and 0.16 than at 0.12, 0.10 and 0.08, where no other system
   shows a step. The inputs of the 0.16 and 0.12 runs differ only
@@ -197,6 +239,52 @@ photoemission (AB8) with the basis fixed.
   mHa. That points at how the engine evaluates the
   exchange-correlation energy and not at the basis; to be
   examined before the molecules are relied on.
+  NH3 STEP TRACED 2026-12-06 (`jobs/claude/stage1/direct/`,
+  `results_moved.txt`): it is the engine, not the basis. With
+  the molecule moved 2 Angstrom away from the middle of its box
+  the 0.16 basis gives -11.56006 Hartree, in line with -11.55996
+  at 0.12; the values at 0.20 and 0.16 with the molecule in the
+  middle (-11.5445) are the wrong ones. The seam: `exchCorr.f90`
+  ends each ray of an atom's sampling mesh where it meets a
+  neighbouring atom. It first moves each atom, singly, to its
+  nearest lattice point, and then looks for neighbours through
+  the list of lattice points of `lattice.f90`. An atom in the
+  middle of the box is rounded upward, so the atoms of one
+  molecule are sent to different corners: N to (1,1,1), the
+  hydrogens to (1,1,0), (0,1,0) and (0,0,0). The third hydrogen
+  finds the nitrogen only through the lattice point (1,1,1), and
+  that point is NOT IN THE LIST at 0.20 and 0.16. The list keeps
+  the points inside a sphere (1.54 and 1.62 cell edges there;
+  (1,1,1) is 1.73 away), and then rescues a cell outside it if
+  another corner of the cell is inside -- but `cellBorderCheck`
+  tries only the corners in the positive directions, so the
+  seven other corner cells are rescued and (1,1,1) alone is not.
+  At 0.12 the sphere is 1.74 cell edges and holds all eight. (An
+  emulation of the list gives the engine's own counts, 56 and
+  64, and reports exactly this one lost neighbour; the limit of
+  64 entries in `exchCorr.f90` plays no part.) Water's atoms go
+  to corners no two of which differ by (1,1,1), so it is not
+  touched. The integral and electrostatic routines are built
+  differently: they take the nearest-image separation of each
+  PAIR and add the list to that, and the sphere was sized for
+  exactly that use, so the lopsided extra cells are surplus
+  there and nothing is missing. At risk are large cells (cubic
+  edge above about 13.4 Angstrom at 0.20): molecules in boxes,
+  slabs with vacuum. It needs a task of its own in the engine
+  chain. Water and methane give the same energy moved or not.
+  The absurd energies of round 3 are a DIFFERENT fault: methane
+  with the uncompressed 0.10 basis is -3776 Hartree in the
+  middle and -31914 moved.
+  BASELINE WITH THE SHIPPED BASIS 2026-12-06 (same directory,
+  `results_old.txt`; same settings, full basis): diamond
+  -11.44849, silicon -7.76524, 3C-SiC -9.64263, quartz
+  -108.50510, graphene -11.51217, H2 -1.07256, N2 -19.80552,
+  CH4 -8.00312, H2O -17.13973, NH3 -11.68073 Hartree. The
+  fitted bases of round 2 are HIGHER than this everywhere: by
+  22 mHa for diamond, 52 silicon, 26 3C-SiC, 211 quartz, 45
+  graphene, 14 H2, 61 N2, 58 CH4, 161 H2O, 121 NH3. The cutoff
+  at twice the valence radius costs far more energy than the
+  smallest exponent or the fit tolerance can recover.
 - [x] AB4. A large atom (potassium or caesium) and oxygen run with
   the driver of R14, to learn whether an occupied valence orbital
   can itself be fitted under 0.12. Bears on AB3.
@@ -402,6 +490,13 @@ photoemission (AB8) with the basis fixed.
   much as the basis work. Until then, confirm the atom count
   of every converted structure by eye, as was done for the
   first wave.
+- [ ] AB20. Repair the neighbour search of the
+  exchange-correlation mesh (BUG-033 of
+  `dev/campaigns/debug.md`): DESIGN 23, PSEUDOCODE 49. Found by
+  AB3; until it is installed, a molecule built in the exact
+  middle of its box can give a wrong energy with a large smallest
+  exponent. Checks are PSEUDOCODE 49.5, to be run in
+  `jobs/claude/xc_ray/`.
 - [ ] AB17. When AB10 closes, list what the basis test runner had
   to copy or imitate from `build_initial_potentials.py`, and
   decide from that list whether the producer is to be turned

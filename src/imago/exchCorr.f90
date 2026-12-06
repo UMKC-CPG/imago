@@ -68,7 +68,7 @@ subroutine getECMeshParameters
    ! Include the modules we need.
    use O_Kinds
    use O_Constants, only: dim3, smallThresh
-   use O_Lattice, only: numCellsReal, cellDimsReal, findLatticeVector
+   use O_Lattice, only: findLatticeVector
    use O_PotSites, only: numPotSites, potSites
    use O_PotTypes, only: minPotAlpha, potTypes
    use O_TimeStamps
@@ -77,7 +77,7 @@ subroutine getECMeshParameters
    implicit none
 
    ! Define the local loop control variables.
-   integer :: i,j,k,l ! Loop variables.  loop1=i, nestedloop2=j ...
+   integer :: i,j,k ! Loop variables.  loop1=i, nestedloop2=j ...
 
    ! Local boundary parameters to be assigned from the passed structures.
    real (kind=double) :: currentCovRadiusHalf
@@ -86,22 +86,28 @@ subroutine getECMeshParameters
    real (kind=double), dimension (dim3) :: latticeVector ! This vector points
          ! to the lattice point that is closest to the position vector of each
          ! potential site in the system cell.
-   real (kind=double), dimension (dim3) :: potSiteSep ! This vector is
-         ! the vector difference of the current potential site's position
-         ! vector and the position vector of another potential site in a
-         ! replicated cell.
    real (kind=double), dimension (dim3) :: currentAngleVector ! This vector
          ! is the current angular sample vector in the loop over sample vectors.
-   real (kind=double), allocatable, dimension (:,:,:) :: xcSiteList ! This
-         ! is the position of each exchange correlation potential site in the
-         ! super lattice of replicated image cells.
-   real (kind=double) :: siteAngleDot ! This is the dot product of the potential
-         ! site position vector, and the angular sample vector of the current
-         ! loop iteration.
+   real (kind=double) :: siteAngleDot ! This is the dot product of the vector
+         ! to a dividing plane (see boundVectors) and the angular sample
+         ! vector of the current loop iteration.
+
+   ! The dividing planes that can end a ray of the current potential site
+   !   (PSEUDOCODE 49.2).  A ray of a site must stop where the territory of
+   !   another atom begins.  The territory of each periodic image of each
+   !   site is marked off by a plane, and each plane is described here by
+   !   the vector from the current site to the point of that plane nearest
+   !   to the site.  The set is gathered once for a site by gatherRayBounds
+   !   and then used for every ray of that site.
+   real (kind=double), allocatable, dimension (:,:) :: boundVectors ! The
+         ! vector to each dividing plane.  Index 1 = x,y,z; index 2 = plane.
+   real (kind=double), allocatable, dimension (:) :: boundDistSqrd ! The
+         ! squared length of each of those vectors.
+   integer :: numBounds ! The number of dividing planes held for this site.
 
    ! Local boundary parameters.
-   integer :: numRepsNeeded
    real (kind=double) :: maxRadius
+   real (kind=double) :: maxRadiusSqrd
    real (kind=double) :: minRadius
    real (kind=double) :: currentMaxRadius
    real (kind=double) :: currentPointRadius
@@ -111,23 +117,16 @@ subroutine getECMeshParameters
    integer :: currentNumRayPoints
    integer :: weightingIndex
 
-   ! Local factors and coefficients updated through loop iterations
-   real (kind=double) :: covalentRadiusFactor
-
 
    ! Start collecting the exchange correlation mesh point counts.
    call timeStampStart(5)
 
 
-   ! Determine the number of cell replications that must be considered to find
-   !   the exchange correlation matrix parameters.  (I.e., can the real super
-   !   lattice be truncated to a smaller set?) There is no clear reason given
-   !   to do this. It could be tested to determine if it is enough or too
-   !   much for current calculations and why. FIX
-   numRepsNeeded = min (4**dim3,numCellsReal)
-
-   ! Allocate space for local arrays and matrices that will not be used later.
-   allocate(xcSiteList (dim3,numRepsNeeded,numPotSites))
+   ! Allocate space for the dividing planes of one potential site.  This is
+   !   a first size only: gatherRayBounds makes the two arrays longer when a
+   !   site turns out to need more.
+   allocate(boundVectors (dim3,64))
+   allocate(boundDistSqrd (64))
 
    ! Allocate space for local arrays that will be pointed to later by globally
    !   accessable data structures.
@@ -141,8 +140,9 @@ subroutine getECMeshParameters
       write (200,*) numSampleVectors
    endif
 
-   ! For every replicated cell, compile a list of the distances from the system
-   !   origin to each potential site.
+   ! For every potential site record its position as seen from the lattice
+   !   point nearest to it.  The sample points of the site are placed about
+   !   that position when the mesh is made (makeECMeshAndOverlap).
    do i = 1, numPotSites
 
       ! If requested, print the position of the potential site for plotting of
@@ -162,13 +162,6 @@ subroutine getECMeshParameters
       ! Store the difference in distance between the nearest lattice
       !   vector, and the potential site vector.
       potLatticeSep(:,i) = potSites(i)%cartPos(:) - latticeVector(:)
-
-      ! Determine the distance from the origin to each replication of the
-      !   current potential site within the real super lattice or its
-      !   truncated limit.
-      do j = 1, numRepsNeeded
-         xcSiteList(:,j,i) = potLatticeSep(:,i) + cellDimsReal(:,j)
-      enddo
    enddo
 
    ! Initialize the current guess for the number of points needed for each ray.
@@ -178,6 +171,7 @@ subroutine getECMeshParameters
    !   (i.e. most broad) to define this external radius.  Note that all atoms
    !   are treated to initially have the same maximum radius.
    maxRadius = sqrt(rSampleOut/minPotAlpha)
+   maxRadiusSqrd = maxRadius**2
 
 
    do i = 1, numPotSites
@@ -203,6 +197,12 @@ subroutine getECMeshParameters
       minRadius = sqrt(rSampleIn / potTypes(currentPotType(1))%alphas&
             & (potTypes(currentPotType(1))%numAlphas))
 
+      ! Gather the dividing planes that can end a ray of site i: one for
+      !   every periodic image of every potential site (the images of site
+      !   i itself included) that is near enough to matter.
+      call gatherRayBounds (i,maxRadius,maxRadiusSqrd,boundVectors,&
+            & boundDistSqrd,numBounds)
+
       ! Begin a loop over each of the angular sample vectors at site i.
       do j = 1, numSampleVectors
 
@@ -212,51 +212,25 @@ subroutine getECMeshParameters
          ! Initialize the value for the maximum length of the current ray.
          currentMaxRadius = maxRadius
 
-         ! Begin a loop over all the potential sites in the system cell.
-         do k = 1, numPotSites
+         ! Begin a loop over the dividing planes gathered for site i.
+         do k = 1, numBounds
 
-            ! Get the current potential type from the site number.
-            currentPotType(2) = potSites(k)%potTypeAssn
+            ! Get the dot product of the vector to this dividing plane and
+            !   the current angular sample vector.  This is the projection
+            !   of the vector to the plane on the direction of the ray.
+            siteAngleDot = sum(boundVectors(:,k) * currentAngleVector(:))
 
-            ! Determine if this potential site contributes to the exchange
-            !   correlation potential.  If not, then skip this site. 
-            if (potTypes(currentPotType(2))%covalentRadius < &
-                  & smallThresh) cycle
+            ! If these two vectors are perpendicular, or the ray points
+            !   away from the plane, then the ray never meets the plane and
+            !   the plane does not help estimate the maximum ray length.
+            if (siteAngleDot <= smallThresh) cycle
 
-            ! Calculate a factor based on the covalent radius of each of the
-            !   two potential sites that contribute to the vectors calculated
-            !   in the next loop.
-            covalentRadiusFactor = potTypes(currentPotType(1))%covalentRadius/&
-                  & (potTypes(currentPotType(1))%covalentRadius + &
-                  &  potTypes(currentPotType(2))%covalentRadius)
-
-            ! Begin a loop over each of the replicated cells.
-            do l = 1, numRepsNeeded
-
-               ! Get the seperation between the current (i) potential site and
-               !   the potential site (k) in the current replicated cell (l).
-               !   Including the covalent radius factor.
-               potSiteSep(:) = covalentRadiusFactor * &
-                  & (xcSiteList(:,l,k) - xcSiteList(:,1,i))
-
-               ! Get the dot product of the potential site seperation vector
-               !   just obtained, and the current angular sample vector.  This
-               !   is the projection of the angular sample vector on the pot
-               !   site seperation vector.
-               siteAngleDot = sum(potSiteSep(:) * currentAngleVector(:))
-
-               ! If these two vectors are perpendicular then we don't consider
-               !   the k,l site to help estimate the maximum ray length. This
-               !   is because the ray from site (i) is not at all directed
-               !   toward the site (k).
-               if (siteAngleDot <= smallThresh) cycle
-
-               ! Redetermine the value for the maximum length of the current
-               !   ray.
-               currentMaxRadius = min(sum(potSiteSep(:)**2)/siteAngleDot,&
+            ! Redetermine the value for the maximum length of the current
+            !   ray.  A ray along the unit vector u meets the plane through
+            !   the point b, perpendicular to b, at the length |b|^2/(b.u).
+            currentMaxRadius = min(boundDistSqrd(k)/siteAngleDot,&
                   & currentMaxRadius)
-            enddo ! l, numRepsNeeded
-         enddo ! k, numPotSites
+         enddo ! k, numBounds
 
          ! Save the maximum radius obtained for this angular sample vector
          !   for this potential site.
@@ -337,12 +311,190 @@ subroutine getECMeshParameters
    maxNumRayPoints = numRayPoints
 
    ! Deallocate arrays and matrices that will not be used later.
-   deallocate(xcSiteList)
+   deallocate(boundVectors)
+   deallocate(boundDistSqrd)
 
    ! Log the date and time we end.
    call timeStampEnd(5)
 
 end subroutine getECMeshParameters
+
+
+! Gather the dividing planes that can end a ray of one potential site
+!   (DESIGN 23.4, PSEUDOCODE 49.4).
+!
+! A ray of sample points that leaves potential site i must stop where the
+!   territory of another atom begins, or the two atoms would sample the same
+!   region of space twice.  The boundary between site i and another atom at
+!   the separation "sep" (from i to the other atom) is the plane that is
+!   perpendicular to sep and that passes through the point f * sep, where
+!   f = R_i / (R_i + R_k) and R is the covalent radius of each atom: the plane
+!   is closer to the atom with the smaller radius, and half way between two
+!   atoms of equal radius.  The vector f * sep, from site i to the nearest
+!   point of the plane, is all that is needed to describe the plane.
+!
+! "Another atom" is every periodic image of every potential site.  The images
+!   of site i itself are included, because in a crystal with one atom in the
+!   cell the neighbours of that atom are its own images.
+!
+! The images are found pair by pair.  For sites i and k the separation is
+!   first reduced to the shortest separation between any image of k and site
+!   i (findLatticeVector), and the lattice points are then added to that one
+!   at a time.  Because the reduction is made on the separation of the pair,
+!   it does not matter which cell either atom is in: the nearest image of k
+!   may be in a neighbouring cell and is found all the same.  (An earlier
+!   form of this search reduced the position of each site on its own, and
+!   then two neighbouring atoms on either side of half a cell edge could be
+!   sent to opposite corners of the cell and lose each other.)
+!
+! Only the planes closer to site i than maxRadius are kept.  A ray meets a
+!   plane at a length that is never less than the distance of the plane, and
+!   no ray is longer than maxRadius, so a plane at maxRadius or beyond can
+!   not end any ray.
+!
+! The list of lattice points (O_Lattice) is complete only inside a sphere of
+!   squared radius negligLimitReal.  If a pair of sites needs lattice points
+!   beyond that sphere the program stops with a message, since a neighbour
+!   that is silently missed gives a wrong mesh and a wrong energy.  With the
+!   usual input this can happen only for two types whose covalent radii are
+!   very different (f far from one half).
+subroutine gatherRayBounds (siteIndex,maxRadius,maxRadiusSqrd,boundVectors,&
+      & boundDistSqrd,numBounds)
+
+   ! Include the modules we need.
+   use O_Kinds
+   use O_Constants, only: dim3, smallThresh
+   use O_Lattice, only: numCellsReal, cellSizesReal, cellDimsReal, &
+         & negligLimitReal, findLatticeVector
+   use O_PotSites, only: numPotSites, potSites
+   use O_PotTypes, only: potTypes
+
+   ! Make certain that no implicit variables are accidently declared.
+   implicit none
+
+   ! Define the dummy variables passed to this subroutine.
+   integer, intent(in) :: siteIndex ! The potential site whose rays are to
+         ! be bounded.
+   real (kind=double), intent(in) :: maxRadius ! The greatest length that
+         ! any ray may have.
+   real (kind=double), intent(in) :: maxRadiusSqrd ! The square of it.
+   real (kind=double), allocatable, dimension (:,:), intent(inout) :: &
+         & boundVectors ! The vector from the site to the nearest point of
+         ! each dividing plane.  Made longer here when it is full.
+   real (kind=double), allocatable, dimension (:), intent(inout) :: &
+         & boundDistSqrd ! The squared length of each of those vectors.
+   integer, intent(out) :: numBounds ! The number of planes gathered.
+
+   ! Define the local variables used in this subroutine.
+   integer :: otherSite   ! Loop index over all the potential sites.
+   integer :: latticeCell ! Loop index over the list of lattice points.
+   real (kind=double) :: siteCovRadius  ! Covalent radius of this site.
+   real (kind=double) :: otherCovRadius ! Covalent radius of the other site.
+   real (kind=double) :: covalentRadiusFactor ! The fraction f of the way
+         ! from this site to the other one at which the plane lies.
+   real (kind=double), dimension (dim3) :: potSiteSep ! Vector from this
+         ! site to the other site, as the two are given in the input.
+   real (kind=double), dimension (dim3) :: latticeVector ! The lattice
+         ! point nearest to potSiteSep.
+   real (kind=double), dimension (dim3) :: minSepVector ! The shortest
+         ! vector from this site to any periodic image of the other site.
+   real (kind=double) :: minSepMag ! The length of minSepVector.
+   real (kind=double) :: maxLatticeRadiusSqrd ! Lattice points with a
+         ! squared length above this can not give a plane within maxRadius.
+   real (kind=double), dimension (dim3) :: candidate ! The vector to the
+         ! plane of the image now being considered.
+   real (kind=double) :: candidateDistSqrd ! Its squared length.
+   real (kind=double), allocatable, dimension (:,:) :: longerVectors
+   real (kind=double), allocatable, dimension (:)   :: longerDistSqrd
+
+   ! No plane has been gathered yet.
+   numBounds = 0
+
+   ! Get the covalent radius of the site whose rays are being bounded.
+   siteCovRadius = potTypes(potSites(siteIndex)%potTypeAssn)%covalentRadius
+
+   ! Consider every potential site in the cell, the site itself included.
+   do otherSite = 1, numPotSites
+
+      ! Determine if the other site contributes to the exchange correlation
+      !   potential.  If not, then it bounds nothing and is skipped.
+      otherCovRadius = potTypes(potSites(otherSite)%potTypeAssn)%&
+            & covalentRadius
+      if (otherCovRadius < smallThresh) cycle
+
+      ! Calculate the fraction of the way to the other site at which the
+      !   dividing plane lies, from the covalent radius of each site.
+      covalentRadiusFactor = siteCovRadius / (siteCovRadius + otherCovRadius)
+
+      ! Find the shortest vector from this site to any periodic image of
+      !   the other site: take the separation as given and remove from it
+      !   the lattice point that is nearest to it.
+      potSiteSep(:) = potSites(otherSite)%cartPos(:) - &
+            & potSites(siteIndex)%cartPos(:)
+      call findLatticeVector(potSiteSep,latticeVector)
+      minSepVector(:) = potSiteSep(:) - latticeVector(:)
+      minSepMag = sqrt(sum(minSepVector(:)**2))
+
+      ! The image of the other site at the lattice point R gives a plane at
+      !   the distance f * |minSepVector + R|.  That is less than maxRadius
+      !   only if |R| is less than maxRadius / f + |minSepVector|.
+      maxLatticeRadiusSqrd = (maxRadius / covalentRadiusFactor + &
+            & minSepMag)**2
+
+      ! The list of lattice points holds every point inside the sphere of
+      !   squared radius negligLimitReal and can not be relied on beyond
+      !   it.  Stop if this pair needs more than that.
+      if (maxLatticeRadiusSqrd > negligLimitReal) then
+         write (20,*) 'More lattice points are needed to bound the ', &
+               & 'exchange-correlation mesh'
+         write (20,*) 'of potential site ',siteIndex,' against site ', &
+               & otherSite
+         write (20,*) 'Squared distance needed    = ',maxLatticeRadiusSqrd
+         write (20,*) 'Squared distance available = ',negligLimitReal
+         write (20,*) 'The covalent radii of the two types are ', &
+               & siteCovRadius,' and ',otherCovRadius
+         stop
+      endif
+
+      ! Add each lattice point in turn to the shortest separation.  The
+      !   list is in order of increasing length, so the loop is left at
+      !   the first lattice point that is too long to matter.
+      do latticeCell = 1, numCellsReal
+
+         if (cellSizesReal(latticeCell) > maxLatticeRadiusSqrd) exit
+
+         ! Get the vector from this site to the nearest point of the plane
+         !   that divides it from this image of the other site.
+         candidate(:) = covalentRadiusFactor * &
+               & (minSepVector(:) + cellDimsReal(:,latticeCell))
+         candidateDistSqrd = sum(candidate(:)**2)
+
+         ! A plane at maxRadius or beyond can not end any ray.
+         if (candidateDistSqrd >= maxRadiusSqrd) cycle
+
+         ! A zero vector is the site itself (the other site is this site
+         !   and the lattice point is the origin).  It is not a neighbour.
+         if (candidateDistSqrd <= smallThresh) cycle
+
+         ! Make the two arrays twice as long if they are full, keeping
+         !   what they hold.
+         if (numBounds == size(boundDistSqrd)) then
+            allocate (longerVectors(dim3,2*numBounds))
+            allocate (longerDistSqrd(2*numBounds))
+            longerVectors(:,:numBounds) = boundVectors(:,:numBounds)
+            longerDistSqrd(:numBounds)  = boundDistSqrd(:numBounds)
+            call move_alloc (longerVectors,boundVectors)
+            call move_alloc (longerDistSqrd,boundDistSqrd)
+         endif
+
+         ! Record this plane.
+         numBounds = numBounds + 1
+         boundVectors(:,numBounds) = candidate(:)
+         boundDistSqrd(numBounds)  = candidateDistSqrd
+      enddo ! latticeCell, numCellsReal
+   enddo ! otherSite, numPotSites
+
+end subroutine gatherRayBounds
 
 
 subroutine makeECMeshAndOverlap

@@ -3174,6 +3174,44 @@ same answer anyway. `populate.F90:620` exits a loop when the
 Fermi function reaches exactly zero, which works because IEEE
 underflow really does reach exactly zero.
 
+### BUG-033 -- the exchange-correlation mesh loses a neighbouring
+### atom when two atoms lie either side of half a cell edge
+- File:     `src/imago/exchCorr.f90`, `getECMeshParameters`; the
+            list it relies on is built in `src/imago/lattice.f90`
+            (`initializeLattice`, `cellBorderCheck`)
+- Variant:  [BOTH]
+- Category: LOGIC
+- Severity: a wrong total energy with no message (15.6 mHa for
+            ammonia in a 15 Angstrom box). Needs a cell that is
+            large beside the range of the basis -- a molecule in
+            a box, a slab with vacuum -- and two neighbouring
+            atoms that differ by one cell in all three directions
+            once each is moved to its nearest lattice point.
+- Status:   OPEN. Found 2026-12-06 by the Stage 1 basis rounds
+            (AB3). Repair designed as DESIGN 23 / PSEUDOCODE 49,
+            task AB20; not yet reviewed by the programmer.
+- Evidence: `jobs/claude/stage1/direct/results_moved.txt`: with
+            the basis of smallest exponent 0.16 ammonia gives
+            -11.54457 Hartree in the middle of its box and
+            -11.56006 moved by 2 Angstrom; the kinetic and
+            electrostatic energies agree and the
+            exchange-correlation energy does not. An emulation of
+            the list gives the engine's own lengths (56 at 0.20
+            and 0.16, 64 at 0.12) and shows the lattice point
+            (1,1,1) absent from the first two.
+- Cause:    the routine moves each site singly to its nearest
+            lattice point and looks for neighbours through the
+            list of lattice points. The list keeps the points
+            inside a sphere and, of the cells outside it, those
+            with another corner inside; `cellBorderCheck` tries
+            only the corners in the positive directions, so the
+            corner cell (1,1,1) is left out when the sphere is
+            smaller than the body diagonal of the cell.
+- Fix:      DESIGN 23.4: search by pairs of sites, each pair's
+            separation reduced with `findLatticeVector`, as the
+            integral and electrostatic routines do. The list is
+            left as it is.
+
 <!-- Template -- copy for each new finding:
 
 ### BUG-001 -- <short title>
