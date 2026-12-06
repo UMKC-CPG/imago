@@ -44,6 +44,11 @@
 #                             recompile flavor NAME and reassemble its
 #                             bin, after a source change or a git pull;
 #                             with no NAME, every flavor that is built
+#     imago_env --rebuild NAME
+#                             throw away flavor NAME's whole build tree
+#                             and compile it again from nothing (the
+#                             "make clean" of a flavor, and more
+#                             thorough); NAME is required
 #     imago_env --help        show this usage
 #
 # Examples:
@@ -53,6 +58,7 @@
 #     imago_env audit         # run with checks + FP traps + warnings
 #     imago_env               # back to the installed production build
 #     imago_env --update mpi  # recompile the mpi flavor after an edit
+#     imago_env --rebuild mpi # recompile the mpi flavor from scratch
 
 
 # Internal helper: echo $1 (a colon-separated PATH-like list) with every
@@ -125,6 +131,10 @@ imago_env() {
             ;;
         --update|-u)
             _imago_env_update "$2"
+            return $?
+            ;;
+        --rebuild|-r)
+            _imago_env_rebuild "$2"
             return $?
             ;;
     esac
@@ -326,6 +336,100 @@ _imago_env_update() {
 }
 
 
+# Rebuild flavor $1 from nothing: remove its whole build tree, then do
+#   what --add does.  This is the answer to "I want a clean recompile".
+#
+# Why remove the tree rather than run the build system's own "clean"
+#   target: "clean" deletes only the files that a current build rule
+#   claims to have produced.  A file left behind by an older version of
+#   the build rules belongs to no rule and survives it.  That is not a
+#   hypothetical: on 2026-12-06 the mpi flavor stopped compiling because
+#   module files (*.mod) written months earlier still lay in a directory
+#   the compiler searches first, and it read those in place of the
+#   current ones.  Removing the tree is the one clean that cannot miss.
+#
+# What it costs, and the two things checked before anything is removed:
+#
+#   * The flavor's bin holds links INTO this build tree, so from the
+#     moment the tree is removed until the compile finishes the flavor
+#     has no engine.  Do not rebuild a flavor that running or queued
+#     jobs are using.  And unlike --update, a rebuild that FAILS leaves
+#     the flavor without an engine, because the old one is already gone.
+#   * So the compiler is looked for first.  A flavor can only be built
+#     in the environment it was built in (cpg for the serial HDF5
+#     wrapper, cpgp for the parallel one).  The tree records which
+#     wrapper it was configured with; if a program of that name is not
+#     on PATH now, the rebuild would remove the tree and then fail at
+#     its first step, so it is refused with the tree untouched.
+#   * And the flavor must already exist, as for --update, so that a
+#     mistyped name is reported rather than acted on.
+#
+# A name is required.  There is deliberately no "rebuild everything"
+#   form: no single environment can build every flavor, so that form
+#   would be certain to leave some flavors removed and not rebuilt.
+_imago_env_rebuild() {
+    local flavor="$1"
+    if [ -z "$flavor" ]; then
+        echo "imago_env --rebuild: a flavor name is required" \
+             "(e.g. serial, mpi)." >&2
+        return 1
+    fi
+    # The name becomes part of a path that is about to be removed, so
+    #   it may hold nothing that could point that path somewhere else.
+    case "$flavor" in
+        */*|.*)
+            echo "imago_env --rebuild: '$flavor' is not a flavor" \
+                 "name." >&2
+            return 1
+            ;;
+    esac
+    if [ ! -d "$IMAGO_DIR/envs/$flavor/bin" ]; then
+        echo "imago_env --rebuild: flavor '$flavor' is not built" \
+             "yet, so there is nothing to rebuild." >&2
+        echo "           create it with:  imago_env --add $flavor" >&2
+        return 1
+    fi
+
+    local tree="$IMAGO_DIR/build/gfortran-$flavor"
+
+    # Which compiler wrapper was this tree configured with?  CMake
+    #   records it in the tree's cache as a full path; only the program
+    #   name is wanted, since the question is whether THIS environment
+    #   provides a wrapper of that name.
+    local recorded_compiler wrapper_name
+    if [ -f "$tree/CMakeCache.txt" ]; then
+        recorded_compiler="$(sed -n \
+            's/^CMAKE_Fortran_COMPILER:[A-Z]*=//p' \
+            "$tree/CMakeCache.txt" | head -n 1)"
+        wrapper_name="$(basename "$recorded_compiler" 2>/dev/null)"
+        if [ -n "$wrapper_name" ] \
+           && ! command -v "$wrapper_name" > /dev/null 2>&1; then
+            echo "imago_env --rebuild: flavor '$flavor' was built" \
+                 "with $wrapper_name, which this environment" >&2
+            echo "           does not provide.  Nothing was removed." \
+                 "Activate the environment the flavor" >&2
+            echo "           was built in (cpg for h5fc, cpgp for" \
+                 "h5pfc) and run the command again." >&2
+            return 1
+        fi
+    fi
+
+    if [ -d "$tree" ]; then
+        echo "imago_env: removing the build tree $tree ..."
+        rm -rf "$tree" || return 1
+    fi
+
+    if ! _imago_env_add "$flavor"; then
+        echo "imago_env --rebuild: the build of '$flavor' FAILED" \
+             "after its old build tree was removed, so" >&2
+        echo "           this flavor has no working engine now." \
+             "Fix the cause shown above and run" >&2
+        echo "           imago_env --rebuild $flavor  again." >&2
+        return 1
+    fi
+}
+
+
 # imago_scripts -- refresh the production toolchain (the Python/bash
 #   scripts, the kaleidoscope package, the data files, and the .imago/
 #   resource-control files) into $IMAGO_DIR/bin, $IMAGO_DIR/share and
@@ -432,6 +536,19 @@ imago_scripts() {
         fi
     fi
 
+    # Bring the tree up to date before anything is installed from it.
+    #   "cmake --install" only replays the lists that the last configure
+    #   wrote down; it never looks at the CMakeLists.txt files again.  So
+    #   a script newly added to src/scripts/CMakeLists.txt, or a new
+    #   install rule in src/data/CMakeLists.txt, is silently left out
+    #   until the tree is configured again -- and the install still
+    #   reports success.  (That happened on 2026-12-06: three scripts
+    #   added to the list were not installed, and one already-installed
+    #   script that imports them was left unable to start.)  This re-runs
+    #   the configure step only: it takes about a second, uses the
+    #   compiler already recorded in the tree, and compiles nothing.
+    cmake "$tree" > /dev/null || return 1
+
     # Install only the requested components.  "--prefix $IMAGO_DIR" makes
     #   the destination explicit and independent of how the tree happened
     #   to be configured, so scripts always land in the production bin.
@@ -448,13 +565,11 @@ imago_scripts() {
     # The data component exists only in a tree configured after
     #   src/data/CMakeLists.txt gained its COMPONENT tag.  Asking an
     #   older tree for a component it does not know installs nothing and
-    #   reports success, so the tree is brought up to date first.  This
-    #   re-runs the configure step only: it takes about a second, uses
-    #   the compiler already recorded in the tree, and compiles nothing.
+    #   reports success; the configure step at the top of the installs
+    #   above is what guarantees this tree knows the component.
     if [ "$install_data" -eq 1 ]; then
         echo "imago_scripts: installing data files into" \
              "$IMAGO_DIR/share ..."
-        cmake "$tree" > /dev/null || return 1
         cmake --install "$tree" --prefix "$IMAGO_DIR" \
               --component data || return 1
     fi

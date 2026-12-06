@@ -305,6 +305,8 @@ role             = "calibration"
 cost_tier        = 1             # an integer or a list of them
 tests_basis_of   = ["Si"]        # any of these among the tag's
 chemical_setting = ["elemental"] # any of these among the tag's
+without_tests_basis_of   = ["Fe"]        # none of these may be
+without_chemical_setting = ["magnetic"]  #   among the tag's
 
 [[basis]]                # one or more, order kept
 name     = "s0p20"       # a slug, unique in the plan
@@ -365,6 +367,16 @@ function select_systems(plan) -> list of (solid, manifest_dir):
                                                     continue
             if select.chemical_setting given and no word in
                common:                              continue
+            # Leaving out comes last and so always wins (DESIGN
+            #   22.4; added 2026-12-06).  The two keys are read
+            #   and checked exactly as their counterparts without
+            #   the prefix are: a list of element symbols compared
+            #   without regard to case, and a list of words from
+            #   VALID_CHEMICAL_SETTINGS.
+            if select.without_tests_basis_of given and any symbol
+               in common:                           continue
+            if select.without_chemical_setting given and any word
+               in common:                           continue
             resolved = resolve_settings(solid, manifest.defaults,
                                         manifest.harvest)
             require "density" in resolved.kpoint_spec

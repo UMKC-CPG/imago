@@ -216,6 +216,20 @@ time_limit    = "0-00:30:00"   # for each run; D-HH:MM:SS, or
 volume_scales = [1.0]          # elemental solids: [0.9, 1.0, 1.1]
 ```
 
+- **A selection can also leave systems out** (added 2026-12-06).
+  The four keys above each say "any of these", so they can only
+  widen a choice: a plan for H, C, N, O and Si also takes Fe3Si,
+  which is tagged for Si, and nothing could hold back a system
+  tagged `magnetic` before the runner can ask for spin. Two more
+  keys in `[select]` remove a system that the others chose:
+
+  ```toml
+  without_tests_basis_of   = ["Fe"]          # none of these
+  without_chemical_setting = ["magnetic"]    # none of these
+  ```
+
+  A system is left out if it shares even one value with either
+  list. Leaving out is applied after choosing, so it always wins.
 - **A basis is named by its database directory** (DESIGN 20): the
   runner does not fit. Making the candidates is a separate step
   with the fitter, so that a basis is made once and is the same

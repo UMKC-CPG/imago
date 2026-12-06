@@ -116,7 +116,8 @@ RESULTS_VERSION = 1
 PLAN_TOP_KEYS = frozenset(
     {"plan_version", "name", "manifests", "select", "basis", "run"})
 PLAN_SELECT_KEYS = frozenset(
-    {"role", "cost_tier", "tests_basis_of", "chemical_setting"})
+    {"role", "cost_tier", "tests_basis_of", "chemical_setting",
+     "without_tests_basis_of", "without_chemical_setting"})
 PLAN_BASIS_KEYS = frozenset({"name", "database"})
 PLAN_RUN_KEYS = frozenset({"time_limit", "volume_scales"})
 
@@ -344,28 +345,32 @@ def _checked_select(select_table: dict) -> dict[str, Any]:
                 f"or a list of them")
         select["cost_tier"] = list(tiers)
 
-    if "tests_basis_of" in select_table:
-        symbols = _list_of_words(
-            select_table["tests_basis_of"], "[select] tests_basis_of")
+    # A list of elements may be given twice: once to choose systems
+    #   (any element in common) and once, with the prefix "without_",
+    #   to leave systems out (see _is_selected).  Both lists are read
+    #   and checked in the same way.
+    for key in ("tests_basis_of", "without_tests_basis_of"):
+        if key not in select_table:
+            continue
+        symbols = _list_of_words(select_table[key], f"[select] {key}")
         for symbol in symbols:
             if symbol.lower() not in ELEMENT_SYMBOLS:
                 raise BasisGenError(
-                    f"[select] tests_basis_of: {symbol!r} is not an "
-                    f"element")
+                    f"[select] {key}: {symbol!r} is not an element")
         # Symbols are compared without regard to case.
-        select["tests_basis_of"] = [
-            symbol.lower() for symbol in symbols]
+        select[key] = [symbol.lower() for symbol in symbols]
 
-    if "chemical_setting" in select_table:
-        settings = _list_of_words(
-            select_table["chemical_setting"],
-            "[select] chemical_setting")
+    # And the same pair for the kind of bonding.
+    for key in ("chemical_setting", "without_chemical_setting"):
+        if key not in select_table:
+            continue
+        settings = _list_of_words(select_table[key], f"[select] {key}")
         for setting in settings:
             if setting not in VALID_CHEMICAL_SETTINGS:
                 raise BasisGenError(
-                    f"[select] chemical_setting {setting!r} is not "
-                    f"one of {sorted(VALID_CHEMICAL_SETTINGS)}")
-        select["chemical_setting"] = settings
+                    f"[select] {key} {setting!r} is not one of "
+                    f"{sorted(VALID_CHEMICAL_SETTINGS)}")
+        select[key] = settings
 
     return select
 
@@ -512,10 +517,19 @@ def load_plan(path: str) -> Plan:
 #  From the plan to the systems
 # ============================================================
 
+def tagged_symbols_of(tags) -> set[str]:
+    """The elements a system's tags say it tests, lower case, as a
+    set, so that they compare with a plan's lists without regard to
+    case."""
+
+    return {symbol.lower() for symbol in tags.tests_basis_of}
+
+
 def _is_selected(solid: ReferenceSolid, select: dict) -> bool:
     """True when a tagged system meets every condition of the plan's
     ``[select]`` table.  A condition on a list-valued tag is met by
-    any one value in common."""
+    any one value in common; a ``without_`` condition on the same
+    tag is broken by any one value in common."""
 
     tags = solid.basis_development
     if tags is None:
@@ -526,13 +540,27 @@ def _is_selected(solid: ReferenceSolid, select: dict) -> bool:
             and tags.cost_tier not in select["cost_tier"]):
         return False
     if "tests_basis_of" in select:
-        tagged_symbols = {
-            symbol.lower() for symbol in tags.tests_basis_of}
-        if not tagged_symbols & set(select["tests_basis_of"]):
+        if not tagged_symbols_of(tags) & set(
+                select["tests_basis_of"]):
             return False
     if "chemical_setting" in select:
         if not set(tags.chemical_setting) & set(
                 select["chemical_setting"]):
+            return False
+    # Leaving out comes last, so it always wins over choosing.  The
+    #   conditions above can only widen a choice ("any of these"), and
+    #   a plan sometimes needs the opposite: every first-tier system
+    #   EXCEPT those that hold iron, or except those tagged "magnetic"
+    #   while the runner cannot yet ask for a spin-polarized run.  One
+    #   value in common with a "without_" list is enough to leave a
+    #   system out.
+    if "without_tests_basis_of" in select:
+        if tagged_symbols_of(tags) & set(
+                select["without_tests_basis_of"]):
+            return False
+    if "without_chemical_setting" in select:
+        if set(tags.chemical_setting) & set(
+                select["without_chemical_setting"]):
             return False
     return True
 

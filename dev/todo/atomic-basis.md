@@ -141,6 +141,62 @@ photoemission (AB8) with the basis fixed.
   atom (AB4). The test needs a measure of the conditioning of
   the overlap matrix at each k-point (AB13). Stage 1 of the
   programme above.
+  FIRST ROUND RUN 2026-12-06 in `jobs/claude/stage1/` (workspace
+  `round1/`, table `round1/results.txt`): smallest exponent 0.20,
+  0.16, 0.12, 0.10, 0.08 on ten first-tier systems of H, C, N, O
+  and Si (diamond and silicon at three volumes, 3C-SiC,
+  alpha-quartz, graphene, H2, N2, CH4, H2O, NH3); extended basis,
+  default compression, added orbitals from the charge-2 ion.
+  Seventy runs, seven minutes on one core, all converged.
+  (a) Nothing fails anywhere in the range. (b) The conditioning
+  estimate does not respond to the smallest exponent: diamond
+  1.37e-4, 1.38e-4, 1.37e-4, 1.36e-4, 1.36e-4, and likewise
+  every other system; it responds to volume (silicon 3.8e-5 at
+  0.95, 8.0e-5 at 1.05). The expectation that exponents below
+  0.12 make the overlap matrix fail is NOT borne out with these
+  compressed orbitals. (c) The time of the integrals rises
+  steeply: diamond 2.2 s at 0.20 to 21.3 s at 0.08, quartz 3.0 s
+  to 22.3 s. (d) The total energy does not move steadily with
+  the exponent; it scatters by 1 to 3 mHa for the two-atom cells
+  and 11 mHa for quartz (nine atoms). The fits themselves differ
+  by that much: each exponent gets a different number of terms
+  and a different spacing from the fitter's search, and the
+  energy errors of single orbitals run from 0.1 to 4 mHa. So
+  this round measures the scatter of the fit, not the effect of
+  the exponent on the energy; Stage 2 (AB7) bears on Stage 1
+  more than was planned. Iron was left out: its fit fails at
+  0.20, 0.16 and 0.08.
+  SECOND ROUND RUN 2026-12-06 (workspace `round2/`, plan
+  `plan_tight.toml`, bases `tight_<exponent>/`): the same seventy
+  runs with every fit tolerance divided by ten, so that single
+  orbitals are fitted to 0.03 to 0.17 mHa. All converged, seven
+  minutes. The scatter of the total energy over the five
+  exponents fell tenfold with the tolerance: diamond 0.19 mHa
+  (was 2.1), silicon 0.08 (1.5), 3C-SiC 0.10 (0.9), quartz 1.1
+  (11.1), graphene 0.13 (2.6), N2 0.28 (2.7), H2O 0.17 (1.7),
+  CH4 0.12 (0.9). What remains is still not ordered by the
+  exponent and is the size of the fit errors themselves.
+  CONCLUSION OF THE TWO ROUNDS, for these compressed orbitals:
+  between 0.20 and 0.08 the smallest exponent changes neither
+  the conditioning nor, beyond about 0.1 mHa for each atom, the
+  total energy; it changes the cost tenfold (diamond 2.2 s of
+  integrals at 0.20, 22 s at 0.08). The tolerance of the fit is
+  what the energy answered to. One limit on the large side:
+  silicon's 5s cannot be fitted to the tight tolerance at 0.16,
+  nor its 5s and 5p at 0.20, though the energy of the crystal
+  did not notice (0.02 mHa). NOT TESTED: the same with the
+  compression turned off, where the expectation of a failure
+  below 0.12 was formed.
+  UNEXPLAINED, in both rounds: NH3 is 15.6 mHa higher at 0.20
+  and 0.16 than at 0.12, 0.10 and 0.08, where no other system
+  shows a step. The inputs of the 0.16 and 0.12 runs differ only
+  in the basis, and the difference is there at the FIRST
+  iteration, before any self-consistency, and in one term: the
+  exchange-correlation energy (-4.6065 against -4.6706 Hartree)
+  with the kinetic and electrostatic terms agreeing to about a
+  mHa. That points at how the engine evaluates the
+  exchange-correlation energy and not at the basis; to be
+  examined before the molecules are relied on.
 - [x] AB4. A large atom (potassium or caesium) and oxygen run with
   the driver of R14, to learn whether an occupied valence orbital
   can itself be fitted under 0.12. Bears on AB3.

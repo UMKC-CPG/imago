@@ -290,6 +290,19 @@ def test_no_selection_takes_every_tagged_system(campaign):
     # Conditions together must all be met.
     ('role = "calibration"\nchemical_setting = ["elemental"]\n',
      ["si_diamond"]),
+    # Leaving out: one value in common is enough, case ignored.
+    ('without_tests_basis_of = ["O"]\n', ["si_diamond", "si_big"]),
+    ('without_tests_basis_of = ["o", "Fe"]\n',
+     ["si_diamond", "si_big"]),
+    ('without_chemical_setting = ["elemental"]\n', ["silica"]),
+    ('without_chemical_setting = ["magnetic", "oxide"]\n',
+     ["si_diamond", "si_big"]),
+    # Leaving out wins over choosing: silica tests Si AND O.
+    ('tests_basis_of = ["Si"]\nwithout_tests_basis_of = ["O"]\n',
+     ["si_diamond", "si_big"]),
+    ('chemical_setting = ["oxide", "elemental"]\n'
+     'without_chemical_setting = ["oxide"]\ncost_tier = [1, 2]\n',
+     ["si_diamond"]),
 ])
 def test_selection(campaign, select_lines, expected):
     assert _selected_ids(campaign, select_lines) == expected
@@ -307,6 +320,20 @@ def test_selected_systems_carry_resolved_settings(campaign):
 def test_empty_selection_is_refused(campaign):
     with pytest.raises(BasisGenError, match="selects no system"):
         _selected_ids(campaign, 'chemical_setting = ["nitride"]\n')
+    # Leaving everything out is an empty selection too.
+    with pytest.raises(BasisGenError, match="selects no system"):
+        _selected_ids(campaign, 'without_tests_basis_of = ["Si"]\n')
+
+
+@pytest.mark.parametrize("select_lines, word", [
+    ('without_tests_basis_of = ["Xx"]\n', "not an element"),
+    ('without_chemical_setting = ["wet"]\n',
+     "without_chemical_setting"),
+    ("without_tests_basis_of = []\n", "without_tests_basis_of"),
+])
+def test_faulty_leaving_out_is_refused(campaign, select_lines, word):
+    with pytest.raises(BasisGenError, match=word):
+        _selected_ids(campaign, select_lines)
 
 
 def test_system_without_a_density_is_refused(campaign):
