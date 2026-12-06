@@ -132,6 +132,47 @@ class ReferenceEntry:
 
 
 @dataclass
+class BasisDevelopment:
+    """One ``[reference_solid.basis_development]`` table -- the tags
+    that make a reference solid a reference system for developing the
+    basis set of an element (DESIGN 5.7 rule 12; ARCHITECTURE 16.7).
+
+    A candidate basis is judged by calculations on real systems, and
+    the systems are chosen once so that two candidates are always
+    compared on the same ground.  These four tags are how a program
+    picks "the quick calibration systems for silicon" out of a
+    manifest without a list kept by hand.
+
+    - ``role`` -- ``"calibration"`` (the system may influence how a
+      basis is made) or ``"validation"`` (it is held back, and only
+      checks a finished basis).
+    - ``cost_tier`` -- how costly the system is to run, and so when
+      it is run: 1 (minutes; small cells; run on every candidate),
+      2 (hours; run on the candidates that survive tier 1) or 3
+      (the validation set).  A calibration system is tier 1 or 2
+      and a validation system is tier 3.
+    - ``tests_basis_of`` -- the symbols of the elements whose basis
+      this system is evidence for, as the curator wrote them
+      (``"Si"``).  It may be fewer than the structure contains:
+      alpha-quartz may test silicon and merely contain oxygen.
+    - ``chemical_setting`` -- one or more words from
+      :data:`VALID_CHEMICAL_SETTINGS` saying what kind of
+      surroundings the system puts an atom in (``"oxide"``,
+      ``"metal"``, ``"molecule"``, ...), so that the systems of an
+      element can be seen to cover different situations.
+
+    The tags only SELECT.  They describe no calculation: no value
+    here reaches a run's options or its cache identity, and the
+    producer of the initial-potential database does not read them.
+    """
+
+    role: str
+    cost_tier: int
+    tests_basis_of: list[str]
+    chemical_setting: list[str]
+
+
+@dataclass
 class ReferenceSolid:
     """One ``[[reference_solid]]`` -- a curated reference system.
 
@@ -178,6 +219,11 @@ class ReferenceSolid:
     default assumes, or quieter and worth judging more tightly.  The
     value is bounded from below by the ladder's own rung-to-rung
     scatter, not chosen freely -- see the constant for why.
+
+    ``basis_development`` is the optional table of tags that makes
+    this solid a reference system for developing a basis set
+    (:class:`BasisDevelopment`; DESIGN 5.7 rule 12).  ``None`` for a
+    solid that serves the initial-potential database only.
     """
 
     reference_id: str
@@ -193,6 +239,7 @@ class ReferenceSolid:
     structure_path: str | None = None
     source_description: str | None = None
     kpoint_convergence_threshold: float | None = None
+    basis_development: BasisDevelopment | None = None
     entries: list[ReferenceEntry] = field(default_factory=list)
 
 
@@ -307,6 +354,63 @@ DEFAULT_SCF_THRESHOLD = 1.0e-6
 #   own runtime computation for every centring tested.
 VALID_CELLS = ("full", "prim")
 DEFAULT_CELL = "prim"
+
+# The schema versions the two readers accept, and the one the
+#   authoring tools write (DESIGN 5.7 rule 1).  Version 3 adds one
+#   thing to version 2 -- the optional basis_development table below
+#   -- and changes the meaning of nothing else, which is why a
+#   version 2 file still loads without being edited.
+SUPPORTED_SCHEMA_VERSIONS = (2, 3)
+CURRENT_SCHEMA_VERSION = 3
+
+# The [reference_solid.basis_development] table (DESIGN 5.7 rule 12;
+#   the reasons for these names are DESIGN 22.3).  The table is
+#   optional, but when present it holds exactly these four keys.
+BASIS_DEVELOPMENT_TABLE = "basis_development"
+BASIS_DEVELOPMENT_KEYS = ("role", "cost_tier", "tests_basis_of",
+                          "chemical_setting")
+VALID_ROLES = ("calibration", "validation")
+
+## The cost tiers each role may carry (the "levels" of ARCHITECTURE
+##   16.7):
+##   tier 1   calibration, run in minutes on cells of ~20 atoms
+##   tier 2   calibration, run in hours
+##   tier 3   the validation set
+VALID_COST_TIERS = {"calibration": (1, 2),
+                    "validation": (3,)}
+
+# The closed list of words a system's `chemical_setting` tag may
+#   use: what kind of surroundings the system puts an atom in.  A
+#   closed list so that a misspelling is refused at load, where
+#   "oxide" and "oxides" would otherwise be two different tags in
+#   silence.  A new kind of system is added by adding its word here.
+VALID_CHEMICAL_SETTINGS = (
+    "elemental", "oxide", "nitride", "carbide", "silicide",
+    "hydride", "metal", "magnetic", "molecule", "layer", "slab",
+    "tube", "molecular_solid", "high_coordination")
+
+# A chemical-setting word that repeats what `system_type` already
+#   says must agree with it, so that the two fields of one
+#   declaration can never contradict each other.
+SETTING_NEEDS_SYSTEM_TYPE = {"molecule": "molecular"}
+
+## The element symbols, lower case, in order of atomic number (the
+##   103 elements of the program's element table).  Held here as
+##   plain text so that this leaf library can check a
+##   `tests_basis_of` tag without loading the element database from
+##   $IMAGO_DATA.
+ELEMENT_SYMBOLS = (
+    "h", "he", "li", "be", "b", "c", "n", "o", "f", "ne", "na",
+    "mg", "al", "si", "p", "s", "cl", "ar", "k", "ca", "sc", "ti",
+    "v", "cr", "mn", "fe", "co", "ni", "cu", "zn", "ga", "ge", "as",
+    "se", "br", "kr", "rb", "sr", "y", "zr", "nb", "mo", "tc", "ru",
+    "rh", "pd", "ag", "cd", "in", "sn", "sb", "te", "i", "xe", "cs",
+    "ba", "la", "ce", "pr", "nd", "pm", "sm", "eu", "gd", "tb", "dy",
+    "ho", "er", "tm", "yb", "lu", "hf", "ta", "w", "re", "os", "ir",
+    "pt", "au", "hg", "tl", "pb", "bi", "po", "at", "rn", "fr", "ra",
+    "ac", "th", "pa", "u", "np", "pu", "am", "cm", "bk", "cf", "es",
+    "fm", "md", "no", "lr")
+
 DEFAULT_REDUCE_SUB_SPEC = {
     "level": 2, "thick": 0.5, "cutoff": 5.0, "tolerance": 0.05}
 DEFAULT_BISPECTRUM_SUB_SPEC = {
@@ -511,10 +615,130 @@ def _require(condition: bool, path: str, message: str) -> None:
         raise ValueError(f"{path}: {message}")
 
 
+def _is_list_of_distinct_strings(value: Any) -> bool:
+    """True when ``value`` is a non-empty list of strings in which
+    no string occurs twice -- the shape both list-valued tags of a
+    ``basis_development`` table (``tests_basis_of`` and
+    ``chemical_setting``) must have."""
+
+    return (isinstance(value, list)
+            and len(value) > 0
+            and all(isinstance(item, str) for item in value)
+            and len(set(value)) == len(value))
+
+
+def parse_basis_development(ref: dict[str, Any], schema_version: Any,
+                            path: str) -> BasisDevelopment | None:
+    """Read and check the ``basis_development`` table of one raw
+    ``[[reference_solid]]`` (DESIGN 5.7 rule 12; PSEUDOCODE 48.2).
+
+    Returns ``None`` when the solid has no such table, which is the
+    case for every reference solid that serves the initial-potential
+    database only.  When the table is present it must be complete
+    and hold nothing else: the four keys of
+    :data:`BASIS_DEVELOPMENT_KEYS`, each with a value from its closed
+    set.  A table that is half written or misspelt is refused here,
+    at load, because a tag that silently failed to register would
+    drop its system out of every selection without a word.
+
+    Both readers call this one function, so the strict and the
+    relaxed view of a manifest cannot come to disagree about what a
+    valid table is.
+
+    Parameters
+    ----------
+    ref : dict
+        The raw mapping of one ``[[reference_solid]]``, straight from
+        ``tomllib``.
+    schema_version : Any
+        The manifest's ``schema_version``.  The table is allowed only
+        at version 3.
+    path : str
+        The manifest's path, for the error message.
+    """
+
+    if BASIS_DEVELOPMENT_TABLE not in ref:
+        return None
+
+    rid = ref.get("reference_id", "?")
+    where = f"manifest rule 12: [[reference_solid {rid}]]"
+
+    _require(schema_version == 3, path,
+             f"{where} carries a {BASIS_DEVELOPMENT_TABLE} table, "
+             f"which needs schema_version = 3 (found "
+             f"{schema_version!r})")
+
+    table = ref[BASIS_DEVELOPMENT_TABLE]
+    _require(isinstance(table, dict), path,
+             f"{where} {BASIS_DEVELOPMENT_TABLE} must be a table")
+
+    # Exactly the four keys: name whatever is missing and whatever
+    #   is not one of them, so one reading of the message is enough
+    #   to mend the file.
+    missing_keys = [key for key in BASIS_DEVELOPMENT_KEYS
+                    if key not in table]
+    unlisted_keys = sorted(key for key in table
+                           if key not in BASIS_DEVELOPMENT_KEYS)
+    _require(not missing_keys and not unlisted_keys, path,
+             f"{where} {BASIS_DEVELOPMENT_TABLE} must hold exactly "
+             f"the keys {BASIS_DEVELOPMENT_KEYS}; missing: "
+             f"{missing_keys}, not allowed: {unlisted_keys}")
+
+    role = table["role"]
+    _require(role in VALID_ROLES, path,
+             f"{where} role {role!r} is not one of {VALID_ROLES}")
+
+    # The cost tier must suit the role.  A bool is refused
+    #   explicitly: Python counts True as the integer 1.
+    cost_tier = table["cost_tier"]
+    allowed_tiers = VALID_COST_TIERS[role]
+    _require(isinstance(cost_tier, int)
+             and not isinstance(cost_tier, bool)
+             and cost_tier in allowed_tiers, path,
+             f"{where} cost_tier {cost_tier!r} is not allowed for "
+             f"the {role} role (allowed: {allowed_tiers})")
+
+    for name in ("tests_basis_of", "chemical_setting"):
+        _require(_is_list_of_distinct_strings(table[name]), path,
+                 f"{where} {name} must be a non-empty list of "
+                 f"strings with no repeats (found {table[name]!r})")
+
+    # Whether each element is really IN the structure cannot be
+    #   checked here: the structure may not have been fetched yet.
+    #   The program that uses the tags checks that once it has the
+    #   structure.  What can be checked is that each is an element.
+    for symbol in table["tests_basis_of"]:
+        _require(symbol.lower() in ELEMENT_SYMBOLS, path,
+                 f"{where} tests_basis_of holds {symbol!r}, which "
+                 f"is not an element symbol")
+
+    for word in table["chemical_setting"]:
+        _require(word in VALID_CHEMICAL_SETTINGS, path,
+                 f"{where} chemical_setting word {word!r} is not "
+                 f"one of {VALID_CHEMICAL_SETTINGS}")
+        # The relaxed reader allows system_type to be absent; only
+        #   then is this agreement test passed over.
+        if word in SETTING_NEEDS_SYSTEM_TYPE and "system_type" in ref:
+            needed_type = SETTING_NEEDS_SYSTEM_TYPE[word]
+            _require(ref["system_type"] == needed_type, path,
+                     f"{where} chemical_setting word {word!r} needs "
+                     f"system_type = {needed_type!r} (found "
+                     f"{ref['system_type']!r})")
+
+    return BasisDevelopment(
+        role=role, cost_tier=cost_tier,
+        tests_basis_of=list(table["tests_basis_of"]),
+        chemical_setting=list(table["chemical_setting"]))
+
+
 def load_manifest_v2(path: str,
                      known_methods: set[str] | None = None
                      ) -> CurationManifest:
-    """Read and validate the curation manifest (schema v2).
+    """Read and validate the curation manifest (schema v2 or v3).
+
+    The name dates from schema version 2 and is kept because the
+    function is called from many places; it reads version 2 and
+    every later version listed in :data:`SUPPORTED_SCHEMA_VERSIONS`.
 
     Implements ``load_manifest_v2`` of PSEUDOCODE 11.4 and the
     validation rules of DESIGN 5.7.  Strict refusal throughout: any
@@ -538,7 +762,8 @@ def load_manifest_v2(path: str,
 
     The validation rules (DESIGN 5.7):
 
-    1. ``schema_version`` must equal 2.
+    1. ``schema_version`` must be 2 or 3.  Version 3 adds only the
+       optional ``basis_development`` table of rule 12.
     2. Every ``[[reference_solid]]`` carries ``reference_id``,
        ``system_type``, ``basis``, ``functional``,
        ``kpoint_integration``, ``kpoint_spec``, and
@@ -599,9 +824,11 @@ def load_manifest_v2(path: str,
     with open(path, "rb") as handle:
         raw = tomllib.load(handle)
 
-    # ----- Rule 1: schema_version must equal 2.
-    _require(raw.get("schema_version") == 2, path,
-             f"manifest rule 1: schema_version must equal 2 "
+    # ----- Rule 1: schema_version must be one this reader knows.
+    _require(raw.get("schema_version") in SUPPORTED_SCHEMA_VERSIONS,
+             path,
+             f"manifest rule 1: schema_version must be one of "
+             f"{SUPPORTED_SCHEMA_VERSIONS} "
              f"(found {raw.get('schema_version')!r})")
 
     manifest_dir = os.path.dirname(os.path.abspath(path))
@@ -882,6 +1109,9 @@ def load_manifest_v2(path: str,
             source_description=ref.get("source_description"),
             kpoint_convergence_threshold=ref.get(
                 "kpoint_convergence_threshold"),
+            # ----- Rule 12: the optional basis_development tags.
+            basis_development=parse_basis_development(
+                ref, raw["schema_version"], path),
             entries=entries))
 
     # ----- Rule 7 post-loop (load half): at most one default=true
@@ -950,10 +1180,13 @@ def load_structure_sources(path: str) -> list[ReferenceSolid]:
     with open(path, "rb") as handle:
         raw = tomllib.load(handle)
 
-    # ----- Rule 1: schema_version must equal 2 (same gate the full
-    # loader applies, so a v1 file fails identically here).
-    _require(raw.get("schema_version") == 2, path,
-             f"manifest rule 1: schema_version must equal 2 "
+    # ----- Rule 1: schema_version must be one this reader knows
+    # (same gate the full loader applies, so a v1 file fails
+    # identically here).
+    _require(raw.get("schema_version") in SUPPORTED_SCHEMA_VERSIONS,
+             path,
+             f"manifest rule 1: schema_version must be one of "
+             f"{SUPPORTED_SCHEMA_VERSIONS} "
              f"(found {raw.get('schema_version')!r})")
 
     # Only `cell` is read from [defaults] here -- the one run
@@ -1028,7 +1261,13 @@ def load_structure_sources(path: str) -> list[ReferenceSolid]:
             scf_threshold=0.0, cell=cell, cod_id=cod_id,
             cod_revision=cod_revision,
             structure_path=structure_path,
-            source_description=ref.get("source_description")))
+            source_description=ref.get("source_description"),
+            # The tags are read and checked here as well (rule 12):
+            #   expand_manifest completes a sketch from this view,
+            #   and a view without them would have the completed
+            #   manifest written back with its tags gone.
+            basis_development=parse_basis_development(
+                ref, raw["schema_version"], path)))
 
     return sources
 
@@ -1150,7 +1389,15 @@ def _field(key: str, value: Any) -> str:
 
 
 def format_manifest(manifest: CurationManifest) -> str:
-    """Serialize a :class:`CurationManifest` to schema-v2 TOML text.
+    """Serialize a :class:`CurationManifest` to TOML text, at the
+    schema version the manifest carries.
+
+    A solid's ``basis_development`` tags are emitted as a
+    ``[reference_solid.basis_development]`` sub-table directly after
+    the solid's own fields.  They need schema version 3 (rule 12), so
+    a manifest that carries tags at a lower version raises
+    ``ValueError``; the version is never raised quietly on the
+    curator's behalf.
 
     The emitted file round-trips through :func:`load_manifest_v2`:
     the manifest it yields equals the one written here.  Every
@@ -1257,6 +1504,26 @@ def format_manifest(manifest: CurationManifest) -> str:
         if solid.source_description is not None:
             lines.append(_field("source_description",
                                 solid.source_description))
+
+        # The basis-development tags (rule 12): a sub-table, so it
+        #   follows every key of the solid itself, as TOML requires.
+        tags = solid.basis_development
+        if tags is not None:
+            if manifest.schema_version < 3:
+                raise ValueError(
+                    f"reference solid {solid.reference_id!r} carries "
+                    f"{BASIS_DEVELOPMENT_TABLE} tags, which need "
+                    f"schema_version 3; this manifest is version "
+                    f"{manifest.schema_version}")
+            lines.append("")
+            lines.append(
+                f"[reference_solid.{BASIS_DEVELOPMENT_TABLE}]")
+            lines.append(_field("role", tags.role))
+            lines.append(_field("cost_tier", tags.cost_tier))
+            lines.append(
+                _field("tests_basis_of", tags.tests_basis_of))
+            lines.append(
+                _field("chemical_setting", tags.chemical_setting))
 
         for entry in solid.entries:
             lines.append("")

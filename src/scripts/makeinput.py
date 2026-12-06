@@ -86,6 +86,7 @@ import os
 import re
 import shutil
 import sys
+import tomllib
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
@@ -4772,6 +4773,10 @@ def _copy_fitted_basis(settings, sc, database):
       holds the settings and the measures of the fit, and it is what
       lets a calculation state the pedigree of its basis (VISION
       Principle 17).  A basis with no record is refused.
+    * The record is read for one fact: whether the fit met its
+      tolerance (``[fit] passed``).  A fit that did not is used all the
+      same, with a printed warning that names the element and the
+      record.  A record that is not valid TOML is refused.
 
     The basis with no core (``<element>_nocore.wf``, in which the core
     orbitals are listed with the valence ones) is needed in the same two
@@ -4798,8 +4803,8 @@ def _copy_fitted_basis(settings, sc, database):
     Raises
     ------
     MakeinputError
-        For ``-subbasis`` or ``-basisVis``, a missing fit record, or a
-        missing no-core file when one is needed.
+        For ``-subbasis`` or ``-basisVis``, a missing or unreadable fit
+        record, or a missing no-core file when one is needed.
     """
     print("      Copying Fitted Elemental Wave Functions")
     print(f"      Fitted basis database: {database}")
@@ -4841,6 +4846,30 @@ def _copy_fitted_basis(settings, sc, database):
             raise MakeinputError(
                 f"the fitted basis of {name} has no fit record "
                 f"{record_path}")
+
+        # The record says whether the fit met its tolerance.  A fit
+        #   that did not is still a basis a person may want to run --
+        #   to see how bad it is, for one -- so it is used as it is,
+        #   but never without saying so (PSEUDOCODE 48.5).  Only the
+        #   plain word `true` counts as passed: a record that does
+        #   not say is treated as one that says no.  The record is
+        #   read with tomllib, which can only yield values, and the
+        #   one value taken from it is compared and never used.
+        try:
+            with open(record_path, "rb") as record_file:
+                fit_record = tomllib.load(record_file)
+        except tomllib.TOMLDecodeError as fault:
+            raise MakeinputError(
+                f"the fit record {record_path} of {name} cannot be "
+                f"read: {fault}")
+        fit_table = fit_record.get("fit")
+        fit_passed = (isinstance(fit_table, dict)
+                      and fit_table.get("passed") is True)
+        if not fit_passed:
+            print(f"      WARNING: the fit of {name} did not pass its "
+                  f"tolerance ({record_path}). The basis is used as "
+                  f"it is.")
+
         if need_nocore and not os.path.isfile(no_core_path):
             raise MakeinputError(
                 f"this calculation needs the basis of {name} with no core, "

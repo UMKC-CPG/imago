@@ -318,8 +318,11 @@ before anyone acts on it.
   the warm-cache path.
 
 Inputs:
-- A curation manifest in TOML, schema v2 (full spec in DESIGN
-  5.7).  It declares the reference solids, each solid's
+- A curation manifest in TOML, schema v2 or v3 (full spec in
+  DESIGN 5.7; v3 adds only the optional tags by which basis
+  development selects its reference systems, 16.7, which the
+  producer does not read).  It declares the reference solids,
+  each solid's
   `system_type`, a database-wide `[characterization]` fingerprint
   recipe, and optional per-entry customizations.  The harvest is
   automatic -- one representative per distinct environment (DESIGN
@@ -349,7 +352,9 @@ local location.  This is the producer's only network access,
 and it is deliberately decoupled from any cache -- its sole
 job is to hand kaleidoscope a local structure file for its
 run-reuse cache to key on.  Fetch failures are strict (named
-error, no silent fallback to another revision).
+error, no silent fallback to another revision).  The step is a
+leaf library of its own, `src/scripts/reference_structures.py`,
+because the basis test runner needs it as well (9.7, 16.7).
 
 **Manifest authoring.**  A complete manifest is not
 hand-written from scratch.  `cod_fish.py` (9.5) discovers and

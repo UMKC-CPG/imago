@@ -142,6 +142,30 @@ def test_mechanical_emits_defaults_and_loads(tmp_path):
     assert all(fp.preferred for fp in loaded.characterization)
 
 
+def test_mechanical_carries_basis_development_tags(tmp_path):
+    # A sketch may already tag a structure as a reference system for
+    #   basis development (DESIGN 5.7 rule 12).  Completing the sketch
+    #   must hand the tags on unchanged, in a manifest that loads.
+    tagged_sketch = _SKETCH.replace(
+        "schema_version = 2", "schema_version = 3") + (
+        "\n[reference_solid.basis_development]\n"
+        'role = "calibration"\ncost_tier = 1\n'
+        'tests_basis_of = ["Si"]\n'
+        'chemical_setting = ["elemental"]\n')
+    sources = load_structure_sources(
+        _write_sketch(tmp_path, tagged_sketch))
+    manifest = build_mechanical(sources, **_SHARED)
+    out = tmp_path / "manifest.toml"
+    from curation_manifest import format_manifest
+    out.write_text(format_manifest(manifest))
+    loaded = load_manifest_v2(str(out))
+    assert loaded.schema_version == 3
+    tags = loaded.reference_solids[0].basis_development
+    assert (tags.role, tags.cost_tier) == ("calibration", 1)
+    assert tags.tests_basis_of == ["Si"]
+    assert tags.chemical_setting == ["elemental"]
+
+
 def test_mechanical_output_has_defaults_block_not_per_solid(tmp_path):
     # The shared run settings appear once in [defaults], not repeated
     #   inside the [[reference_solid]] table.

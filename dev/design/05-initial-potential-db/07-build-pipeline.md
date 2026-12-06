@@ -788,7 +788,10 @@ any rule below fails — strict refusal, no last-wins fallback, no
 warning-and-continue.  Behavior mirrors the per-element database
 file (5.2):
 
-1. `schema_version == 2`.
+1. `schema_version` is 2 or 3.  Version 3 adds one thing, the
+   optional `[reference_solid.basis_development]` table of rule
+   12, and changes the meaning of nothing else, so a version 2
+   file loads without being edited.  The writer writes 3.
 2. Every `[[reference_solid]]` carries `reference_id`,
    `system_type`, and *exactly one* of
    `{(cod_id, cod_revision), structure_path}` (see rule 4 for
@@ -882,6 +885,45 @@ file (5.2):
     Non-preferred per-entry overrides may use any `sub_spec`;
     only the global preferred one is constrained, and it is
     constrained by construction.
+12. A `[[reference_solid]]` may carry one
+    `[reference_solid.basis_development]` table, which tags it as
+    a reference system for developing the basis of an element
+    (ARCHITECTURE 16.7; the names and what they were chosen
+    against are DESIGN 22.3).  It is allowed only at
+    `schema_version` 3.  When present it holds exactly four keys,
+    and a missing or an unlisted key is a hard error:
+
+    ```toml
+    [reference_solid.basis_development]
+    role             = "calibration"   # or "validation"
+    cost_tier        = 1               # 1, 2 or 3
+    tests_basis_of   = ["Si", "O"]
+    chemical_setting = ["oxide"]
+    ```
+
+    - `role` is `"calibration"` (the system may influence how a
+      basis is made) or `"validation"` (it only checks a finished
+      one).
+    - `cost_tier` is the integer 1, 2 or 3: how costly the system
+      is to run, and so when it is run.  A validation system is
+      tier 3 and a calibration system is tier 1 or 2.
+    - `tests_basis_of` is a non-empty list of element symbols
+      without repeats: the elements whose basis the system is
+      evidence for.  That each is an element of the structure
+      cannot be checked at load, when the structure may not have
+      been fetched; the program that uses the tags checks it once
+      the structure exists.
+    - `chemical_setting` is a non-empty list without repeats,
+      each word from the closed list of DESIGN 22.3: the kind of
+      surroundings the system puts an atom in.  `molecule`
+      requires `system_type = "molecular"`.
+
+    The table only selects.  The producer of the potential
+    database does not read it, and no value in it enters a run's
+    options or its cache identity.  Both readers read and check
+    it, the relaxed `--materialize-only` reader included, because
+    `expand_manifest` completes a sketch from that reader's view
+    and would otherwise write the manifest back without its tags.
 
 **Structure materialization.**
 
@@ -1008,7 +1050,7 @@ Predict in density, search in mesh, record in density.
    a. `materialize_structure(ref)` → a local structure file
       (read from disk for `structure_path`, or fetched once from
       COD at the pinned `cod_revision` for `cod_id`).
-   b. Predict and seed.  `options = make_producer_options(ref)`
+   b. Predict and seed.  `options = make_run_options(ref)`
       translates the manifest physics into each tool's coded
       settings (`functional` → `xccode`, `kpoint_integration` →
       `scfkpint`, `basis` → `scf_basis`, `scf_threshold` →

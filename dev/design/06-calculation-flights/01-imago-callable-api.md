@@ -199,6 +199,13 @@ flight layer can branch on outcome without parsing
   within-run-dir checkpointing found the requested work
   already complete (6.1.5).  `success` is True;
   `outputs` point at the pre-existing files.
+- `TIMED_OUT` -- the run was given a time limit and the
+  engine was still running when it was reached, so it
+  was stopped (DESIGN 22.8, PSEUDOCODE 48.4).  Returned,
+  not raised, like `FAILED`; `success` is False and no
+  outputs are collected.  It is kept apart from `FAILED`
+  because it says something different: the calculation
+  did not go wrong, it cost more than was allowed.
 
 The `CONVERGED`-vs-`NOT_CONVERGED` verdict needs a signal
 the current driver does not produce: today it checks only

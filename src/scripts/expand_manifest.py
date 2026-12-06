@@ -66,6 +66,7 @@ from curation_manifest import (
     CurationManifest,
     ReferenceSolid,
     ReferenceEntry,
+    CURRENT_SCHEMA_VERSION,
     load_structure_sources,
     format_manifest,
     write_manifest,
@@ -191,7 +192,12 @@ def sparse_solid(source: ReferenceSolid, system_type: str, *,
     ``source_description`` cod_fish read from the CIF rides along, so
     the harvest can compose each environment's auto-description from
     it.  ``entries`` are the per-structure customizations -- empty in
-    mechanical mode, filled by the interactive walk."""
+    mechanical mode, filled by the interactive walk.
+
+    A sketch may already tag a structure as a reference system for
+    basis development (its ``basis_development`` table, DESIGN 5.7
+    rule 12).  The tags are the curator's and are carried across
+    unchanged, so completing a sketch never loses them."""
 
     return ReferenceSolid(
         reference_id=source.reference_id,
@@ -200,6 +206,7 @@ def sparse_solid(source: ReferenceSolid, system_type: str, *,
         cod_revision=source.cod_revision,
         structure_path=source.structure_path,
         source_description=source.source_description,
+        basis_development=source.basis_development,
         entries=list(entries) if entries else [])
 
 
@@ -222,7 +229,8 @@ def build_mechanical(sources: list[ReferenceSolid], *, basis: str,
         sparse_solid(source, source.system_type or system_type_default)
         for source in sources]
     return CurationManifest(
-        schema_version=2, manifest_path="(generated)",
+        schema_version=CURRENT_SCHEMA_VERSION,
+        manifest_path="(generated)",
         characterization=default_characterization(),
         defaults=shared_defaults(
             basis=basis, functional=functional,
@@ -501,7 +509,8 @@ def build_interactive(sources: list[ReferenceSolid], ask, *,
                                    entries=entries))
 
     return CurationManifest(
-        schema_version=2, manifest_path="(generated)",
+        schema_version=CURRENT_SCHEMA_VERSION,
+        manifest_path="(generated)",
         characterization=default_characterization(),
         defaults=shared_defaults(
             basis=basis, functional=functional,

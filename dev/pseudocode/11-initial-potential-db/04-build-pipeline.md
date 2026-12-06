@@ -212,7 +212,7 @@ function buildInitialPotentials(manifest_path,
         struct_of[ref.reference_id] = struct
 
         # Fixed RUN SETTINGS in each tool's coded vocabulary
-        # (DESIGN 6.2.10): make_producer_options maps the manifest
+        # (DESIGN 6.2.10): make_run_options maps the manifest
         # physics -- functional -> xccode, kpoint_integration ->
         # scfkpint (a "gaussian-0.1" width -> thermsmear /
         # THERMAL_SMEARING_SIGMA), basis -> scf_basis, scf_threshold
@@ -221,7 +221,7 @@ function buildInitialPotentials(manifest_path,
         # unit.record instead (DESIGN 6.2.10, and see `record` just
         # below).  Kept for the whole climb: every round's mesh unit
         # copies them (build_mesh_unit, 4e.7).
-        options = make_producer_options(ref)
+        options = make_run_options(ref)
         options_of[ref.reference_id] = options
 
         # The predictor and the PredictionRecord speak the human

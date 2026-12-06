@@ -170,7 +170,10 @@ section. None is settled by anything written above.
    functions bring to the eigenvalue problem. The tests that
    decide it are the tasks of `dev/todo/atomic-basis.md`.
 6. **The fields that tag a reference system, and the program
-   that runs the tests on them** (16.7).
+   that runs the tests on them** (16.7). PLACED 2026-12-05: the
+   tags are the `basis_development` table of DESIGN 5.7 rule 12,
+   and the program is `src/scripts/basis_tests.py`, a client of
+   kaleidoscope (9.7; DESIGN 22).
 
 ### 16.7 The Reference Systems
 
@@ -238,9 +241,14 @@ enters. The structure is materialized under
 supply the reference solids of the initial-potential database
 (8.5). Each declaration carries tags -- the set, the level, the
 elements it serves, the kind of bonding -- and each use selects
-by tag. There is no second list. The fields that hold the tags
-are an amendment to DESIGN 5.7 and are not yet designed (16.6
-item 6); 8.5 is to be checked against this section when they are.
+by tag. There is no second list. The tags are held in the
+`basis_development` table of a declaration, under the keys
+`role`, `cost_tier`, `tests_basis_of` and `chemical_setting` in
+that order (DESIGN 5.7 rule 12; DESIGN 22.3 for the names). The
+declarations are one format and one reader; whether basis development and the potential database
+share a manifest file or keep one each is the curator's choice,
+and the run settings of a system are those of the file it is
+declared in.
 
 **The first wave: H, C, N, O, Si, Fe.** The list is kept here
 until the manifest can carry the tags. Atom counts are for the

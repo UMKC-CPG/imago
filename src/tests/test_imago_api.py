@@ -116,9 +116,12 @@ def _reconcile(job=None, scf_basis=None, pscf_basis=None):
     """Run ScriptSettings.reconcile on a hand-built argparse-shaped
     namespace, bypassing the rc-file constructor ($IMAGO_RC is not
     needed by reconcile itself).  Returns the settings object."""
+    # time_limit and verboseness are the two per-run controls of the
+    #   engine process; None is "not asked for" (PSEUDOCODE 48.4).
     args = SimpleNamespace(scf_basis=scf_basis,
                            pscf_basis=pscf_basis,
-                           serialxyz=False, valgrind=False)
+                           serialxyz=False, valgrind=False,
+                           time_limit=None, verboseness=None)
     for name in imago.JOB_DEFS:
         setattr(args, name, None)
     if job is not None:

@@ -29,6 +29,8 @@ enum RunStatus:
                     #   success file / missing input)
     SKIPPED         # nothing to do; checkpoint found the
                     #   requested work already complete
+    TIMED_OUT       # the engine was stopped at the run's
+                    #   time limit (PSEUDOCODE 48.4)
 
 dataclass ImagoResult:
     status            : RunStatus

@@ -62,7 +62,7 @@ from collections import Counter
 #   come from one place (curation_manifest) and cannot drift from
 #   expand_manifest or the producer (DESIGN 5.7).
 from curation_manifest import (
-    CurationManifest, ReferenceSolid,
+    CurationManifest, ReferenceSolid, CURRENT_SCHEMA_VERSION,
     default_run_settings, default_characterization, format_manifest)
 
 COD_BASE = "https://www.crystallography.net/cod"
@@ -699,7 +699,7 @@ def _complete_manifest(pinned):
             cod_revision=entry["revision"],
             source_description=entry.get("description") or None))
     manifest = CurationManifest(
-        schema_version=2, manifest_path="",
+        schema_version=CURRENT_SCHEMA_VERSION, manifest_path="",
         characterization=default_characterization(),
         defaults=default_run_settings(),
         reference_solids=solids)
@@ -720,7 +720,7 @@ def _manifest_fragment(pinned):
     :func:`_named_pins`, so the sketch and the complete manifest agree
     on every reference_id (manifest rule 5)."""
 
-    lines = ["schema_version = 2", ""]
+    lines = [f"schema_version = {CURRENT_SCHEMA_VERSION}", ""]
     for name, entry in _named_pins(pinned):
         lines.append("[[reference_solid]]")
         lines.append(f'reference_id = "{name}"')

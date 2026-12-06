@@ -576,7 +576,26 @@ Kaleidoscope's clients are the *what-to-compute*
 scripts: `build_initial_potentials.py` (the
 initial-potential producer, C48),
 `bench_initial_potential.py` (the validation harness,
-C50), and the future AIMD and screening flights.
+C50), `basis_tests.py` (the runner of candidate bases over
+the reference systems, 16.7 / DESIGN 22), and the future
+AIMD and screening flights.
+
+**What two clients share moves into a library when the
+second one needs it.**  The producer was the first client
+and holds routines that are not about the potential
+database at all: turning a manifest declaration into a
+structure file is one.  When another client needs such a
+routine it is moved, with its tests, into a leaf library
+that both import (`curation_manifest.py` left the producer
+in this way; `reference_structures.py` is the second).  No
+client imports another client.  The other course --
+turning the producer round, so that the potential database
+is one use of a general program underneath -- was
+considered on 2026-12-05 and deferred: with one client the
+shape of a general program is a guess.  The basis test
+runner is the second client, and what it had to copy or
+imitate from the producer is the evidence to decide on
+(task AB17).
 
 This reshapes the producer.  As currently written,
 DESIGN 5.7 / PSEUDOCODE 11.4 / ARCHITECTURE 8.5 have

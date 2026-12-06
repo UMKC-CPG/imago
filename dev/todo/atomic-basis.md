@@ -177,11 +177,49 @@ photoemission (AB8) with the basis fixed.
   and run from 0.08 to 0.3. Bring them under VISION Principle 17
   by a stated procedure. Later than the orbital basis; needs its
   own ARCHITECTURE section.
-- [ ] AB10. The tags of a reference system in the curation
+- [x] AB10. The tags of a reference system in the curation
   manifest (set, level, elements served, kind of bonding), and
   which program runs the basis tests on a selection of them. An
   amendment to DESIGN 5.7, then ARCHITECTURE 8.5 checked against
   it. ARCHITECTURE 16.6 item 6.
+  DESIGN 22 and PSEUDOCODE 48; DESIGN 5.7 rule 12. Ruled
+  2026-12-05 and 2026-12-06: the tags are one table,
+  `[reference_solid.basis_development]`, with the keys `role`,
+  `cost_tier`, `tests_basis_of` and `chemical_setting`, at manifest
+  schema version 3 (version 2 is still read); the program is
+  `basis_tests.py`, a client of kaleidoscope that takes a plan.
+  CODED 2026-12-06: the tags (`curation_manifest.py`); two
+  libraries cut from the producer (`reference_structures.py`,
+  `reference_runs.py`); a time limit and a verboseness for one run
+  (`imago.py -timelimit`, `-verboseness`, status `TIMED_OUT`); a
+  warning for a failed fit (`makeinput.py`); the runner. Test
+  suite: 1701 pass.
+  CHECKED live in `jobs/claude/basis_tests/` on silicon, two
+  atoms, with the engine of AB13 in an overlay bin (`bin/`), one
+  core, dispatched `local` inside a batch job:
+  1. `si_two_bases`: bases fitted down to exponent 0.02
+  (`jobs/claude/overlap_cond/fitted_0.02`) and 0.10
+  (`fitted_0.10`), volumes 0.95, 1.0 and 1.05. Six rows, all
+  converged. A run made by hand of the 0.10 basis at the stated
+  volume (`hand_s0p10`) has the same input files byte for byte,
+  the same energy (-7.71268368) and the same `rcond`
+  (5.5398E-05).
+  2. The same plan again: "6 to reuse, 0 to run", the same table.
+  3. `si_limit2`: with a limit of 30 s the 0.10 run finishes (3 s)
+  and the 0.02 run (about 165 s) is `timed_out`, its row naming
+  the stage (Electronic Potential Integrals) and no engine
+  process left. With a limit of 20 minutes: "1 to reuse, 1 to
+  run", and the row is filled with the energy of check 1
+  (-7.71348886). (`si_limit` is a first attempt whose limit was
+  longer than the run; it shows nothing.)
+  SEEN, for Stage 1: the 0.02 basis costs 60 times the 0.10 basis
+  (179 s against 3 s, all of it in the integrals) and changes the
+  energy by 0.8 mHa and `rcond` in the fourth figure. The
+  valence dimension is 26 for both: the basis functions are the
+  fitted orbitals, so the smallest exponent changes how each is
+  built and not how many there are.
+  NOT TRIED: a time limit under `mpirun` or `srun`; a dispatch to
+  kaleidoscope's cluster shapes (PSEUDOCODE 48.12).
 - [ ] AB11. The structures of the first wave brought into the
   library: database numbers for the crystals, structure files for
   the molecules, the layer, the slab and the nanotube. Atom counts
@@ -242,3 +280,19 @@ photoemission (AB8) with the basis fixed.
   for, and whether the collective ELPA path can supply it. Wanted
   if Stage 1 finds the estimate too coarse, or for comparison
   with another code.
+- [ ] AB15. A run setting for spin in the curation manifest, so
+  that ferromagnetic bcc iron can be run as ARCHITECTURE 16.7
+  lists it. The first version of the basis test runner leaves
+  iron out and serves H, C, N, O and Si (DESIGN 22.9 item 8). Not
+  designed; how `makeinput.py` and the producer treat spin today
+  has not been read thoroughly.
+- [ ] AB16. The engine reports the number of integrals kept by
+  the cutoff, the measure of cost AB3 asks for. Until then the
+  runner records the time of the integral stages in its place
+  (DESIGN 22.9 item 9). An engine change with its own DESIGN and
+  PSEUDOCODE.
+- [ ] AB17. When AB10 closes, list what the basis test runner had
+  to copy or imitate from `build_initial_potentials.py`, and
+  decide from that list whether the producer is to be turned
+  round into a general program with the potential database as one
+  use of it (DESIGN 22.9 item 11). An ARCHITECTURE question.

@@ -84,10 +84,12 @@ def _settings_for(database, elements, species_counts=None):
 
 
 def _add_fitted_element(database, name, with_nocore=True,
-                        with_record=True):
+                        with_record=True, fit_passed="true"):
     """Create the fitter's files for one element in a fitted
     database.  Each file's text says which file it is, so a test can
-    tell from a copy's contents where it came from."""
+    tell from a copy's contents where it came from.  ``fit_passed``
+    is the text written for the record's ``[fit] passed`` value, or
+    None to leave the ``[fit]`` table out of the record."""
     element_dir = database / name
     element_dir.mkdir(parents=True, exist_ok=True)
     (element_dir / f"{name}.wf").write_text(f"with-core basis of {name}\n")
@@ -95,8 +97,10 @@ def _add_fitted_element(database, name, with_nocore=True,
         (element_dir / f"{name}_nocore.wf").write_text(
             f"no-core basis of {name}\n")
     if with_record:
-        (element_dir / f"{name}.fit.toml").write_text(
-            f'element = "{name}"\n')
+        record_text = f'element = "{name}"\n'
+        if fit_passed is not None:
+            record_text += f"\n[fit]\npassed = {fit_passed}\n"
+        (element_dir / f"{name}.fit.toml").write_text(record_text)
 
 
 def _add_contraction_element(database, name):
@@ -361,6 +365,57 @@ def test_7_missing_fit_record_is_refused(
     with pytest.raises(MakeinputError) as refusal:
         makeinput._prepare_basis(settings, structure_stand_in)
     assert "si.fit.toml" in str(refusal.value)
+
+
+def test_7_passed_fit_is_used_without_a_warning(
+        tmp_path, run_dir, structure_stand_in, capsys):
+    database = tmp_path / "fitted_db"
+    _add_fitted_element(database, "si")
+    settings = _settings_for(database, ["si"])
+    makeinput._prepare_basis(settings, structure_stand_in)
+    assert "WARNING" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("fit_passed", ["false", '"true"', "1", None])
+def test_7_failed_fit_is_used_with_a_warning(
+        tmp_path, run_dir, structure_stand_in, capsys, fit_passed):
+    """A fit that did not meet its tolerance is still copied and the
+    calculation still prepared, but a warning names the element and
+    the record (PSEUDOCODE 48.5).  Only the TOML value ``true``
+    counts as passed: the text "true", the number 1 and a record
+    with no ``[fit]`` table at all are each warned about."""
+    database = tmp_path / "fitted_db"
+    _add_fitted_element(database, "si", fit_passed=fit_passed)
+    _add_fitted_element(database, "o")
+    settings = _settings_for(database, ["si", "o"])
+
+    makeinput._prepare_basis(settings, structure_stand_in)
+
+    printed = capsys.readouterr().out
+    warnings = [line for line in printed.splitlines()
+                if "WARNING" in line]
+    # One warning, for silicon; oxygen's fit passed.
+    assert len(warnings) == 1
+    assert "the fit of si did not pass" in warnings[0]
+    assert str(database / "si" / "si.fit.toml") in warnings[0]
+    # The basis is used as it is.
+    copied = run_dir / makeinput.INPUT_TEMP / "fitted_si.wf"
+    assert copied.read_bytes() == (
+        database / "si" / "si.wf").read_bytes()
+
+
+def test_7_unreadable_fit_record_is_refused(
+        tmp_path, run_dir, structure_stand_in):
+    """A record that is not valid TOML cannot say whether the fit
+    passed, and that is refused rather than guessed at."""
+    database = tmp_path / "fitted_db"
+    _add_fitted_element(database, "si", fit_passed="= = =")
+    settings = _settings_for(database, ["si"])
+
+    with pytest.raises(MakeinputError) as refusal:
+        makeinput._prepare_basis(settings, structure_stand_in)
+    assert "si.fit.toml" in str(refusal.value)
+    assert "cannot be read" in str(refusal.value)
 
 
 def test_7_contraction_database_records_nothing(tmp_path, run_dir):

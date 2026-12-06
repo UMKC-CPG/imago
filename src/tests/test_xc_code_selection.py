@@ -18,15 +18,16 @@ separate option for any single one.  Four things are pinned here:
 * ``imago.xc_code_spin`` -- reads the spin count of a code.  It must
   match the code against the code column exactly, not against any text
   in the row.
-* ``build_initial_potentials._FUNCTIONAL_TO_XCCODE`` -- a second place
-  where codes are written down; it must agree with the table.
+* ``reference_runs._FUNCTIONAL_TO_XCCODE`` -- a second place where
+  codes are written down (the map the kaleidoscope clients translate
+  a manifest's functional name with); it must agree with the table.
 
 The tests read the table from the SOURCE tree, beside this file, so
 that they test the table that will be installed and not whatever an
 earlier installation left in ``$IMAGO_DATA``.
 
 conftest.py's ``SCRIPTS_DIR`` insertion lets us import ``makeinput``,
-``imago`` and ``build_initial_potentials`` directly.
+``imago`` and ``reference_runs`` directly.
 """
 
 import os
@@ -34,7 +35,7 @@ import re
 
 import pytest
 
-import build_initial_potentials
+import reference_runs
 import imago
 import makeinput
 import makeinputrc
@@ -285,14 +286,14 @@ def test_there_is_no_rel_option():
 
 
 # ---------------------------------------------------------------------------
-# The codes written down in build_initial_potentials
+# The codes written down in reference_runs
 # ---------------------------------------------------------------------------
 
-def test_functional_map_of_build_initial_potentials_agrees():
-    """build_initial_potentials holds its own map from functional names
-    to codes.  Each entry must be the table's row of that name that is
+def test_functional_map_of_reference_runs_agrees():
+    """reference_runs holds its own map from functional names to
+    codes.  Each entry must be the table's row of that name that is
     not spin polarized and not relativistic."""
-    functional_map = build_initial_potentials._FUNCTIONAL_TO_XCCODE
+    functional_map = reference_runs._FUNCTIONAL_TO_XCCODE
     assert functional_map
     for name, code in functional_map.items():
         assert EXPECTED_ROWS[code][:3] == (name, 1, 0)

@@ -3075,6 +3075,32 @@ Ordered by severity (S1 first).
             slab. The dummies are unchanged; every other caller
             already passes a 2D / 3D actual and is unaffected.
 
+### BUG-032 -- the fingerprint step of `makeinput.py` fails with
+### no message on silicon at a lattice constant of 3.6 Angstrom
+- File:     not located. The step is the `imago.py -loen` run that
+            `makeinput.py` makes in `loen_pick_work/` to pick the
+            fingerprint; it stopped in the bispectrum stage.
+- Variant:  seen with the serial flavor; the other not tried
+- Category: not classified until the cause is known
+- Severity: not assessed. The cell is unphysical (diamond silicon
+            squeezed from 5.43 to 3.6 Angstrom), so this may be a
+            limit of the method on such a cell and not a defect.
+            What is a defect either way is that nothing said why:
+            `makeinput.py` wrote no `imago.dat` and the only
+            message came later, from `imago.py`: "run directory
+            holds no imago.dat".
+- Status:   OPEN, recorded 2026-12-05 on the programmer's ruling
+            (DESIGN 22.9 item 10). Not investigated. Found while
+            checking AB13; avoided there with `-nofingerprint`.
+- Evidence: `jobs/claude/overlap_cond/si_squeeze_3.6/` holds the
+            skeleton, `run.log` and the `loen_pick_work/` the
+            step left behind; `si_squeeze_2.8/` is the same at
+            2.8 Angstrom. The same skeletons set up and ran with
+            `-nofingerprint` (`si_warn_3.6/`, `si_warn_2.8/`).
+            First question for whoever takes it: which program
+            of the `-loen` sequence stopped, and what its own
+            output in `loen_pick_work/` says.
+
 ### The rest of -Wconversion: implicit, justified, now explicit
 The remaining `-Wconversion` sites were all implicit narrowing
 that is correct but undocumented, and each now says so:

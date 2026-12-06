@@ -1725,6 +1725,87 @@ entered here because it reads files this program did not write.
 Not examined by a scanner. No prediction is made about what one
 would report.
 
+### 2026-12-06: `imago.py` gains a time limit and a verboseness
+
+DESIGN 22, PSEUDOCODE 48.4. Entered here because the change is to
+the call that starts the engine (`execute_program`).
+
+* **Two new values reach the run** from the command line
+  (`-timelimit`, `-verboseness`) or from a caller's options. Both
+  are rebuilt before use and neither is forwarded as it came.
+  `checked_time_limit` reads digits and returns a number it
+  computed. `checked_verboseness` accepts only lower-case words
+  separated by commas and returns the words joined again.
+* **Neither value enters the command.** The time limit is the
+  `timeout` of the wait. The verboseness is set as
+  `IMAGO_VERBOSENESS` in a copy of the environment given to the
+  one engine process; `os.environ` is not changed.
+* **The call changed from `subprocess.run` to `subprocess.Popen`**
+  so that the process can be stopped. A run with a time limit
+  starts the engine in a session of its own and, at the limit,
+  signals that process group (`os.killpg`, SIGTERM and then
+  SIGKILL). The group signalled is the one this call created; no
+  process id from anywhere else is used.
+* **Seen and not changed:** the command is still a string given
+  to a shell. It joins `$IMAGO_EXE` (the site's launcher, such as
+  `mpirun -np 8`), the word `time`, the path of the engine under
+  `$IMAGO_BIN`, and six numbers from the settings. It does not
+  have the shape ARCHITECTURE 13 asks for. Giving it that shape
+  means deciding how a launcher of several words is declared and
+  replacing the shell's `time`, whose output the runtime file
+  carries today; that is a change to how every run is started
+  and was not made as a side effect of this one. The same holds
+  for the secondary jobs later in `execute_program`
+  (`makeSYBD.py`, `imagoKKc`, `processPOPTC.py`, `wc`), which
+  were not touched.
+
+Not examined by a scanner. No prediction is made about what one
+would report.
+
+### 2026-12-06: `basis_tests.py`, and two libraries cut from the producer
+
+DESIGN 22, PSEUDOCODE 48. A new program that reads files it did
+not write, and a move of code that SEC-010 was about.
+
+* **Files read by `basis_tests.py`.** A plan, the curation
+  manifests it names, the fit record of each element of each
+  basis database, the `result.toml` of each run, and the engine's
+  output. The first four are read with `tomllib`. The engine's
+  output is read as text and only numbers are taken from it
+  (`int`, `float`), plus stage titles that are written back out
+  as quoted text. Nothing read is evaluated.
+* **A plan's keys are a closed list,** table by table; a key not
+  on it is refused by name. Its name and its basis names must be
+  slugs before they become directory names.
+* **One value read from a structure becomes part of a path: the
+  element's symbol,** which leads to `<database>/<el>/<el>.wf`.
+  It is looked up in `curation_manifest.ELEMENT_SYMBOLS` and the
+  table's own entry is what the path is built from
+  (`_table_element`); a test covers `../si`. This is the same
+  rule `makeinput.py` follows for the same directory.
+* **No program is started by `basis_tests.py`.** Runs are made
+  by kaleidoscope through `imago.py`, as the producer's are. The
+  one `subprocess` call it reaches is `git_sha` in
+  `reference_runs.py`: a list argv of three constants,
+  `git rev-parse HEAD`, moved unchanged from the producer.
+* **What moved.** `materialize_structure` and its three helpers
+  went to `reference_structures.py`; `make_run_options` (was
+  `make_producer_options`), `prepare_units`, `git_sha` and the
+  two translation tables went to `reference_runs.py`. Each was
+  moved whole. Neither library imports `initial_potential_db`,
+  `makegroups` or either client, and a test
+  (`test_reference_libraries.py`) holds them to importing no
+  client. Who calls INTO them: the producer and
+  `basis_tests.py`, and nothing else. The bridge SEC-010 found
+  (`build_initial_potentials.py` joining `makegroups`' exported
+  helper to database content) is in code that did not move.
+* **`makeinput.py` now parses each fit record** it copies, with
+  `tomllib`, to read `[fit] passed`. The value is compared with
+  `True` and used for nothing else.
+
+Not examined by a scanner. No prediction is made about what one
+would report.
+
 ---
 
 ## Found in passing -- not yet triaged

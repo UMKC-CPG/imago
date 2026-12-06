@@ -124,6 +124,15 @@ import mesh_climb
 from curation_manifest import (
     ReferenceEntry, ReferenceSolid, CurationManifest,
     load_manifest_v2, load_structure_sources, resolve_settings)
+# Two leaf libraries hold what this producer shares with the basis
+#   test runner (ARCHITECTURE 9.7: what two clients share moves into
+#   a library when the second one needs it): turning a declared
+#   reference system into a structure file, and turning its declared
+#   run settings into a prepared calculation.
+from reference_structures import (
+    materialize_structure, structure_cache_dir)
+from reference_runs import (
+    make_run_options, prepare_units, git_sha)
 from kaleidoscope import (
     CalcUnit, Flight, SweepRecord, dispatch, send_off, collect_next,
     make_executor, set_verbose)
@@ -467,24 +476,6 @@ def save_databases(databases: dict[str, ipdb.ElementDatabase],
 #  (DESIGN 5.7; PSEUDOCODE 11.4)
 # ============================================================
 
-def _git_sha() -> str:
-    """The current HEAD commit, or ``"unknown"`` when git is
-    unavailable.  Injected into the run options as ``imago_commit``
-    so kaleidoscope's run-reuse cache key (DESIGN 6.2.5) and every
-    produced entry's provenance both record which build the
-    *producer* believed it ran.  This records the producer's belief,
-    which can drift from the binary actually executed; C84 hardens
-    it by having Imago stamp its own build commit."""
-
-    try:
-        completed = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
-            capture_output=True, text=True, check=True)
-        return completed.stdout.strip() or "unknown"
-    except (OSError, subprocess.CalledProcessError):
-        return "unknown"
-
-
 def _now_iso8601_utc() -> str:
     """The build timestamp in the schema's ISO-8601 UTC form."""
 
@@ -502,135 +493,11 @@ def curation_workspace_root(pdb_root: str) -> str:
     return os.path.join(data_root, "curation", "workspace")
 
 
-def _cod_extension(ref: ReferenceSolid) -> str:
-    """The on-disk extension for a fetched COD structure.  COD
-    serves CIF, so v1 always writes ``.cif``; kept as a hook so a
-    future format negotiation has a single place to change."""
-
-    return ".cif"
-
-
-def _fetch_cod_structure(cod_id: int, cod_revision: str,
-                         dest: str) -> None:
-    """Fetch one pinned COD revision to ``dest`` (DESIGN 5.7,
-    Option A).  Delegates to ``cod_fish.fetch_cif``, the canonical
-    strict COD fetch (ARCHITECTURE 9.5), so the producer and the
-    standalone ``cod_fish`` tool share one implementation.  The
-    pinned revision is verified against the served CIF: a mismatch,
-    a network outage, or a COD outage raises -- the fetch NEVER
-    falls back to a different revision, because a silent fallback
-    would desync the reproducible build from the pinned manifest.
-
-    NOTE (C74 end-to-end): the live COD fetch needs network access
-    and the COD per-revision API; it is exercised only on the
-    cluster.  A ``structure_path`` manifest avoids it entirely for
-    offline / unit-test runs."""
-
-    import cod_fish
-
-    try:
-        payload = cod_fish.fetch_cif(cod_id, revision=cod_revision)
-    except cod_fish.CodFishError as exc:
-        raise RuntimeError(
-            f"COD fetch failed for cod_id={cod_id} (pinned "
-            f"revision {cod_revision!r}): {exc}.  The build pins "
-            f"this revision and refuses to fall back.") from exc
-    with open(dest, "wb") as handle:
-        handle.write(payload)
-
-
-def structure_cache_dir(pdb_root: str) -> str:
-    """The directory the producer caches fetched and converted
-    reference structures in -- ``<data_root>/curation/structures``,
-    keyed by ``reference_id`` (ARCHITECTURE 8.1).
-
-    It sits in the ``curation`` tree beside the flight workspace
-    (:func:`curation_workspace_root`) and the run log rather than
-    under a database, because everything the producer writes there
-    is reconstructible: a deleted structure is re-fetched and
-    re-converted by the next run, whereas a harvested potential
-    entry cost cluster time and cannot be. Keeping the two apart
-    lets the whole campaign footprint be cleared in one gesture.
-
-    A full producer run and a ``--materialize-only`` pre-flight share
-    it by default, so a pre-flight's converted skeletons are reused by
-    the real run with no second fetch.  A pre-flight may redirect to
-    its own location (a cache mirror) with ``--materialize-dir``."""
-
-    data_root = os.path.dirname(pdb_root.rstrip("/"))
-    return os.path.join(data_root, "curation", "structures")
-
-
-def materialize_structure(ref: ReferenceSolid, manifest_dir: str,
-                          pdb_root: str,
-                          cache_dir: str | None = None) -> str:
-    """Guarantee the reference solid's structure exists as a local
-    file and return its path (Option A; DESIGN 5.7 / PSEUDOCODE
-    11.4).  This is the producer's ONLY network access and is
-    deliberately decoupled from any run cache: it carries no SCF
-    state and makes no hit/miss decision.  Recompute avoidance
-    belongs to kaleidoscope's run-reuse cache (DESIGN 6.2.5), which
-    keys on this file's bytes.
-
-    A ``structure_path`` ref is a plain disk read, resolved under
-    the manifest directory (rule 4 already validated it exists); it
-    is expected to be an ``imago.skl``.  A ``cod_id`` ref is fetched
-    once as a CIF and converted to an ``imago.skl`` with its space
-    group preserved (``cif2skl``), because the run consumes a
-    skeleton and a crystal's Brillouin-zone integration samples the
-    irreducible wedge using that space group (ARCHITECTURE 9.5).
-    Both the fetched CIF and the converted skeleton are cached in
-    ``cache_dir`` (the shared ``structure_cache_dir`` in the
-    ``curation`` tree when not given); the skeleton is the returned
-    artifact.
-    A CIF whose space group ``cif2skl`` cannot resolve is a hard
-    error -- the curator then converts it by hand (with ``cif2skl``'s
-    ``--space`` override) and supplies the result as a
-    ``structure_path`` instead."""
-
-    if ref.structure_path is not None:
-        return os.path.join(manifest_dir, ref.structure_path)
-
-    import cif2skl
-
-    if cache_dir is None:
-        cache_dir = structure_cache_dir(pdb_root)
-    cif_path = os.path.join(
-        cache_dir, ref.reference_id + _cod_extension(ref))
-    # The cached SKELETON's name carries every manifest setting that
-    #   changes what the conversion writes -- today just `cell`
-    #   (DESIGN 5.7).  Without the qualifier a later run under a
-    #   different cell is handed the earlier run's file: no error, a
-    #   well-formed skeleton, and the wrong answer reported as a
-    #   success.  The CIF needs no qualifier, since cod_id and
-    #   cod_revision already pin its bytes.
-    # Both manifest readers guarantee a resolved cell, so an unset
-    #   one means a caller bypassed them.  Refuse rather than write
-    #   a "<id>-None.skl" that would look like a real cached file.
-    if ref.cell is None:
-        raise ValueError(
-            f"{ref.reference_id}: cell is unresolved; a reference "
-            f"solid must come from load_manifest_v2 or "
-            f"load_structure_sources, which both resolve it")
-    skl_path = os.path.join(
-        cache_dir, f"{ref.reference_id}-{ref.cell}.skl")
-    if not os.path.exists(skl_path):
-        os.makedirs(cache_dir, exist_ok=True)
-        if not os.path.exists(cif_path):
-            _fetch_cod_structure(ref.cod_id, ref.cod_revision, cif_path)
-        try:
-            cif2skl.convert(cif_path, skl_path,
-                            title=ref.reference_id,
-                            cell_mode=ref.cell)
-        except cif2skl.CifConversionError as exc:
-            raise RuntimeError(
-                f"COD structure for {ref.reference_id!r} "
-                f"(cod_id={ref.cod_id}) could not be converted to a "
-                f"skeleton with its space group preserved: {exc}.  "
-                f"Resolve it by hand with cif2skl (its --space "
-                f"override) and supply the result as a structure_path "
-                f"entry instead.") from exc
-    return skl_path
+# Structure materialization itself -- structure_cache_dir,
+#   materialize_structure and the COD fetch behind them -- lives in
+#   the leaf library reference_structures.py, imported at the top of
+#   this file, because the basis test runner needs the same step
+#   (ARCHITECTURE 9.7).
 
 
 # ============================================================
@@ -689,78 +556,11 @@ def materialize_only(manifest_path: str, pdb_root: str,
 #  Per-solid options + the (deferred) loen fingerprint units
 # ============================================================
 
-# Translation from the manifest's human-readable physics names to
-#   the coded option values each tool's argparse dest expects
-#   (DESIGN 6.2.10, decision 2).  The producer owns this translation
-#   because it is where the physics intent is known; the wingbeat
-#   downstream only routes keys by namespace and never value-codes.
-
-# Exchange-correlation functional name -> makeinput ``xccode``
-#   integer (the codes in ``share/xc_code.dat``).  v1 covers the
-#   non-relativistic, spin-restricted functionals a reference-solid
-#   manifest selects; extend this map as that vocabulary grows.
-_FUNCTIONAL_TO_XCCODE = {
-    "wigner": 100,
-    "ceperley-alder": 101,
-    "hedin-lundqvist": 102,
-    "pbe": 200,
-}
-
-# k-point integration method name -> makeinput ``scfkpint`` integer
-#   (0 = Gaussian broadening / histogram, 1 = the linear analytic
-#   tetrahedron).
-_KPOINT_INTEGRATION_TO_SCFKPINT = {
-    "gaussian": 0,
-    "linear-tetrahedral": 1,
-}
-
-
-def _scfkpint_for(token: str) -> int:
-    """Map a k-point integration token to makeinput's ``scfkpint``
-    code.  ``linear-tetrahedral`` -> 1; ``gaussian`` -> 0.  A
-    smeared Gaussian may name its smearing width in the token
-    (e.g. ``gaussian-0.1``); the integration *code* is still 0 --
-    the width is a separate concern read by :func:`_thermsmear_for`
-    and forwarded as makeinput's thermal smearing sigma, so the two
-    travel as distinct options.  An unknown token raises at the
-    manifest boundary rather than reaching makeinput as a mystery
-    value."""
-    if token in _KPOINT_INTEGRATION_TO_SCFKPINT:
-        return _KPOINT_INTEGRATION_TO_SCFKPINT[token]
-    if token.startswith("gaussian-"):
-        return 0
-    raise ValueError(
-        f"unknown kpoint_integration {token!r}; the producer "
-        f"understands {sorted(_KPOINT_INTEGRATION_TO_SCFKPINT)} "
-        f"(or 'gaussian-<smearing>')")
-
-
-def _thermsmear_for(token: str) -> float | None:
-    """Extract the thermal (electronic) smearing sigma named in a
-    smeared Gaussian integration token, or ``None`` when none is
-    named.
-
-    A bare ``gaussian`` (or ``linear-tetrahedral``) names no width,
-    so the producer leaves the smearing unset and makeinput keeps
-    its rc-sourced ``therm_smear_main`` default.  A
-    ``gaussian-<sigma>`` token (e.g. ``gaussian-0.1``) pins that
-    sigma for the run; the producer forwards it as makeinput's
-    ``thermsmear`` option, which becomes the THERMAL_SMEARING_SIGMA
-    field of the SCF input.  The width is an electron-volt
-    broadening applied at the Fermi level, matching the engine's
-    smearing field.  A malformed width -- a ``gaussian-`` with no
-    number, or a non-numeric tail -- raises at the manifest
-    boundary rather than reaching makeinput as a mystery value."""
-    if not token.startswith("gaussian-"):
-        return None
-    width_text = token[len("gaussian-"):]
-    try:
-        return float(width_text)
-    except ValueError:
-        raise ValueError(
-            f"malformed kpoint_integration {token!r}; the smearing "
-            f"width after 'gaussian-' must be a number in eV "
-            f"(e.g. 'gaussian-0.1')")
+# The translation from the manifest's human-readable physics names
+#   to the coded option values each tool expects (make_run_options
+#   and its two tables) lives in the leaf library reference_runs.py,
+#   imported at the top of this file, because the basis test runner
+#   needs the same translation (ARCHITECTURE 9.7).
 
 
 def _producer_record(imago_commit: str) -> dict[str, Any]:
@@ -768,7 +568,7 @@ def _producer_record(imago_commit: str) -> dict[str, Any]:
     dispatches (DESIGN 6.2.4).
 
     These are facts ABOUT a run rather than inputs TO it, which is
-    why they travel here and not in ``make_producer_options``: the
+    why they travel here and not in ``make_run_options``: the
     build identity reaches neither makeinput nor imago.  The driver
     stamps the mapping into each run's ``status.toml`` at launch --
     where the reuse plan reads it to name the build behind a reused
@@ -785,71 +585,6 @@ def _producer_record(imago_commit: str) -> dict[str, Any]:
     producer, not any one reference solid."""
 
     return {"imago_commit": imago_commit}
-
-
-def make_producer_options(ref: ReferenceSolid) -> dict[str, Any]:
-    """The fixed (non-swept) run settings for a reference solid's
-    convergence flight, in each tool's own coded vocabulary
-    (DESIGN 6.2.10 / PSEUDOCODE 11.4).
-
-    The manifest records physics in human-readable form
-    (``functional = "wigner"``, ``kpoint_integration =
-    "linear-tetrahedral"``, ``basis = "fb"``); this function
-    translates that into the dest-keyed, coded options the tools'
-    ``from_options`` APIs require, so the wingbeat (DESIGN 6.2.2 /
-    13.2) can route each key purely by namespace without
-    value-coding:
-
-      - ``functional``         -> ``xccode``   (wigner = 100, ...)
-      - ``kpoint_integration`` -> ``scfkpint`` (LAT = 1, ...)
-      - ``basis``              -> ``scf_basis`` (an imago run-time
-                                  selection; imago codes ``fb -> 2``)
-      - ``scf_threshold``      -> ``converg``  (the makeinput SCF
-                                  convergence limit)
-      - ``gaussian-<sigma>``   -> ``thermsmear`` (the makeinput
-                                  THERMAL_SMEARING_SIGMA, in eV;
-                                  emitted only when the integration
-                                  token names a smearing width)
-      - ``kpoint_spec.shift``  -> ``kpshift``
-
-    EVERY key here is a real tool input, and that is the property to
-    preserve: it is what keeps makeinput's strict unknown-key check a
-    pure typo backstop rather than a rule with exceptions (DESIGN
-    6.2.10).  The engine build identity is therefore absent -- it
-    reaches neither tool and is not part of the cache key, so it
-    travels on ``CalcUnit.record`` instead (see ``_producer_record``).
-
-    This dict carries NO physics-name keys.  The human sub-model
-    (basis / functional / kpoint_integration) travels to the
-    builder in its own ``submodel`` dict (DESIGN 6.2.8 / 6.2.10),
-    never mixed in here, so makeinput never sees a name it would
-    reject.  The swept k-density is also absent: the builder adds
-    it per grid point (the ``kpd`` option), so a fixed value here
-    would collide with the sweep."""
-
-    try:
-        xccode = _FUNCTIONAL_TO_XCCODE[ref.functional]
-    except KeyError:
-        raise ValueError(
-            f"unknown functional {ref.functional!r}; the producer "
-            f"understands {sorted(_FUNCTIONAL_TO_XCCODE)}")
-
-    options: dict[str, Any] = {
-        "scf_basis": ref.basis,
-        "xccode": xccode,
-        "scfkpint": _scfkpint_for(ref.kpoint_integration),
-        "converg": ref.scf_threshold,
-    }
-    shift = ref.kpoint_spec.get("shift")
-    if shift is not None:
-        options["kpshift"] = shift
-    # A smeared Gaussian token (``gaussian-<sigma>``) pins the
-    #   thermal smearing for the run; a bare token names no width,
-    #   so the key is omitted and makeinput keeps its rc default.
-    smearing_sigma = _thermsmear_for(ref.kpoint_integration)
-    if smearing_sigma is not None:
-        options["thermsmear"] = smearing_sigma
-    return options
 
 
 def _slug_safe(text: Any) -> str:
@@ -1036,7 +771,7 @@ def build_loen_units(ref: ReferenceSolid, struct_path: str,
     need no unit -- they are computed in process during the harvest --
     so they are skipped here.
 
-    ``options`` is the solid's ``make_producer_options`` dict; the loen
+    ``options`` is the solid's ``make_run_options`` dict; the loen
     overrides are layered on a copy so the convergence units are
     untouched.  ``record`` is the producer's per-run bookkeeping
     (:func:`_producer_record`), carried here as well as on the climb
@@ -1850,66 +1585,11 @@ def apply_manifest_defaults(manifest: CurationManifest) -> None:
         for solid in manifest.reference_solids]
 
 
-def prepare_units(flight: Flight, workspace: str, units=None) -> None:
-    """Build each unit's staged inputs in the DRIVER, before
-    dispatch (DESIGN 6.2.5 "Prepare before the hit-test";
-    PSEUDOCODE 11.4 Phase 1b).
-
-    ``units`` selects which of the flight's units to prepare; it
-    defaults to every unit (a one-shot flight) but the climb passes
-    just the rungs it has newly decided (PSEUDOCODE 4e.7), so an
-    accreting flight re-prepares nothing it already staged.
-
-    makeinput's resolved output, ``structure.dat``, is the cache
-    key file (:func:`standard_key_fields`), so it must exist before
-    kaleidoscope's hit-test can read it.  Each unit is built into
-    its own per-unit staging directory under
-    ``<workspace>/prepare/<id>/<calc...>`` -- deliberately SEPARATE
-    from the run directory, so a prior run's staged ``structure.dat``
-    is not clobbered before the byte-compare (the "must not clobber"
-    rule).  The unit's ``prepared_dir`` records the staging directory
-    (the wingbeat commits it into the run directory on a cache miss),
-    and the ``structure.dat`` KeyFile's ``source`` is re-pointed at
-    the freshly built copy so the hit-test compares the right file.
-
-    Running makeinput here, in the driver, is also what lets a cache
-    hit be decided from local files: a hit never reaches the
-    scheduler, so the surviving misses are the only units that cost
-    a calculation.
-    """
-
-    # The wingbeat's option split is the single source of truth for
-    #   which keys build the inputs (makeinput) versus ride as imago
-    #   run-time settings; the prepare pass, which replaces the
-    #   wingbeat's own build, reuses it so the two cannot drift.
-    from kaleidoscope.wingbeats import _partition_options
-    import makeinput
-
-    targets = flight.units if units is None else units
-    for unit in targets:
-        staging = os.path.join(
-            workspace, "prepare", unit.id, *unit.calc)
-        makeinput_options, _ = _partition_options(unit.options)
-        makeinput.build_run_dir(
-            unit.structure, makeinput_options, staging)
-        unit.prepared_dir = staging
-        # Re-point EVERY KeyFile source at the freshly built copy
-        #   (standard_key_fields left them provisional).  Every key
-        #   file is a makeinput output and so lands in the same
-        #   place, which is why this needs no per-name special
-        #   casing -- and why adding a second key file (DESIGN
-        #   6.2.5's `kp-scf.dat`) costs nothing here.
-        #
-        # The join is the unit's directory plus the declared path,
-        #   and it is exactly the join the hit-test makes on the
-        #   run directory.  That symmetry is the point: the
-        #   declared path already carries the `inputs/` level
-        #   makeinput writes into, so this pass adds nothing to it
-        #   and has no layout of its own to keep in step (DESIGN
-        #   6.2.5).
-        for key_file in unit.key_fields.files:
-            key_file.source = os.path.join(
-                staging, key_file.path)
+# prepare_units -- building each unit's staged inputs in the driver
+#   before dispatch (DESIGN 6.2.5) -- lives in the leaf library
+#   reference_runs.py, imported at the top of this file, because the
+#   basis test runner prepares its units the same way (ARCHITECTURE
+#   9.7).
 
 
 # ==================================================================
@@ -2998,7 +2678,7 @@ def build_initial_potentials(manifest_path: str, pdb_root: str,
     manifest_dir = os.path.dirname(manifest.manifest_path)
     guidance_root = os.path.join(data_root, "historicalGuidanceDB")
     dataspace = guidance_db.load(guidance_root)
-    imago_commit = _git_sha()
+    imago_commit = git_sha()
     timestamp = _now_iso8601_utc()
     workspace = curation_workspace_root(pdb_root)
 
@@ -3039,7 +2719,7 @@ def build_initial_potentials(manifest_path: str, pdb_root: str,
     for ref in manifest.reference_solids:
         struct = materialize_structure(ref, manifest_dir, pdb_root)
         struct_of[ref.reference_id] = struct
-        options = make_producer_options(ref)
+        options = make_run_options(ref)
         options_of[ref.reference_id] = options
         # The predictor and the PredictionRecord speak the human
         # physics names, not the codes, so the sub-model travels in

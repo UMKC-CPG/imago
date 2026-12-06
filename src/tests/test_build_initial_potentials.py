@@ -44,8 +44,6 @@ from build_initial_potentials import (
     save_databases,
     _parse_pot_file,
     _parse_coeff_file,
-    make_producer_options,
-    _thermsmear_for,
     make_imago_provenance,
     build_loen_units,
     fingerprint_declarations,
@@ -53,8 +51,6 @@ from build_initial_potentials import (
     assert_loen_coverage,
     harvest_fingerprints,
     curation_workspace_root,
-    structure_cache_dir,
-    materialize_structure,
     materialize_only,
     extract_potential,
     read_site_identity_map,
@@ -66,6 +62,15 @@ from build_initial_potentials import (
     build_initial_potentials,
 )
 import build_initial_potentials as bip
+# The steps the producer shares with the basis test runner live in
+#   two leaf libraries (ARCHITECTURE 9.7); the tests of those steps
+#   reach them there, where a monkeypatch must also be applied for
+#   the function under test to see it.
+import reference_runs
+import reference_structures
+from reference_runs import make_run_options, _thermsmear_for
+from reference_structures import (
+    structure_cache_dir, materialize_structure)
 import initial_potential_db as ipdb
 import mesh_climb
 from kaleidoscope import CalcUnit, Flight, ReportEntry
@@ -1209,8 +1214,8 @@ def _write_failed(workspace, unit_id, calc):
 
 # ---- pure helpers --------------------------------------------
 
-def test_make_producer_options_emits_coded_tool_settings():
-    options = make_producer_options(_ref())
+def test_make_run_options_emits_coded_tool_settings():
+    options = make_run_options(_ref())
     # Dest-keyed, coded -- each tool's own vocabulary (DESIGN
     #   6.2.10): functional->xccode, kpoint_integration->scfkpint,
     #   basis->scf_basis, scf_threshold->converg, shift->kpshift.
@@ -1254,11 +1259,11 @@ def test_thermsmear_for_rejects_malformed_width():
         _thermsmear_for("gaussian-wide")
 
 
-def test_make_producer_options_forwards_smearing_sigma():
+def test_make_run_options_forwards_smearing_sigma():
     # A ``gaussian-<sigma>`` integration token threads the sigma to
     #   makeinput's ``thermsmear`` option (-> THERMAL_SMEARING_SIGMA)
     #   while the integration code stays Gaussian (0).
-    options = make_producer_options(
+    options = make_run_options(
         _ref(kpoint_integration="gaussian-0.1"))
     assert options["scfkpint"] == 0
     assert options["thermsmear"] == pytest.approx(0.1)
@@ -1926,7 +1931,8 @@ def test_materialize_structure_converts_cod_to_skl(
             handle.write("title\nx\nend\n")
         return "227_a"
 
-    monkeypatch.setattr(bip, "_fetch_cod_structure", fake_fetch)
+    monkeypatch.setattr(
+        reference_structures, "_fetch_cod_structure", fake_fetch)
     monkeypatch.setattr(cif2skl, "convert", fake_convert)
     pdb_root = str(tmp_path / "atomicPDB")
     ref = _ref(structure_path=None, cod_id=9008463,
@@ -1951,7 +1957,7 @@ def test_materialize_cod_conversion_failure_is_fatal(
     import cif2skl
 
     monkeypatch.setattr(
-        bip, "_fetch_cod_structure",
+        reference_structures, "_fetch_cod_structure",
         lambda cod_id, rev, dest: open(dest, "w").write("# cif\n"))
 
     def boom(cif_path, skl_path, title=None, cell_mode="full"):
@@ -2084,7 +2090,8 @@ class TestMaterializeOnly:
                 handle.write("title\nx\nend\n")
             return "227_a"
 
-        monkeypatch.setattr(bip, "_fetch_cod_structure", fake_fetch)
+        monkeypatch.setattr(
+            reference_structures, "_fetch_cod_structure", fake_fetch)
         monkeypatch.setattr(cif2skl, "convert", fake_convert)
 
         # Give the structure_path solid a real file to resolve.
@@ -2114,7 +2121,7 @@ class TestMaterializeOnly:
         import cif2skl
 
         monkeypatch.setattr(
-            bip, "_fetch_cod_structure",
+            reference_structures, "_fetch_cod_structure",
             lambda cod_id, rev, dest: open(dest, "w").write("# c\n"))
 
         def boom(cif_path, skl_path, title=None, cell_mode="full"):
@@ -2142,7 +2149,7 @@ class TestMaterializeOnly:
         import cif2skl
 
         monkeypatch.setattr(
-            bip, "_fetch_cod_structure",
+            reference_structures, "_fetch_cod_structure",
             lambda cod_id, rev, dest: open(dest, "w").write("# c\n"))
         monkeypatch.setattr(
             cif2skl, "convert",
@@ -4305,7 +4312,7 @@ class TestPrepareUnitsKeyFileSource:
         self._fake_makeinput(monkeypatch)
         flight, unit = self._flight_of_one(tmp_path)
 
-        bip.prepare_units(flight, str(tmp_path / "ws"))
+        reference_runs.prepare_units(flight, str(tmp_path / "ws"))
 
         for key_file in unit.key_fields.files:
             assert os.path.exists(key_file.source), (
@@ -4323,7 +4330,7 @@ class TestPrepareUnitsKeyFileSource:
         self._fake_makeinput(monkeypatch)
         flight, unit = self._flight_of_one(tmp_path)
 
-        bip.prepare_units(flight, str(tmp_path / "ws"))
+        reference_runs.prepare_units(flight, str(tmp_path / "ws"))
 
         assert [key_file.source for key_file
                 in unit.key_fields.files] == [

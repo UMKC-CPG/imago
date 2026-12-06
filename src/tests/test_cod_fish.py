@@ -201,7 +201,7 @@ class TestManifestFragment:
         fragment = cod_fish._manifest_fragment(
             [{"id": "1", "revision": "1",
               "reference_id": "si_imma_74_1993"}])
-        assert fragment.startswith("schema_version = 2")
+        assert fragment.startswith("schema_version = 3")
         assert 'reference_id = "si_imma_74_1993"' in fragment
 
     def test_uses_auto_reference_id_when_present(self):

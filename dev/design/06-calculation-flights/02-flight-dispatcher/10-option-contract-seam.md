@@ -53,7 +53,7 @@ the wingbeat calls `makeinput.build_run_dir` and
 of options.
 
 *Decision 2 -- the producer speaks the tools' vocabulary; the
-wingbeat is a pure router.*  `make_producer_options` (5.7)
+wingbeat is a pure router.*  `make_run_options` (5.7)
 translates the manifest's human-readable physics
 (`functional = "wigner"`, `kpoint_integration =
 "linear-tetrahedral"`, `basis = "fb"`) into the **dest-keyed,
@@ -133,7 +133,7 @@ sources `converg_main` from the rc file and writes it into
 a makeinput option `-converg` (dest `converg`, `type=float`) that
 **overrides** the rc `converg_main` when supplied and falls back
 to it when absent -- structurally identical to `-xccode`
-defaulting to 100.  `make_producer_options` maps the manifest
+defaulting to 100.  `make_run_options` maps the manifest
 `scf_threshold` onto `converg`.  The value stays a cache-key
 scalar (6.2.5), so `standard_key_fields`' `_KEY_SCALAR_NAMES` is
 `("converg",)` -- the cache keys on the dest the run actually
@@ -151,14 +151,14 @@ the FAILED marker, so the material stops non-converged (4e.5) and no
 missing `result.toml` is opened.
 
 *Follow-on code (for TODO).*  (a) add makeinput `-converg`;
-(b) rewrite `make_producer_options` to emit the dest-keyed, coded
+(b) rewrite `make_run_options` to emit the dest-keyed, coded
 vocabulary above; (c) export `imago.OPTION_KEYS` and retire the
 third routing bucket -- delete `kaleidoscope.wingbeats`'
 `CACHE_ONLY_KEYS` and the partition branch that reads it, and have
 the producer's unit builders set `unit.record` instead, which is
 where the build identity now travels.  Those two halves must land
 *together*: with the bucket gone, a key that reaches neither tool
-raises, so a `make_producer_options` still emitting `imago_commit`
+raises, so a `make_run_options` still emitting `imago_commit`
 into `options` would abort every unit with `unknown makeinput
 option: 'imago_commit'` -- the very failure this seam was written
 to fix.  (d) move the

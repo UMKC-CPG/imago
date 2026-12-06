@@ -41,8 +41,11 @@
 ######################################################################
 
 import argparse as ap
+import math
 import os
+import re
 import shutil
+import signal
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -259,7 +262,13 @@ BASIS_CODE_MAP = {"mb": 1, "fb": 2, "eb": 3}
 #   reader of these keys.
 OPTION_KEYS = frozenset(
     {"job", "edge", "scf_basis", "pscf_basis",
-     "serialxyz", "valgrind"})
+     "serialxyz", "valgrind", "time_limit", "verboseness"})
+
+# How long the engine is given to stop after it has been asked to
+#   (SIGTERM) at its time limit, before it is forced to (SIGKILL).
+#   Thirty seconds is ample for a launcher such as mpirun to pass the
+#   request on to every rank and for the ranks to exit.
+TIME_LIMIT_GRACE_SECONDS = 30
 
 
 # ------------------------------------------------------------------ #
@@ -282,6 +291,7 @@ class RunStatus(Enum):
     NOT_CONVERGED = "not_converged"  # ran; hit iter ceiling
     FAILED = "failed"                # did not complete
     SKIPPED = "skipped"              # checkpoint: nothing to do
+    TIMED_OUT = "timed_out"          # engine stopped at its limit
 
 
 class ImagoError(Exception):
@@ -294,6 +304,106 @@ class ImagoError(Exception):
     come back as a FAILED / NOT_CONVERGED ImagoResult so a
     flight can record-and-continue (VISION Principle 10)."""
     pass
+
+
+class EngineTimeLimit(Exception):
+    """The engine was still running at the run's time limit and was
+    stopped (PSEUDOCODE 48.4).  Private to this module: it is raised
+    where the engine is started (``execute_program``) and caught in
+    ``_run_core``, which turns it into a TIMED_OUT result.  A run
+    over its limit is an outcome to be recorded -- "this calculation
+    costs more than was allowed" -- and so, like every other
+    run-level outcome, it never reaches the caller as an exception.
+
+    ``seconds`` is the limit that was reached."""
+
+    def __init__(self, seconds):
+        super().__init__(seconds)
+        self.seconds = seconds
+
+
+def checked_time_limit(value):
+    """Return a run's time limit in seconds, or None for no limit.
+
+    The limit is written the way the job scheduler writes one,
+    ``D-HH:MM:SS`` (days, hours, minutes, seconds), and the shorter
+    forms ``HH:MM:SS``, ``MM:SS`` and ``SS`` are accepted.  A caller
+    that already holds a number of seconds may pass the number.
+
+    Examples: ``"1-12:00:00"`` is 129600 s, ``"02:30:00"`` is 9000 s,
+    ``"45:00"`` is 2700 s and ``"90"`` is 90 s.
+
+    The value returned is built here from the digits that were read,
+    never the text that was passed in.  Anything that is not one of
+    the forms above, or is not a positive length of time, raises
+    ``ImagoError``: a limit that cannot be understood must not turn
+    quietly into "no limit".
+    """
+    if value is None:
+        return None
+
+    # bool is a subclass of int in Python, and True is not a time.
+    if isinstance(value, bool):
+        raise ImagoError(f"time limit {value!r} is not a time")
+
+    if isinstance(value, (int, float)):
+        seconds = float(value)
+    else:
+        text = str(value).strip()
+        # The optional days field is set off by a hyphen, and with
+        #   it the clock part must be written in full.
+        if "-" in text:
+            days_text, clock_text = text.split("-", 1)
+            clock_fields = clock_text.split(":")
+            well_formed = (days_text.isdigit()
+                           and len(clock_fields) == 3)
+        else:
+            days_text = "0"
+            clock_fields = text.split(":")
+            well_formed = 1 <= len(clock_fields) <= 3
+        if not (well_formed
+                and all(field_text.isdigit()
+                        for field_text in clock_fields)):
+            raise ImagoError(
+                f"time limit {value!r} is not of the form "
+                f"D-HH:MM:SS, HH:MM:SS, MM:SS or SS")
+        # Missing leading fields are zero: "45:00" has no hours.
+        while len(clock_fields) < 3:
+            clock_fields.insert(0, "0")
+        hours, minutes, whole_seconds = (
+            int(field_text) for field_text in clock_fields)
+        seconds = float(
+            ((int(days_text) * 24 + hours) * 60 + minutes) * 60
+            + whole_seconds)
+
+    if not (math.isfinite(seconds) and seconds > 0.0):
+        raise ImagoError(
+            f"time limit {value!r} must be a positive length of time")
+    return seconds
+
+
+def checked_verboseness(text):
+    """Return a value for the engine's ``IMAGO_VERBOSENESS`` setting,
+    or None when none was asked for.
+
+    The engine reads from that environment variable a comma-separated
+    list of the kinds of output it should write, for example
+    ``normal,detail`` (``src/imago/verboseness.f90`` lists the kinds).
+    The engine is the judge of which names exist.  What is guaranteed
+    here is only the shape -- lower-case words separated by commas --
+    and the value returned is put together again from those words,
+    not passed through as it came.  Anything else raises
+    ``ImagoError``.
+    """
+    if text is None:
+        return None
+    words = [word.strip() for word in str(text).split(",")]
+    for word in words:
+        if re.fullmatch(r"[a-z]+", word) is None:
+            raise ImagoError(
+                f"verboseness {text!r} must be lower-case words "
+                f"separated by commas, such as 'normal,detail'")
+    return ",".join(words)
 
 
 @dataclass
@@ -400,8 +510,11 @@ class ScriptSettings():
         effect, so it is safe to call in-process many times.
         Recognized keys: 'job' (a JOB_DEFS key, or omitted for
         a plain SCF), 'edge' (default 'gs'), 'scf_basis',
-        'pscf_basis', 'serialxyz', 'valgrind' (DESIGN
-        6.1.3)."""
+        'pscf_basis', 'serialxyz', 'valgrind', 'time_limit' (the
+        most time the engine may run, as checked_time_limit
+        reads it; default no limit) and 'verboseness' (the
+        engine's IMAGO_VERBOSENESS for this run; default the
+        environment's own) (DESIGN 6.1.3)."""
         settings = cls()
         args = settings._args_from_options(options or {})
         settings.reconcile(args)
@@ -420,6 +533,8 @@ class ScriptSettings():
         args.serialxyz = options.get('serialxyz',
                                      self.serialxyz)
         args.valgrind = options.get('valgrind', self.valgrind)
+        args.time_limit = options.get('time_limit')
+        args.verboseness = options.get('verboseness')
 
         # reconcile() scans these dests to find the chosen
         #   job; all-None means a default SCF-only run.
@@ -585,6 +700,30 @@ Defaults are given in ./imagorc.py or $IMAGO_RC/imagorc.py.
             help='Run Fortran programs under valgrind with '
                  '--leak-check. '
                  f'Default: {self.valgrind}'
+        )
+
+        # A limit on how long the engine may run.
+        parser.add_argument(
+            '-timelimit', dest='time_limit', type=str,
+            default=None, metavar='D-HH:MM:SS',
+            help='Stop the Fortran program if it is still '
+                 'running after this long, and report the run '
+                 'as timed out. Written as D-HH:MM:SS; the '
+                 'shorter forms HH:MM:SS, MM:SS and SS are '
+                 'accepted. Default: no limit.'
+        )
+
+        # The engine's output categories for this run.
+        parser.add_argument(
+            '-verboseness', dest='verboseness', type=str,
+            default=None, metavar='LIST',
+            help='Comma-separated kinds of output the Fortran '
+                 'program should write, for example '
+                 '"normal,detail". Given to the program as '
+                 'IMAGO_VERBOSENESS for this run only. Default: '
+                 'whatever IMAGO_VERBOSENESS already holds in '
+                 'the environment, or the program\'s own '
+                 'default ("normal") when it is not set.'
         )
 
         # Create a mutually exclusive group for job types.
@@ -756,6 +895,14 @@ Defaults are given in ./imagorc.py or $IMAGO_RC/imagorc.py.
 
         self.serialxyz = args.serialxyz
         self.valgrind = args.valgrind
+
+        # The two per-run controls of the engine process itself
+        #   (PSEUDOCODE 48.4).  Both are None unless asked for, and
+        #   a run with neither is started exactly as it always was.
+        #   Each is checked and rebuilt here, so that a value that
+        #   cannot be understood stops the run before it starts.
+        self.time_limit = checked_time_limit(args.time_limit)
+        self.verboseness = checked_verboseness(args.verboseness)
 
         # Track whether the user explicitly set each basis.
         scf_explicit = args.scf_basis is not None
@@ -1635,13 +1782,74 @@ def execute_program(job_clp, settings, fn, bin_dir,
         f"{sub_mechanism} {exe_mechanism} "
         f"{bin_dir}/{executable} {job_clp}"
     )
-    result = subprocess.run(
+
+    # The engine's environment is this process's own, with one
+    #   possible addition: the kinds of output asked for through
+    #   the verboseness setting (PSEUDOCODE 48.4).  It is set in a
+    #   COPY handed to the one engine process, never in os.environ,
+    #   so a long-lived caller that drives many runs (a kaleidoscope
+    #   worker) is left exactly as it was.
+    engine_env = dict(os.environ)
+    if settings.verboseness is not None:
+        engine_env["IMAGO_VERBOSENESS"] = settings.verboseness
+
+    # The command is a launcher, `time`, and the engine, given to a
+    #   shell, so what runs is a small TREE of processes.  A run
+    #   with a time limit must be able to stop all of that tree, and
+    #   only a process group reaches all of it; so a limited run
+    #   starts its engine in a session (and so a process group) of
+    #   its own.  A run without a limit is started exactly as it
+    #   always has been -- in particular it stays in the terminal's
+    #   own group, where an interrupt typed at the keyboard reaches
+    #   the engine directly.
+    time_limit = settings.time_limit
+    is_limited = time_limit is not None
+    engine = subprocess.Popen(
         cmd, shell=True,
-        capture_output=True, text=True,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        text=True, env=engine_env,
+        start_new_session=is_limited,
     )
-    runtime_fh.write(result.stdout)
-    if result.stderr:
-        runtime_fh.write(result.stderr)
+    over_limit = False
+    try:
+        engine_out, engine_err = engine.communicate(
+            timeout=time_limit)
+    except subprocess.TimeoutExpired:
+        # The limit was reached.  Ask the whole tree to stop, wait
+        #   a short while for it to do so, and only then force it.
+        over_limit = True
+        os.killpg(engine.pid, signal.SIGTERM)
+        try:
+            engine_out, engine_err = engine.communicate(
+                timeout=TIME_LIMIT_GRACE_SECONDS)
+        except subprocess.TimeoutExpired:
+            os.killpg(engine.pid, signal.SIGKILL)
+            engine_out, engine_err = engine.communicate()
+    except BaseException:
+        # An interrupt, or any other fault while waiting.  Do not
+        #   leave an engine running that nothing is waiting for.
+        if is_limited:
+            os.killpg(engine.pid, signal.SIGKILL)
+        else:
+            engine.kill()
+        engine.communicate()
+        raise
+
+    runtime_fh.write(engine_out)
+    if engine_err:
+        runtime_fh.write(engine_err)
+
+    if over_limit:
+        # Say why in the runtime file, where a person looking at the
+        #   run directory will read it, and hand the outcome up.  The
+        #   engine's own output so far stays in the scratch
+        #   directory (reachable through the `intermediate` link):
+        #   it is not moved into place, exactly as after any run
+        #   that did not complete.
+        runtime_fh.write(
+            f"Engine stopped at the time limit of "
+            f"{time_limit:.0f} s.\n")
+        raise EngineTimeLimit(time_limit)
 
     # In certain cases secondary jobs need to be run
     #   immediately afterwards.
@@ -3042,6 +3250,19 @@ def _run_core(run_dir, settings):
     except ImagoError:
         # Contract faults propagate unchanged.
         raise
+    except EngineTimeLimit as limit:
+        # The engine was stopped at the run's time limit.  That is
+        #   an outcome of its own, not a failure: it says what the
+        #   calculation would have cost at least, which is exactly
+        #   what a survey of costly cases wants recorded.
+        seconds = (datetime.now()
+                   - start_clock).total_seconds()
+        return _build_result(
+            RunStatus.TIMED_OUT, run_dir,
+            temp or get_temp_dir(), settings, seconds,
+            message=(f"engine stopped at the time limit of "
+                     f"{limit.seconds:.0f} s"),
+        )
     except SystemExit as exit_signal:
         # A helper used sys.exit() as its error path (e.g. a
         #   missing fort.2 success file via imago_exit, or a
@@ -3167,8 +3388,8 @@ def main():
                          RunStatus.SKIPPED):
         sys.exit(0)
 
-    # NOT_CONVERGED or FAILED: report the reason and exit
-    #   non-zero.
+    # NOT_CONVERGED, FAILED or TIMED_OUT: report the reason and
+    #   exit non-zero.
     sys.stderr.write(f"imago: {result.message}\n")
     sys.exit(1)
 

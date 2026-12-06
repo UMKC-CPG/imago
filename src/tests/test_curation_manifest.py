@@ -12,9 +12,12 @@ both survive unchanged.  The readers themselves are covered alongside
 the producer in test_build_initial_potentials.py.
 """
 
+import dataclasses
+
 import pytest
 
 from curation_manifest import (
+    BasisDevelopment,
     CurationManifest,
     ReferenceSolid,
     ReferenceEntry,
@@ -22,6 +25,7 @@ from curation_manifest import (
     format_manifest,
     write_manifest,
     load_manifest_v2,
+    load_structure_sources,
     default_run_settings,
     default_characterization,
     resolve_settings,
@@ -500,3 +504,204 @@ def test_default_helpers_match_authoring_values():
     recipe = default_characterization()
     assert [fp.method for fp in recipe] == ["reduce", "bispectrum"]
     assert all(fp.preferred for fp in recipe)
+
+
+# ==============================================================
+#  Schema version 3 and the basis_development tags (DESIGN 5.7
+#  rules 1 and 12; PSEUDOCODE 48.2)
+# ==============================================================
+
+def _tags(**overrides) -> BasisDevelopment:
+    """A valid set of basis-development tags for the Si solid."""
+
+    base = dict(role="calibration", cost_tier=1,
+                tests_basis_of=["Si"],
+                chemical_setting=["elemental"])
+    base.update(overrides)
+    return BasisDevelopment(**base)
+
+
+def _manifest_v3(*solids) -> CurationManifest:
+    """The standard test manifest at schema version 3."""
+
+    return dataclasses.replace(_manifest(*solids), schema_version=3)
+
+
+def _tagged_text(table_lines: str, version: int = 3,
+                 system_type: str = "crystalline") -> str:
+    """A complete one-solid manifest as TOML text, with the given
+    lines as the body of its basis_development table.  Written as
+    text, not through the writer, so that a table the writer would
+    never produce can be put in front of the reader."""
+
+    return (
+        f"schema_version = {version}\n\n"
+        "[characterization]\n"
+        "[[characterization.fingerprint]]\n"
+        'method = "reduce"\n'
+        "sub_spec = { level = 2, thick = 0.5, cutoff = 5.0, "
+        "tolerance = 0.05 }\n\n"
+        "[defaults]\n"
+        'basis = "fb"\nfunctional = "wigner"\n'
+        'kpoint_integration = "gaussian"\n'
+        "kpoint_spec = { density = 60.0 }\n"
+        "scf_threshold = 1e-06\n\n"
+        "[[reference_solid]]\n"
+        'reference_id = "si_diamond"\n'
+        f'system_type = "{system_type}"\n'
+        "cod_id = 2104737\n"
+        'cod_revision = "201401"\n\n'
+        "[reference_solid.basis_development]\n"
+        + table_lines)
+
+
+_GOOD_TABLE = ('role = "calibration"\ncost_tier = 1\n'
+               'tests_basis_of = ["Si"]\n'
+               'chemical_setting = ["elemental"]\n')
+
+
+def _load_text(text: str, tmp_path):
+    """Write manifest text to a temp file and read it strictly."""
+
+    path = tmp_path / "manifest.toml"
+    path.write_text(text)
+    return load_manifest_v2(str(path))
+
+
+def test_version_3_tags_load(tmp_path):
+    loaded = _load_text(_tagged_text(_GOOD_TABLE), tmp_path)
+    assert loaded.schema_version == 3
+    tags = loaded.reference_solids[0].basis_development
+    assert tags == _tags()
+
+
+def test_version_2_without_tags_loads_as_before(tmp_path):
+    # An existing manifest needs no edit: version 2 is still read,
+    #   and its solids simply carry no tags.
+    loaded = _write_and_load(_manifest(_si_solid()), tmp_path)
+    assert loaded.schema_version == 2
+    assert loaded.reference_solids[0].basis_development is None
+
+
+def test_version_3_without_tags_loads(tmp_path):
+    loaded = _write_and_load(_manifest_v3(_si_solid()), tmp_path)
+    assert loaded.schema_version == 3
+    assert loaded.reference_solids[0].basis_development is None
+
+
+@pytest.mark.parametrize("version", [1, 4])
+def test_unknown_versions_refused(tmp_path, version):
+    text = _tagged_text(_GOOD_TABLE, version=version)
+    with pytest.raises(ValueError, match="manifest rule 1"):
+        _load_text(text, tmp_path)
+
+
+def test_tags_refused_at_version_2(tmp_path):
+    text = _tagged_text(_GOOD_TABLE, version=2)
+    with pytest.raises(ValueError, match="rule 12.*schema_version"):
+        _load_text(text, tmp_path)
+
+
+## Each case is one faulty table body and a word its refusal must
+##   contain.  Every refusal must also name rule 12.
+_BAD_TABLES = [
+    # a key is missing
+    ('role = "calibration"\ncost_tier = 1\n'
+     'tests_basis_of = ["Si"]\n', "missing"),
+    # a key that is not one of the four (here, an earlier name)
+    (_GOOD_TABLE + 'bonding = ["oxide"]\n', "not allowed"),
+    # a role that does not exist
+    (_GOOD_TABLE.replace('"calibration"', '"training"'), "role"),
+    # a cost tier that does not exist, and one of the wrong type
+    (_GOOD_TABLE.replace("tier = 1", "tier = 4"), "cost_tier"),
+    (_GOOD_TABLE.replace("tier = 1", "tier = true"), "cost_tier"),
+    (_GOOD_TABLE.replace("tier = 1", 'tier = "1"'), "cost_tier"),
+    # a role and a cost tier that do not go together
+    (_GOOD_TABLE.replace("tier = 1", "tier = 3"), "cost_tier"),
+    (_GOOD_TABLE.replace('"calibration"', '"validation"'),
+     "cost_tier"),
+    # tests_basis_of: empty, repeated, not a list, not an element
+    (_GOOD_TABLE.replace('["Si"]', "[]"), "tests_basis_of"),
+    (_GOOD_TABLE.replace('["Si"]', '["Si", "Si"]'),
+     "tests_basis_of"),
+    (_GOOD_TABLE.replace('["Si"]', '"Si"'), "tests_basis_of"),
+    (_GOOD_TABLE.replace('["Si"]', '["Xx"]'), "element symbol"),
+    # chemical_setting: empty, repeated, a word not in the list
+    (_GOOD_TABLE.replace('["elemental"]', "[]"),
+     "chemical_setting"),
+    (_GOOD_TABLE.replace('["elemental"]', '["oxide", "oxide"]'),
+     "chemical_setting"),
+    (_GOOD_TABLE.replace('["elemental"]', '["oxides"]'),
+     "chemical_setting"),
+]
+
+
+@pytest.mark.parametrize("table_lines, word", _BAD_TABLES)
+def test_faulty_tags_refused(tmp_path, table_lines, word):
+    with pytest.raises(ValueError) as refusal:
+        _load_text(_tagged_text(table_lines), tmp_path)
+    message = str(refusal.value)
+    assert "manifest rule 12" in message
+    assert word in message
+
+
+def test_validation_role_takes_cost_tier_3(tmp_path):
+    table = (_GOOD_TABLE.replace('"calibration"', '"validation"')
+             .replace("tier = 1", "tier = 3"))
+    loaded = _load_text(_tagged_text(table), tmp_path)
+    tags = loaded.reference_solids[0].basis_development
+    assert (tags.role, tags.cost_tier) == ("validation", 3)
+
+
+def test_molecule_setting_needs_molecular_system_type(tmp_path):
+    # `chemical_setting` may not contradict `system_type`.
+    table = _GOOD_TABLE.replace('["elemental"]', '["molecule"]')
+    with pytest.raises(ValueError, match="rule 12.*system_type"):
+        _load_text(_tagged_text(table), tmp_path)
+    loaded = _load_text(
+        _tagged_text(table, system_type="molecular"), tmp_path)
+    tags = loaded.reference_solids[0].basis_development
+    assert tags.chemical_setting == ["molecule"]
+
+
+def test_relaxed_reader_returns_the_same_tags(tmp_path):
+    # expand_manifest completes a sketch from the relaxed view, so
+    #   that view must carry the tags too.
+    path = tmp_path / "manifest.toml"
+    path.write_text(_tagged_text(_GOOD_TABLE))
+    sources = load_structure_sources(str(path))
+    assert sources[0].basis_development == _tags()
+
+
+def test_relaxed_reader_refuses_faulty_tags(tmp_path):
+    path = tmp_path / "manifest.toml"
+    path.write_text(_tagged_text(
+        _GOOD_TABLE.replace('["elemental"]', '["oxides"]')))
+    with pytest.raises(ValueError, match="manifest rule 12"):
+        load_structure_sources(str(path))
+
+
+def test_tags_round_trip_through_the_writer(tmp_path):
+    tags = _tags(tests_basis_of=["Si", "O"],
+                 chemical_setting=["oxide", "layer"])
+    solid = _si_solid(basis_development=tags)
+    loaded = _write_and_load(_manifest_v3(solid), tmp_path)
+    assert loaded.reference_solids[0].basis_development == tags
+    # The customization that follows the table is still read: the
+    #   sub-table must not swallow the entry behind it.
+    assert len(loaded.reference_solids[0].entries) == 1
+
+
+def test_writer_emits_one_named_subtable():
+    text = format_manifest(_manifest_v3(
+        _si_solid(basis_development=_tags())))
+    assert text.count("[reference_solid.basis_development]") == 1
+    assert 'role = "calibration"' in text
+    assert 'tests_basis_of = ["Si"]' in text
+
+
+def test_writer_refuses_tags_at_version_2():
+    # The version is never raised quietly on the curator's behalf.
+    manifest = _manifest(_si_solid(basis_development=_tags()))
+    with pytest.raises(ValueError, match="schema_version 3"):
+        format_manifest(manifest)
