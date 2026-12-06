@@ -1,0 +1,464 @@
+## SPDX-License-Identifier: ECL-2.0
+## Copyright (c) 2026 Paul Rulis
+
+# The reference systems of basis development (ARCHITECTURE 16.7).
+#
+# Each [[reference_solid]] below is one material that a candidate
+#   basis set is run on.  Its [reference_solid.basis_development]
+#   table says what the system is for: `role` and `cost_tier` place
+#   it in the calibration set (tier 1 the cheapest and first run,
+#   tier 2 the next) or the validation set; `tests_basis_of` names
+#   the elements whose basis it exercises; `chemical_setting` names
+#   the kind of bonding it puts those elements in.  The basis runner
+#   (basis_gen.py) selects systems by these tags.
+#
+# A crystal is named by its number and revision in the
+#   Crystallography Open Database.  That pair IS its source: the
+#   file is fetched on demand into the shared pool
+#   (share/curation/structures/) and is not kept in the repository.
+#   A structure written by hand -- a molecule, a layer, a slab, a
+#   tube -- is named by `structure_path`, relative to this file, and
+#   lives in hand_built/ beside it.
+#
+# How this file was made (2026-12-06): `cod_fish.py pin <numbers>
+#   --sketch-only --server ugr`, the tags added to the sketch, then
+#   `expand_manifest.py`.  The atom count of every entry was checked
+#   after conversion with cif2skl.py; the counts are noted on each
+#   block (primitive cell).  Every system is run at its measured
+#   geometry; nothing is relaxed.
+#
+# The first wave serves H, C, N, O, Si and Fe.
+schema_version = 3
+
+[characterization]
+[[characterization.fingerprint]]
+method = "reduce"
+sub_spec = { level = 2, thick = 0.5, cutoff = 5.0, tolerance = 0.05 }
+[[characterization.fingerprint]]
+method = "bispectrum"
+sub_spec = { twoj1 = 8, twoj2 = 8, cutoff = 9.0 }
+
+# The run settings every system inherits.  The tetrahedral
+#   integration is the one that is safe before it is known whether a
+#   system is a metal, and several of these are.  The k-point density
+#   is stated because the basis runner does not climb a ladder of
+#   meshes: every basis of a comparison must be run on the same mesh.
+[defaults]
+basis = "fb"
+functional = "wigner"
+kpoint_integration = "linear-tetrahedral"
+kpoint_spec = { density = 60.0 }
+scf_threshold = 1e-06
+cell = "prim"
+
+# ---------------------------------------------------------------
+#  Carbon
+# ---------------------------------------------------------------
+
+# Diamond: 2 atoms.
+[[reference_solid]]
+reference_id = "c_fd-3m_227_2023"
+system_type = "crystalline"
+cod_id = 2300702
+cod_revision = "285062"
+source_description = "Diamond, F d -3 m (227), 2023"
+
+[reference_solid.basis_development]
+role = "calibration"
+cost_tier = 1
+tests_basis_of = ["C"]
+chemical_setting = ["elemental"]
+
+# Graphite: 4 atoms.  The weak overlap between layers.
+[[reference_solid]]
+reference_id = "c_p63mmc_194_1975"
+system_type = "crystalline"
+cod_id = 9011577
+cod_revision = "291877"
+source_description = "Graphite, P 63/m m c (194), 1975"
+
+[reference_solid.basis_development]
+role = "calibration"
+cost_tier = 2
+tests_basis_of = ["C"]
+chemical_setting = ["elemental"]
+
+# ---------------------------------------------------------------
+#  Silicon and its compounds with carbon, oxygen and nitrogen
+# ---------------------------------------------------------------
+
+# Silicon: 2 atoms.
+[[reference_solid]]
+reference_id = "si_fd-3m_227_2010"
+system_type = "crystalline"
+cod_id = 2104737
+cod_revision = "201401"
+source_description = "Silicon, F d -3 m (227), 2010"
+
+[reference_solid.basis_development]
+role = "calibration"
+cost_tier = 1
+tests_basis_of = ["Si"]
+chemical_setting = ["elemental"]
+
+# Cubic silicon carbide (3C): 2 atoms.
+[[reference_solid]]
+reference_id = "csi_f-43m_216_1930"
+system_type = "crystalline"
+cod_id = 1010995
+cod_revision = "278158"
+source_description = "Moissanite 3C, F -4 3 m (216), 1930"
+
+[reference_solid.basis_development]
+role = "calibration"
+cost_tier = 1
+tests_basis_of = ["C", "Si"]
+chemical_setting = ["carbide"]
+
+# Hexagonal silicon carbide (2H): 4 atoms.
+[[reference_solid]]
+reference_id = "csi_p63mc_186_1963"
+system_type = "crystalline"
+cod_id = 9008875
+cod_revision = "291735"
+source_description = "Moissanite, P 63 m c (186), 1963"
+
+[reference_solid.basis_development]
+role = "calibration"
+cost_tier = 2
+tests_basis_of = ["C", "Si"]
+chemical_setting = ["carbide"]
+
+# Alpha-quartz: 9 atoms.  The silicon atom sits at z = 1/3, which
+#   the database prints as 0.3333; cif2skl.py sets it to the exact
+#   fraction and says so when it converts this entry.
+[[reference_solid]]
+reference_id = "o2si_p3121_152_1935"
+system_type = "crystalline"
+cod_id = 1011097
+cod_revision = "303120"
+source_description = "Quartz low, P 31 2 1 (152), 1935"
+
+[reference_solid.basis_development]
+role = "calibration"
+cost_tier = 1
+tests_basis_of = ["Si", "O"]
+chemical_setting = ["oxide"]
+
+# Stishovite: 6 atoms.  Silicon with six oxygen neighbours.
+[[reference_solid]]
+reference_id = "o2si_p42mnm_136_1990"
+system_type = "crystalline"
+cod_id = 9001276
+cod_revision = "291269"
+source_description = "Stishovite, P 42/m n m (136), 1990"
+
+[reference_solid.basis_development]
+role = "calibration"
+cost_tier = 2
+tests_basis_of = ["Si", "O"]
+chemical_setting = ["oxide", "high_coordination"]
+
+# Beta silicon nitride: 14 atoms.
+[[reference_solid]]
+reference_id = "n4si3_p63m_176_1983"
+system_type = "crystalline"
+cod_id = 1001244
+cod_revision = "130149"
+source_description = "Silicon nitride - $-beta, P 63/m (176), 1983"
+
+[reference_solid.basis_development]
+role = "calibration"
+cost_tier = 2
+tests_basis_of = ["Si", "N"]
+chemical_setting = ["nitride"]
+
+# ---------------------------------------------------------------
+#  Iron and its compounds
+# ---------------------------------------------------------------
+
+# Body-centred iron: 1 atom.  Ferromagnetic in nature, so it is
+#   tagged "magnetic" and is not to be run until the manifest can
+#   ask for a spin-polarized calculation.
+[[reference_solid]]
+reference_id = "fe_im-3m_229_1999"
+system_type = "crystalline"
+cod_id = 9006587
+cod_revision = "291455"
+source_description = "Iron, I m -3 m (229), 1999"
+
+[reference_solid.basis_development]
+role = "calibration"
+cost_tier = 1
+tests_basis_of = ["Fe"]
+chemical_setting = ["elemental", "metal", "magnetic"]
+
+# Face-centred iron: 1 atom, run without magnetism.  The lattice
+#   constant, 3.591 Angstrom, is that of a form stable only at high
+#   temperature.
+[[reference_solid]]
+reference_id = "fe_fm-3m_225_1963"
+system_type = "crystalline"
+cod_id = 9008469
+cod_revision = "291735"
+source_description = "Iron, F m -3 m (225), 1963"
+
+[reference_solid.basis_development]
+role = "calibration"
+cost_tier = 1
+tests_basis_of = ["Fe"]
+chemical_setting = ["elemental", "metal"]
+
+# Fe3Si: 4 atoms.
+[[reference_solid]]
+reference_id = "fe3si_fm-3m_225_1986"
+system_type = "crystalline"
+cod_id = 9014751
+cod_revision = "292002"
+source_description = "Gupeiite, F m -3 m (225), 1986"
+
+[reference_solid.basis_development]
+role = "calibration"
+cost_tier = 1
+tests_basis_of = ["Fe", "Si"]
+chemical_setting = ["silicide", "metal"]
+
+# FeSi: 8 atoms.  A narrow gap.
+[[reference_solid]]
+reference_id = "fesi_p213_198_2002"
+system_type = "crystalline"
+cod_id = 9007047
+cod_revision = "291455"
+source_description = "FeSi, P 21 3 (198), 2002"
+
+[reference_solid.basis_development]
+role = "calibration"
+cost_tier = 2
+tests_basis_of = ["Fe", "Si"]
+chemical_setting = ["silicide"]
+
+# Fe4N: 5 atoms.  The database's one entry is the mineral roaldite,
+#   listed in P -4 3 m where the compound is usually described in
+#   P m -3 m.
+[[reference_solid]]
+reference_id = "fe4n_p-43m_215_1990"
+system_type = "crystalline"
+cod_id = 9004225
+cod_revision = "291351"
+source_description = "Roaldite, P -4 3 m (215), 1990"
+
+[reference_solid.basis_development]
+role = "calibration"
+cost_tier = 1
+tests_basis_of = ["Fe", "N"]
+chemical_setting = ["nitride", "metal"]
+
+# Fe3C, cementite: 16 atoms.
+[[reference_solid]]
+reference_id = "cfe3_pnma_62_1984"
+system_type = "crystalline"
+cod_id = 1008725
+cod_revision = "293657"
+source_description = "Cohenite, P n m a (62), 1984"
+
+[reference_solid.basis_development]
+role = "calibration"
+cost_tier = 2
+tests_basis_of = ["Fe", "C"]
+chemical_setting = ["carbide", "metal"]
+
+# Hematite: 10 atoms.  Antiferromagnetic in nature, so it is tagged
+#   "magnetic" and waits with body-centred iron.
+[[reference_solid]]
+reference_id = "fe2o3_r-3c_167_1980"
+system_type = "crystalline"
+cod_id = 5910082
+cod_revision = "201983"
+source_description = "Hematite, R -3 c (167), 1980"
+
+[reference_solid.basis_development]
+role = "calibration"
+cost_tier = 2
+tests_basis_of = ["Fe", "O"]
+chemical_setting = ["oxide", "magnetic"]
+
+# ---------------------------------------------------------------
+#  Molecular solids
+# ---------------------------------------------------------------
+
+# Dry ice: 12 atoms.
+[[reference_solid]]
+reference_id = "co2_pa-3_205_1924"
+system_type = "crystalline"
+cod_id = 1010060
+cod_revision = "301772"
+source_description = "Carbon dioxide, P a -3 (205), 1924"
+
+[reference_solid.basis_development]
+role = "calibration"
+cost_tier = 2
+tests_basis_of = ["C", "O"]
+chemical_setting = ["molecular_solid"]
+
+# ---------------------------------------------------------------
+#  Molecules, written by hand (hand_built/)
+# ---------------------------------------------------------------
+#
+# Each molecule is at its measured gas-phase geometry in the middle
+#   of a cubic box 15 Angstrom on a side; the file's title gives the
+#   bond lengths, the angles and where they are from.  A molecule
+#   has no bands to integrate over, so each asks for plain Gaussian
+#   integration in place of the tetrahedral default.
+
+# H2: 2 atoms.
+[[reference_solid]]
+reference_id = "h2_molecule"
+system_type = "molecular"
+structure_path = "hand_built/h2.skl"
+kpoint_integration = "gaussian"
+source_description = "Hydrogen molecule, r = 0.7414 Angstrom"
+
+[reference_solid.basis_development]
+role = "calibration"
+cost_tier = 1
+tests_basis_of = ["H"]
+chemical_setting = ["molecule"]
+
+# N2: 2 atoms.
+[[reference_solid]]
+reference_id = "n2_molecule"
+system_type = "molecular"
+structure_path = "hand_built/n2.skl"
+kpoint_integration = "gaussian"
+source_description = "Nitrogen molecule, r = 1.0977 Angstrom"
+
+[reference_solid.basis_development]
+role = "calibration"
+cost_tier = 1
+tests_basis_of = ["N"]
+chemical_setting = ["molecule"]
+
+# O2: 2 atoms.  Its ground state is a triplet, so it is tagged
+#   "magnetic" and waits, with body-centred iron and hematite, until
+#   the manifest can ask for a spin-polarized calculation.
+[[reference_solid]]
+reference_id = "o2_molecule"
+system_type = "molecular"
+structure_path = "hand_built/o2.skl"
+kpoint_integration = "gaussian"
+source_description = "Oxygen molecule, r = 1.2075 Angstrom"
+
+[reference_solid.basis_development]
+role = "calibration"
+cost_tier = 1
+tests_basis_of = ["O"]
+chemical_setting = ["molecule", "magnetic"]
+
+# CH4: 5 atoms.
+[[reference_solid]]
+reference_id = "ch4_molecule"
+system_type = "molecular"
+structure_path = "hand_built/ch4.skl"
+kpoint_integration = "gaussian"
+source_description = "Methane, r(C-H) = 1.087 Angstrom"
+
+[reference_solid.basis_development]
+role = "calibration"
+cost_tier = 1
+tests_basis_of = ["C", "H"]
+chemical_setting = ["molecule"]
+
+# H2O: 3 atoms.
+[[reference_solid]]
+reference_id = "h2o_molecule"
+system_type = "molecular"
+structure_path = "hand_built/h2o.skl"
+kpoint_integration = "gaussian"
+source_description = "Water, r(O-H) = 0.9572 Angstrom, 104.52 degrees"
+
+[reference_solid.basis_development]
+role = "calibration"
+cost_tier = 1
+tests_basis_of = ["O", "H"]
+chemical_setting = ["molecule"]
+
+# NH3: 4 atoms.
+[[reference_solid]]
+reference_id = "nh3_molecule"
+system_type = "molecular"
+structure_path = "hand_built/nh3.skl"
+kpoint_integration = "gaussian"
+source_description = "Ammonia, r(N-H) = 1.012 Angstrom, 106.67 degrees"
+
+[reference_solid.basis_development]
+role = "calibration"
+cost_tier = 1
+tests_basis_of = ["N", "H"]
+chemical_setting = ["molecule"]
+
+# Benzene: 12 atoms.
+[[reference_solid]]
+reference_id = "c6h6_molecule"
+system_type = "molecular"
+structure_path = "hand_built/c6h6.skl"
+kpoint_integration = "gaussian"
+source_description = "Benzene, r(C-C) = 1.397, r(C-H) = 1.084 Angstrom"
+
+[reference_solid.basis_development]
+role = "calibration"
+cost_tier = 2
+tests_basis_of = ["C", "H"]
+chemical_setting = ["molecule"]
+
+# SiH4: 5 atoms.
+[[reference_solid]]
+reference_id = "sih4_molecule"
+system_type = "molecular"
+structure_path = "hand_built/sih4.skl"
+kpoint_integration = "gaussian"
+source_description = "Silane, r(Si-H) = 1.4798 Angstrom"
+
+[reference_solid.basis_development]
+role = "calibration"
+cost_tier = 2
+tests_basis_of = ["Si", "H"]
+chemical_setting = ["molecule"]
+
+# ---------------------------------------------------------------
+#  A layer and a slab, written by hand (hand_built/)
+# ---------------------------------------------------------------
+#
+# Both repeat in two directions and face 15 Angstrom of vacuum in
+#   the third, so they are declared crystalline: their bands are
+#   integrated over like a crystal's.  Neither is tagged "elemental",
+#   which would have them run at scaled volumes, because scaling the
+#   cell would scale the vacuum with it.
+
+# Graphene: 2 atoms.  Carbon facing empty space.
+[[reference_solid]]
+reference_id = "c_graphene"
+system_type = "crystalline"
+structure_path = "hand_built/graphene.skl"
+source_description = "Graphene, a = 2.464 Angstrom"
+
+[reference_solid.basis_development]
+role = "calibration"
+cost_tier = 1
+tests_basis_of = ["C"]
+chemical_setting = ["layer"]
+
+# Silicon (100) slab: 12 atoms in twelve layers, bare and
+#   unreconstructed.
+[[reference_solid]]
+reference_id = "si_100_slab"
+system_type = "crystalline"
+structure_path = "hand_built/si_100_slab.skl"
+source_description = "Silicon (100) slab, twelve layers, unreconstructed"
+
+[reference_solid.basis_development]
+role = "calibration"
+cost_tier = 2
+tests_basis_of = ["Si"]
+chemical_setting = ["slab"]
+
+# Not yet here: a small carbon nanotube (postponed, 2026-12-06).

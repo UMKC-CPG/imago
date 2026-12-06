@@ -100,7 +100,7 @@ def test_the_producer_no_longer_defines_any_moved_name():
 def test_the_libraries_import_no_client():
     # No client imports another, and a library imports no client
     #   (ARCHITECTURE 9.7).
-    clients = {"build_initial_potentials", "basis_tests"}
+    clients = {"build_initial_potentials", "basis_gen"}
     for library in _MOVED:
         assert not (_modules_imported_by(library) & clients)
 

@@ -124,6 +124,106 @@ class TestRevisionGuard:
         assert cod_fish.fetch_cif("123") == b"#$Revision: 42 $\ndata_x\n"
 
 
+class TestServerChoice:
+    """Which server a request goes to (PSEUDOCODE 11.8): a name from
+    a closed table, given by the caller, by the environment variable
+    or by default -- never an address."""
+
+    MAIN = "https://www.crystallography.net/cod"
+    MIRROR = "https://qiserver.ugr.es/cod"
+
+    def _record_addresses(self, monkeypatch, body):
+        """Replace the HTTP call with one that records each address
+        asked and returns ``body``."""
+
+        asked = []
+
+        def fake_get(url, timeout=60):
+            asked.append(url)
+            return body
+
+        monkeypatch.setattr(cod_fish, "_http_get", fake_get)
+        return asked
+
+    def test_default_is_the_main_server(self, monkeypatch):
+        monkeypatch.delenv("IMAGO_COD_SERVER", raising=False)
+        assert cod_fish.cod_base() == self.MAIN
+
+    def test_a_named_server_is_used(self, monkeypatch):
+        monkeypatch.delenv("IMAGO_COD_SERVER", raising=False)
+        assert cod_fish.cod_base("ugr") == self.MIRROR
+        assert cod_fish.cod_base("main") == self.MAIN
+
+    def test_the_variable_names_a_server(self, monkeypatch):
+        monkeypatch.setenv("IMAGO_COD_SERVER", "ugr")
+        assert cod_fish.cod_base() == self.MIRROR
+        # A name given by the caller wins over the variable.
+        assert cod_fish.cod_base("main") == self.MAIN
+
+    def test_an_empty_variable_means_the_default(self, monkeypatch):
+        monkeypatch.setenv("IMAGO_COD_SERVER", "")
+        assert cod_fish.cod_base() == self.MAIN
+
+    @pytest.mark.parametrize("source", ["argument", "variable"])
+    def test_an_unknown_server_is_refused(self, monkeypatch, source):
+        # In particular an ADDRESS is refused: only names are taken.
+        bad_name = "https://example.com/cod"
+        monkeypatch.delenv("IMAGO_COD_SERVER", raising=False)
+        with pytest.raises(CodFishError) as refusal:
+            if source == "argument":
+                cod_fish.cod_base(bad_name)
+            else:
+                monkeypatch.setenv("IMAGO_COD_SERVER", bad_name)
+                cod_fish.cod_base()
+        assert "unknown COD server" in str(refusal.value)
+        assert "'main', 'ugr'" in str(refusal.value)
+
+    def test_fetch_asks_the_chosen_server(self, monkeypatch):
+        monkeypatch.delenv("IMAGO_COD_SERVER", raising=False)
+        asked = self._record_addresses(
+            monkeypatch, b"#$Revision: 42 $\ndata_x\n")
+        cod_fish.fetch_cif("123")
+        cod_fish.fetch_cif("123", revision="42", server="ugr")
+        monkeypatch.setenv("IMAGO_COD_SERVER", "ugr")
+        cod_fish.fetch_cif("123")
+        assert asked == [
+            self.MAIN + "/123.cif", self.MIRROR + "/123.cif",
+            self.MIRROR + "/123.cif"]
+
+    def test_a_mirror_does_not_weaken_the_revision_check(
+            self, monkeypatch):
+        self._record_addresses(
+            monkeypatch, b"#$Revision: 42 $\ndata_x\n")
+        with pytest.raises(CodFishError, match="does not match"):
+            cod_fish.fetch_cif("123", revision="99", server="ugr")
+
+    def test_search_asks_the_chosen_server(self, monkeypatch):
+        monkeypatch.delenv("IMAGO_COD_SERVER", raising=False)
+        asked = self._record_addresses(monkeypatch, b"")
+        cod_fish.search(["Si"])
+        cod_fish.search(["Si"], server="ugr")
+        assert asked[0].startswith(self.MAIN + "/result.php?")
+        assert asked[1].startswith(self.MIRROR + "/result.php?")
+
+    def test_the_option_reaches_get_and_search(
+            self, monkeypatch, tmp_path, capsys):
+        monkeypatch.delenv("IMAGO_COD_SERVER", raising=False)
+        monkeypatch.chdir(tmp_path)
+        asked = self._record_addresses(
+            monkeypatch, b"#$Revision: 42 $\ndata_x\n")
+        assert cod_fish.main(["get", "123", "--server", "ugr"]) == 0
+        assert cod_fish.main(
+            ["search", "-e", "Si", "--server", "ugr"]) == 0
+        assert asked[0] == self.MIRROR + "/123.cif"
+        assert asked[1].startswith(self.MIRROR + "/result.php?")
+        capsys.readouterr()
+
+    def test_the_option_takes_only_listed_names(self, capsys):
+        with pytest.raises(SystemExit):
+            cod_fish.main(["get", "123", "--server", "elsewhere"])
+        assert "invalid choice" in capsys.readouterr().err
+
+
 class TestAutoReferenceId:
     """reference_id derived from CIF metadata: formula + H-M symbol +
     IT number + publication year (DESIGN 5.7)."""
@@ -324,13 +424,15 @@ class TestPinDispatch:
 
     def _run(self, monkeypatch, capsys, sketch_only, save_cif=None):
         # Stub pin() so no network is hit; run _run_pin with a minimal
-        #   args stand-in carrying just the three fields it reads.
-        monkeypatch.setattr(cod_fish, "pin",
-                            lambda targets, session_rows=None: self._PINNED)
+        #   args stand-in carrying just the four fields it reads.
+        monkeypatch.setattr(
+            cod_fish, "pin",
+            lambda targets, session_rows=None, server=None:
+            self._PINNED)
         monkeypatch.setattr(cod_fish, "load_session", lambda: [])
         args = types.SimpleNamespace(targets=["1"],
                                      sketch_only=sketch_only,
-                                     save_cif=save_cif)
+                                     save_cif=save_cif, server=None)
         assert cod_fish._run_pin(args) == 0
         return capsys.readouterr().out
 
@@ -387,11 +489,12 @@ class TestSaveCif:
         # `pin > manifest.toml` is the whole authoring step, so a report
         #   on standard output would be redirected into the manifest.
         monkeypatch.setattr(cod_fish, "pin",
-                            lambda targets, session_rows=None:
-                            self._COLLIDING)
+                            lambda targets, session_rows=None,
+                            server=None: self._COLLIDING)
         monkeypatch.setattr(cod_fish, "load_session", lambda: [])
         args = types.SimpleNamespace(targets=["1"], sketch_only=False,
-                                     save_cif=str(tmp_path))
+                                     save_cif=str(tmp_path),
+                                     server=None)
         assert cod_fish._run_pin(args) == 0
         captured = capsys.readouterr()
         assert "Wrote " not in captured.out

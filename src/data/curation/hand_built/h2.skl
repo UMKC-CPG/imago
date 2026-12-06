@@ -1,0 +1,13 @@
+title
+Hydrogen molecule, H2, written by hand for basis development.
+Bond length 0.7414 Angstrom (Huber and Herzberg, 1979).
+The molecule lies along z at the middle of a cubic 15 Angstrom box.
+end
+cell
+15.00000000 15.00000000 15.00000000 90.000 90.000 90.000
+cart 2
+H 7.50000000 7.50000000 7.12930000
+H 7.50000000 7.50000000 7.87070000
+space 1_a
+supercell 1 1 1
+full

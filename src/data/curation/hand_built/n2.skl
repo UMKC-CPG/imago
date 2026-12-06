@@ -1,0 +1,13 @@
+title
+Nitrogen molecule, N2, written by hand for basis development.
+Bond length 1.0977 Angstrom (Huber and Herzberg, 1979).
+The molecule lies along z at the middle of a cubic 15 Angstrom box.
+end
+cell
+15.00000000 15.00000000 15.00000000 90.000 90.000 90.000
+cart 2
+N 7.50000000 7.50000000 6.95115000
+N 7.50000000 7.50000000 8.04885000
+space 1_a
+supercell 1 1 1
+full

@@ -1,0 +1,16 @@
+title
+Ammonia, NH3, written by hand for basis development.
+N-H length 1.012 Angstrom, H-N-H angle 106.67 degrees (NIST CCCBDB).
+The threefold axis is along z; the mean position of the four atoms
+is at the middle of a cubic 15 Angstrom box.
+end
+cell
+15.00000000 15.00000000 15.00000000 90.000 90.000 90.000
+cart 4
+N 7.50000000 7.50000000 7.78610779
+H 8.43734693 7.50000000 7.40463074
+H 7.03132654 8.31176625 7.40463074
+H 7.03132654 6.68823375 7.40463074
+space 1_a
+supercell 1 1 1
+full

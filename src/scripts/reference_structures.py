@@ -16,7 +16,7 @@ structure.
 More than one program needs this step.  The producer of the
 initial-potential database (``build_initial_potentials.py``) was the
 first, and the functions here were written inside it.  The basis test
-runner (``basis_tests.py``) runs candidate basis sets over the same
+runner (``basis_gen.py``) runs candidate basis sets over the same
 declared systems and needs exactly the same step.  ARCHITECTURE 9.7
 states the rule that applies: what two clients share moves into a
 library when the second one needs it, and no client imports another.
@@ -91,10 +91,12 @@ def structure_cache_dir(pdb_root: str) -> str:
     the real run with no second fetch.  A pre-flight may redirect to
     its own location (a cache mirror) with ``--materialize-dir``.
 
-    This default belongs to the potential database.  A client that
-    keeps its structures somewhere else (the basis test runner keeps
-    them in its own workspace) passes ``cache_dir`` to
-    :func:`materialize_structure` and never calls this function."""
+    The basis runner (``basis_gen.py``) keeps its fetched structures
+    in this same directory, so that a structure either program has
+    fetched serves the other.  It names the directory from
+    ``$IMAGO_DATA`` itself and passes it as ``cache_dir`` to
+    :func:`materialize_structure`, having no potential database
+    root to give this function."""
 
     data_root = os.path.dirname(pdb_root.rstrip("/"))
     return os.path.join(data_root, "curation", "structures")

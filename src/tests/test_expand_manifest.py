@@ -391,3 +391,32 @@ def test_main_mechanical_prints_to_stdout(tmp_path, monkeypatch, capsys):
     loaded = load_manifest_v2(str(out))
     assert loaded.reference_solids[0].reference_id == "si_diamond"
     assert loaded.defaults["basis"] == "fb"
+
+
+def test_cli_refuses_a_bad_sketch_in_one_line(tmp_path, capsys):
+    # A sketch is edited by hand, so a fault in it is reported as one
+    #   line naming the file and the rule, and nothing is written.
+    bad_sketch = _SKETCH.replace(
+        'cod_revision = "201401"\n',
+        'cod_revision = "201401"\n\n'
+        '[reference_solid.basis_development]\n'
+        'role = "calibration"\ncost_tier = 1\n'
+        'tests_basis_of = ["Si"]\n'
+        'chemical_setting = "elemental"\n').replace(
+        "schema_version = 2", "schema_version = 3")
+    sketch = _write_sketch(tmp_path, bad_sketch)
+    out = tmp_path / "manifest.toml"
+    assert em.main([sketch, "-o", str(out)]) == 1
+    message = capsys.readouterr().err
+    assert message.startswith("expand_manifest: ")
+    assert message.count("\n") == 1
+    assert "chemical_setting" in message and "si_diamond" in message
+    assert not out.exists()
+
+
+def test_cli_refuses_a_missing_sketch_in_one_line(tmp_path, capsys):
+    missing = str(tmp_path / "absent.toml")
+    assert em.main([missing]) == 1
+    message = capsys.readouterr().err
+    assert message.startswith("expand_manifest: ")
+    assert "absent.toml" in message

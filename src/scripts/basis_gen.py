@@ -2,7 +2,7 @@
 ## SPDX-License-Identifier: ECL-2.0
 ## Copyright (c) 2026 Paul Rulis
 
-"""basis_tests.py -- run a set of reference systems with a set of
+"""basis_gen.py -- run a set of reference systems with a set of
 fitted basis sets and tabulate what happened (DESIGN 22; PSEUDOCODE
 48.6 to 48.11).
 
@@ -62,7 +62,10 @@ Under the workspace (by default a directory named after the plan,
 beside the plan file):
 
     plan.toml         a copy of the plan as it was run
-    structures/       the structure files, fetched or volume-scaled
+    structures/       the volume-scaled copies of structure files
+                      (a structure fetched from the database is
+                      kept in $IMAGO_DATA/curation/structures/,
+                      shared with the potential database)
     prepare/          each unit's input files, built before dispatch
     wingbeats/        the run directories, one for each unit:
                       wingbeats/<system>/basis-<name>/vol-<scale>/
@@ -71,11 +74,14 @@ beside the plan file):
 """
 
 import argparse
+import contextlib
+import io
 import math
 import os
 import re
 import shutil
 import sys
+import tempfile
 import tomllib
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -91,6 +97,7 @@ from kaleidoscope.cluster_config import resolve_dispatch
 from kaleidoscope.workspace import emit_scalar, toml_line, unit_run_dir
 from reference_runs import git_sha, make_run_options, prepare_units
 from reference_structures import materialize_structure
+from structure_control import StructureControl
 
 
 # ============================================================
@@ -202,7 +209,7 @@ TIMING_NAME_START = 1
 TIMING_NAME_END = 41
 
 
-class BasisTestError(Exception):
+class BasisGenError(Exception):
     """Something this program refuses: a plan it cannot read, a
     manifest without what the plan needs, a basis database that is
     incomplete or whose fit failed, or a run whose output lacks the
@@ -257,7 +264,7 @@ def _refuse_unlisted_keys(table: dict, allowed: frozenset,
 
     unlisted = sorted(set(table) - allowed)
     if unlisted:
-        raise BasisTestError(
+        raise BasisGenError(
             f"{where} has no key {unlisted[0]!r}; the keys are "
             f"{sorted(allowed)}")
 
@@ -278,7 +285,7 @@ def _list_of_words(value: Any, where: str) -> list[str]:
     if (not isinstance(words, list) or not words
             or not all(isinstance(word, str) and word
                        for word in words)):
-        raise BasisTestError(
+        raise BasisGenError(
             f"{where} must be a word or a list of words")
     return list(words)
 
@@ -298,7 +305,7 @@ def parse_time_limit(value: Any) -> float | None:
     try:
         return imago.checked_time_limit(value)
     except imago.ImagoError as fault:
-        raise BasisTestError(f"[run] time_limit: {fault}")
+        raise BasisGenError(f"[run] time_limit: {fault}")
 
 
 def _checked_select(select_table: dict) -> dict[str, Any]:
@@ -315,7 +322,7 @@ def _checked_select(select_table: dict) -> dict[str, Any]:
     if "role" in select_table:
         role = select_table["role"]
         if role not in VALID_ROLES:
-            raise BasisTestError(
+            raise BasisGenError(
                 f"[select] role {role!r} is not one of "
                 f"{sorted(VALID_ROLES)}")
         select["role"] = role
@@ -332,7 +339,7 @@ def _checked_select(select_table: dict) -> dict[str, Any]:
         if not tiers or not all(
                 isinstance(tier, int) and not isinstance(tier, bool)
                 and tier in known_tiers for tier in tiers):
-            raise BasisTestError(
+            raise BasisGenError(
                 f"[select] cost_tier must be one of {known_tiers} "
                 f"or a list of them")
         select["cost_tier"] = list(tiers)
@@ -342,7 +349,7 @@ def _checked_select(select_table: dict) -> dict[str, Any]:
             select_table["tests_basis_of"], "[select] tests_basis_of")
         for symbol in symbols:
             if symbol.lower() not in ELEMENT_SYMBOLS:
-                raise BasisTestError(
+                raise BasisGenError(
                     f"[select] tests_basis_of: {symbol!r} is not an "
                     f"element")
         # Symbols are compared without regard to case.
@@ -355,7 +362,7 @@ def _checked_select(select_table: dict) -> dict[str, Any]:
             "[select] chemical_setting")
         for setting in settings:
             if setting not in VALID_CHEMICAL_SETTINGS:
-                raise BasisTestError(
+                raise BasisGenError(
                     f"[select] chemical_setting {setting!r} is not "
                     f"one of {sorted(VALID_CHEMICAL_SETTINGS)}")
         select["chemical_setting"] = settings
@@ -398,13 +405,13 @@ def load_plan(path: str) -> Plan:
         with open(plan_path, "rb") as plan_file:
             table = tomllib.load(plan_file)
     except OSError as fault:
-        raise BasisTestError(f"cannot read the plan {path}: {fault}")
+        raise BasisGenError(f"cannot read the plan {path}: {fault}")
     except tomllib.TOMLDecodeError as fault:
-        raise BasisTestError(
+        raise BasisGenError(
             f"the plan {path} is not valid TOML: {fault}")
 
     if table.get("plan_version") != PLAN_VERSION:
-        raise BasisTestError(
+        raise BasisGenError(
             f"the plan {path} must state plan_version = "
             f"{PLAN_VERSION}")
     _refuse_unlisted_keys(table, PLAN_TOP_KEYS, "the plan")
@@ -412,7 +419,7 @@ def load_plan(path: str) -> Plan:
     # ----- The name.
     name = table.get("name")
     if not isinstance(name, str) or not SLUG_PATTERN.fullmatch(name):
-        raise BasisTestError(
+        raise BasisGenError(
             f"the plan's name {name!r} must be a slug: lower-case "
             f"letters, digits, '_' and '-'")
 
@@ -421,51 +428,51 @@ def load_plan(path: str) -> Plan:
     if (not isinstance(manifest_names, list) or not manifest_names
             or not all(isinstance(item, str) and item
                        for item in manifest_names)):
-        raise BasisTestError(
+        raise BasisGenError(
             "the plan's manifests must be a list of one or more "
             "file names")
     manifests = [os.path.normpath(os.path.join(plan_dir, item))
                  for item in manifest_names]
     for manifest_path in manifests:
         if not os.path.isfile(manifest_path):
-            raise BasisTestError(
+            raise BasisGenError(
                 f"the manifest {manifest_path} does not exist")
 
     # ----- The selection.
     select_table = table.get("select", {})
     if not isinstance(select_table, dict):
-        raise BasisTestError("[select] must be a table")
+        raise BasisGenError("[select] must be a table")
     select = _checked_select(select_table)
 
     # ----- The basis sets.
     basis_tables = table.get("basis")
     if not isinstance(basis_tables, list) or not basis_tables:
-        raise BasisTestError(
+        raise BasisGenError(
             "the plan needs at least one [[basis]] table")
     bases: list[tuple[str, str]] = []
     for basis_table in basis_tables:
         if not isinstance(basis_table, dict):
-            raise BasisTestError("each [[basis]] must be a table")
+            raise BasisGenError("each [[basis]] must be a table")
         _refuse_unlisted_keys(
             basis_table, PLAN_BASIS_KEYS, "[[basis]]")
         basis_name = basis_table.get("name")
         if (not isinstance(basis_name, str)
                 or not SLUG_PATTERN.fullmatch(basis_name)):
-            raise BasisTestError(
+            raise BasisGenError(
                 f"the basis name {basis_name!r} must be a slug: "
                 f"lower-case letters, digits, '_' and '-'")
         if any(basis_name == seen_name for seen_name, _ in bases):
-            raise BasisTestError(
+            raise BasisGenError(
                 f"the basis name {basis_name!r} is used twice")
         database_text = basis_table.get("database")
         if not isinstance(database_text, str) or not database_text:
-            raise BasisTestError(
+            raise BasisGenError(
                 f"[[basis]] {basis_name} must name its database "
                 f"directory")
         database = os.path.normpath(
             os.path.join(plan_dir, database_text))
         if not os.path.isdir(database):
-            raise BasisTestError(
+            raise BasisGenError(
                 f"the database {database} of basis {basis_name} is "
                 f"not a directory")
         bases.append((basis_name, database))
@@ -473,24 +480,24 @@ def load_plan(path: str) -> Plan:
     # ----- The run settings that are the plan's own.
     run_table = table.get("run", {})
     if not isinstance(run_table, dict):
-        raise BasisTestError("[run] must be a table")
+        raise BasisGenError("[run] must be a table")
     _refuse_unlisted_keys(run_table, PLAN_RUN_KEYS, "[run]")
     time_limit_seconds = parse_time_limit(run_table.get("time_limit"))
 
     scales = run_table.get("volume_scales", [1.0])
     if not isinstance(scales, list) or not scales:
-        raise BasisTestError(
+        raise BasisGenError(
             "[run] volume_scales must be a list of one or more "
             "numbers")
     volume_scales: list[float] = []
     for scale in scales:
         if not _is_number(scale) or not (
                 VOLUME_SCALE_MIN <= scale <= VOLUME_SCALE_MAX):
-            raise BasisTestError(
+            raise BasisGenError(
                 f"[run] volume_scales: {scale!r} is not a number "
                 f"from {VOLUME_SCALE_MIN} to {VOLUME_SCALE_MAX}")
         if float(scale) in volume_scales:
-            raise BasisTestError(
+            raise BasisGenError(
                 f"[run] volume_scales: {scale!r} is given twice")
         volume_scales.append(float(scale))
 
@@ -551,7 +558,7 @@ def select_systems(plan: Plan) -> list[tuple[ReferenceSolid, str]]:
         except (ValueError, OSError) as fault:
             # The manifest reader states each broken rule as a
             #   ValueError whose message names the rule.
-            raise BasisTestError(f"{manifest_path}: {fault}")
+            raise BasisGenError(f"{manifest_path}: {fault}")
         manifest_dir = os.path.dirname(manifest_path)
         for solid in manifest.reference_solids:
             if not _is_selected(solid, plan.select):
@@ -559,19 +566,19 @@ def select_systems(plan: Plan) -> list[tuple[ReferenceSolid, str]]:
             resolved = resolve_settings(
                 solid, manifest.defaults, manifest.harvest)
             if "density" not in (resolved.kpoint_spec or {}):
-                raise BasisTestError(
+                raise BasisGenError(
                     f"{resolved.reference_id}: the runner does not "
                     f"search for a k-point mesh; state "
                     f"kpoint_spec.density in {manifest_path}")
             if resolved.reference_id in seen_ids:
-                raise BasisTestError(
+                raise BasisGenError(
                     f"the reference_id {resolved.reference_id!r} is "
                     f"selected twice across the plan's manifests")
             seen_ids.add(resolved.reference_id)
             selected.append((resolved, manifest_dir))
 
     if not selected:
-        raise BasisTestError(
+        raise BasisGenError(
             "the plan selects no system: no reference solid of its "
             "manifests carries a basis_development table that meets "
             "[select]")
@@ -582,46 +589,104 @@ def select_systems(plan: Plan) -> list[tuple[ReferenceSolid, str]]:
 #  Skeleton files: the elements, and a changed volume
 # ============================================================
 
-def skeleton_elements(skeleton_path: str) -> list[str]:
-    """The elements of a structure, lower case, in the order first
-    seen.
+def _body_start(lines: list[str]) -> int:
+    """The index of the first line after a skeleton's title block.
 
-    A skeleton lists its atoms after a line whose first word is
-    ``fract`` or ``cart`` and whose second is the number of atoms.
-    Each atom line begins with the element's symbol, to which a
-    species number may be attached (``Si2``); the number is removed.
-    """
-    with open(skeleton_path) as skeleton_file:
-        lines = skeleton_file.read().splitlines()
+    The title block opens with a line whose only word is ``title``
+    and closes with the next line whose only word is ``end``.  What
+    lies between is free text -- a citation, a note -- and may hold
+    any word, so the functions below never search it for keywords.
+    A file with no title block is searched from its first line."""
 
     for line_index, line in enumerate(lines):
-        words = line.split()
-        if len(words) >= 2 and words[0].lower() in ("fract", "cart"):
-            try:
-                atom_count = int(words[1])
-            except ValueError:
-                raise BasisTestError(
-                    f"{skeleton_path}: the atom count {words[1]!r} "
-                    f"is not a number")
-            atom_lines = lines[
-                line_index + 1:line_index + 1 + atom_count]
-            if len(atom_lines) < atom_count:
-                raise BasisTestError(
-                    f"{skeleton_path}: {atom_count} atoms are "
-                    f"declared and {len(atom_lines)} are listed")
-            elements: list[str] = []
-            for atom_line in atom_lines:
-                atom_words = atom_line.split()
-                if not atom_words:
-                    raise BasisTestError(
-                        f"{skeleton_path}: an atom line is empty")
-                symbol = atom_words[0].rstrip("0123456789").lower()
-                if symbol not in elements:
-                    elements.append(symbol)
-            return elements
+        if line.split() == ["title"]:
+            for end_index in range(line_index + 1, len(lines)):
+                if lines[end_index].split() == ["end"]:
+                    return end_index + 1
+            break
+    return 0
 
-    raise BasisTestError(
-        f"{skeleton_path}: no 'fract' or 'cart' line was found")
+
+def shared_structure_pool() -> str:
+    """The directory where structures fetched from the database are
+    kept: ``$IMAGO_DATA/curation/structures``.
+
+    This is the same directory the producer of the initial-potential
+    database uses (``structure_cache_dir`` in
+    ``reference_structures.py``).  The two programs do the same
+    three things -- collect structures, write a manifest, run -- and
+    many structures serve both, so a structure that either one has
+    fetched and converted is found here by the other and is not
+    fetched again.
+
+    Refused when ``$IMAGO_DATA`` is not set, since the pool cannot
+    then be found."""
+
+    data_root = os.environ.get("IMAGO_DATA", "")
+    if not data_root:
+        raise BasisGenError(
+            "a structure must be fetched from the database and "
+            "$IMAGO_DATA is not set, so the shared structure pool "
+            "($IMAGO_DATA/curation/structures) cannot be found")
+    return os.path.join(data_root, "curation", "structures")
+
+
+def read_skeleton(skeleton_path: str) -> StructureControl:
+    """Read a skeleton file with the one reader of that format,
+    ``StructureControl.read_imago_skl``, and return the structure.
+
+    Imago has a single reader of skeleton files, and everything this
+    program needs to know about a structure -- its atoms, its
+    elements, its cell -- is asked of that reader.  A second reader
+    written here would have to be found and repaired separately each
+    time the format, or a defect in its reading, came to light.
+
+    Two habits of that reader are managed here so that its callers
+    need not think about them.  It applies the structure's space
+    group by running the ``applySpaceGroup`` program, which leaves
+    two working files (``sginput`` and ``sgoutput``) in the current
+    directory; so the reading is done from inside a temporary
+    directory, which is removed afterwards.  And it prints a line
+    for each file it reads, which is held back so that reading the
+    structures of a plan does not fill the screen.
+
+    Any failure of the reader is refused with the file named."""
+
+    absolute_path = os.path.abspath(skeleton_path)
+    if not os.path.isfile(absolute_path):
+        raise BasisGenError(
+            f"the structure file {skeleton_path} does not exist")
+    start_dir = os.getcwd()
+    structure = StructureControl()
+    with tempfile.TemporaryDirectory() as working_dir:
+        os.chdir(working_dir)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                structure.read_imago_skl(absolute_path)
+        except (Exception, SystemExit) as fault:
+            raise BasisGenError(
+                f"{skeleton_path}: the skeleton reader could not "
+                f"read this file: {fault}")
+        finally:
+            os.chdir(start_dir)
+    return structure
+
+
+def skeleton_elements(skeleton_path: str) -> list[str]:
+    """The elements of a structure, lower case, in the order first
+    met among its atoms (after the space group has been applied)."""
+
+    structure = read_skeleton(skeleton_path)
+    elements: list[str] = []
+    # The reader's per-atom lists are numbered from 1; entry 0 is a
+    #   placeholder.
+    for element_name in structure.atom_element_name[1:]:
+        symbol = str(element_name).lower()
+        if symbol not in elements:
+            elements.append(symbol)
+    if not elements:
+        raise BasisGenError(f"{skeleton_path}: no atoms were read")
+    return elements
 
 
 def scaled_skeleton(skeleton_path: str, scale: float,
@@ -636,20 +701,29 @@ def scaled_skeleton(skeleton_path: str, scale: float,
     positions given as fractions of the cell move with it, which is
     what a uniform compression is.
 
-    The cell is the line after the line whose only word is ``cell``,
-    and must hold six numbers: a, b, c, alpha, beta, gamma."""
+    The cell is the line after the line whose first word is ``cell``
+    (the word ``fixed`` may follow it), and must hold six numbers:
+    a, b, c, alpha, beta, gamma.  A skeleton that gives its lattice
+    as three vectors (``cellxyz``) is refused: nothing that is run
+    at several volumes is written that way so far."""
 
     length_factor = scale ** (1.0 / 3.0)
     with open(skeleton_path) as skeleton_file:
         lines = skeleton_file.read().splitlines()
 
     cell_index = None
-    for line_index, line in enumerate(lines):
-        if line.split() == ["cell"]:
+    for line_index in range(_body_start(lines), len(lines)):
+        words = lines[line_index].split()
+        if words and words[0] == "cellxyz":
+            raise BasisGenError(
+                f"{skeleton_path}: the lattice is given as three "
+                f"vectors (cellxyz); only a 'cell' line of six "
+                f"numbers can be scaled")
+        if words and words[0] == "cell":
             cell_index = line_index + 1
             break
     if cell_index is None or cell_index >= len(lines):
-        raise BasisTestError(
+        raise BasisGenError(
             f"{skeleton_path}: no 'cell' line followed by the cell "
             f"was found")
 
@@ -659,7 +733,7 @@ def scaled_skeleton(skeleton_path: str, scale: float,
     except ValueError:
         cell_numbers = []
     if len(cell_numbers) != 6:
-        raise BasisTestError(
+        raise BasisGenError(
             f"{skeleton_path}: the cell line must hold six numbers "
             f"(a b c alpha beta gamma) to be scaled; it reads "
             f"{lines[cell_index]!r}")
@@ -673,6 +747,31 @@ def scaled_skeleton(skeleton_path: str, scale: float,
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, "w") as out_file:
         out_file.write("\n".join(lines) + "\n")
+
+    # The change was made to one line of text, found here by its
+    #   keyword.  It is now CHECKED by the one reader of skeleton
+    #   files: read by that reader, the copy must be the original
+    #   with every cell length multiplied by the same factor and
+    #   nothing else different.  If the line found here were not the
+    #   one the reader takes for the cell, this is where it shows.
+    before = read_skeleton(skeleton_path)
+    after = read_skeleton(out_path)
+    same_atoms = (
+        before.num_atoms == after.num_atoms
+        and before.atom_element_name == after.atom_element_name)
+    same_shape = all(
+        math.isclose(after.mag[axis],
+                     length_factor * before.mag[axis], rel_tol=1e-6)
+        and math.isclose(after.angle_deg[axis],
+                         before.angle_deg[axis], abs_tol=1e-6)
+        for axis in (1, 2, 3))
+    if not (same_atoms and same_shape):
+        os.remove(out_path)
+        raise BasisGenError(
+            f"{skeleton_path}: the volume-scaled copy {out_path} "
+            f"did not read back as the same structure with its "
+            f"cell lengths multiplied by {length_factor:.8f}; it "
+            f"was removed")
 
 
 # ============================================================
@@ -700,7 +799,7 @@ def _table_element(symbol: str, where: str) -> str:
     for table_symbol in ELEMENT_SYMBOLS:
         if table_symbol == symbol:
             return table_symbol
-    raise BasisTestError(f"{where}: {symbol!r} is not an element")
+    raise BasisGenError(f"{where}: {symbol!r} is not an element")
 
 
 def check_databases(plan: Plan,
@@ -794,7 +893,7 @@ def check_databases(plan: Plan,
                                 else str(fitter_version)))
 
     if faults:
-        raise BasisTestError(
+        raise BasisGenError(
             "the plan cannot be run:\n  " + "\n  ".join(faults))
     return fit_info
 
@@ -852,9 +951,12 @@ def build_units(plan: Plan,
     * ``record`` carries facts about the run that are not inputs to
       it.
 
-    Structures are fetched or located here (``structures/`` under
-    the workspace is the cache), and a volume-scaled copy is written
-    for each scale other than 1 of each ``elemental`` system."""
+    Structures are fetched or located here.  One named by a file is
+    read where it lies; one fetched from the database is kept in the
+    shared pool (:func:`shared_structure_pool`).  A volume-scaled
+    copy is written for each scale other than 1 of each
+    ``elemental`` system, into ``structures/`` under the workspace,
+    because such a copy belongs to this plan alone."""
 
     commit = git_sha()
     structure_dir = os.path.join(workspace, "structures")
@@ -863,13 +965,17 @@ def build_units(plan: Plan,
     skeletons: dict[str, str] = {}
 
     for solid, manifest_dir in systems:
-        # The third argument is the root of the potential database,
-        #   used only for the default place of the structure cache.
-        #   This program names its own cache directory, and passes
-        #   the workspace there so that no path of the potential
-        #   database is touched.
+        # The pool is asked for only when a structure must be
+        #   fetched, so a plan whose structures are all files does
+        #   not need $IMAGO_DATA here.  The third argument serves
+        #   materialize_structure only to find a default cache when
+        #   none is given, and is not used.
+        if solid.cod_id is not None:
+            structure_pool = shared_structure_pool()
+        else:
+            structure_pool = None
         skeleton = materialize_structure(
-            solid, manifest_dir, workspace, cache_dir=structure_dir)
+            solid, manifest_dir, workspace, cache_dir=structure_pool)
         skeletons[solid.reference_id] = skeleton
 
         tags = solid.basis_development
@@ -1195,7 +1301,7 @@ def refuse_if_report_missing(rows: list[RunRow]) -> None:
     for row in rows:
         if (row.outcome in ("converged", "not_converged")
                 and row.worst_rcond is None):
-            raise BasisTestError(
+            raise BasisGenError(
                 f"{row.run_dir}: the engine printed no overlap "
                 f"conditioning report. The installed engine is "
                 f"older than the report; update it and run again "
@@ -1235,7 +1341,7 @@ def format_results_toml(plan: Plan, rows: list[RunRow],
     run."""
 
     parts = [
-        "# Written by basis_tests.py: one [[run]] for each system,\n"
+        "# Written by basis_gen.py: one [[run]] for each system,\n"
         "#   basis and volume of the plan.  Energies in Hartree,\n"
         "#   times in seconds.  A key that is absent was not known.\n",
         toml_line("results_version", RESULTS_VERSION),
@@ -1424,7 +1530,7 @@ def run_plan(plan: Plan, workspace: str, *,
         shutil.copyfile(plan.plan_path, plan_copy)
 
     flight = Flight(root=workspace, units=units)
-    print(f"basis_tests: {len(systems)} systems, "
+    print(f"basis_gen: {len(systems)} systems, "
           f"{len(plan.bases)} basis sets, {len(units)} runs")
 
     if not read_only:
@@ -1450,8 +1556,8 @@ def run_plan(plan: Plan, workspace: str, *,
     commit = units[0].record["imago_commit"]
     toml_path, text_path = write_results(
         workspace, plan, rows, commit)
-    print(f"basis_tests: wrote {toml_path}")
-    print(f"basis_tests: wrote {text_path}")
+    print(f"basis_gen: wrote {toml_path}")
+    print(f"basis_gen: wrote {text_path}")
     return rows
 
 
@@ -1464,7 +1570,7 @@ def build_parser() -> argparse.ArgumentParser:
     help text."""
 
     parser = argparse.ArgumentParser(
-        prog="basis_tests.py",
+        prog="basis_gen.py",
         description=(
             "Run each selected reference system with each fitted "
             "basis set of a plan, and tabulate the outcome, the "
@@ -1543,8 +1649,8 @@ def main(argv=None) -> int:
             profile=args.profile, force=args.force,
             allow_failed=args.allow_failed_fit,
             read_only=args.read_only)
-    except BasisTestError as refusal:
-        sys.stderr.write(f"basis_tests: {refusal}\n")
+    except BasisGenError as refusal:
+        sys.stderr.write(f"basis_gen: {refusal}\n")
         return 1
     sys.stdout.write(format_results_text(rows))
     return 0

@@ -34,3 +34,12 @@ xc_code.dat)
 # The packed databases (*.tgz) are copied as they are; unpacking them
 # is a separate step, here exactly as after a full install.
 install (PROGRAMS ${DATABASES} DESTINATION share COMPONENT data)
+
+# The reference systems of basis development (ARCHITECTURE 16.7): the
+# manifest that declares them, and the structure files that were
+# written by hand (molecules, layers, slabs, tubes).  These are source
+# -- no program can make them again -- so they are tracked here and
+# copied whole into share/curation/, beside the pool of fetched
+# structures (share/curation/structures/) that the scripts fill on
+# demand.  Nothing else under share/curation/ is touched.
+install (DIRECTORY curation DESTINATION share COMPONENT data)

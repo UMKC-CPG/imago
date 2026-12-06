@@ -1,0 +1,29 @@
+title
+Silicon (100) slab of twelve atomic layers, written by hand for
+basis development.  The surfaces are bare and unreconstructed, and
+no atom has been moved from its place in the bulk crystal.
+Bulk lattice constant 5.43096 Angstrom, that of the silicon
+reference system (database entry 2104737).  The surface is the
+1 x 1 square of side 5.43096 / sqrt(2) = 3.840269 Angstrom, with
+one atom in each layer; the layers are 5.43096 / 4 = 1.35774
+Angstrom apart, and the slab is 14.93514 Angstrom thick.  Along c
+there are 15 Angstrom of vacuum, shared equally above and below.
+end
+cell
+3.84026900 3.84026900 29.93514000 90.000 90.000 90.000
+fract 12
+Si 0.00000000 0.00000000 0.25054167
+Si 0.50000000 0.00000000 0.29589773
+Si 0.50000000 0.50000000 0.34125379
+Si 0.00000000 0.50000000 0.38660985
+Si 0.00000000 0.00000000 0.43196591
+Si 0.50000000 0.00000000 0.47732197
+Si 0.50000000 0.50000000 0.52267803
+Si 0.00000000 0.50000000 0.56803409
+Si 0.00000000 0.00000000 0.61339015
+Si 0.50000000 0.00000000 0.65874621
+Si 0.50000000 0.50000000 0.70410227
+Si 0.00000000 0.50000000 0.74945833
+space 1_a
+supercell 1 1 1
+full

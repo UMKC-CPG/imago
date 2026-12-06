@@ -246,7 +246,7 @@ volume_scales = [1.0]          # elemental solids: [0.9, 1.0, 1.1]
 
 ### 22.5 The Runner
 
-A new script, `src/scripts/basis_tests.py`, a client of
+A new script, `src/scripts/basis_gen.py`, a client of
 kaleidoscope as the producer of the initial-potential database is
 (ARCHITECTURE 9.7). It decides what to compute and reads the
 results; kaleidoscope dispatches the runs to the scheduler, tracks

@@ -100,6 +100,90 @@ class TestOriginDiscrimination:
         assert counts[0] == counts[1]      # same phase, same atom count
 
 
+def _quartz_cif(tmp_path, silicon_z, oxygen_line=None):
+    """Write alpha-quartz (P3_1 21, number 152) with the silicon
+    atom's z coordinate printed as ``silicon_z``, and return the
+    path.  Silicon sits on a special position at z = 1/3 exactly,
+    which is the coordinate a CIF cannot print exactly."""
+
+    cif = tmp_path / "quartz.cif"
+    cif.write_text(
+        "data_quartz\n"
+        "_cell_length_a 4.9158\n_cell_length_b 4.9158\n"
+        "_cell_length_c 5.4091\n"
+        "_cell_angle_alpha 90\n_cell_angle_beta 90\n"
+        "_cell_angle_gamma 120\n"
+        "_space_group_IT_number 152\n"
+        "_symmetry_space_group_name_H-M 'P 31 2 1'\n"
+        "loop_\n"
+        "_atom_site_label\n_atom_site_fract_x\n"
+        "_atom_site_fract_y\n_atom_site_fract_z\n"
+        f"Si 0.53030 0.00000 {silicon_z}\n"
+        + (oxygen_line or "O 0.14620 0.41420 -0.11900\n"))
+    return str(cif)
+
+
+class TestExactSpecialPositions:
+    """A third printed approximately is set to the exact fraction when
+    the space group cannot otherwise be applied (PSEUDOCODE 11.9)."""
+
+    @pytest.mark.parametrize("printed, exact", [
+        (0.3333, 1.0 / 3.0), (0.33333, 1.0 / 3.0),
+        (0.333, 1.0 / 3.0), (0.6667, 2.0 / 3.0),
+        (0.1667, 1.0 / 6.0), (0.8333, 5.0 / 6.0)])
+    def test_near_sixths_are_made_exact(self, printed, exact):
+        assert cif2skl._snapped(printed) == pytest.approx(
+            exact, abs=1.0e-15)
+
+    @pytest.mark.parametrize("value", [
+        0.33, 0.25, 0.4697, 0.0, 0.125, -0.119])
+    def test_other_values_are_left_alone(self, value):
+        assert cif2skl._snapped(value) == value
+
+    @pytest.mark.parametrize("silicon_z", ["0.3333", "0.33333"])
+    def test_quartz_with_an_approximate_third_converts(
+            self, tmp_path, capsys, _sc_import, silicon_z):
+        out = str(tmp_path / "quartz.skl")
+        token = convert(_quartz_cif(tmp_path, silicon_z), out)
+        assert token.startswith("152")
+        # The exact fraction is what was written ...
+        silicon_line = [line for line in open(out)
+                        if line.startswith("Si ")][0]
+        assert silicon_line.split()[3] == "0.3333333333"
+        # ... the oxygen, on no special position, is as authored ...
+        oxygen_line = [line for line in open(out)
+                       if line.startswith("O ")][0]
+        assert oxygen_line.split()[1:] == [
+            "0.1462000000", "0.4142000000", "-0.1190000000"]
+        # ... the change is said aloud, on standard error ...
+        message = capsys.readouterr().err
+        assert "1 coordinates within 0.0005 of a multiple of 1/6" \
+            in message
+        # ... and the cell holds three SiO2: nine atoms.
+        structure = _sc_import()
+        structure.read_imago_skl(out)
+        assert structure.num_atoms == 9
+
+    def test_an_exact_enough_third_is_not_touched(
+            self, tmp_path, capsys, _sc_import):
+        out = str(tmp_path / "quartz.skl")
+        convert(_quartz_cif(tmp_path, "0.33333333"), out)
+        silicon_line = [line for line in open(out)
+                        if line.startswith("Si ")][0]
+        # As authored: the first attempt succeeded, nothing was said.
+        assert silicon_line.split()[3] == "0.3333333300"
+        assert "cif2skl" not in capsys.readouterr().err
+
+    def test_refusal_says_exact_fractions_were_tried(
+            self, tmp_path, _sc_import):
+        # The wrong space group forced on a file with a near-third:
+        #   both attempts fail, and the message says both were made.
+        with pytest.raises(CifConversionError,
+                           match="also tried"):
+            cif_to_skeleton(_quartz_cif(tmp_path, "0.3333"),
+                            space_override="1_a")
+
+
 class TestRefusalsAndOverride:
     """Unsupported inputs fail loudly; a forced setting is still
     verified."""

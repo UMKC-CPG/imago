@@ -1,0 +1,16 @@
+title
+Water, H2O, written by hand for basis development.
+O-H length 0.9572 Angstrom, H-O-H angle 104.52 degrees
+(Benedict, Gailar and Plyler, 1956).
+The molecule lies in the xz plane; the mean position of its three
+atoms is at the middle of a cubic 15 Angstrom box.
+end
+cell
+15.00000000 15.00000000 15.00000000 90.000 90.000 90.000
+cart 3
+O 7.50000000 7.50000000 7.10941182
+H 8.25695033 7.50000000 7.69529409
+H 6.74304967 7.50000000 7.69529409
+space 1_a
+supercell 1 1 1
+full

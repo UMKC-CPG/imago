@@ -671,6 +671,28 @@ def main(argv=None) -> int:
         scf_threshold=args.scf_threshold,
         system_type_default=args.system_type)
 
+    # A sketch is written or edited by hand, so a fault in it is an
+    #   ordinary event.  The shared manifest reader refuses one with
+    #   a ValueError that names the file and the rule broken; that
+    #   message is what the person needs, as one line, and a Python
+    #   traceback around it only hides it.  OSError covers a sketch
+    #   or an output file that cannot be opened.
+    try:
+        return _expand(args, shared)
+    except (ValueError, OSError) as refusal:
+        print(f"expand_manifest: {refusal}", file=sys.stderr)
+        return 1
+
+
+def _expand(args, shared: dict) -> int:
+    """Read the sketch, build the manifest and write it: the work of
+    the command line once its options have been checked.
+
+    ``shared`` holds the shared run settings and the default system
+    type, as the two builders take them.  Returns 0.  A sketch the
+    manifest reader refuses raises ``ValueError`` from here, before
+    any output has been opened, and :func:`main` reports it."""
+
     # Read the sketch from the named file, or from standard input when
     #   none was given (captured to a temp path the readers can parse).
     with sketch_path(args.sketch) as path:

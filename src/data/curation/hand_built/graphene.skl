@@ -1,0 +1,15 @@
+title
+Graphene, one layer of carbon, written by hand for basis development.
+In-plane lattice constant 2.464 Angstrom, that of the graphite
+reference system (database entry 9011577), so the C-C length is
+1.4226 Angstrom.  The layer is at the middle of a 15 Angstrom
+spacing along c, which is the vacuum between it and its images.
+end
+cell
+2.46400000 2.46400000 15.00000000 90.000 90.000 120.000
+fract 2
+C 0.33333333 0.66666667 0.50000000
+C 0.66666667 0.33333333 0.50000000
+space 1_a
+supercell 1 1 1
+full

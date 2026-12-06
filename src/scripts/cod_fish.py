@@ -65,7 +65,27 @@ from curation_manifest import (
     CurationManifest, ReferenceSolid, CURRENT_SCHEMA_VERSION,
     default_run_settings, default_characterization, format_manifest)
 
-COD_BASE = "https://www.crystallography.net/cod"
+# The servers this tool may ask, by short name (PSEUDOCODE 11.8).  COD
+#   is served from one main address and from mirrors that carry the
+#   same files; when the main address does not answer, a mirror can be
+#   named instead.  A server is always chosen by NAME from this table
+#   and never by an address typed in, so every request this module makes
+#   goes to an address written here.
+#
+#     main   the Crystallography Open Database itself (Vilnius)
+#     ugr    its mirror at the University of Granada
+COD_SERVERS = {
+    "main": "https://www.crystallography.net/cod",
+    "ugr": "https://qiserver.ugr.es/cod",
+}
+DEFAULT_COD_SERVER = "main"
+
+# The environment variable that names a server for the programs that
+#   fetch through this module without a command line of their own (the
+#   producer of the initial-potential database and the basis runner,
+#   by way of reference_structures.py).  It holds a NAME from the table
+#   above; its text is looked up there and is never used as an address.
+COD_SERVER_VARIABLE = "IMAGO_COD_SERVER"
 
 # The session file search writes (and pin/get read) so a chosen row can
 #   be named by its small table index instead of its eight-digit id.
@@ -97,6 +117,35 @@ def _http_get(url, timeout=60):
         raise CodFishError(f"COD request failed ({url}): {exc}") from exc
 
 
+def cod_base(server=None):
+    """Return the base address every COD request is built on.
+
+    ``server`` is a name from :data:`COD_SERVERS`.  When it is None the
+    name is taken from the environment variable ``IMAGO_COD_SERVER``,
+    and when that is unset or empty the main server is used.  So the
+    order is: a server named by the caller, then the variable, then the
+    default.
+
+    A name that is not in the table is refused, whichever of the two it
+    came from, and the message lists the names that exist.  The address
+    returned is the table's own entry.
+
+    Which server answers does not weaken a pinned fetch: the revision
+    that :func:`fetch_cif` checks is read from the CIF itself, and a
+    mirror serves the same file with the same revision line.  No server
+    is ever tried in place of another without being asked for, so an
+    outage stays visible."""
+
+    name = server
+    if name is None:
+        name = os.environ.get(COD_SERVER_VARIABLE) or DEFAULT_COD_SERVER
+    if name not in COD_SERVERS:
+        raise CodFishError(
+            f"unknown COD server {name!r}; the servers are "
+            f"{sorted(COD_SERVERS)}")
+    return COD_SERVERS[name]
+
+
 def cif_revision(cif_bytes):
     """Return the ``$Revision:$`` stamped in a CIF's header, or None."""
 
@@ -104,15 +153,18 @@ def cif_revision(cif_bytes):
     return match.group(1) if match else None
 
 
-def fetch_cif(cod_id, revision=None, timeout=60):
+def fetch_cif(cod_id, revision=None, timeout=60, server=None):
     """Fetch one structure's CIF bytes by COD id.
 
     When ``revision`` is given the fetched CIF's stamped revision must
     match it exactly; a mismatch (the pinned revision has been superseded)
     is a hard error rather than a silent substitution, so a reproducible
-    build never drifts from its pinned manifest."""
+    build never drifts from its pinned manifest.
 
-    data = _http_get(f"{COD_BASE}/{cod_id}.cif", timeout=timeout)
+    ``server`` names the server to ask (see :func:`cod_base`); None
+    takes the environment's choice or the main server."""
+
+    data = _http_get(f"{cod_base(server)}/{cod_id}.cif", timeout=timeout)
     if revision is not None:
         found = cif_revision(data)
         if found != str(revision):
@@ -128,7 +180,7 @@ def fetch_cif(cod_id, revision=None, timeout=60):
 # ============================================================
 
 def search(elements, text=None, max_extra=0, limit=None, fuzzy=False,
-           timeout=120):
+           timeout=120, server=None):
     """Query COD's ``result.php`` for structures of a composition.
 
     ``elements`` is the list of element specs that must be present.  Each
@@ -160,6 +212,9 @@ def search(elements, text=None, max_extra=0, limit=None, fuzzy=False,
       reducibility, which is useful for exploring messy or
       non-stoichiometric data.
 
+    ``server`` names the server to ask (see :func:`cod_base`); None
+    takes the environment's choice or the main server.
+
     Returns a list of candidate dicts (one per matching structure), in
     the order COD returns them.
     """
@@ -183,7 +238,8 @@ def search(elements, text=None, max_extra=0, limit=None, fuzzy=False,
     if text:
         params.append(("text", text))
     params.append(("format", "csv"))
-    url = f"{COD_BASE}/result.php?" + urllib.parse.urlencode(params)
+    url = (f"{cod_base(server)}/result.php?"
+           + urllib.parse.urlencode(params))
     text_body = _http_get(url, timeout=timeout).decode("utf-8", "replace")
     rows = _parse_cod_csv(text_body)
     if wanted and not fuzzy:
@@ -569,7 +625,7 @@ def _source_description(cif_bytes):
     return ", ".join(p for p in (name, space_group, year) if p)
 
 
-def pin(tokens, session_rows=None):
+def pin(tokens, session_rows=None, server=None):
     """Resolve the chosen rows to their current revisions, names, and
     discovery hints.
 
@@ -583,11 +639,13 @@ def pin(tokens, session_rows=None):
     discarded once those four fields are read, so
     :func:`save_pinned_cifs` can write out the files this fetch already
     paid for.  Holding them costs nothing at this scale: ``pin`` is for
-    the handful of rows a curator chose, never for a whole search."""
+    the handful of rows a curator chose, never for a whole search.
+
+    ``server`` names the server to ask (see :func:`cod_base`)."""
 
     pinned = []
     for cod_id in resolve_ids(tokens, session_rows):
-        data = fetch_cif(cod_id)
+        data = fetch_cif(cod_id, server=server)
         pinned.append({
             "id": cod_id,
             "revision": cif_revision(data),
@@ -753,7 +811,7 @@ def _run_get(args):
             "get needs exactly one COD id, e.g. "
             "`cod_fish.py get 9008463`")
     cod_id = args.targets[0]
-    data = fetch_cif(cod_id, revision=args.revision)
+    data = fetch_cif(cod_id, revision=args.revision, server=args.server)
     out = args.output or f"{cod_id}.cif"
     with open(out, "wb") as handle:
         handle.write(data)
@@ -772,7 +830,7 @@ def _run_search(args, with_rank):
             "`cod_fish.py search --elements Si`")
     rows = search(args.elements, text=args.text,
                   max_extra=args.max_extra, limit=args.limit,
-                  fuzzy=args.fuzzy)
+                  fuzzy=args.fuzzy, server=args.server)
     if not rows:
         print("No matching structures.")
         return 0
@@ -803,7 +861,8 @@ def _run_pin(args):
         raise CodFishError(
             "pin needs at least one row index or COD id, e.g. "
             "`cod_fish.py pin 1 3`")
-    pinned = pin(args.targets, session_rows=load_session())
+    pinned = pin(args.targets, session_rows=load_session(),
+                 server=args.server)
     # The manifest goes to standard output, because the whole authoring
     #   step is `cod_fish.py pin <ids> > manifest.toml`.  The saved-CIF
     #   report therefore goes to standard error: on standard output it
@@ -929,6 +988,19 @@ def _build_parser():
              "reported on standard error so it does not land in a "
              "redirected manifest.  Default: off; with the flag and "
              "no DIR, the current directory.")
+    # Which server to ask (every verb).
+    server_list = ", ".join(
+        f"{name} ({address})"
+        for name, address in sorted(COD_SERVERS.items()))
+    parser.add_argument(
+        "--server", default=None, choices=sorted(COD_SERVERS),
+        help="every verb: the COD server to ask, for when the main "
+             "one does not answer.  A mirror serves the same files "
+             "with the same revisions, so a pinned fetch is checked "
+             f"just the same.  The servers are: {server_list}.  "
+             f"Default: the name in the environment variable "
+             f"{COD_SERVER_VARIABLE} if it is set, otherwise "
+             f"{DEFAULT_COD_SERVER}.")
     return parser
 
 

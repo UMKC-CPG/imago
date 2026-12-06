@@ -64,6 +64,14 @@ share/
                        k-point density, SCF iteration
                        count -- read by the validation
                        harness (8.6)
+    reference_systems.toml
+                       The manifest of the basis reference
+                       systems, and beside it
+    hand_built/        the structures written by hand.
+                       Both are copied by the install from
+                       `src/data/curation/` (16.7) and are
+                       made again by an install, not by
+                       the producer
 ```
 
 The split is along *reconstructibility*.  A harvested entry

@@ -1,7 +1,7 @@
 ## SPDX-License-Identifier: ECL-2.0
 ## Copyright (c) 2026 Paul Rulis
 
-"""Tests for ``basis_tests.py``, the runner that tries fitted basis
+"""Tests for ``basis_gen.py``, the runner that tries fitted basis
 sets on tagged reference systems (DESIGN 22; PSEUDOCODE 48.6 to
 48.13).
 
@@ -21,8 +21,8 @@ import tomllib
 
 import pytest
 
-import basis_tests
-from basis_tests import BasisTestError
+import basis_gen
+from basis_gen import BasisGenError
 
 pytestmark = pytest.mark.unit
 
@@ -51,11 +51,11 @@ _SILICA_SKELETON = (
     "end\n"
     "cell\n"
     "   4.9130 4.9130 5.4050 90.000 90.000 120.000\n"
-    "FRACT 3\n"
+    "fractional 3\n"
     "Si1 0.4697 0.0000 0.0000\n"
     "O1 0.4135 0.2669 0.1191\n"
     "O2 0.2669 0.4135 0.5476\n"
-    "space 152\n"
+    "space 152_a\n"
     "supercell 1 1 1\n"
     "full\n")
 
@@ -159,7 +159,7 @@ def _write_plan(directory, text=_PLAN_TEXT, tail=""):
 
 
 def _plan(directory, tail=""):
-    return basis_tests.load_plan(_write_plan(directory, tail=tail))
+    return basis_gen.load_plan(_write_plan(directory, tail=tail))
 
 
 # ==============================================================
@@ -248,14 +248,14 @@ _BAD_PLANS = [
          in enumerate(_BAD_PLANS)])
 def test_faulty_plan_is_refused(campaign, change, word):
     path = _write_plan(campaign, text=change(_PLAN_TEXT))
-    with pytest.raises(BasisTestError, match=word):
-        basis_tests.load_plan(path)
+    with pytest.raises(BasisGenError, match=word):
+        basis_gen.load_plan(path)
 
 
 def test_plan_that_is_not_toml_is_refused(campaign):
     path = _write_plan(campaign, text="= = =\n")
-    with pytest.raises(BasisTestError, match="not valid TOML"):
-        basis_tests.load_plan(path)
+    with pytest.raises(BasisGenError, match="not valid TOML"):
+        basis_gen.load_plan(path)
 
 
 # ==============================================================
@@ -266,7 +266,7 @@ def _selected_ids(campaign, select_lines=""):
     tail = "\n[select]\n" + select_lines if select_lines else ""
     plan = _plan(campaign, tail=tail)
     return [solid.reference_id
-            for solid, _ in basis_tests.select_systems(plan)]
+            for solid, _ in basis_gen.select_systems(plan)]
 
 
 def test_no_selection_takes_every_tagged_system(campaign):
@@ -297,7 +297,7 @@ def test_selection(campaign, select_lines, expected):
 
 def test_selected_systems_carry_resolved_settings(campaign):
     plan = _plan(campaign)
-    solid, manifest_dir = basis_tests.select_systems(plan)[0]
+    solid, manifest_dir = basis_gen.select_systems(plan)[0]
     assert manifest_dir == str(campaign)
     # From the manifest's [defaults], since the solid states none.
     assert solid.functional == "wigner"
@@ -305,7 +305,7 @@ def test_selected_systems_carry_resolved_settings(campaign):
 
 
 def test_empty_selection_is_refused(campaign):
-    with pytest.raises(BasisTestError, match="selects no system"):
+    with pytest.raises(BasisGenError, match="selects no system"):
         _selected_ids(campaign, 'chemical_setting = ["nitride"]\n')
 
 
@@ -314,7 +314,7 @@ def test_system_without_a_density_is_refused(campaign):
         "kpoint_spec = { density = 60.0 }",
         "kpoint_spec = { shift = [0.0, 0.0, 0.0] }")
     (campaign / "manifest.toml").write_text(text)
-    with pytest.raises(BasisTestError, match="kpoint_spec.density"):
+    with pytest.raises(BasisGenError, match="kpoint_spec.density"):
         _selected_ids(campaign)
 
 
@@ -323,13 +323,13 @@ def test_reference_id_in_two_manifests_is_refused(campaign):
         _MANIFEST_HEAD + _solid_text("si_diamond", "si.skl"))
     path = _write_plan(campaign, text=_PLAN_TEXT.replace(
         '["manifest.toml"]', '["manifest.toml", "second.toml"]'))
-    with pytest.raises(BasisTestError, match="selected twice"):
-        basis_tests.select_systems(basis_tests.load_plan(path))
+    with pytest.raises(BasisGenError, match="selected twice"):
+        basis_gen.select_systems(basis_gen.load_plan(path))
 
 
 def test_broken_manifest_is_refused_by_name(campaign):
     (campaign / "manifest.toml").write_text("schema_version = 9\n")
-    with pytest.raises(BasisTestError, match="manifest.toml"):
+    with pytest.raises(BasisGenError, match="manifest.toml"):
         _selected_ids(campaign)
 
 
@@ -338,19 +338,96 @@ def test_broken_manifest_is_refused_by_name(campaign):
 # ==============================================================
 
 def test_skeleton_elements(campaign):
-    assert basis_tests.skeleton_elements(
+    assert basis_gen.skeleton_elements(
         str(campaign / "si.skl")) == ["si"]
     # Species numbers are removed, each element is listed once, in
-    #   the order first seen; the "fract" word may be in any case.
-    assert basis_tests.skeleton_elements(
+    #   the order first seen; the keyword there is "fractional".
+    assert basis_gen.skeleton_elements(
         str(campaign / "silica.skl")) == ["si", "o"]
+
+
+def test_skeleton_keywords_are_read_as_the_skeleton_reader_does(
+        tmp_path):
+    """The reader of skeleton files takes any first word beginning
+    with ``frac`` or ``cart``, and ``cell`` may be followed by
+    ``fixed``."""
+
+    path = tmp_path / "layer.skl"
+    path.write_text(
+        "title\n"
+        "A layer of graphene\n"
+        "with 15 Angstrom of vacuum\n"
+        "end\n"
+        "cell fixed\n"
+        "   2.46100 2.46100 20.00000 90.000 90.000 120.000\n"
+        "frac 2\n"
+        "C 0.33333333 0.66666667 0.50000000\n"
+        "C 0.66666667 0.33333333 0.50000000\n"
+        "space 1_a\n"
+        "supercell 1 1 1\n"
+        "full\n")
+    assert basis_gen.skeleton_elements(str(path)) == ["c"]
+
+    scaled_path = tmp_path / "scaled.skl"
+    basis_gen.scaled_skeleton(str(path), 8.0, str(scaled_path))
+    scaled = scaled_path.read_text().splitlines()
+    # Only the lattice line changed, and by the cube root of 8.
+    assert scaled[:5] == path.read_text().splitlines()[:5]
+    assert scaled[5].split() == [
+        "4.92200000", "4.92200000", "40.00000000", "90.000",
+        "90.000", "120.000"]
+
+    # Cartesian coordinates are introduced by "cart".
+    cartesian = tmp_path / "molecule.skl"
+    cartesian.write_text(
+        "title\nx\nend\ncell\n15 15 15 90 90 90\n"
+        "cart 2\nH 0.0 0.0 0.0\nH 0.0 0.0 0.7414\nspace 1_a\n"
+        "supercell 1 1 1\nfull\n")
+    assert basis_gen.skeleton_elements(str(cartesian)) == ["h"]
+
+
+def test_lattice_given_as_vectors_is_refused_for_scaling(tmp_path):
+    path = tmp_path / "vectors.skl"
+    path.write_text(
+        "title\nx\nend\ncellxyz\n5 0 0\n0 5 0\n0 0 5\n"
+        "frac 1\nSi 0 0 0\nspace 1_a\nsupercell 1 1 1\nfull\n")
+    # Its elements can still be read ...
+    assert basis_gen.skeleton_elements(str(path)) == ["si"]
+    # ... but its volume cannot be changed.
+    with pytest.raises(BasisGenError, match="cellxyz"):
+        basis_gen.scaled_skeleton(
+            str(path), 0.9, str(tmp_path / "out.skl"))
 
 
 def test_skeleton_without_atoms_is_refused(tmp_path):
     path = tmp_path / "bad.skl"
     path.write_text("title\nx\nend\ncell\n1 1 1 90 90 90\n")
-    with pytest.raises(BasisTestError, match="fract"):
-        basis_tests.skeleton_elements(str(path))
+    # The refusal is the skeleton reader's own, with the file named.
+    with pytest.raises(BasisGenError) as refusal:
+        basis_gen.skeleton_elements(str(path))
+    assert "bad.skl" in str(refusal.value)
+    assert "skeleton reader could not read" in str(refusal.value)
+
+
+def test_missing_skeleton_is_refused_by_name(tmp_path):
+    with pytest.raises(BasisGenError, match="does not exist"):
+        basis_gen.read_skeleton(str(tmp_path / "absent.skl"))
+
+
+def test_reading_a_skeleton_leaves_no_files_behind(
+        campaign, tmp_path, monkeypatch, capsys):
+    """The reader's working files (sginput, sgoutput) and its
+    printed line stay out of the directory and off the screen."""
+
+    here = tmp_path / "here"
+    here.mkdir()
+    monkeypatch.chdir(here)
+    structure = basis_gen.read_skeleton(str(campaign / "si.skl"))
+    # The space group was applied: two atoms from the one listed.
+    assert structure.num_atoms == 2
+    assert os.listdir(here) == []
+    assert os.getcwd() == str(here)
+    assert capsys.readouterr().out == ""
 
 
 def _cell_volume(lengths, angles_degrees):
@@ -369,7 +446,7 @@ def _cell_volume(lengths, angles_degrees):
 def test_scaled_skeleton(campaign, skeleton_name, scale):
     original_path = campaign / skeleton_name
     scaled_path = campaign / "out" / "scaled.skl"
-    basis_tests.scaled_skeleton(
+    basis_gen.scaled_skeleton(
         str(original_path), scale, str(scaled_path))
 
     original = original_path.read_text().splitlines()
@@ -400,8 +477,8 @@ def test_scaled_skeleton(campaign, skeleton_name, scale):
 def test_cell_that_is_not_six_numbers_is_refused(tmp_path):
     path = tmp_path / "vectors.skl"
     path.write_text("title\nx\nend\ncell\n1 0 0\n0 1 0\n0 0 1\n")
-    with pytest.raises(BasisTestError, match="six numbers"):
-        basis_tests.scaled_skeleton(
+    with pytest.raises(BasisGenError, match="six numbers"):
+        basis_gen.scaled_skeleton(
             str(path), 0.9, str(tmp_path / "out.skl"))
 
 
@@ -412,12 +489,12 @@ def test_cell_that_is_not_six_numbers_is_refused(tmp_path):
 def _checked(campaign, allow_failed=False, select_lines=""):
     tail = "\n[select]\n" + select_lines if select_lines else ""
     plan = _plan(campaign, tail=tail)
-    systems = basis_tests.select_systems(plan)
+    systems = basis_gen.select_systems(plan)
     skeletons = {
         solid.reference_id: os.path.join(
             manifest_dir, solid.structure_path)
         for solid, manifest_dir in systems}
-    return basis_tests.check_databases(
+    return basis_gen.check_databases(
         plan, systems, skeletons, allow_failed)
 
 
@@ -445,7 +522,7 @@ def test_every_fault_is_reported_together(campaign):
     shutil.rmtree(campaign / "db_a" / "o")
     (campaign / "db_b" / "si" / "si.fit.toml").unlink()
     _add_fitted_element(campaign / "db_b", "o", passed="false")
-    with pytest.raises(BasisTestError) as refusal:
+    with pytest.raises(BasisGenError) as refusal:
         _checked(campaign)
     message = str(refusal.value)
     assert "no basis of o" in message
@@ -464,7 +541,7 @@ def test_failed_fit_is_allowed_and_marked(campaign):
 def test_record_that_does_not_say_passed_counts_as_failed(campaign):
     (campaign / "db_a" / "si" / "si.fit.toml").write_text(
         'element = "si"\n')
-    with pytest.raises(BasisTestError, match="did not pass"):
+    with pytest.raises(BasisGenError, match="did not pass"):
         _checked(campaign)
 
 
@@ -472,14 +549,14 @@ def test_tagged_element_must_be_in_the_structure(campaign):
     text = (campaign / "manifest.toml").read_text().replace(
         'tests_basis_of = ["Si", "O"]', 'tests_basis_of = ["Si", "N"]')
     (campaign / "manifest.toml").write_text(text)
-    with pytest.raises(BasisTestError, match="basis of N"):
+    with pytest.raises(BasisGenError, match="basis of N"):
         _checked(campaign)
 
 
 def test_element_name_never_becomes_a_path(tmp_path):
-    with pytest.raises(BasisTestError, match="not an element"):
-        basis_tests._table_element("../si", "somewhere")
-    assert basis_tests._table_element("si", "somewhere") == "si"
+    with pytest.raises(BasisGenError, match="not an element"):
+        basis_gen._table_element("../si", "somewhere")
+    assert basis_gen._table_element("si", "somewhere") == "si"
 
 
 # ==============================================================
@@ -488,9 +565,9 @@ def test_element_name_never_becomes_a_path(tmp_path):
 
 def _built(campaign, tail=""):
     plan = _plan(campaign, tail=tail)
-    systems = basis_tests.select_systems(plan)
+    systems = basis_gen.select_systems(plan)
     workspace = str(campaign / "work")
-    units, facts, skeletons = basis_tests.build_units(
+    units, facts, skeletons = basis_gen.build_units(
         plan, systems, workspace)
     return plan, units, facts, skeletons, workspace
 
@@ -556,6 +633,66 @@ def test_unit_has_no_time_limit_unless_the_plan_gives_one(campaign):
     assert "time_limit" not in units[0].options
 
 
+def test_shared_structure_pool_is_in_the_curation_tree(
+        monkeypatch, tmp_path):
+    monkeypatch.setenv("IMAGO_DATA", str(tmp_path / "share"))
+    assert basis_gen.shared_structure_pool() == str(
+        tmp_path / "share" / "curation" / "structures")
+    # It is the directory the producer of the potential database
+    #   uses, so that one fetch serves both programs.
+    from reference_structures import structure_cache_dir
+    assert basis_gen.shared_structure_pool() == structure_cache_dir(
+        str(tmp_path / "share" / "atomicPDB"))
+
+
+def test_shared_structure_pool_needs_the_data_root(monkeypatch):
+    monkeypatch.delenv("IMAGO_DATA", raising=False)
+    with pytest.raises(BasisGenError, match="IMAGO_DATA is not set"):
+        basis_gen.shared_structure_pool()
+
+
+def test_fetched_structures_go_to_the_shared_pool(
+        campaign, monkeypatch, tmp_path):
+    """A structure named by a file is read where it lies and needs
+    no pool; one named by a database number is materialized in the
+    shared pool, never under the workspace."""
+
+    asked = []
+
+    def fake_materialize(solid, manifest_dir, pdb_root,
+                         cache_dir=None):
+        asked.append((solid.reference_id, cache_dir))
+        return os.path.join(manifest_dir, "si.skl")
+
+    monkeypatch.setattr(
+        basis_gen, "materialize_structure", fake_materialize)
+    plan = _plan(campaign)
+    systems = basis_gen.select_systems(plan)
+
+    # Every structure of the fixture is a file: no pool is asked
+    #   for, so the data root may be absent.
+    monkeypatch.delenv("IMAGO_DATA", raising=False)
+    basis_gen.build_units(plan, systems, str(campaign / "work"))
+    assert asked and all(pool is None for _, pool in asked)
+
+    # The same systems declared by database number.
+    import dataclasses
+    fetched_systems = [
+        (dataclasses.replace(solid, cod_id=2104737,
+                             cod_revision="201401",
+                             structure_path=None), manifest_dir)
+        for solid, manifest_dir in systems]
+    asked.clear()
+    with pytest.raises(BasisGenError, match="IMAGO_DATA is not set"):
+        basis_gen.build_units(
+            plan, fetched_systems, str(campaign / "work"))
+    monkeypatch.setenv("IMAGO_DATA", str(tmp_path / "share"))
+    basis_gen.build_units(
+        plan, fetched_systems, str(campaign / "work"))
+    pool = str(tmp_path / "share" / "curation" / "structures")
+    assert asked and all(used == pool for _, used in asked)
+
+
 def test_units_are_accepted_by_kaleidoscope(campaign):
     # Every id and calc level must be a slug and every unit distinct;
     #   kaleidoscope's own check of a flight says so.
@@ -567,9 +704,9 @@ def test_units_are_accepted_by_kaleidoscope(campaign):
 
 
 def test_volume_tag():
-    assert basis_tests.volume_tag(1.0) == "vol-1p000"
-    assert basis_tests.volume_tag(0.95) == "vol-0p950"
-    assert basis_tests.volume_tag(1.05) == "vol-1p050"
+    assert basis_gen.volume_tag(1.0) == "vol-1p000"
+    assert basis_gen.volume_tag(0.95) == "vol-0p950"
+    assert basis_gen.volume_tag(1.05) == "vol-1p050"
 
 
 # ==============================================================
@@ -642,7 +779,7 @@ _ENGINE_WARNING = (
 
 
 def _row():
-    return basis_tests.RunRow(
+    return basis_gen.RunRow(
         reference_id="si_diamond", basis="a", volume_scale=1.0,
         run_dir="/nowhere")
 
@@ -651,7 +788,7 @@ def test_engine_output_of_a_finished_run(tmp_path):
     path = tmp_path / "gs_scf-fb.out"
     path.write_text(_ENGINE_OUTPUT)
     row = _row()
-    basis_tests.read_engine_output(str(path), row)
+    basis_gen.read_engine_output(str(path), row)
 
     # The FIRST conditioning report, not the later one.
     assert row.valence_dimension == 26
@@ -680,7 +817,7 @@ def test_engine_output_cut_off_before_the_timing_table(tmp_path):
     path = tmp_path / "fort.20"
     path.write_text(cut)
     row = _row()
-    basis_tests.read_engine_output(str(path), row)
+    basis_gen.read_engine_output(str(path), row)
     # What was printed before the stop is still read ...
     assert row.worst_rcond == pytest.approx(9.9083e-05)
     # ... there are no times, and the last stage begun is named.
@@ -693,7 +830,7 @@ def test_engine_output_stopped_in_an_early_stage(tmp_path):
     path = tmp_path / "fort.20"
     path.write_text("\n".join(_ENGINE_OUTPUT.splitlines()[:3]) + "\n")
     row = _row()
-    basis_tests.read_engine_output(str(path), row)
+    basis_gen.read_engine_output(str(path), row)
     assert row.worst_rcond is None
     assert row.valence_dimension is None
     assert row.last_stage == "Parse The Command Line"
@@ -705,7 +842,7 @@ def test_engine_warning_is_noticed(tmp_path):
     path.write_text(_ENGINE_OUTPUT.replace(
         worst_line, worst_line + _ENGINE_WARNING, 1))
     row = _row()
-    basis_tests.read_engine_output(str(path), row)
+    basis_gen.read_engine_output(str(path), row)
     assert row.rcond_warning is True
 
 
@@ -718,7 +855,7 @@ def test_warning_elsewhere_is_not_taken_for_this_one(tmp_path):
         "************  Populate Electron Levels  ***********\n"
         " WARNING: something else\n", 1))
     row = _row()
-    basis_tests.read_engine_output(str(path), row)
+    basis_gen.read_engine_output(str(path), row)
     assert row.rcond_warning is False
 
 
@@ -728,8 +865,8 @@ def test_warning_elsewhere_is_not_taken_for_this_one(tmp_path):
 
 def _unit_and_facts(campaign):
     plan, units, facts, skeletons, workspace = _built(campaign)
-    systems = basis_tests.select_systems(plan)
-    fit_info = basis_tests.check_databases(
+    systems = basis_gen.select_systems(plan)
+    fit_info = basis_gen.check_databases(
         plan, systems, skeletons, False)
     return units[0], facts[0], fit_info
 
@@ -763,7 +900,7 @@ def _make_run(tmp_path, status, with_output=True, in_scratch=False,
 def test_run_that_converged(campaign, tmp_path):
     unit, facts, fit_info = _unit_and_facts(campaign)
     run_dir = _make_run(tmp_path, "converged")
-    row = basis_tests.read_run(run_dir, unit, facts, fit_info)
+    row = basis_gen.read_run(run_dir, unit, facts, fit_info)
     assert row.outcome == "converged"
     assert (row.reference_id, row.basis, row.volume_scale) == (
         "si_diamond", "a", 1.0)
@@ -783,7 +920,7 @@ def test_run_that_converged(campaign, tmp_path):
 def test_run_that_did_not_converge(campaign, tmp_path):
     unit, facts, fit_info = _unit_and_facts(campaign)
     run_dir = _make_run(tmp_path, "not_converged")
-    row = basis_tests.read_run(run_dir, unit, facts, fit_info)
+    row = basis_gen.read_run(run_dir, unit, facts, fit_info)
     assert row.outcome == "not_converged"
     assert row.worst_rcond is not None
 
@@ -793,7 +930,7 @@ def test_run_that_timed_out_is_read_from_scratch(campaign, tmp_path):
     run_dir = _make_run(
         tmp_path, "timed_out", in_scratch=True,
         extra='message = "engine stopped at the time limit of 5 s"\n')
-    row = basis_tests.read_run(run_dir, unit, facts, fit_info)
+    row = basis_gen.read_run(run_dir, unit, facts, fit_info)
     assert row.outcome == "timed_out"
     # Read through the `intermediate` link: what the engine had
     #   printed, and the stage it was in.
@@ -813,7 +950,7 @@ def test_run_that_stopped_gives_the_engines_words(campaign, tmp_path):
         tmp_path, "failed", with_output=False,
         extra='message = "fort.2 was not written"\n',
         runtime_text="some lines\n " + engine_words + "\nmore\n")
-    row = basis_tests.read_run(run_dir, unit, facts, fit_info)
+    row = basis_gen.read_run(run_dir, unit, facts, fit_info)
     assert row.outcome == "stopped"
     assert row.engine_message == engine_words
     assert row.worst_rcond is None
@@ -825,20 +962,20 @@ def test_stopped_run_without_engine_words_keeps_the_message(
     run_dir = _make_run(
         tmp_path, "failed", with_output=False,
         extra='message = "fort.2 was not written"\n')
-    row = basis_tests.read_run(run_dir, unit, facts, fit_info)
+    row = basis_gen.read_run(run_dir, unit, facts, fit_info)
     assert row.engine_message == "fort.2 was not written"
 
 
 def test_unknown_status_is_stopped(campaign, tmp_path):
     unit, facts, fit_info = _unit_and_facts(campaign)
     run_dir = _make_run(tmp_path, "exploded", with_output=False)
-    row = basis_tests.read_run(run_dir, unit, facts, fit_info)
+    row = basis_gen.read_run(run_dir, unit, facts, fit_info)
     assert row.outcome == "stopped"
 
 
 def test_directory_with_no_record_is_not_run(campaign, tmp_path):
     unit, facts, fit_info = _unit_and_facts(campaign)
-    row = basis_tests.read_run(
+    row = basis_gen.read_run(
         str(tmp_path / "absent"), unit, facts, fit_info)
     assert row.outcome == "not_run"
     assert row.total_energy is None
@@ -847,15 +984,15 @@ def test_directory_with_no_record_is_not_run(campaign, tmp_path):
 def test_missing_report_is_refused_only_for_a_finished_run():
     finished = _row()
     finished.outcome = "converged"
-    with pytest.raises(BasisTestError, match="conditioning report"):
-        basis_tests.refuse_if_report_missing([finished])
+    with pytest.raises(BasisGenError, match="conditioning report"):
+        basis_gen.refuse_if_report_missing([finished])
     # A run that stopped or timed out may honestly have none.
     for outcome in ("timed_out", "stopped", "not_run"):
         unfinished = _row()
         unfinished.outcome = outcome
-        basis_tests.refuse_if_report_missing([unfinished])
+        basis_gen.refuse_if_report_missing([unfinished])
     finished.worst_rcond = 1.0e-4
-    basis_tests.refuse_if_report_missing([finished])
+    basis_gen.refuse_if_report_missing([finished])
 
 
 # ==============================================================
@@ -866,9 +1003,9 @@ def _rows():
     """Three rows: one finished, one timed out with a failed fit,
     one that stopped."""
 
-    fit_good = basis_tests.FitFacts("si", True, "2026-12-05", "abc")
-    fit_bad = basis_tests.FitFacts("si", False, None, None)
-    finished = basis_tests.RunRow(
+    fit_good = basis_gen.FitFacts("si", True, "2026-12-05", "abc")
+    fit_bad = basis_gen.FitFacts("si", False, None, None)
+    finished = basis_gen.RunRow(
         reference_id="si_diamond", basis="a", volume_scale=1.0,
         run_dir="/work/wingbeats/si_diamond/basis-a/vol-1p000",
         settings={"basis": "fb", "kpoint_density": 60.0},
@@ -879,12 +1016,12 @@ def _rows():
         stage_seconds={"Overlap Integrals": 0.1,
                        "Init. Lattice Vector Finding Structures": 0.0},
         integral_seconds=1.2)
-    timed_out = basis_tests.RunRow(
+    timed_out = basis_gen.RunRow(
         reference_id="si_diamond", basis="b", volume_scale=0.95,
         run_dir="/work/b", settings={"basis": "fb"},
         fit=[fit_bad], fit_passed=False, outcome="timed_out",
         last_stage="Electronic Potential Integrals")
-    stopped = basis_tests.RunRow(
+    stopped = basis_gen.RunRow(
         reference_id="silica", basis="a", volume_scale=1.0,
         run_dir="/work/c", outcome="stopped",
         engine_message='The overlap "matrix"\n is not positive')
@@ -893,7 +1030,7 @@ def _rows():
 
 def test_results_toml_parses_and_holds_the_rows(campaign):
     plan = _plan(campaign)
-    text = basis_tests.format_results_toml(
+    text = basis_gen.format_results_toml(
         plan, _rows(), "abc123", "2026-12-06T10:00:00")
     parsed = tomllib.loads(text)
     assert parsed["results_version"] == 1
@@ -929,7 +1066,7 @@ def test_results_toml_parses_and_holds_the_rows(campaign):
 
 
 def test_results_text_table():
-    text = basis_tests.format_results_text(_rows())
+    text = basis_gen.format_results_text(_rows())
     lines = text.splitlines()
     assert len(lines) == 4
     assert lines[0].split() == [
@@ -963,10 +1100,10 @@ def test_run_plan_read_only_writes_the_tables(campaign, monkeypatch):
         raise AssertionError("a read-only run launched something")
 
     monkeypatch.setattr(
-        basis_tests, "prepare_units", must_not_be_called)
-    monkeypatch.setattr(basis_tests, "dispatch", must_not_be_called)
+        basis_gen, "prepare_units", must_not_be_called)
+    monkeypatch.setattr(basis_gen, "dispatch", must_not_be_called)
     monkeypatch.setattr(
-        basis_tests, "make_executor", must_not_be_called)
+        basis_gen, "make_executor", must_not_be_called)
 
     plan = _plan(campaign)
     workspace = campaign / "work"
@@ -979,7 +1116,7 @@ def test_run_plan_read_only_writes_the_tables(campaign, monkeypatch):
         'status = "converged"\ntotal_energy = -7.7\n'
         f'[outputs]\nout = "{first_run}/gs_scf-fb.out"\n')
 
-    rows = basis_tests.run_plan(
+    rows = basis_gen.run_plan(
         plan, str(workspace), read_only=True)
 
     assert len(rows) == 6
@@ -1003,24 +1140,24 @@ def test_run_plan_dispatches_once_and_closes_the_executor(
             calls.append("close")
 
     monkeypatch.setattr(
-        basis_tests, "resolve_dispatch",
+        basis_gen, "resolve_dispatch",
         lambda *args: (calls.append(("resolve",) + args), (None, None)
                        )[1])
     monkeypatch.setattr(
-        basis_tests, "prepare_units",
+        basis_gen, "prepare_units",
         lambda flight, workspace: calls.append("prepare"))
     monkeypatch.setattr(
-        basis_tests, "make_executor",
+        basis_gen, "make_executor",
         lambda config: (calls.append("executor"), _Executor())[1])
 
     def fake_dispatch(flight, executor=None, force=False):
         calls.append(("dispatch", len(flight.units), force))
         raise RuntimeError("the scheduler fell over")
 
-    monkeypatch.setattr(basis_tests, "dispatch", fake_dispatch)
+    monkeypatch.setattr(basis_gen, "dispatch", fake_dispatch)
 
     with pytest.raises(RuntimeError):
-        basis_tests.run_plan(
+        basis_gen.run_plan(
             _plan(campaign), str(campaign / "work"),
             dispatch_shape="local", force=True)
     # Prepared before dispatch, and the executor closed even though
@@ -1034,24 +1171,24 @@ def test_failed_fit_stops_the_plan_before_anything_is_prepared(
         campaign, monkeypatch):
     _add_fitted_element(campaign / "db_b", "si", passed="false")
     monkeypatch.setattr(
-        basis_tests, "prepare_units",
+        basis_gen, "prepare_units",
         lambda *args: pytest.fail("prepared after a refusal"))
-    with pytest.raises(BasisTestError, match="did not pass"):
-        basis_tests.run_plan(
+    with pytest.raises(BasisGenError, match="did not pass"):
+        basis_gen.run_plan(
             _plan(campaign), str(campaign / "work"),
             dispatch_shape="local")
 
 
 def test_main_exit_status(campaign, monkeypatch, capsys):
     monkeypatch.setattr(
-        basis_tests, "run_plan", lambda plan, workspace, **kw: _rows())
+        basis_gen, "run_plan", lambda plan, workspace, **kw: _rows())
     plan_path = _write_plan(campaign)
     # The calculations' outcomes do not change the exit status.
-    assert basis_tests.main([plan_path]) == 0
+    assert basis_gen.main([plan_path]) == 0
     assert "si_diamond" in capsys.readouterr().out
     # A refusal prints its message and exits 1.
     (campaign / "plan.toml").write_text("plan_version = 9\n")
-    assert basis_tests.main([plan_path]) == 1
+    assert basis_gen.main([plan_path]) == 1
     assert "plan_version" in capsys.readouterr().err
 
 
@@ -1073,13 +1210,13 @@ def test_real_engine_output_is_read():
     if not os.path.isfile(path):
         pytest.skip("no stored engine output on this machine")
     row = _row()
-    basis_tests.read_engine_output(path, row)
+    basis_gen.read_engine_output(path, row)
     assert row.valence_dimension == 26
     assert row.worst_rcond == pytest.approx(9.9083e-05)
     assert row.worst_rcond_kpoint == 2
     assert row.rcond_warning is False
     assert row.last_stage is None
-    assert set(basis_tests.INTEGRAL_STAGES) <= set(row.stage_seconds)
+    assert set(basis_gen.INTEGRAL_STAGES) <= set(row.stage_seconds)
     assert row.integral_seconds == pytest.approx(1.2, abs=0.05)
 
 
@@ -1107,13 +1244,13 @@ def test_real_inputs_are_stable_and_tell_two_bases_apart(tmp_path):
         'manifests = ["manifest.toml"]\n'
         f'[[basis]]\nname = "a"\ndatabase = "{database_a}"\n'
         f'[[basis]]\nname = "b"\ndatabase = "{database_b}"\n')
-    plan = basis_tests.load_plan(str(tmp_path / "plan.toml"))
-    systems = basis_tests.select_systems(plan)
+    plan = basis_gen.load_plan(str(tmp_path / "plan.toml"))
+    systems = basis_gen.select_systems(plan)
 
     built = {}
     for attempt in ("first", "second"):
         workspace = str(tmp_path / attempt)
-        units, _, _ = basis_tests.build_units(
+        units, _, _ = basis_gen.build_units(
             plan, systems, workspace)
         reference_runs.prepare_units(
             Flight(root=workspace, units=units), workspace)

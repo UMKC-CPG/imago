@@ -72,8 +72,15 @@ compared runs differ in one thing only.
   reference systems (AB10); the structures (AB11).
 
 **Stage 1. The stability and cost map (AB3).** The smallest
-exponent varied above and below 0.12 (about 0.20, 0.12, 0.08,
-0.05, 0.03; the values are settled when the stage is prepared),
+exponent varied above and below 0.12, from about 0.20 down to
+0.08 and no lower to begin with (ruled 2026-12-06; about 0.20,
+0.16, 0.12, 0.10, 0.08, the values settled when the stage is
+prepared). The limit is one of cost: on silicon in
+`jobs/claude/basis_tests/si_two_bases` a basis fitted down to
+0.02 took 57 times as long as one fitted down to 0.10 and
+lowered the energy by 0.8 mHa. A smaller value is tried only
+where this range leaves a question open: the energy still
+changing at 0.08, or an element whose fit fails there. This is
 with the compression and the charge held at one provisional
 choice. On Level 1, including the three volumes of each elemental
 solid, and with potassium and caesium brought forward for this
@@ -187,7 +194,10 @@ photoemission (AB8) with the basis fixed.
   `[reference_solid.basis_development]`, with the keys `role`,
   `cost_tier`, `tests_basis_of` and `chemical_setting`, at manifest
   schema version 3 (version 2 is still read); the program is
-  `basis_tests.py`, a client of kaleidoscope that takes a plan.
+  `basis_gen.py` (first named `basis_tests.py`; renamed
+  2026-12-06 because it serves the making of a basis and not
+  only the testing of one), a client of kaleidoscope that takes
+  a plan.
   CODED 2026-12-06: the tags (`curation_manifest.py`); two
   libraries cut from the producer (`reference_structures.py`,
   `reference_runs.py`); a time limit and a verboseness for one run
@@ -224,6 +234,31 @@ photoemission (AB8) with the basis fixed.
   library: database numbers for the crystals, structure files for
   the molecules, the layer, the slab and the nanotube. Atom counts
   and space groups in ARCHITECTURE 16.7 confirmed against each.
+  THE SIXTEEN CRYSTALS ARE IN (2026-12-06):
+  `src/data/curation/reference_systems.toml`, installed into
+  `share/curation/`, made with `cod_fish.py pin` (through the
+  mirror, PSEUDOCODE 11.8) and `expand_manifest.py`; each atom
+  count confirmed after conversion in
+  `jobs/claude/first_wave/pin/convert`. Quartz needed the
+  converter repaired (PSEUDOCODE 11.9). THE TEN HAND-BUILT
+  STRUCTURES ARE IN (2026-12-06), in
+  `src/data/curation/hand_built/`: H2, N2, O2, CH4, H2O, NH3,
+  benzene, SiH4, each in a cubic 15 Angstrom box at the geometry
+  the programmer approved; graphene; and an unreconstructed
+  Si(100) slab of twelve layers. Each was read back by the
+  skeleton reader and its bond lengths checked
+  (`jobs/claude/first_wave/hand_check`). O2 is tagged magnetic
+  and held for AB15. Twenty-six systems: fifteen in tier 1,
+  eleven in tier 2. OPEN: the carbon nanotube, postponed by the
+  programmer; the k-point density and SCF threshold in the
+  manifest's `[defaults]` (60 and 1e-6), accepted by the
+  programmer on 2026-12-06 as a starting point and to be
+  loosened if the runs prove slow -- the aim is many quick
+  rounds of adjust and retry, not one careful pass; whether
+  Gaussian integration
+  with that density is what a molecule in a box should be run
+  with, which no run has yet tried; and an install, without
+  which `share/curation/` does not hold the manifest.
 - [x] AB12. Nitrogen run with the driver of R14 at charges 0 to
   3, as carbon was (oxygen is in AB4). The anchors need it.
   RUN 2026-12-02 in `jobs/claude/grasp_basis/anchors/` with
@@ -291,6 +326,26 @@ photoemission (AB8) with the basis fixed.
   runner records the time of the integral stages in its place
   (DESIGN 22.9 item 9). An engine change with its own DESIGN and
   PSEUDOCODE.
+- [ ] AB18. A writer in `structure_control.py` that writes a
+  skeleton back with its space group and cell choice kept, so
+  that `basis_gen.py` can make its volume-scaled copies through
+  the library and stop finding the lattice line itself
+  (PSEUDOCODE 48.7, where the remnant is described and checked
+  against the real reader). Also met there: the skeleton reader
+  takes a keyword found inside the title block, so a title line
+  whose first word is `cell` stops the reading. To be repaired
+  in the one reader, if at all.
+- [ ] AB19. `cif2skl.py` accepts a wrong structure when a
+  special-position coordinate is printed more than 1e-3 off
+  (a third as `0.33`): ASE and the skeleton reader both keep
+  the atom twice, agree, and quartz converts to twelve atoms
+  with nothing said (PSEUDOCODE 11.9). Give the check an
+  independent count -- the CIF's formula with its number of
+  formula units, or the multiplicity column -- and refuse a
+  disagreement. Affects the potential database's producer as
+  much as the basis work. Until then, confirm the atom count
+  of every converted structure by eye, as was done for the
+  first wave.
 - [ ] AB17. When AB10 closes, list what the basis test runner had
   to copy or imitate from `build_initial_potentials.py`, and
   decide from that list whether the producer is to be turned

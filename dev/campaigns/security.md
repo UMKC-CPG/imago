@@ -1762,12 +1762,12 @@ the call that starts the engine (`execute_program`).
 Not examined by a scanner. No prediction is made about what one
 would report.
 
-### 2026-12-06: `basis_tests.py`, and two libraries cut from the producer
+### 2026-12-06: `basis_gen.py`, and two libraries cut from the producer
 
 DESIGN 22, PSEUDOCODE 48. A new program that reads files it did
 not write, and a move of code that SEC-010 was about.
 
-* **Files read by `basis_tests.py`.** A plan, the curation
+* **Files read by `basis_gen.py`.** A plan, the curation
   manifests it names, the fit record of each element of each
   basis database, the `result.toml` of each run, and the engine's
   output. The first four are read with `tomllib`. The engine's
@@ -1783,7 +1783,7 @@ not write, and a move of code that SEC-010 was about.
   table's own entry is what the path is built from
   (`_table_element`); a test covers `../si`. This is the same
   rule `makeinput.py` follows for the same directory.
-* **No program is started by `basis_tests.py`.** Runs are made
+* **No program is started by `basis_gen.py`.** Runs are made
   by kaleidoscope through `imago.py`, as the producer's are. The
   one `subprocess` call it reaches is `git_sha` in
   `reference_runs.py`: a list argv of three constants,
@@ -1796,12 +1796,47 @@ not write, and a move of code that SEC-010 was about.
   `makegroups` or either client, and a test
   (`test_reference_libraries.py`) holds them to importing no
   client. Who calls INTO them: the producer and
-  `basis_tests.py`, and nothing else. The bridge SEC-010 found
+  `basis_gen.py`, and nothing else. The bridge SEC-010 found
   (`build_initial_potentials.py` joining `makegroups`' exported
   helper to database content) is in code that did not move.
 * **`makeinput.py` now parses each fit record** it copies, with
   `tomllib`, to read `[fit] passed`. The value is compared with
   `True` and used for nothing else.
+
+Not examined by a scanner. No prediction is made about what one
+would report.
+
+### 2026-12-06: `cod_fish.py` can ask a mirror; `basis_gen.py` reads skeletons through `structure_control.py`
+
+PSEUDOCODE 11.8 and 48.7.
+
+* **The address `cod_fish.py` asks is chosen by name from a
+  closed table.** `COD_SERVERS` holds two entries, the main
+  server and the mirror at Granada. The choice comes from the
+  option `--server` or from the environment variable
+  `IMAGO_COD_SERVER`, and either one is a NAME that `cod_base`
+  looks up; the address used is the table's own entry, and a
+  name not in the table is refused. Text from the command line
+  or the environment never becomes part of the host. Tests cover
+  an address given in place of a name, from both sources.
+* **A mirror is a second party serving the files.** The check
+  that protects a build is unchanged: a pinned fetch compares
+  the revision stamped inside the CIF with the manifest's, and
+  refuses a difference. That check establishes that the file
+  claims the pinned revision, on a mirror exactly as on the main
+  server; it was never a check of the file's contents against a
+  digest, and it is not one now. Both addresses are `https`.
+* **`basis_gen.py` now reaches a child process it did not reach
+  before.** Its own reader of skeleton files is gone, and
+  structures are read by `StructureControl.read_imago_skl`,
+  which runs `applySpaceGroup`. This corrects the statement
+  above that the runner reaches only `git_sha`. The call is
+  `structure_control.py`'s existing one and is unchanged; the
+  runner adds a new caller of it, with a file named by a
+  manifest as its input. The runner makes that call from inside
+  a temporary directory, so the two working files the reader
+  leaves are not written into a directory someone else may
+  share.
 
 Not examined by a scanner. No prediction is made about what one
 would report.

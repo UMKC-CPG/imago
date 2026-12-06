@@ -19,7 +19,7 @@ message("At the set of scripts.")
 #   for future repair.  Add one back here when it works again.
 set (SCRIPTS
    angle_utils.py
-   bond_analysis.py build_initial_potentials.py
+   basis_gen.py bond_analysis.py build_initial_potentials.py
    cif2skl.py cluster_probe.py cod_fish.py
    condense.py curation_manifest.py
    deadmd.py deadmd_validity.py dump2skl.py
@@ -35,7 +35,7 @@ set (SCRIPTS
    osrecurintglib.py osrecurintg_makenum.py
    pdb2skl.py pdf_neutron.py plot_deadmd.py plotgraph.py porosity.py pot2plot.py
    processPOPTC.py
-   runIsoAtoms.py
+   reference_runs.py reference_structures.py runIsoAtoms.py
    skl2isaacs.py skl2pdb.py skl2vasp.py struct2skl.py structure_control.py
    symmetry.py
    tidy_scratch.py

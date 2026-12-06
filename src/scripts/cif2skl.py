@@ -83,6 +83,21 @@ _MATCH_TOLERANCE = 1.0e-3
 #   which the skeleton format cannot express and so is refused.
 _FULL_OCCUPANCY_TOLERANCE = 1.0e-2
 
+# How close a fractional coordinate must lie to a multiple of one
+#   sixth to be taken for that fraction printed approximately (see
+#   _snapped; PSEUDOCODE 11.9).  A third given to three digits, 0.333,
+#   is 3.3e-4 from the truth and is inside this; one given to two
+#   digits, 0.33, is 3.3e-3 away and is not.  (A file that coarse is
+#   NOT caught at all: ASE's expansion doubles the atom just as the
+#   skeleton's does, the two agree, and a cell with too many atoms
+#   is written without complaint.  See PSEUDOCODE 11.9.)  Sixths cover
+#   thirds as well.  Twelfths, which a few space groups use, are left
+#   out until a structure needs them: each wider denominator doubles
+#   the chance of moving a coordinate that is not on a special
+#   position at all.
+_SNAP_TOLERANCE = 5.0e-4
+_SNAP_DENOMINATOR = 6
+
 
 class CifConversionError(Exception):
     """A CIF could not be converted -- unreadable, unsupported (partial
@@ -274,6 +289,30 @@ def _coord_close(value_a, value_b):
     return min(difference, 1.0 - difference) < _MATCH_TOLERANCE
 
 
+def _snapped(value):
+    """Return ``value`` set to the exact multiple of one sixth it lies
+    close to, or unchanged when it is not close to one.
+
+    Why this exists.  An atom on a special position of a space group
+    has a coordinate that is an exact fraction, and a CIF can print a
+    third only approximately (``0.3333``).  The space-group program
+    that expands a skeleton treats two images of an atom as one atom
+    only when they agree to about 1e-6.  So an atom at z = 0.3333 that
+    a symmetry operation sends to z = 2/3 - 0.3333 = 0.33337 is kept
+    twice, the atom count comes out wrong, and a perfectly good
+    structure is refused.  Alpha-quartz, with silicon at z = 1/3, is
+    the case that exposed it.  Halves, quarters and eighths need no
+    such help, because a decimal number states them exactly.
+
+    The tolerance and the denominator are the module constants
+    ``_SNAP_TOLERANCE`` and ``_SNAP_DENOMINATOR``."""
+
+    nearest = round(value * _SNAP_DENOMINATOR) / _SNAP_DENOMINATOR
+    if abs(value - nearest) < _SNAP_TOLERANCE:
+        return nearest
+    return value
+
+
 def cif_to_skeleton(cif_path, space_override=None, title=None,
                     cell_mode="full"):
     """Resolve ``cif_path``'s space group and return ``(skeleton_lines,
@@ -316,34 +355,66 @@ def cif_to_skeleton(cif_path, space_override=None, title=None,
                 f"{cif_path}: no spaceDB setting found for IT number "
                 f"{it_number}; pass --space <token>")
 
-    for token in candidates:
-        lines = _skeleton_lines(
-            cell, asym_symbols, asym_frac, token, title)
-        structure = StructureControl()
-        try:
-            structure.read_imago_skl(lines=lines)
-        except Exception:           # noqa: BLE001 -- a bad token is a
-            continue                #   miss, not a crash; try the next
-        if _expansion_matches(full_symbols, full_frac, structure):
-            # Verified as `full`; hand back the caller's cell.  A
-            #   rebuild rather than a patched line, so the token is
-            #   written in exactly one place.
-            if cell_mode != "full":
-                lines = _skeleton_lines(
-                    cell, asym_symbols, asym_frac, token, title,
-                    cell_mode=cell_mode)
-            return lines, token
+    # The coordinates are tried as the CIF gives them first, so that
+    #   every file that converts without help converts to exactly what
+    #   its author wrote.  Only if no candidate is accepted that way
+    #   are they tried again with each near-third or near-sixth set to
+    #   the exact fraction (see _snapped for why that can be needed).
+    #   The acceptance test is the same for both attempts.
+    exact_frac = [
+        tuple(_snapped(value) for value in position)
+        for position in asym_frac]
+    changed_count = sum(
+        1 for position, exact_position in zip(asym_frac, exact_frac)
+        for value, exact_value in zip(position, exact_position)
+        if abs(value - exact_value) > 1.0e-12)
+    attempts = [(asym_frac, False)]
+    if changed_count > 0:
+        attempts.append((exact_frac, True))
 
+    for frac, was_snapped in attempts:
+        for token in candidates:
+            lines = _skeleton_lines(
+                cell, asym_symbols, frac, token, title)
+            structure = StructureControl()
+            try:
+                structure.read_imago_skl(lines=lines)
+            except Exception:       # noqa: BLE001 -- a bad token is a
+                continue            #   miss, not a crash; try the next
+            if _expansion_matches(full_symbols, full_frac, structure):
+                # Verified as `full`; hand back the caller's cell.  A
+                #   rebuild rather than a patched line, so the token
+                #   is written in exactly one place.
+                if cell_mode != "full":
+                    lines = _skeleton_lines(
+                        cell, asym_symbols, frac, token, title,
+                        cell_mode=cell_mode)
+                if was_snapped:
+                    # Said aloud, on standard error, because the
+                    #   skeleton now holds numbers that differ (in
+                    #   the fourth decimal or beyond) from the CIF's.
+                    print(
+                        f"cif2skl: {cif_path}: {changed_count} "
+                        f"coordinates within {_SNAP_TOLERANCE:g} of a "
+                        f"multiple of 1/{_SNAP_DENOMINATOR} were set "
+                        f"to the exact fraction, as the space group "
+                        f"needs", file=sys.stderr)
+                return lines, token
+
+    also_tried = (
+        "  (The coordinates were also tried with each near-third and "
+        "near-sixth set to the exact fraction.)"
+        if changed_count > 0 else "")
     if space_override is not None:
         raise CifConversionError(
             f"{cif_path}: the forced setting {space_override!r} does not "
             f"reproduce the CIF's {len(full_symbols)} atoms after "
-            f"apply_space_group")
+            f"apply_space_group.{also_tried}")
     raise CifConversionError(
         f"{cif_path}: could not resolve the space group -- tried "
         f"{candidates} for IT number {it_number}, none reproduced the "
         f"CIF's {len(full_symbols)} atoms.  Pass --space <token> to "
-        f"force a spaceDB setting.")
+        f"force a spaceDB setting.{also_tried}")
 
 
 def convert(cif_path, skl_path, space_override=None, title=None,

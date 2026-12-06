@@ -576,7 +576,7 @@ Kaleidoscope's clients are the *what-to-compute*
 scripts: `build_initial_potentials.py` (the
 initial-potential producer, C48),
 `bench_initial_potential.py` (the validation harness,
-C50), `basis_tests.py` (the runner of candidate bases over
+C50), `basis_gen.py` (the runner of candidate bases over
 the reference systems, 16.7 / DESIGN 22), and the future
 AIMD and screening flights.
 

@@ -12,7 +12,7 @@ order. Each later piece uses the earlier ones.
   `reference_runs.py`; `build_initial_potentials.py`.
 - 48.4, time limit and verboseness of one run: `imago.py`.
 - 48.5, warning for a failed fit: `makeinput.py`.
-- 48.6 to 48.11, the runner: new `basis_tests.py`.
+- 48.6 to 48.11, the runner: new `basis_gen.py`.
 
 All paths are under `src/scripts/`. No Fortran is edited. Nothing
 in `kaleidoscope/` is edited.
@@ -292,7 +292,7 @@ calculation is prepared.
 
 ### 48.6 The plan
 
-`basis_tests.py`. A plan is one TOML file; paths in it are taken
+`basis_gen.py`. A plan is one TOML file; paths in it are taken
 from the directory of the plan.
 
 ```
@@ -377,22 +377,74 @@ function select_systems(plan) -> list of (solid, manifest_dir):
 ```
 
 ```
+function body_start(lines) -> index:
+    # the first line after the title block
+    the title block opens with a line whose only word is "title"
+    and closes with the next line whose only word is "end".
+    Everything between is free text and is never searched: a
+    citation may hold any word.  Return the index after "end", or
+    0 when the file has no title block.
+
+function read_skeleton(skl_path) -> StructureControl:
+    # the ONE reader of skeleton files, used as it is
+    structure = StructureControl()
+    structure.read_imago_skl(absolute skl_path)
+    return structure
+    # That reader runs applySpaceGroup and leaves its two working
+    #   files (sginput, sgoutput) in the current directory, and it
+    #   prints a line.  So it is called from inside a temporary
+    #   directory that is removed afterwards, with its printing
+    #   held back.  Any failure of the reader is refused with the
+    #   file named.
+
 function skeleton_elements(skl_path) -> list of str:
     # the elements of a structure, lower case, in first-seen order
-    read the file; find the line whose first word is "fract" or
-    "cart" (any case); its second word is the atom count N.
-    for each of the next N lines: the first word, with any
-    trailing digits removed, lower-cased.
+    structure = read_skeleton(skl_path)
+    the distinct entries of structure.atom_element_name[1:], in
+    the order first met, lower-cased
 
 function scaled_skeleton(skl_path, scale, out_path):
     # same structure with its volume multiplied by `scale`
     factor = scale ** (1/3)
-    copy the file line for line, except the line after the line
-    whose only word is "cell": its first three numbers are
+    copy the file line for line, except the line after the first
+    line, from body_start on, whose first word is "cell" (the word
+    "fixed" may follow it): its first three numbers are
     multiplied by `factor` and written with 8 decimals; its last
     three (the angles) are written as they were read.
     require that line to hold exactly six numbers
+    a file whose lattice is given as "cellxyz" (three vectors) is
+    refused, by that name
+    # The edit is then CHECKED by the one reader:
+    before = read_skeleton(skl_path);  after = read_skeleton(out_path)
+    require the same number of atoms and the same elements
+    require after.mag[i] == factor * before.mag[i]  (i = 1..3,
+            to 1e-6 relative) and after.angle_deg == before.angle_deg
+            (to 1e-6 degrees)
+    else remove out_path and refuse, naming both files
+```
 
+Seam (2026-12-06, written after two wrong codings). A skeleton
+file has one reader, `read_imago_skl` in `structure_control.py`,
+and a task such as reading that format is not to be done twice
+(the programmer's ruling of 2026-12-06): a second reader must be
+found and repaired separately whenever the format or a defect in
+its reading comes to light. The first coding of this section had
+its own reader, which matched `fract` exactly, missed
+`cell fixed` and searched the title block; none of that agreed
+with the real one.
+
+- **The elements** now come from the real reader and from nowhere
+  else.
+- **The scaled copy** is still made by changing one line of text,
+  because the library has no writer that keeps a structure's
+  space group and cell choice (`print_imago` always writes the
+  expanded cell in space group 1, which would change the
+  calculation). Finding that line is a remnant of a second
+  reader. It is kept honest by the check above, in which the real
+  reader must see exactly the intended change, and it is open to
+  be replaced (AB18).
+
+```
 function check_databases(plan, systems, skeletons, allow_failed)
         -> fit_info[(basis name, element)]:
     for each basis, each system, each element of its skeleton:
@@ -419,9 +471,18 @@ function build_units(plan, systems, workspace)
            the structure file of each system:
     commit = git_sha()
     for (solid, manifest_dir) in systems:
+        # A structure named by a file is read where it lies.  One
+        #   fetched from the database goes into the SHARED pool of
+        #   the curation tree, the same one the producer of the
+        #   potential database uses, so that a structure either
+        #   program has fetched is not fetched again by the other.
+        if solid.cod_id is not None:
+            pool = shared_structure_pool()
+        else:
+            pool = None                  # not used for a file
         skl = materialize_structure(solid, manifest_dir,
-                  pdb_root = workspace,
-                  cache_dir = workspace/"structures")
+                  pdb_root = workspace,  # unused: cache_dir given
+                  cache_dir = pool)
         tags = solid.basis_development
         if "elemental" in tags.chemical_setting:
             scales = plan.volume_scales
@@ -467,10 +528,45 @@ function build_units(plan, systems, workspace)
   the identity through the bytes of `inputs/imago.dat`, so two
   directories holding the same basis are one calculation and one
   directory whose basis was fitted again is a new one.
-- `pdb_root` is needed only for the default place of the
-  structure cache, which the runner does not use: it passes its
-  own `cache_dir`. It passes `pdb_root = workspace` so that no
-  path of the potential database is touched.
+- **Where structures are kept** (changed 2026-12-06; the first
+  coding kept everything under the workspace). Two kinds of file,
+  two places:
+  - A structure fetched from the database, and the skeleton made
+    from it, go to the shared pool
+    `$IMAGO_DATA/curation/structures/`, named by `reference_id`.
+    This is the directory `structure_cache_dir` gives the
+    producer (ARCHITECTURE 8.1). The potential database and the
+    basis work collect structures, write a manifest and run, and
+    a structure common to both is fetched and converted once.
+  - A volume-scaled copy belongs to one plan and stays in
+    `<workspace>/structures/`.
+
+  ```
+  function shared_structure_pool() -> str:
+      if environment IMAGO_DATA is unset or empty:
+          refuse: "a structure must be fetched and $IMAGO_DATA is
+                   not set, so the shared pool cannot be found"
+      return $IMAGO_DATA/"curation"/"structures"
+  ```
+
+  It is asked for only when a system is to be fetched, so a plan
+  whose structures are all files needs no `$IMAGO_DATA` here.
+  `materialize_structure` is given the pool as `cache_dir`; its
+  `pdb_root` argument serves only to find a default when
+  `cache_dir` is absent, and is not used.
+
+  Seam: `materialize_structure` creates the directory and
+  returns `<reference_id>-<cell>.skl` (the cell choice, full or
+  primitive, is part of the name). When that file exists it is
+  reused; otherwise `<reference_id>.cif` is fetched, unless it
+  is there already, with `cod_fish.fetch_cif(cod_id,
+  cod_revision)`, and converted (read 2026-12-06). The pool is
+  keyed by `reference_id` and cell, so two manifests that give one
+  `reference_id` to two different database entries would share a
+  file wrongly. `cod_fish pin` builds the `reference_id` from
+  formula, space group and year, so two different entries of
+  one phase reported in one year collide; the producer has the
+  same exposure today.
 
 ### 48.8 Dispatch
 
@@ -634,7 +730,7 @@ missing number is printed as `-`. Nothing is judged.
 ### 48.11 Command line
 
 ```
-basis_tests.py PLAN
+basis_gen.py PLAN
     [--workspace DIR]      default: <directory of PLAN>/<name>
     [--dispatch S] [--partition P] [--nodes N]
     [--walltime T] [--profile NAME]
@@ -725,7 +821,7 @@ option the child's environment is the parent's.
 whose record says `passed = false` prepares the inputs and prints
 the warning; one that passed prints none.
 
-`src/tests/test_basis_tests.py` (new): `load_plan` accepts the
+`src/tests/test_basis_gen.py` (new): `load_plan` accepts the
 example and refuses each fault of 48.6; `parse_time_limit`;
 selection by each key alone and together; a system with no
 density refused; `skeleton_elements` and `scaled_skeleton` (the

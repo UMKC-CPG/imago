@@ -286,3 +286,28 @@ function build_interactive(sources, ask, **shared):
         reference_solids = solids)
 ```
 
+**A sketch that is refused.** The sketch is written or edited by
+hand, so a fault in it is an ordinary event and not a failure of
+the program. The command line reports it as one line and stops
+(added 2026-12-06; before this the reader's refusal reached the
+person as a Python traceback).
+
+```
+function main(argv):
+    ...
+    try:
+        read the sketch; build the manifest; write it
+    except ValueError or OSError as refusal:
+        # ValueError is what the shared manifest reader raises for
+        #   every rule it checks, with the file and the rule named;
+        #   OSError covers a sketch or an output that cannot be
+        #   opened.
+        print "expand_manifest: <refusal>" to standard error
+        return 1
+    return 0
+```
+
+Nothing is written to the output when the sketch is refused:
+the refusal comes from reading, which is finished before the
+output is opened.
+

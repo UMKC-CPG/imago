@@ -172,7 +172,7 @@ section. None is settled by anything written above.
 6. **The fields that tag a reference system, and the program
    that runs the tests on them** (16.7). PLACED 2026-12-05: the
    tags are the `basis_development` table of DESIGN 5.7 rule 12,
-   and the program is `src/scripts/basis_tests.py`, a client of
+   and the program is `src/scripts/basis_gen.py`, a client of
    kaleidoscope (9.7; DESIGN 22).
 
 ### 16.7 The Reference Systems
@@ -245,15 +245,57 @@ by tag. There is no second list. The tags are held in the
 `basis_development` table of a declaration, under the keys
 `role`, `cost_tier`, `tests_basis_of` and `chemical_setting` in
 that order (DESIGN 5.7 rule 12; DESIGN 22.3 for the names). The
-declarations are one format and one reader; whether basis development and the potential database
-share a manifest file or keep one each is the curator's choice,
-and the run settings of a system are those of the file it is
-declared in.
+declarations are one format and one reader; whether basis
+development and the potential database share a manifest file or
+keep one each is the curator's choice, and the run settings of a
+system are those of the file it is declared in.
 
-**The first wave: H, C, N, O, Si, Fe.** The list is kept here
-until the manifest can carry the tags. Atom counts are for the
-primitive cell; counts and space groups are to be confirmed
-against each structure when it is fetched.
+**Where the declarations are kept** (settled 2026-12-06). The
+manifest of the reference systems, and the structure files that
+were written by hand, are source: no program can make them
+again. They are tracked in the repository and installed beside
+the pool of fetched structures:
+
+```
+src/data/curation/               tracked
+  reference_systems.toml           the manifest: every reference
+                                   system, with its tags
+  hand_built/<name>.skl            structures written by hand:
+                                   molecules, layers, slabs,
+                                   tubes
+
+share/curation/                  installed (8.1)
+  reference_systems.toml           copied by the install
+  hand_built/                      copied by the install
+  structures/                      the pool: fetched CIFs and
+                                   their skeletons, made on
+                                   demand, shared with the
+                                   potential database
+```
+
+The manifest names a hand-built structure by a path relative to
+itself (`hand_built/h2.skl`), so the same file serves from the
+repository and from the install. A structure taken from the
+database is not kept in the repository: its number and revision
+in the manifest are its source, and the pool is only a cache.
+The hand-built files stay out of `structures/` so that the pool
+can still be cleared whole. 8.1's rule that everything under
+`share/curation/` can be made again still holds, the two
+installed items being made again by an install.
+
+**The first wave: H, C, N, O, Si, Fe.** The list below is the
+plan; the manifest (`src/data/curation/reference_systems.toml`)
+is the record, and where they differ the manifest is right. The
+sixteen crystals were entered on 2026-12-06 with their numbers
+and revisions in the database, and the atom count of each was
+confirmed after conversion. Two entries differ from the plan as
+first written: alpha-quartz is the P3_1 21 form (the mirror
+image of P3_2 21, the same structure for this purpose), and the
+database's Fe4N is listed in P-43m. The structures written by
+hand were entered the same day: the eight molecules, each in a
+cubic box of 15 Angstrom, graphene, and an unreconstructed
+Si(100) slab of twelve layers. The carbon nanotube is postponed.
+Atom counts are for the primitive cell.
 
 Level 1:
 

@@ -22,7 +22,7 @@ kaleidoscope that works from a manifest needs both:
 
 Both were written inside the producer of the initial-potential
 database (``build_initial_potentials.py``).  The basis test runner
-(``basis_tests.py``) needs the same two steps, so by the rule of
+(``basis_gen.py``) needs the same two steps, so by the rule of
 ARCHITECTURE 9.7 -- what two clients share moves into a library when
 the second one needs it, and no client imports another -- they live
 here.  This library imports neither client.

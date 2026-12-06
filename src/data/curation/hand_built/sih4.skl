@@ -1,0 +1,16 @@
+title
+Silane, SiH4, written by hand for basis development.
+Si-H length 1.4798 Angstrom, exactly tetrahedral (NIST CCCBDB).
+The silicon atom is at the middle of a cubic 15 Angstrom box.
+end
+cell
+15.00000000 15.00000000 15.00000000 90.000 90.000 90.000
+cart 5
+Si 7.50000000 7.50000000 7.50000000
+H 8.35436293 8.35436293 8.35436293
+H 8.35436293 6.64563707 6.64563707
+H 6.64563707 8.35436293 6.64563707
+H 6.64563707 6.64563707 8.35436293
+space 1_a
+supercell 1 1 1
+full
