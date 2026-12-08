@@ -25,6 +25,14 @@ target_link_libraries(massVelKernelTest imagoGaussIntegrals)
 target_include_directories(massVelKernelTest PRIVATE
    $<TARGET_PROPERTY:imagoGaussIntegrals,BINARY_DIR>)
 
+# The Boys function test calls boys, a routine of the same Gaussian
+#   integral library, and is built in the same way as the mass-velocity
+#   kernel test above (src/tests/test_boys.py judges its output).
+add_executable(boysKernelTest boysKernelTest.f90)
+target_link_libraries(boysKernelTest imagoGaussIntegrals)
+target_include_directories(boysKernelTest PRIVATE
+   $<TARGET_PROPERTY:imagoGaussIntegrals,BINARY_DIR>)
+
 # The Darwin module test drives O_Darwin (../darwin.f90) with no engine
 #   around it. That module needs only the precision kinds, the physical
 #   constants and the LAPACK solver wrapper that lives in ../interfaces.F90.
@@ -56,8 +64,9 @@ add_executable(overlapRcondTest ../../kinds.f90 ../mpi.F90
 # The engine directories (../real and ../complex) do not need this even
 #   though a library and a program there compile the same two files: the
 #   program links the library, so the library is finished before the
-#   program's first file is compiled. massVelKernelTest is left out because
-#   it compiles only its own source file and defines no module.
+#   program's first file is compiled. massVelKernelTest and boysKernelTest
+#   are left out because each compiles only its own source file and
+#   defines no module.
 foreach(auxiliary_program imagoKKc imagoRhoV gaussIntgTest darwinTest
       overlapRcondTest)
    set_target_properties(${auxiliary_program} PROPERTIES
@@ -66,4 +75,4 @@ foreach(auxiliary_program imagoKKc imagoRhoV gaussIntgTest darwinTest
 endforeach()
 
 install(TARGETS imagoKKc imagoRhoV gaussIntgTest massVelKernelTest
-   darwinTest overlapRcondTest DESTINATION bin)
+   boysKernelTest darwinTest overlapRcondTest DESTINATION bin)

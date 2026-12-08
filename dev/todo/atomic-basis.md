@@ -275,6 +275,18 @@ photoemission (AB8) with the basis fixed.
   The absurd energies of round 3 are a DIFFERENT fault: methane
   with the uncompressed 0.10 basis is -3776 Hartree in the
   middle and -31914 moved.
+  ABSURD ENERGIES TRACED 2026-12-06 (`jobs/claude/absurd_energy/`;
+  traced on H2, reproduced only for methane): two things
+  multiplied. The uncompressed fits are sums of terms that nearly
+  cancel -- one part in 7e14 for the hydrogen 2s at 0.10, with
+  exponents spaced by a ratio of 1.06 and coefficients of
+  millions -- and the engine's Boys function is good to eight
+  digits for small arguments (BUG-034). The nuclear element of
+  that orbital came out -0.409 where it is -0.0076. The worst
+  cancellation of each basis file is in `cancellation_table.txt`:
+  1e4 to 1e6 for the compressed bases of round 2 (silicon 1e8 at
+  0.16 and 2e10 at 0.20), 1e11 to 1e17 for the uncompressed ones.
+  The engine's part is AB21; the fitter's part is AB22.
   BASELINE WITH THE SHIPPED BASIS 2026-12-06 (same directory,
   `results_old.txt`; same settings, full basis): diamond
   -11.44849, silicon -7.76524, 3C-SiC -9.64263, quartz
@@ -503,3 +515,24 @@ photoemission (AB8) with the basis fixed.
   decide from that list whether the producer is to be turned
   round into a general program with the potential database as one
   use of it (DESIGN 22.9 item 11). An ARCHITECTURE question.
+- [ ] AB21. Repair the Boys function of the nuclear potential
+  integrals (BUG-034, and with it BUG-014, of
+  `dev/campaigns/debug.md`): DESIGN 24, PSEUDOCODE 50. Found by
+  AB3. The routine is written by the generator
+  `osrecurintg.py`, so the repair is made there and
+  `gaussIntegrals.f90` is regenerated whole. Ruled 2026-12-06:
+  a table written by the generator. Agreed, coded, regenerated
+  and checked 2026-12-08 (DESIGN 24.12): the absurd energies
+  are gone and nothing moves with the shipped basis. NOT YET
+  committed, and the engine is not reinstalled; the box stays
+  open until both are done. Left open beside it: BUG-036 (the
+  generator's own test program cannot run). Measurements in
+  `jobs/claude/boys_fix/`.
+- [ ] AB22. A limit in the fitter on how far the terms of a
+  fitted orbital may cancel, and on what the eight digits of a
+  coefficient in the basis file can carry; today a fit whose
+  terms cancel to one part in 1e14 is written and used. Found
+  with AB21 (the tables of `jobs/claude/absurd_energy/`). An
+  amendment to DESIGN 19 and PSEUDOCODE 45; not designed. Also
+  to be settled there: that the engine reports a run with an
+  occupied level at -43 Hartree as converged.

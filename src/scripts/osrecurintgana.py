@@ -9,6 +9,9 @@ executed, will evaluate the analytical solutions for use in *either* a testing
 or a production environment.
 """
 
+import decimal
+import math
+
 import osrecurintglib as lib
 
 
@@ -2813,7 +2816,7 @@ def print_production_nuclear(conversion, triads, matrix, max_lam, lam_sh_list,
    real (kind=double), dimension (3) :: G, GA, GB, GC, P, PC_3C, d1, d2, d3
    real (kind=double) :: zeta, zeta3C, inv_2zeta3C, U
    real (kind=double), dimension (""" + f"{2*max_lam+1}" + """) :: preFactorN
-   real (kind=double), dimension (7) :: F
+   real (kind=double), dimension (""" + f"{2*max_lam+2}" + """) :: F
 
    ! Initialize local variables.
    zeta = a1 + a2 
@@ -3245,7 +3248,7 @@ def print_production_dnuclearcb(conversion, triads, matrix_dn, matrix_n,
    real (kind=double), dimension (3) :: G, GA, GB, GC, P, PC_3C, d1, d2, d3
    real (kind=double) :: U, zeta, zeta3C, inv_2zeta3C, inv_2zeta_b
    real (kind=double), dimension (""" + f"{2*max_lam+2}" + """) :: preFactorN
-   real (kind=double), dimension (7) :: F
+   real (kind=double), dimension (""" + f"{2*max_lam+2}" + """) :: F
 
    ! Initialize local variables.
    zeta = a1 + a2
@@ -3597,7 +3600,7 @@ def print_test_nuclear_ana(conversion, triads, matrix, max_lam, f):
    real (kind=double), dimension (3) :: G, GA, GB, GC, P, PC_3C, d1, d2, d3
    real (kind=double) :: zeta, zeta3C, inv_2zeta3C, U
    real (kind=double), dimension (""" + f"{2*max_lam+1}" + """) :: preFactorN
-   real (kind=double), dimension (7) :: F
+   real (kind=double), dimension (""" + f"{2*max_lam+2}" + """) :: F
 
    ! Initialize local variables.
    zeta = a1 + a2
@@ -3948,9 +3951,195 @@ end subroutine boys_vec
     f.write(head)
 
 
-def print_boys(f):
+# ----------------------------------------------------------------------------
+# The Boys function (DESIGN 24; PSEUDOCODE 50).
+#
+# The Boys function of order N is
+#
+##    F_N(T) = integral from 0 to 1 of t^(2N) exp(-T t^2) dt
+#
+# and it is needed by every integral that contains a 1/r potential. This
+#   program can write the Fortran routine "boys" by either of two methods,
+#   chosen by the --boys_method option:
+#
+##    "table"   A table of exact values at evenly spaced T, written into
+##              the Fortran as constant data, and a short power expansion
+##              about the nearest tabulated T. (print_boys_table)
+##    "series"  A convergent series for the highest order and a downward
+##              relation for the others; no table. (print_boys_series)
+#
+# Both rest on four exact relations:
+#
+##    (1) series      F_N(T) = exp(-T) * sum over k = 0, 1, 2, ... of
+##                             (2T)^k / [(2N+1)(2N+3)...(2N+2k+1)]
+##    (2) downward    F_(N-1)(T) = (2T F_N(T) + exp(-T)) / (2N - 1)
+##    (3) upward      F_(N+1)(T) = ((2N+1) F_N(T) - exp(-T)) / (2T)
+##    (4) derivative  dF_N/dT = -F_(N+1)(T)
+#
+# Every term of (1) and (2) is positive, so neither loses digits. (3)
+#   subtracts two numbers that are nearly equal when T is small, so it is
+#   used only for large T.
+# ----------------------------------------------------------------------------
 
-    # Print the boys function subroutine.
+# The number of decimal digits carried while the table is computed. A
+#   double-precision number holds about sixteen, so fifty leaves no doubt
+#   about the last digit that is written into the Fortran.
+BOYS_DIGITS = 50
+
+# The series method changes from relations (1) and (2) to the error function
+#   and relation (3) at this T, and never sums more than this many terms.
+#   They are the values that were measured (jobs/claude/boys_fix/bench).
+BOYS_SERIES_CHANGE_OVER = 12
+BOYS_SERIES_MAX_TERMS = 120
+
+# The table method warns when the first term left out of its expansion is a
+#   larger fraction of the answer than this.
+BOYS_TRUNCATION_WARNING = 2.0e-15
+
+# Beyond its table the table method uses relation (3). That relation gives
+#   the higher orders poorly for small T, so the table may not end below this.
+BOYS_SMALLEST_TABLE_END = 4
+
+
+def boys_num_orders(max_lam):
+    """Return how many orders of the Boys function the routine returns.
+
+    Two s functions need order 0 alone. Each unit of angular momentum on
+    either function needs one more order, so two functions of angular
+    momentum max_lam need 2*max_lam + 1 orders. The derivative of the
+    nuclear integral with respect to an atom's position raises the
+    angular momentum of one function by one, and so needs one order more.
+    """
+    return 2*max_lam + 2
+
+
+def boys_truncation(boys_step, boys_powers):
+    """Return the size of the first term left out of the table expansion.
+
+    The expansion about a tabulated point is a power series in the
+    distance d from that point, and d is never larger than half the
+    spacing of the table. The first power left out is boys_powers + 1,
+    and its term is d^(p+1)/(p+1)! times a Boys function that is smaller
+    than the answer. So the number returned here is an upper bound on the
+    relative error that cutting the expansion short can cause.
+
+    boys_step   : spacing of the table (a Decimal).
+    boys_powers : highest power of d that is kept (an integer).
+    """
+    first_power_left_out = boys_powers + 1
+    half_step = float(boys_step) / 2.0
+    return half_step**first_power_left_out \
+            / math.factorial(first_power_left_out)
+
+
+def boys_fortran_text(value):
+    """Return a Decimal as the text of a Fortran double-precision constant.
+
+    The value is first rounded to the nearest double-precision number, and
+    that number is written with seventeen significant digits and the
+    exponent letter d, for example 3.3333333333333331d-01. Seventeen digits
+    identify a double-precision number uniquely, so the Fortran compiler
+    recovers exactly the number chosen here.
+    """
+    return f"{float(value):.16e}".replace("e", "d")
+
+
+def compute_boys_table(max_lam, boys_step, boys_end, boys_powers):
+    """Compute the table of Boys function values for the table method.
+
+    The table holds F_N(T) at T = 0, step, 2*step, ..., boys_end for the
+    orders N = 0 ... top, where top is the highest order the routine
+    returns plus boys_powers. (The expansion of order N about a tabulated
+    point uses the orders N+1 ... N+boys_powers at that point as its
+    coefficients; that is relation (4).)
+
+    For each T the highest order is summed from the series (1) until one
+    more term no longer changes the sum, and the lower orders follow from
+    the downward relation (2). All of it is done in decimal arithmetic of
+    BOYS_DIGITS digits with Python's standard decimal module.
+
+    max_lam     : highest angular momentum of the basis functions.
+    boys_step   : spacing of the tabulated T (a Decimal, so that every
+                  tabulated T is an exact multiple of it).
+    boys_end    : last tabulated T (a Decimal, a multiple of boys_step).
+    boys_powers : highest power kept in the expansion.
+
+    Returns a list with one entry for each tabulated T, in order. Each
+    entry is the list of the values F_0(T) ... F_top(T), each already in
+    the text form of a Fortran constant (see boys_fortran_text).
+    """
+    num_table_orders = boys_num_orders(max_lam) + boys_powers
+    num_table_points = int(boys_end / boys_step) + 1
+    top = num_table_orders - 1
+
+    table = []
+    with decimal.localcontext() as context:
+        context.prec = BOYS_DIGITS
+
+        # A term smaller than this fraction of the sum is taken to no longer
+        #   change it. Five digits are held back from the working precision
+        #   to absorb the rounding of the sum itself.
+        negligible = decimal.Decimal(10) ** (-(BOYS_DIGITS - 5))
+
+        for point in range(num_table_points):
+            T = point * boys_step
+            exp_T = (-T).exp()
+
+            # Series (1) for the highest tabulated order. The ratio of one
+            #   term to the one before is 2T/(2*top + 2k + 1), which falls
+            #   below one half once k exceeds 2T, so the loop always ends.
+            #   At T = 0 it ends at once and the value is 1/(2*top + 1).
+            term = decimal.Decimal(1) / (2*top + 1)
+            total = term
+            k = 0
+            while True:
+                k += 1
+                term = term * 2 * T / (2*top + 2*k + 1)
+                total = total + term
+                if (term < total * negligible):
+                    break
+
+            value = [None] * num_table_orders
+            value[top] = exp_T * total
+
+            # The downward relation (2) for every lower order.
+            for N in range(top, 0, -1):
+                value[N-1] = (2 * T * value[N] + exp_T) / (2*N - 1)
+
+            table.append([boys_fortran_text(v) for v in value])
+
+    return table
+
+
+def boys_constant_lines(values, last_line_end):
+    """Lay a list of Fortran constants out as continuation lines.
+
+    Three constants go on a line, which keeps every line within 80
+    characters. Each line begins with the continuation mark. Every line
+    but the last ends with a comma and a continuation mark; the last ends
+    with last_line_end (the text that closes the statement).
+
+    Returns the lines joined into one string that ends with a newline.
+    """
+    per_line = 3
+    text = ""
+    for start in range(0, len(values), per_line):
+        text += "   & "
+        text += ", ".join(values[start:start + per_line])
+        if (start + per_line < len(values)):
+            text += ", &\n"
+        else:
+            text += last_line_end + "\n"
+    return text
+
+
+def boys_heading_comment(method_text):
+    """Return the comment block that heads the Fortran routine "boys".
+
+    The block is the same for both methods except for its account of the
+    numerical method, which the caller supplies as method_text (Fortran
+    comment lines, each ending with a newline).
+    """
     head = """
    ! This subroutine computes F_N(T) - which is the Incomplete
    ! Gamma Function, aka the Boys Function. This comes about as a 
@@ -3977,20 +4166,24 @@ def print_boys(f):
    ! Attraction, or the more complicated Electron Repulsion Integral.
    !
    ! Generally, the solution to this integral is expressed numerically
-   ! in terms of standard error functions (erf), but this closed form
-   ! expression becomes numerically unstable if T = 0 or is very small 
-   ! (~10E-2 or less).  To avoid the large roundoff errors that occur
-   ! as a result of this, a check has to be performed on the value of T.  
-   ! If T <= 10E-2, the following formalism shown by Cook (referenced below)
-   ! needs to be applied (Cook: p. 260):
+   ! in terms of standard error functions (erf), but the closed form
+   ! expressions for the higher orders subtract nearly equal numbers
+   ! and so lose digits when T is small. The routine below avoids that
+   ! by using four exact relations, each only where it is safe:
    !
-   ! F_N(T) = (1/2)*exp(-T)*sum[from i=0 to infinity] of
-   !                            {gamma(N+1/2)/gamma(N+i+3/2)}
+   !! (1) series      F_N(T) = exp(-T) * sum over k = 0, 1, 2, ... of
+   !!                          (2T)**k / [(2N+1)(2N+3)...(2N+2k+1)]
+   !! (2) downward    F_(N-1)(T) = (2T F_N(T) + exp(-T)) / (2N - 1)
+   !! (3) upward      F_(N+1)(T) = ((2N+1) F_N(T) - exp(-T)) / (2T)
+   !! (4) derivative  dF_N/dT = -F_(N+1)(T)
    !
-   ! This infinite series is truncated at i = 6 for our desired accuracy,
-   ! including for the case where T = 0.
+   ! Every term of (1) and of (2) is positive, so neither can lose
+   ! digits by subtraction. (3) subtracts; it loses digits when T is
+   ! small and is safe once T is large. (1) is the series given by
+   ! Cook (referenced below, p. 260) written without gamma functions.
    !
-   ! More detailed in formation on the Boys Function and numerical 
+""" + method_text + """   !
+   ! More detailed in formation on the Boys Function and numerical
    ! approximations of it are detailed in the following sources:
    !
    ! ****************************************************************
@@ -4003,154 +4196,277 @@ def print_boys(f):
    ! as well as:
    !
    ! ****************************************************************
-   ! Helgaker T., Taylor P., "Gaussian Basis Sets and Molecular 
+   ! Helgaker T., Taylor P., "Gaussian Basis Sets and Molecular
    ! Integrals", Ch. 12 from "Modern Electronic Structure Theory."
    ! Pp. 809 - 815.
    ! ****************************************************************
+"""
+    return head
+
+
+def boys_large_argument_branch():
+    """Return the Fortran lines both methods use for large T.
+
+    Order 0 comes from the error function and the higher orders from the
+    upward relation (3), which is safe once T is large. The lines sit
+    inside the "else" of each routine's test on T.
+    """
+    return """
+      ! Order 0 from the error function, then the upward relation (3),
+      !   which is safe for an argument this large.
+      expT = exp(-T)
+      halfInvT = 0.5d0 / T
+      F(1) = 0.5d0 * sqrt(pi / T) * erf(sqrt(T))
+      do N = 1, numOrders - 1
+         F(N+1) = (real(2*N - 1,double) * F(N) - expT) * halfInvT
+      enddo
+"""
+
+
+def print_boys(f, max_lam, boys_method, boys_step, boys_end, boys_powers):
+    """Print the Fortran routine "boys" by the method that was asked for.
+
+    Whichever method is used, the routine has the same name and the same
+    arguments, so the integral routines that call it are written the same
+    way and do not know which method the file holds.
+
+    f           : the open output file.
+    max_lam     : highest angular momentum of the basis functions.
+    boys_method : "table" or "series".
+    boys_step, boys_end, boys_powers : the numbers of the table method
+                  (see compute_boys_table); not used by the series method.
+    """
+    if (boys_method == "series"):
+        print_boys_series(f, max_lam)
+    else:
+        print_boys_table(f, max_lam, boys_step, boys_end, boys_powers)
+
+
+def print_boys_table(f, max_lam, boys_step, boys_end, boys_powers):
+    """Print the routine "boys" that reads a table of exact values.
+
+    The routine holds F_N at evenly spaced T as constant data. For an
+    argument inside the table it finds the nearest tabulated T and expands
+    each order in powers of the small distance to it. By relation (4) the
+    coefficients of that expansion are the higher orders at the same
+    tabulated T, so the routine needs no exponential, error function,
+    square root or division there. Beyond the table it uses the error
+    function and the upward relation (3).
+
+    f           : the open output file.
+    max_lam     : highest angular momentum of the basis functions.
+    boys_step   : spacing of the tabulated T (a Decimal).
+    boys_end    : last tabulated T (a Decimal).
+    boys_powers : highest power kept in the expansion.
+    """
+    num_orders = boys_num_orders(max_lam)
+    num_table_orders = num_orders + boys_powers
+    num_table_points = int(boys_end / boys_step) + 1
+    truncation = boys_truncation(boys_step, boys_powers)
+    top = num_table_orders - 1
+
+    # The account of the method for the routine's heading comment. It
+    #   states the settings this file was generated with, so that a reader
+    #   of the Fortran can tell which table is in front of them.
+    method_text = f"""\
+   ! This routine was written by osrecurintg.py with the "table" method.
+   ! It holds the function at {num_table_points} evenly spaced arguments,
+   !
+   !! T_i = i * {boys_step},   i = 0 ... {num_table_points - 1}
+   !! (the table ends at T = {boys_end})
+   !
+   ! for the orders 0 to {top}. For an argument below the end of
+   ! the table it takes the nearest tabulated T_i and the difference
+   ! d = T - T_i, and expands each wanted order about that point. By (4)
+   ! the coefficients of the expansion are the higher orders at T_i:
+   !
+   !! F_N(T_i + d) = F_N(T_i) - d F_(N+1)(T_i) + (d**2/2!) F_(N+2)(T_i)
+   !!                - ... up to the power {boys_powers} of d.
+   !
+   ! The first term left out is at most {truncation:.1e} of the answer.
+   ! Beyond the table, order 0 comes from the error function and the
+   ! higher orders from (3). The table was computed by the generator
+   ! from (1) and (2) in decimal arithmetic of {BOYS_DIGITS} digits, and
+   ! each value is written with seventeen significant digits, which
+   ! fixes every bit of a double-precision number.
+"""
+    f.write(boys_heading_comment(method_text))
+
+    # The routine down to its declarations.
+    inverse_step = decimal.Decimal(1) / boys_step
+    f.write(f"""\
    subroutine boys(T,F)
    use o_kinds
    use o_constants, only: pi
    implicit none
-   
-   ! Define passed parameters
+
+   ! Define passed parameters. F(N+1) holds the order N.
    real (kind=double), intent (in) :: T
-   real (kind=double), dimension(7), intent (out) :: F
+   real (kind=double), dimension({num_orders}), intent (out) :: F
 
-   ! Define local variables
+   ! The number of orders returned, and the shape and spacing of the
+   !   table. The table holds more orders than are returned because the
+   !   expansion of each order uses the next {boys_powers} above it.
+   integer, parameter :: numOrders = {num_orders}
+   integer, parameter :: numTableOrders = {num_table_orders}
+   integer, parameter :: numTablePoints = {num_table_points}
+   real (kind=double), parameter :: tableStep = &
+         & {boys_fortran_text(boys_step)}
+   real (kind=double), parameter :: tableEnd = &
+         & {boys_fortran_text(boys_end)}
+   real (kind=double), parameter :: invTableStep = &
+         & {boys_fortran_text(inverse_step)}
+
+   ! Define local variables.
    integer :: N
-   real (kind=double) :: sqrt_pi, erf_T, exp_T
-   real (kind=double) :: a0, a1, a2, a3, a4, a5, a6, a7
-   real (kind=double), dimension(8) :: S
+   integer :: nearestPoint ! Index of the tabulated T nearest to T.
+   real (kind=double) :: offsetT ! T minus that tabulated T.
+   real (kind=double) :: expT, halfInvT
 
-   ! Initialize local variables that are used regardless of the method used
-   !   to evaluate the boys function (expansion or analytic).
-   exp_T = exp(-T)
+   ! The table: boysTable(N+1,i+1) = F_N(i*tableStep). It is set by the
+   !   data statements below and is never assigned by the program.
+   real (kind=double), dimension(numTableOrders,numTablePoints), save :: &
+         & boysTable
 
-   sqrt_pi = sqrt(pi) 
-   erf_T = erf(sqrt(T))
-   ! As stated earler, if T is small (<= 10E-2), the closed form solution 
-   !   to the Boys Function can't be used because it becomes numerically
-   !   unstable.  Instead, the following expansion is used to approximate it
-   !   for small values (Cook: p. 260).  The loop defines the Nth degree Boys
-   !   Function.
+""")
 
-   if (T <= 10E-2) then
-      ! The values (a0 through a7) are computed gamma(N + 0.5) values
-      ! to be plugged into the below approximation of the boys Function:
+    # One data statement for each tabulated T.
+    table = compute_boys_table(max_lam, boys_step, boys_end, boys_powers)
+    for point in range(num_table_points):
+        f.write(f"   data boysTable(:,{point + 1}) / &\n")
+        f.write(boys_constant_lines(table[point], " /"))
 
-      ! N = 0
+    # The expansion, written out term by term and nested so that each
+    #   power costs one multiplication and one addition. Each line but
+    #   the last opens one more bracket; the last closes them all.
+    expansion = "         F(N) = boysTable(N,nearestPoint)"
+    for power in range(1, boys_powers + 1):
+        expansion += " - offsetT * "
+        if (power > 1):
+            expansion += f"(1.0d0/{power}.0d0) * "
+        if (power < boys_powers):
+            expansion += "( &\n"
+        else:
+            expansion += "&\n"
+        expansion += f"              & boysTable(N+{power},nearestPoint)"
+    expansion += ")" * (boys_powers - 1) + "\n"
 
-      do N = 0, 6
-         !
-         ! S(N + 1) = 0.5d0*exp_T*(gamma(N + 0.5d0)/gamma(N + 1.5d0)&
-         !   &+ (gamma(N + 0.5d0)*T)/gamma(N + 2.5d0)& 
-         !   &+ (gamma(N + 0.5d0)*T**2)/gamma(N + 3.5d0)& 
-         !   &+ (gamma(N + 0.5d0)*T**3)/gamma(N + 4.5d0)&
-         !   &+ (gamma(N + 0.5d0)*T**4)/gamma(N + 5.5d0)& 
-         !   &+ (gamma(N + 0.5d0)*T**5)/gamma(N + 6.5d0)& 
-         !   &+ (gamma(N + 0.5d0)*T**6)/gamma(N + 7.5d0))
+    f.write("""
+   if (T < tableEnd) then
 
-         ! This approximation is explained in the above documentation,
-         ! and is required when T <= 10E-2..
-    if (N == 0) then
-      a0 = 1.7724538509055161     
-      a1 = 0.88622692545275805     
-      a2 = 1.3293403881791370     
-      a3 = 3.3233509704478426     
-      a4 = 11.631728396567450     
-      a5 = 52.342777784553533     
-      a6 = 287.88527781504416     
-      a7 = 1871.2543057977896     
-    else if (N == 1) then
-      a0 = 0.88622692545275805     
-      a1 = 1.3293403881791370     
-      a2 = 3.3233509704478426     
-      a3 = 11.631728396567450     
-      a4 = 52.342777784553533     
-      a5 = 287.88527781504416     
-      a6 = 1871.2543057977896     
-      a7 = 14034.407293483402     
-    else if (N == 2) then
-      a0 = 1.3293403881791370     
-      a1 = 3.3233509704478426     
-      a2 = 11.631728396567450     
-      a3 = 52.342777784553533     
-      a4 = 287.88527781504416     
-      a5 = 1871.2543057977896     
-      a6 = 14034.407293483402     
-      a7 = 119292.46199460901     
-    else if (N == 3) then
-      a0 = 3.3233509704478426     
-      a1 = 11.631728396567450     
-      a2 = 52.342777784553533     
-      a3 = 287.88527781504416     
-      a4 = 1871.2543057977896     
-      a5 = 14034.407293483402     
-      a6 = 119292.46199460901     
-      a7 = 1133278.3889487833     
-    else if (N == 4) then
-      a0 = 11.631728396567450     
-      a1 = 52.342777784553533     
-      a2 = 287.88527781504416     
-      a3 = 1871.2543057977896     
-      a4 = 14034.407293483402     
-      a5 = 119292.46199460901     
-      a6 = 1133278.3889487833     
-      a7 = 11899423.083962219     
-    else if (N == 5) then
-      a0 = 52.342777784553533     
-      a1 = 287.88527781504416     
-      a2 = 1871.2543057977896     
-      a3 = 14034.407293483402     
-      a4 = 119292.46199460901     
-      a5 = 1133278.3889487833     
-      a6 = 11899423.083962219     
-      a7 = 136843365.46556622     
-    else ! (N == 6)
-      a0 = 287.88527781504416     
-      a1 = 1871.2543057977896     
-      a2 = 14034.407293483402     
-      a3 = 119292.46199460901     
-      a4 = 1133278.3889487833     
-      a5 = 11899423.083962219     
-      a6 = 136843365.46556622     
-      a7 = 1710542068.3195722
-    end if
-    S(N + 1) = 0.5d0*exp_T*a0*((1/a1) + (T/a2) + ((T**2)/a3)&
-      &+ ((T**3)/a4) + ((T**4)/a5) + ((T**5)/a6) + ((T**6)/a7))
-  end do
-  F(1) = S(1)
-  F(2) = S(2)
-  F(3) = S(3)
-  F(4) = S(4)
-  F(5) = S(5)
-  F(6) = S(6)
-  F(7) = S(7)
-else
-  F(1) = 0.5*((sqrt_pi/(T**(0.5d0)))*erf_T)
+      ! Find the tabulated argument nearest to T and the distance to it.
+      nearestPoint = nint(T * invTableStep) + 1
+      offsetT = T - real(nearestPoint - 1,double) * tableStep
 
-  F(2) = ((sqrt_pi/(4*T**(1.5d0)))*erf_T-exp_T*(1/(2d0*T)))
-  
-  F(3) = 6*((sqrt_pi/(16*T**(2.5d0)))*erf_T-exp_T*(2/(24d0*T)+1/((4)*2d0*T**(2&
-  &))))
-  
-  F(4) = 60*((sqrt_pi/(64*T**(3.5d0)))*erf_T-exp_T*(6/(720d0*T)+2/((4)*24d0*T*&
-  &*(2))+1/((16)*2d0*T**(3))))
-  
-  F(5) = 840*((sqrt_pi/(256*T**(4.5d0)))*erf_T-exp_T*(24/(40320d0*T)+6/((4)*720&
-  &d0*T**(2))+2/((16)*24d0*T**(3))+1/((64)*2d0*T**(4))))
-  
-  F(6) = 15120*((sqrt_pi/(1024*T**(5.5d0)))*erf_T-exp_T*(120/(3628800d0*T)+24/(&
-  &(4)*40320d0*T**(2))+6/((16)*720d0*T**(3))+2/((64)*24d0*T**(4))+1/((256)*2d0&
-  &*T**(5))))
-  
-  F(7) = 332640*((sqrt_pi/(4096*T**(6.5d0)))*erf_T-exp_T*(720/(479001600d0*T)+1&
-  &20/((4)*3628800d0*T**(2))+24/((16)*40320d0*T**(3))+6/((64)*720d0*T**(4))+2/&
-  &((256)*24d0*T**(5))+1/((1024)*2d0*T**(6))))
-end if
-end subroutine boys
+      ! Expand each order about that point. Relation (4) makes the higher
+      !   orders at the same point the coefficients of the expansion. The
+      !   fractions are constants that the compiler works out once.
+      do N = 1, numOrders
+""" + expansion + """      enddo
+   else
+""" + boys_large_argument_branch() + """   endif
+
+   end subroutine boys
+""")
+
+
+def print_boys_series(f, max_lam):
+    """Print the routine "boys" that uses no table.
+
+    Below a change-over value of T the routine sums the series (1) for
+    the highest order wanted, until one more term no longer changes the
+    sum, and obtains the lower orders from the downward relation (2).
+    Every term is positive, so no digits are lost. From the change-over
+    upward it uses the error function and the upward relation (3).
+
+    This method is slower than the table method (it calls the exponential
+    at every call and its series lengthens as T grows) but it reads no
+    stored data beyond a short list of constants.
+
+    f       : the open output file.
+    max_lam : highest angular momentum of the basis functions.
+    """
+    num_orders = boys_num_orders(max_lam)
+    top = num_orders - 1
+    change = BOYS_SERIES_CHANGE_OVER
+
+    method_text = f"""\
+   ! This routine was written by osrecurintg.py with the "series" method.
+   ! Below T = {change} it sums the series (1) for the highest order wanted
+   ! (order {top}) until a further term no longer changes the sum, and
+   ! obtains the lower orders from (2). From T = {change} upward, order 0
+   ! comes from the error function and the higher orders from (3).
 """
-    f.write(head)
+    f.write(boys_heading_comment(method_text))
+
+    # The reciprocals 1/(2*top + 2k + 1) that the series multiplies by,
+    #   computed here so that the Fortran divides by nothing in its loop.
+    with decimal.localcontext() as context:
+        context.prec = BOYS_DIGITS
+        reciprocals = [boys_fortran_text(decimal.Decimal(1)
+                                         / (2*top + 2*k + 1))
+                       for k in range(1, BOYS_SERIES_MAX_TERMS + 1)]
+
+    f.write(f"""\
+   subroutine boys(T,F)
+   use o_kinds
+   use o_constants, only: pi
+   implicit none
+
+   ! Define passed parameters. F(N+1) holds the order N.
+   real (kind=double), intent (in) :: T
+   real (kind=double), dimension({num_orders}), intent (out) :: F
+
+   ! The number of orders returned, the T at which the method changes,
+   !   and the most terms of the series that are ever summed. (The series
+   !   stops itself long before that; the limit only bounds the loop.)
+   integer, parameter :: numOrders = {num_orders}
+   integer, parameter :: maxSeriesTerms = {BOYS_SERIES_MAX_TERMS}
+   real (kind=double), parameter :: changeOverT = {BOYS_SERIES_CHANGE_OVER}.0d0
+
+   ! seriesRecip(k) = 1/(2*{top} + 2k + 1): the factor, apart from 2T, that
+   !   takes term k-1 of the series for order {top} to term k.
+   real (kind=double), dimension(maxSeriesTerms), parameter :: &
+         & seriesRecip = (/ &
+""")
+    f.write(boys_constant_lines(reciprocals, " /)"))
+
+    # The downward relation, one line for each order below the highest.
+    #   The last divisor is 1 and is left out.
+    downward = ""
+    for N in range(top, 0, -1):
+        if (2*N - 1 > 1):
+            downward += f"      F({N}) = (twoT * F({N+1}) + expT) " \
+                    + f"* (1.0d0 / {2*N - 1}.0d0)\n"
+        else:
+            downward += f"      F({N}) = twoT * F({N+1}) + expT\n"
+
+    f.write(f"""
+   ! Define local variables.
+   integer :: k, N
+   real (kind=double) :: expT, twoT, term, total, halfInvT
+
+   if (T < changeOverT) then
+
+      ! Series (1) for the highest order. Every term is positive. It
+      !   stops when a further term no longer changes the sum.
+      expT = exp(-T)
+      twoT = 2.0d0 * T
+      term = 1.0d0 / {2*top + 1}.0d0
+      total = term
+      do k = 1, maxSeriesTerms
+         term = term * twoT * seriesRecip(k)
+         total = total + term
+         if (term < 1.0d-17 * total) exit
+      enddo
+      F({num_orders}) = expT * total
+
+      ! The downward relation (2) for the rest; nothing is subtracted.
+{downward}   else
+""" + boys_large_argument_branch() + """   endif
+
+   end subroutine boys
+""")
 
 
 def print_test_momentum_ana(conversion, triads, matrix_mm, matrix_ol, f):
@@ -4701,7 +5017,7 @@ def print_test_dnuclearcb_ana(conversion, triads, matrix_dn, matrix_n,
    real (kind=double), dimension (3) :: G, GA, GB, GC, P, PC_3C, d1, d2, d3
    real (kind=double) :: U, zeta, zeta3C, inv_2zeta3C, inv_2zeta_b
    real (kind=double), dimension (""" + f"{2*max_lam+2}" + """) :: preFactorN
-   real (kind=double), dimension (7) :: F
+   real (kind=double), dimension (""" + f"{2*max_lam+2}" + """) :: F
 
    ! Initialize local variables.
    zeta = a1 + a2

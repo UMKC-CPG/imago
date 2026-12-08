@@ -6,6 +6,7 @@ import argparse as ap
 import os
 import sys
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 import osrecurintgana as ana
 import osrecurintgnum as num
 
@@ -56,6 +57,17 @@ class ScriptSettings():
 
         # Highest orbital (l) angular momentum.
         self.max_lam = default_rc["angmo"]
+
+        # How the Boys function routine obtains its values ("table" or
+        #   "series"), and the three numbers of the table method: the
+        #   spacing of the tabulated arguments, the last tabulated
+        #   argument, and the highest power kept in the expansion about a
+        #   tabulated argument. The step and the end are held as text here
+        #   and made into exact decimals by reconcile.
+        self.boys_method = default_rc["boysMethod"]
+        self.boys_step = default_rc["boysStep"]
+        self.boys_end = default_rc["boysEnd"]
+        self.boys_powers = default_rc["boysPowers"]
 
         # List of integrals to produce.
         self.overlap = default_rc["2COL"]
@@ -111,6 +123,35 @@ Please contact Paul Rulis (rulisp@umkc.edu) regarding questions.
         parser.add_argument('-l', '--max_lam', type=int, help='Highest angular '+
                             'momentum to produce equations for.',
                             default=self.max_lam)
+
+        parser.add_argument('-bm', '--boys_method', type=str,
+                            choices=['table', 'series'],
+                            default=self.boys_method, help='How the Boys '+
+                            'function routine obtains its values. "table": '+
+                            'a table of exact values written into the '+
+                            'Fortran and a short power expansion about the '+
+                            'nearest tabulated argument. "series": a '+
+                            'convergent series and a downward relation, '+
+                            f'with no table. Default: {self.boys_method}.')
+
+        parser.add_argument('-bs', '--boys_step', type=str,
+                            default=self.boys_step, help='Spacing of the '+
+                            'tabulated arguments of the Boys function table '+
+                            '(table method only). Default: '+
+                            f'{self.boys_step}.')
+
+        parser.add_argument('-be', '--boys_end', type=str,
+                            default=self.boys_end, help='Last tabulated '+
+                            'argument of the Boys function table; a whole '+
+                            'multiple of the step, and at least '+
+                            f'{ana.BOYS_SMALLEST_TABLE_END} (table method '+
+                            f'only). Default: {self.boys_end}.')
+
+        parser.add_argument('-bp', '--boys_powers', type=int,
+                            default=self.boys_powers, help='Highest power '+
+                            'kept in the expansion about a tabulated '+
+                            'argument of the Boys function table (table '+
+                            f'method only). Default: {self.boys_powers}.')
 
         parser.add_argument('-o', '--overlap', action='store_true',
                             default=self.overlap,
@@ -224,6 +265,12 @@ Please contact Paul Rulis (rulisp@umkc.edu) regarding questions.
         if (args.max_lam != -1):
             self.max_lam = args.max_lam
 
+        # The Boys function settings. The parser has already refused any
+        #   method other than the two it knows.
+        self.boys_method = args.boys_method
+        self.boys_powers = args.boys_powers
+        self.reconcile_boys_table(args.boys_step, args.boys_end)
+
         if (args.overlap == True):
             self.overlap = True
 
@@ -285,6 +332,60 @@ Please contact Paul Rulis (rulisp@umkc.edu) regarding questions.
             self.delectronbb = True
             self.delectronbc = True
             self.Koverlap = True
+
+    def reconcile_boys_table(self, step_text, end_text):
+        """Turn the step and the end of the Boys function table into exact
+        decimals and check the numbers of the table method.
+
+        The step and the end arrive as text ("0.05", "36"). They are made
+        into Decimal numbers, never binary floating-point numbers, so that
+        every tabulated argument is an exact multiple of the step.
+
+        The program stops, naming the option at fault, for a setting that
+        cannot make a table at all. It does not stop for a setting that is
+        merely less accurate: it prints a warning, and the generated routine
+        records the size of the truncation in its heading comment.
+
+        With the series method the table is not made, so nothing is checked.
+        """
+        try:
+            self.boys_step = Decimal(step_text)
+            self.boys_end = Decimal(end_text)
+        except InvalidOperation:
+            sys.exit("osrecurintg.py: --boys_step and --boys_end must be "
+                     f"numbers; got '{step_text}' and '{end_text}'.")
+
+        if (self.boys_method != "table"):
+            return
+
+        if (not self.boys_step.is_finite() or self.boys_step <= 0):
+            sys.exit("osrecurintg.py: --boys_step must be greater than "
+                     f"zero; got {step_text}.")
+
+        if (not self.boys_end.is_finite()
+                or self.boys_end < self.boys_step
+                or self.boys_end % self.boys_step != 0):
+            sys.exit("osrecurintg.py: --boys_end must be a whole multiple "
+                     f"of --boys_step ({step_text}); got {end_text}.")
+
+        if (self.boys_powers < 1):
+            sys.exit("osrecurintg.py: --boys_powers must be 1 or more; got "
+                     f"{self.boys_powers}.")
+
+        # Beyond the table the routine uses the upward relation, which
+        #   loses digits for a small argument.
+        if (self.boys_end < ana.BOYS_SMALLEST_TABLE_END):
+            sys.exit("osrecurintg.py: --boys_end must be at least "
+                     f"{ana.BOYS_SMALLEST_TABLE_END}; got {end_text}.")
+
+        truncation = ana.boys_truncation(self.boys_step, self.boys_powers)
+        if (truncation > ana.BOYS_TRUNCATION_WARNING):
+            print("osrecurintg.py: warning: with --boys_step "
+                  f"{step_text} and --boys_powers {self.boys_powers} the "
+                  "first term left out of the Boys function expansion is "
+                  f"up to {truncation:.1e} of the answer (the default "
+                  "settings give 1.2e-15).", file=sys.stderr)
+
 
     def recordCLP(self):
         with open("command", "a") as cmd:
@@ -448,13 +549,20 @@ def create_data_aids(max_lam):
 
 def print_head(settings, f, num_sh_intg, num_pc_intg, max_lam):
 
+    # Every file this program writes, of whichever kind, begins with the
+    #   licence header, so that regenerating a file never loses it.
+    head = """!! SPDX-License-Identifier: ECL-2.0
+!! Copyright (c) 2026 Paul Rulis
+
+"""
+
     if (settings.production):
         if (settings.vectorize):
-            head = """module O_GaussianIntegralsVec"""
+            head += """module O_GaussianIntegralsVec"""
         else:
-            head = """module O_GaussianIntegrals"""
+            head += """module O_GaussianIntegrals"""
     else:
-        head = """program GaussianIntegrals"""
+        head += """program GaussianIntegrals"""
 
     head += """
 
@@ -1264,13 +1372,17 @@ def main():
                 ana.print_production_nuclear_vec(conversion, triads, matrix,
                         settings.max_lam, lam_sh_list, lam_pc_list, f)
             else:
-                ana.print_boys(f)
+                ana.print_boys(f, settings.max_lam, settings.boys_method,
+                        settings.boys_step, settings.boys_end,
+                        settings.boys_powers)
                 ana.print_production_nuclear(conversion, triads, matrix,
                         settings.max_lam, lam_sh_list, lam_pc_list, f)
         else:
             ana.print_test_nuclear_ana(conversion, triads, matrix,
                     settings.max_lam, f)
-            ana.print_boys(f)
+            ana.print_boys(f, settings.max_lam, settings.boys_method,
+                        settings.boys_step, settings.boys_end,
+                        settings.boys_powers)
             # num.print_test_nuclear_num(conversion, triads, f)
             num.print_test_nuclear_num1dFast(conversion, triads, f)
 
@@ -1367,13 +1479,17 @@ def main():
                         settings.max_lam, lam_sh_list, lam_pc_list, f)
             else:
                 if (not settings.nuclear):
-                    ana.print_boys(f)
+                    ana.print_boys(f, settings.max_lam, settings.boys_method,
+                        settings.boys_step, settings.boys_end,
+                        settings.boys_powers)
                 ana.print_production_dnuclearcb(conversion, triads, matrix_dn,
                         matrix, settings.max_lam, lam_sh_list, lam_pc_list, f)
         else:
             ana.print_test_dnuclearcb_ana(conversion, triads, matrix_dn,
                     matrix, settings.max_lam, f)
-            ana.print_boys(f)
+            ana.print_boys(f, settings.max_lam, settings.boys_method,
+                        settings.boys_step, settings.boys_end,
+                        settings.boys_powers)
             num.print_test_dnuclearcb_num(conversion, triads, f)
 
     # Manage the derivative of the three-center nuclear attraction integrals

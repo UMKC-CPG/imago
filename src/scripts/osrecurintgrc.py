@@ -11,6 +11,17 @@ def parameters_and_defaults():
             "prod" : False, # T = production output; F = test output
             "vect" : False, # T (F) = use (!use) vectorization; !prod. only!
             "angmo" : 3, # highest angular mom. (0=s; 1=p; 2=d; 3=f; 4=g; etc.)
+            # How the Boys function routine (needed by every integral with
+            #   a 1/r potential) obtains its values. "table": a table of
+            #   exact values written into the Fortran, and a short power
+            #   expansion about the nearest tabulated argument. "series": a
+            #   convergent series and a downward relation; no table.
+            "boysMethod" : "table",
+            # The three numbers of the "table" method. The step and the end
+            #   are given as text so that they are held as exact decimals.
+            "boysStep" : "0.05", # spacing of the tabulated arguments
+            "boysEnd" : "36",    # last tabulated argument
+            "boysPowers" : 6,    # highest power kept in the expansion
             "2COL" : False, # T (F) = do (!do) two-center overlap
             "2CKE" : False, # T (F) = do (!do) two-center kinetic energy
             "3CNP" : False, # T (F) = do (!do) three-center nuclear potential

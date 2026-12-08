@@ -2125,7 +2125,11 @@ Ordered by severity (S1 first).
             day g-type orbitals join the basis
 - Status:   recorded 2026-08-12; known to the programmer,
             deferred until g-type orbitals are added to the
-            Imago method (not for a while)
+            Imago method (not for a while). 2026-12-06: the
+            programmer wishes it repaired with BUG-034; DESIGN
+            24 / PSEUDOCODE 50 return eight orders from `boys`
+            and let the generator's `do m = 1, 8` stand. Not
+            yet reviewed; no code written.
 - Evidence: the single semantic difference the BUG-013
             statement-level comparison found in 58,876
             statements: the artifact initializes the Boys-order
@@ -3225,6 +3229,122 @@ underflow really does reach exactly zero.
             separation reduced with `findLatticeVector`, as the
             integral and electrostatic routines do. The list is
             left as it is.
+
+### BUG-034 -- the Boys function is accurate to eight digits at
+### small argument and to six at high order
+- File:     `src/imago/gaussIntegrals.f90`, `boys`; written by
+            `print_boys` of `src/scripts/osrecurintgana.py`,
+            whose text is identical to the committed routine
+- Variant:  [BOTH]
+- Category: NUM
+- Severity: wrong nuclear potential integrals with no message.
+            Harmless in the eighth digit for a basis whose terms
+            are of one sign; ruinous for a fitted orbital whose
+            terms nearly cancel (total energies of -88 Hartree
+            for H2 and -3776 Hartree for methane, reported as
+            converged). The loss at high order touches d and f
+            integrals in every calculation, by an amount not yet
+            measured in a total energy.
+- Status:   REPAIRED in the working tree 2026-12-08, not yet
+            committed or installed. DESIGN 24 / PSEUDOCODE 50
+            (task AB21) were agreed by the programmer that day;
+            the generator was changed and `gaussIntegrals.f90`
+            regenerated with the default table. Results of the
+            checks: DESIGN 24.12. In short: the routine is good
+            to 1.3e-15 for every order; the absurd energies are
+            gone (H2 -1.07431, methane -7.99513 at 0.10); with
+            the shipped basis no total energy moves in any digit
+            the engine prints and no nuclear matrix element
+            moves by more than 1e-7.
+- Evidence: `jobs/claude/absurd_energy/`: the two absurd
+            energies of Stage 1 round 3 repeat to every digit
+            with the engine installed after BUG-033
+            (`results.txt`). For the hydrogen 2s orbital fitted
+            down to 0.10 without compression, whose terms cancel
+            to one part in 7e14, the nuclear element in H2 is
+            -0.00762 exactly, -0.00751 in double precision with
+            an accurate Boys function, -0.40940 with the Boys
+            function as coded, and -0.40899 as the engine stored
+            it (`nuclear_check.py`). Order by order against
+            sixty-digit values (`jobs/claude/boys_fix/
+            boys_accuracy.txt`, `bench/results.txt`): relative
+            error 4e-9 to 7e-8 for T of 0.1 or less; 1e-6 at
+            order 6, 2e-8 at order 5 and 3e-10 at order 4 for T
+            between 0.1 and 1.
+- Cause:    two faults. (a) The constants of the small-argument
+            series are written without the mark of double
+            precision and hold seven digits; the series is also
+            cut off at seven terms, which alone leaves 6e-12 at
+            T = 0.1. (b) Above 0.1 each order is a closed
+            expression that subtracts two nearly equal numbers
+            when T is small and the order high.
+- Fix:      DESIGN 24.4: a table of the function written into
+            the routine by the generator, and an expansion in
+            six powers about the nearest tabulated argument;
+            the error function and the upward relation beyond
+            T = 36. The whole file is regenerated. The same
+            change returns eight orders and closes BUG-014.
+- Also:     the routine was slow as well as inexact above 0.1
+            (310 ns a call against 16 for the table,
+            `bench/results.txt`). The conditioning report of
+            DESIGN 21 does not see this fault: the overlap
+            matrix is nearly undisturbed. That the engine
+            reports such a run as converged, and that the fitter
+            accepts an orbital that cancels so far, are separate
+            matters (AB22).
+
+### BUG-035 -- the vectorized Boys routine carries the same
+### constants and two faults of its own (not built; deferred)
+- File:     `src/imago/gaussIntegrals.vec.f90`, `boys_vec`;
+            written by `print_boys_vec` of
+            `src/scripts/osrecurintgana.py`
+- Variant:  none: no build file names the vectorized module and
+            nothing in `src/` uses it
+- Category: NUM / BOUNDS / ALLOC
+- Severity: S4 while the file is not built
+- Status:   recorded 2026-12-06; left alone on the programmer's
+            ruling of that day, until the vectorized integrals
+            are taken up.
+- Evidence: by reading. (a) The constants of the series are the
+            single-precision ones of BUG-034, and the closed
+            expressions above 0.1 are the same. (b) `pow_T` is
+            allocated with a second extent of 1 and then written
+            at indices 2 to 6, each from itself and not from the
+            index below. (c) `half_pow_T` is allocated twice
+            when any argument exceeds 0.1.
+- Fix:      when the vectorized file is taken up: the method of
+            DESIGN 24, not a repair of this text.
+
+### BUG-036 -- the generator's test program for the nuclear
+### integral cannot run (two faults; not the engine)
+- File:     `src/scripts/osrecurintgnum.py`
+            (`print_test_nuclear_num1dFast`) and
+            `src/scripts/osrecurintg.py` (`main`); the program
+            they write is `gaussIntgTest.f90`
+- Variant:  none: the test program is not part of the engine
+- Category: BOUNDS / LOGIC
+- Severity: S4 (a test tool; no result of the engine depends
+            on it)
+- Status:   open. Found 2026-12-08 by check 8 of PSEUDOCODE
+            50.9; neither fault was made by the Boys repair, and
+            neither is repaired by it.
+- Evidence: `jobs/claude/boys_fix/generated_check/`.
+            (a) `test_program_n/`: the program written by
+            `osrecurintg.py -n` compiles, and with run-time
+            checks stops in `nuclear3CIntgNum` with "Index 482
+            of dimension 1 of array xyz above upper bound of
+            481": the routine sets `num_steps` to the number of
+            grid points and then loops to `num_steps+1`. Without
+            the checks the program aborts. (b) `test_program/`:
+            with `-n -dncb` together the routine `boys` is
+            written twice into the one program, which does not
+            compile; in test output `main` writes it after each
+            of the two integrals without asking whether it is
+            there already. (c) No example of the input file
+            `intgcontrol` that the program reads exists in the
+            repository.
+- Fix:      not designed. Belongs with BUG-013 (the generator's
+            other disused paths).
 
 <!-- Template -- copy for each new finding:
 
