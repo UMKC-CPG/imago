@@ -14,8 +14,9 @@ computes is built from the same three ingredients: the band energies,
 the eigenvectors, and matrix elements between pairs of states.  This
 page describes each property as physics and names the `imago.py`
 option that computes it.  The option page lists output files and
-formats; the [Post Processing](../post_processing.html) page covers
-turning them into plots.
+formats; the
+[Post-processing](../script_cat/index.html#post-processing) section
+of the Script Catalog covers turning them into plots.
 
 Every property can be run in two ways.  The plain option, such as
 `-dos`, runs the self-consistent cycle first and then the property.

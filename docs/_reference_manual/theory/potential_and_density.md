@@ -207,5 +207,6 @@ Because the density and potential are analytic, Imago can evaluate
 either of them at any point in space without a separate calculation.
 The site-decomposed density and potential are written at the end of a
 self-consistent run and are the inputs to the charge density and
-potential visualization tools described on the
-[Post Processing](../post_processing.html) page.
+potential visualization tools listed in the
+[Post-processing](../script_cat/index.html#post-processing) section
+of the Script Catalog.
