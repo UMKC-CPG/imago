@@ -1,0 +1,290 @@
+# cpg on Hellbender -- the EXACT serial toolchain of one real machine.
+#
+# This file is a record, not the recipe to follow.  The recipe is
+#   dev/env/cpg.yml, which names only the dozen packages Imago needs
+#   and lets conda choose current versions.  This is the whole of the
+#   group's shared "cpg" environment on the Hellbender cluster
+#   (AlmaLinux 8.10, x86-64) as it stood when it was captured on
+#   2026-12-08 with
+#       conda env export -n cpg --no-builds
+#   and the machine-specific "prefix:" line removed.  The channel list
+#   is the cluster's conda configuration as exported.
+#
+# It is far longer than the recipe because "cpg" is the group's
+#   GENERAL environment: it also carries tools that have nothing to do
+#   with building Imago (tmux, ffmpeg, povray, Qt and GTK, subversion,
+#   and everything those pulled in).  The lines that matter to Imago
+#   are gcc, gxx, gfortran, sysroot_linux-64, hdf5, zlib, libblas,
+#   liblapack, libopenblas and python.
+#
+# Two things this file cannot show:
+#   * CMake and make are NOT in this environment.  On Hellbender they
+#     come from the operating system (/usr/bin/cmake is 3.26.5), which
+#     is why the recipe names them and this capture does not.
+#   * Three packages are selected by BUILD as well as by version, which
+#     "--no-builds" omits.  On Hellbender they are
+##       hdf5       1.14.6   nompi_h6e4c0c1_103
+##       libblas    3.11.0   1_h4a7cf45_openblas
+##       liblapack  3.11.0   1_h47877c9_openblas
+#     If you create an environment from this file, confirm afterwards
+#     that "h5fc" exists; if only "h5pfc" does, conda chose an MPI
+#     build of HDF5, and the hdf5 line needs "=nompi_*" added as
+#     dev/env/cpg.yml has it.
+#
+# Use it to compare versions when a build from the loose recipe
+#   misbehaves, or to reproduce this environment on another x86-64
+#   Linux machine:
+#       mamba env create -f dev/env/hellbender/cpg.yml
+#   It will not solve on any other platform.
+name: cpg
+channels:
+  - conda-forge
+  - https://conda.software.inl.gov/public
+  - defaults
+dependencies:
+  - _libgcc_mutex=0.1
+  - _openmp_mutex=4.5
+  - alsa-lib=1.2.15.3
+  - aom=3.9.1
+  - apr=1.7.6
+  - argcomplete=3.6.3
+  - at-spi2-atk=2.38.0
+  - at-spi2-core=2.40.3
+  - atk-1.0=2.38.0
+  - attr=2.5.2
+  - bash=5.2.37
+  - binutils_impl_linux-64=2.45
+  - bzip2=1.0.8
+  - c-ares=1.34.5
+  - ca-certificates=2026.10.23
+  - cairo=1.18.4
+  - conda-gcc-specs=15.2.0
+  - cyrus-sasl=2.1.28
+  - dav1d=1.2.1
+  - dbus=1.16.2
+  - epoxy=1.5.10
+  - expat=2.8.0
+  - ffmpeg=8.0.1
+  - font-ttf-dejavu-sans-mono=2.37
+  - font-ttf-inconsolata=3.000
+  - font-ttf-source-code-pro=2.038
+  - font-ttf-ubuntu=0.83
+  - fontconfig=2.15.0
+  - fonts-conda-ecosystem=1
+  - fonts-conda-forge=1
+  - freetype=2.14.1
+  - fribidi=1.0.16
+  - gcc=15.2.0
+  - gcc_impl_linux-64=15.2.0
+  - gdk-pixbuf=2.44.4
+  - gfortran=15.2.0
+  - gfortran_impl_linux-64=15.2.0
+  - glib=2.86.2
+  - glib-tools=2.86.2
+  - glslang=16.2.0
+  - gmp=6.3.0
+  - go-yq=4.54.1
+  - graphite2=1.3.14
+  - gst-plugins-base=1.24.11
+  - gstreamer=1.24.11
+  - gtk2=2.24.33
+  - gtk3=3.24.43
+  - gxx=15.2.0
+  - gxx_impl_linux-64=15.2.0
+  - harfbuzz=12.2.0
+  - hdf5=1.14.6
+  - hicolor-icon-theme=0.17
+  - icu=75.1
+  - intel-gmmlib=22.9.0
+  - intel-media-driver=25.3.4
+  - jq=1.8.1
+  - kernel-headers_linux-64=4.18.0
+  - keyutils=1.6.3
+  - krb5=1.21.3
+  - lame=3.100
+  - lapack=3.11.0
+  - ld_impl_linux-64=2.45
+  - lerc=4.0.0
+  - level-zero=1.28.0
+  - libabseil=20260107.1
+  - libaec=1.1.4
+  - libapr=1.7.6
+  - libapriconv=1.2.2
+  - libaprutil=1.6.3
+  - libass=0.17.4
+  - libblas=3.11.0
+  - libboost=1.88.0
+  - libcap=2.77
+  - libclang-cpp21.1=21.1.8
+  - libclang13=21.1.8
+  - libcups=2.3.3
+  - libcurl=8.17.0
+  - libdeflate=1.25
+  - libdrm=2.4.125
+  - libedit=3.1.20250104
+  - libegl=1.7.0
+  - libegl-devel=1.7.0
+  - libev=4.33
+  - libevent=2.1.12
+  - libexpat=2.8.0
+  - libffi=3.5.2
+  - libflac=1.5.0
+  - libfreetype=2.14.1
+  - libfreetype6=2.14.1
+  - libgcc=15.2.0
+  - libgcc-devel_linux-64=15.2.0
+  - libgcc-ng=15.2.0
+  - libgfortran=15.2.0
+  - libgfortran5=15.2.0
+  - libgl=1.7.0
+  - libgl-devel=1.7.0
+  - libglib=2.86.2
+  - libglvnd=1.7.0
+  - libglx=1.7.0
+  - libglx-devel=1.7.0
+  - libgomp=15.2.0
+  - libhwloc=2.12.2
+  - libiconv=1.18
+  - libjpeg-turbo=3.1.2
+  - liblapack=3.11.0
+  - libllvm20=20.1.8
+  - libllvm21=21.1.8
+  - liblzma=5.8.1
+  - libmpdec=4.0.0
+  - libnghttp2=1.67.0
+  - libntlm=1.8
+  - libogg=1.3.5
+  - libopenblas=0.3.30
+  - libopenvino=2025.4.1
+  - libopenvino-auto-batch-plugin=2025.4.1
+  - libopenvino-auto-plugin=2025.4.1
+  - libopenvino-hetero-plugin=2025.4.1
+  - libopenvino-intel-cpu-plugin=2025.4.1
+  - libopenvino-intel-gpu-plugin=2025.4.1
+  - libopenvino-intel-npu-plugin=2025.4.1
+  - libopenvino-ir-frontend=2025.4.1
+  - libopenvino-onnx-frontend=2025.4.1
+  - libopenvino-paddle-frontend=2025.4.1
+  - libopenvino-pytorch-frontend=2025.4.1
+  - libopenvino-tensorflow-frontend=2025.4.1
+  - libopenvino-tensorflow-lite-frontend=2025.4.1
+  - libopus=1.6.1
+  - libpciaccess=0.18
+  - libpng=1.6.54
+  - libpq=18.1
+  - libprotobuf=6.33.5
+  - librsvg=2.60.0
+  - libsanitizer=15.2.0
+  - libsndfile=1.2.2
+  - libsqlite=3.51.0
+  - libssh2=1.11.1
+  - libstdcxx=15.2.0
+  - libstdcxx-devel_linux-64=15.2.0
+  - libstdcxx-ng=15.2.0
+  - libsystemd0=257.10
+  - libtiff=4.7.1
+  - libudev1=257.10
+  - libunwind=1.8.3
+  - liburing=2.12
+  - libusb=1.0.29
+  - libutf8proc=2.1.1
+  - libuuid=2.41.2
+  - libva=2.23.0
+  - libvorbis=1.3.7
+  - libvpl=2.15.0
+  - libvpx=1.15.2
+  - libvulkan-loader=1.4.341.0
+  - libwebp-base=1.6.0
+  - libxcb=1.17.0
+  - libxcrypt=4.4.36
+  - libxkbcommon=1.13.0
+  - libxml2=2.15.1
+  - libxml2-16=2.15.1
+  - libzlib=1.3.1
+  - lz4-c=1.8.3
+  - mesalib=25.3.5
+  - mpg123=1.32.9
+  - ncurses=6.5
+  - nspr=4.38
+  - nss=3.118
+  - ocl-icd=2.3.3
+  - oniguruma=6.9.10
+  - opencl-headers=2025.06.13
+  - openh264=2.6.0
+  - openldap=2.6.10
+  - openssl=3.6.5
+  - packaging=26.0
+  - packmol=21.2.1
+  - pango=1.56.4
+  - pcre2=10.47
+  - pip=25.3
+  - pixman=0.46.4
+  - povray=3.7.0.10
+  - pthread-stubs=0.4
+  - pugixml=1.15
+  - pulseaudio-client=17.0
+  - python=3.13.9
+  - python_abi=3.13
+  - pyyaml=6.0.3
+  - qt-main=5.15.15
+  - readline=8.3
+  - sdl2=2.32.56
+  - sdl3=3.2.28
+  - serf=1.3.10
+  - setuptools=80.9.0
+  - shaderc=2025.5
+  - snappy=1.2.2
+  - spirv-tools=2026.1
+  - sqlite=3.51.2
+  - svn=1.10.2
+  - svt-av1=3.1.2
+  - sysroot_linux-64=2.28
+  - tbb=2022.3.0
+  - tk=8.6.13
+  - tmux=3.5
+  - toml=0.10.2
+  - tomlkit=0.13.3
+  - tzdata=2025b
+  - wayland=1.24.0
+  - wayland-protocols=1.47
+  - x264=1!164.3095
+  - x265=3.5
+  - xcb-util=0.4.1
+  - xcb-util-cursor=0.1.6
+  - xcb-util-image=0.4.0
+  - xcb-util-keysyms=0.4.1
+  - xcb-util-renderutil=0.3.10
+  - xcb-util-wm=0.4.2
+  - xclip=0.13
+  - xkeyboard-config=2.46
+  - xmltodict=1.0.2
+  - xorg-libice=1.1.2
+  - xorg-libsm=1.2.6
+  - xorg-libx11=1.8.12
+  - xorg-libxau=1.0.12
+  - xorg-libxcomposite=0.4.6
+  - xorg-libxcursor=1.2.3
+  - xorg-libxdamage=1.1.6
+  - xorg-libxdmcp=1.1.5
+  - xorg-libxext=1.3.6
+  - xorg-libxfixes=6.0.2
+  - xorg-libxi=1.8.2
+  - xorg-libxinerama=1.1.5
+  - xorg-libxmu=1.2.1
+  - xorg-libxrandr=1.5.5
+  - xorg-libxrender=0.9.12
+  - xorg-libxscrnsaver=1.2.4
+  - xorg-libxshmfence=1.3.3
+  - xorg-libxt=1.3.1
+  - xorg-libxtst=1.2.5
+  - xorg-libxxf86vm=1.1.6
+  - xorg-xorgproto=2024.1
+  - yaml=0.2.5
+  - zlib=1.3.1
+  - zstd=1.5.7
+  - pip:
+      - lxml==6.1.1
+      - pillow==12.2.0
+      - python-pptx==1.0.2
+      - typing-extensions==4.15.0
+      - xlsxwriter==3.2.9

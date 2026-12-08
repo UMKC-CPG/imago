@@ -1,0 +1,87 @@
+# cpg -- the SERIAL Fortran toolchain that Imago's ordinary build uses.
+#
+# This is the recipe a new user follows to get everything the engine
+#   needs to compile and run on one core: gfortran, an HDF5 library
+#   built by that same gfortran (which is what provides the "h5fc"
+#   compiler wrapper), BLAS/LAPACK, the build tools, and a Python new
+#   enough to create Imago's Python virtual environment from.  Version
+#   constraints are deliberately loose so that the recipe goes on
+#   solving as conda-forge moves; the exact versions one real machine
+#   resolved to are recorded beside it in dev/env/hellbender/cpg.yml.
+#
+# It has a sibling, dev/env/cpgp.yml (trailing "p" = parallel), which
+#   is needed only for the MPI build of the engine.  The two are
+#   separate environments because conda cannot hold the serial
+#   ("nompi") and the MPI builds of HDF5 at once.  Everything they
+#   share (gfortran, OpenBLAS, the sysroot) is constrained identically
+#   in both files, so a binary built in one differs from a binary built
+#   in the other ONLY in the parallel libraries.  Change such a line in
+#   both files or in neither.
+#
+# Create / refresh, from the top of the repository:
+#     mamba env create -f dev/env/cpg.yml           (first time)
+#     mamba env update -f dev/env/cpg.yml --prune   (later)
+#   "conda" works wherever "mamba" is written; mamba is only faster.
+#   To use a different environment name add "-n <name>".  After
+#   creation verify:
+#     conda activate cpg
+#     h5fc -showconfig | grep -iE "fortran|deflate"
+#   which should report a gfortran Fortran compiler, the Fortran
+#   interface enabled, and the deflate (zlib) filter on.
+#
+# The documentation site's Setup pages walk through this file, the
+#   Python virtual environment made on top of it
+#   (dev/env/imago-requirements.txt) and the shell shortcuts that
+#   activate them:  https://umkc-cpg.github.io/imago/overview/
+name: cpg
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  # Compilers.  One GCC major for all three so that the C, C++ and
+  #   Fortran runtimes agree, and the same major as cpgp.yml.
+  - gcc=15
+  - gxx=15
+  - gfortran=15
+  # The sysroot is the C library the compiler builds against, and it
+  #   decides whether gfortran can turn exp/sin/cos/pow inside loops
+  #   into calls to glibc's vector math library (libmvec).  glibc 2.28
+  #   ships the Fortran header the compiler needs for that; the older
+  #   conda default (2.17) does not, and the engine's electrostatic
+  #   setup then runs 1.7x slower.  This line is specific to Linux on
+  #   x86-64: delete it on any other platform.
+  - sysroot_linux-64=2.28
+  # HDF5 WITHOUT MPI.  This build provides h5fc, the wrapper Imago is
+  #   told to use as its Fortran compiler (FC=h5fc) so that the engine
+  #   is always compiled by the compiler that produced HDF5's Fortran
+  #   module files.  The conda-forge build has the Fortran interface
+  #   and the deflate filter that Imago requires.
+  - hdf5=1.14.*=nompi_*
+  # zlib is named for its DEVELOPMENT half.  HDF5 depends only on the
+  #   runtime library, but h5fc puts -lz on every link line, which
+  #   needs the libz.so link and zlib.h that this package supplies.
+  #   Without it every Fortran link fails with "cannot find -lz",
+  #   including the compiler test CMake runs when it configures.
+  - zlib
+  # Dense linear algebra: OpenBLAS behind the standard BLAS and LAPACK
+  #   names, which is where CMake looks for them.
+  - libblas=*=*openblas
+  - liblapack=*=*openblas
+  - openblas
+  # Build tooling.  CMake 3.21 is what the flavor presets need; the
+  #   plain production build is content with much older.
+  - cmake>=3.21
+  - make
+  - pkg-config
+  # Python.  Imago's scripts need 3.11 or later (they read TOML files
+  #   with the standard library's tomllib).  Only the interpreter comes
+  #   from conda: the packages the scripts import are installed with
+  #   pip into a virtual environment created FROM this interpreter, so
+  #   that the same Python environment serves both cpg and cpgp.
+  #   The version is held at 3.13 rather than left open because an open
+  #   constraint selects the very newest Python, and the packages pip
+  #   must then install (vtk and h5py in particular) publish their
+  #   ready-built files for a new Python only some months after it
+  #   appears.  3.13 is the version the group runs.
+  - python=3.13
+  - pip

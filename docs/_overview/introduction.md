@@ -49,10 +49,10 @@ performs them on silicon with every command shown.
 
 ## Getting started
 
-Imago is built from source. Follow the
-[Prerequisites](../tutorials/prerequisites.html) and
-[Installing Imago](../tutorials/installation.html) tutorials, or the
-condensed version on the [Setup](setup.html) page. Then run the
+Imago is built from source. Follow [Setup](setup.html): its
+[Environment](environment.html) page provides what the build needs,
+with ready-made recipes, and [Installing Imago](installation.html)
+builds it. Then run the
 [first calculation](../tutorials/first_calculation.html).
 
 For the options of any individual script, see its page in the

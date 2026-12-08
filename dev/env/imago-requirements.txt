@@ -1,0 +1,56 @@
+# Python packages for Imago's scripts -- the "imago" virtual environment.
+#
+# Every user-facing tool in Imago is a Python 3 script, and this file
+#   lists the packages those scripts import beyond the standard
+#   library.  No versions are pinned, so that pip is free to pick
+#   current releases for your Python; the exact versions one real
+#   machine runs are recorded in
+#   dev/env/hellbender/imago-requirements.txt.
+#
+# Create the virtual environment FROM the Python of the "cpg" conda
+#   environment (dev/env/cpg.yml), then install into it.  From the top
+#   of the repository:
+#       conda activate cpg
+#       python -m venv ~/imago-venv
+#       source ~/imago-venv/bin/activate
+#       pip install -r dev/env/imago-requirements.txt
+#   Python 3.11 or later is required.  The environment links neither
+#   HDF5 nor MPI (h5py brings its own HDF5), so one virtual environment
+#   serves both the serial "cpg" and the parallel "cpgp" toolchains.
+#
+# Activate it BEFORE sourcing .imago/imagorc.  Activation resets
+#   PYTHONPATH, and imagorc must add $IMAGO_BIN to it afterwards.
+
+# --- Needed by the scripts -------------------------------------------
+# Structure handling, fitting, the k-point and integral tools.
+numpy
+scipy
+# plotgraph and the relativistic orbital tools.
+pandas
+# plotgraph's default backend, plot_deadmd, hdf5Comp.
+matplotlib
+# Hover labels in plotgraph's matplotlib figures.
+mplcursors
+# hdf5Comp, the HDF5 comparison tool.
+h5py
+# The integral code generator osrecurintg.
+sympy
+# viewCell, the 3D cell and k-point viewer.
+vedo
+# cif2skl, which converts CIF files to skeletons.
+ase
+# kaleidoscope, which dispatches campaigns of many calculations.
+parsl
+# The test suite under src/tests.
+pytest
+
+# --- Optional --------------------------------------------------------
+# plotgraph's plotly backend.
+plotly
+# A Qt window toolkit for matplotlib, for machines where its figures
+#   do not open in a window otherwise.  Install it from a binary wheel
+#   ("pip install --only-binary=:all: PySide6"); a source build needs a
+#   complete Qt development installation.
+#PySide6
+# plotgraph's veusz backend and make_veusz_graph.
+#veusz

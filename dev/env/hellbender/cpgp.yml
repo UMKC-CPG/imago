@@ -1,0 +1,107 @@
+# cpgp on Hellbender -- the EXACT parallel toolchain of one real machine.
+#
+# This file is a record, not the recipe to follow.  The recipe is
+#   dev/env/cpgp.yml, whose loose constraints let conda choose current
+#   versions.  This is what that recipe had resolved to on the
+#   Hellbender cluster (AlmaLinux 8.10, x86-64) when it was captured on
+#   2026-12-08 with
+#       conda env export -n cpgp --no-builds
+#   and the machine-specific "prefix:" line removed.  The channel list
+#   is the cluster's conda configuration as exported; every package
+#   came from conda-forge.
+#
+# Use it to compare versions when a build from the loose recipe
+#   misbehaves, or to reproduce this toolchain on another x86-64 Linux
+#   machine:
+#       mamba env create -f dev/env/hellbender/cpgp.yml
+#   It will not solve on any other platform.
+#
+# Four packages are selected by BUILD as well as by version, which
+#   "--no-builds" does not show.  On Hellbender they are
+##     hdf5       1.14.6        mpi_openmpi_h8367ee7_10
+##     elpa       2025.06.001   mpi_openmpi_h335e491_1
+##     libblas    3.11.0        9_h4a7cf45_openblas
+##     liblapack  3.11.0        9_h47877c9_openblas
+#   If you create an environment from this file, confirm afterwards
+#   that "h5pfc -showconfig" reports parallel HDF5; if it does not, add
+#   "=mpi_openmpi_*" to the hdf5 and elpa lines as dev/env/cpgp.yml
+#   does.
+name: cpgp
+channels:
+  - conda-forge
+  - https://conda.software.inl.gov/public
+  - defaults
+dependencies:
+  - _openmp_mutex=4.5
+  - binutils_impl_linux-64=2.46.1
+  - bzip2=1.0.8
+  - c-ares=1.34.8
+  - ca-certificates=2026.11.20
+  - cmake=4.4.2
+  - conda-gcc-specs=15.2.0
+  - elpa=2025.06.001
+  - gcc=15.2.0
+  - gcc_impl_linux-64=15.2.0
+  - gfortran=15.2.0
+  - gfortran_impl_linux-64=15.2.0
+  - go-yq=4.54.1
+  - gxx=15.2.0
+  - gxx_impl_linux-64=15.2.0
+  - hdf5=1.14.6
+  - icu=78.3
+  - kernel-headers_linux-64=4.18.0
+  - keyutils=1.6.3
+  - krb5=1.22.2
+  - ld_impl_linux-64=2.46.1
+  - libaec=1.1.5
+  - libblas=3.11.0
+  - libcap=2.78
+  - libcurl=8.21.0
+  - libedit=3.1.20250104
+  - libev=4.33
+  - libevent=2.1.12
+  - libexpat=2.8.1
+  - libfabric=2.6.0
+  - libfabric1=2.6.0
+  - libgcc=16.1.0
+  - libgcc-devel_linux-64=15.2.0
+  - libgcc-ng=16.1.0
+  - libgfortran=16.1.0
+  - libgfortran5=16.1.0
+  - libgomp=16.1.0
+  - libhwloc=2.13.0
+  - libiconv=1.18
+  - liblapack=3.11.0
+  - liblzma=5.8.3
+  - libnghttp2=1.68.1
+  - libnl=3.11.0
+  - libopenblas=0.3.34
+  - libpmix=5.0.8
+  - libpsl=0.23.1
+  - libsanitizer=15.2.0
+  - libssh2=1.11.1
+  - libstdcxx=16.1.0
+  - libstdcxx-devel_linux-64=15.2.0
+  - libsystemd0=257.13
+  - libudev1=257.13
+  - libuv=1.52.1
+  - libxml2=2.15.3
+  - libxml2-16=2.15.3
+  - libzlib=1.3.2
+  - make=4.4.1
+  - mpi=1.0.1
+  - ncurses=6.6
+  - openblas=0.3.34
+  - openmpi=5.0.10
+  - openssl=3.6.5
+  - pkg-config=0.29.2
+  - rdma-core=63.0
+  - rhash=1.4.6
+  - scalapack=2.2.0
+  - sysroot_linux-64=2.28
+  - tmux=3.5
+  - tzdata=2026c
+  - ucc=1.8.0
+  - ucx=1.20.1
+  - zlib=1.3.2
+  - zstd=1.5.7

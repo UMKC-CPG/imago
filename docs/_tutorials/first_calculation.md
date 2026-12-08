@@ -14,7 +14,7 @@ because its two-atom primitive cell runs in seconds, and because its
 result, a semiconductor with a gap of about a volt, is one you can
 check by eye.
 
-It assumes Imago is [installed](installation.html) and your shell
+It assumes Imago is [installed](../overview/setup.html) and your shell
 has sourced `imagorc`.
 
 ## 1. Make a job directory

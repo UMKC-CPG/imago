@@ -13,7 +13,7 @@ databases are stored as compressed tarballs in the directory named
 by `$IMAGO_DATA` and must be unpacked once before Imago can be used.
 The build system installs this script to `bin/`; running it is the
 last step of the installation described on the
-[setup page](../../overview/setup.html).
+[Installing Imago](../../overview/installation.html) page.
 
 After unpacking the space group database the script also runs the
 `remake` script inside the `spaceDB/` directory, which regenerates

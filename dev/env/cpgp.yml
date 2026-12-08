@@ -25,6 +25,9 @@
 #     mpifort --version                              -> the conda gfortran
 #
 # See BUILD.md ("Parallel toolchain") and dev/campaigns/performance.md.
+#   The serial sibling is dev/env/cpg.yml, and the exact versions this
+#   recipe resolved to on one real machine are recorded in
+#   dev/env/hellbender/cpgp.yml.
 name: cpgp
 channels:
   - conda-forge

@@ -38,10 +38,11 @@ description of how and why the code works the way it does.
 
 ## Building
 
-The ordinary install is described in the site's installation
-tutorial:
+The ordinary install is described on the site's Setup pages, which
+begin with ready-made recipes for the compiler and Python
+environments (the files in [`dev/env/`](dev/env/)):
 
-<https://umkc-cpg.github.io/imago/tutorials/installation.html>
+<https://umkc-cpg.github.io/imago/overview/setup.html>
 
 See [BUILD.md](BUILD.md) for the developer's view: the build trees,
 the opt-in debugging builds, and the parallel toolchain.

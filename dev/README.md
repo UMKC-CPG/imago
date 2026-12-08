@@ -165,8 +165,13 @@ two, before it reached DESIGN, the code, and the code's own tests.
 shipped with it: output differs, timing harnesses, warning-manifest
 checkers.
 
-**`env/`** — captured environment specifications (conda YAML, module
-lists) recording what the project was actually built and run against.
+**`env/`** — environment specifications (conda YAML, pip requirement
+lists). Directly in `env/` are the loose recipes a new user or
+developer follows to create the environments (`cpg.yml`, `cpgp.yml`,
+`imago-requirements.txt`); the documentation site's Setup pages walk
+through them. A subdirectory named for a machine (`env/hellbender/`)
+holds the same files with every version written out, recording what
+the project was actually built and run against there.
 
 ## Two kinds of note worth naming
 

@@ -10,10 +10,13 @@ It is written for developers on the group's cluster, where the
 compilers come from the `cpg` and `cpgp` conda environments named
 below. If you simply want to install and use Imago on your own
 machine, the step-by-step version with nothing site-specific in it
-is the installation tutorial on the documentation site,
-<https://umkc-cpg.github.io/imago/tutorials/installation.html>; the
-two agree on every command, and this note adds the toolchain detail
-behind them.
+is the Setup section of the documentation site,
+<https://umkc-cpg.github.io/imago/overview/setup.html>; the two
+agree on every command, and this note adds the toolchain detail
+behind them. That section's Environment page is also the one place
+that explains how to create `cpg`, `cpgp` and the Python virtual
+environment from the recipes in `dev/env/`, and what the `cpg`,
+`cpgp` and `simago` shell shortcuts do.
 
 ## Prerequisites (environment)
 
@@ -37,6 +40,12 @@ The normal session setup (the shell aliases expand to this):
 
 With that done, `h5fc`, `cmake`, and the databases are all on the
 path.
+
+The recipes behind those environments are in `dev/env/`: `cpg.yml`
+and `cpgp.yml` for the two conda environments and
+`imago-requirements.txt` for the virtualenv, each with loose version
+constraints. `dev/env/hellbender/` holds the same three files with
+every version written out, as captured from this cluster.
 
 ## Normal (production) build
 
