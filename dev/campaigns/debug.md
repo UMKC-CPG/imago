@@ -3245,8 +3245,13 @@ underflow really does reach exactly zero.
             converged). The loss at high order touches d and f
             integrals in every calculation, by an amount not yet
             measured in a total energy.
-- Status:   REPAIRED in the working tree 2026-12-08, not yet
-            committed or installed. DESIGN 24 / PSEUDOCODE 50
+- Status:   FIXED 2026-12-08: committed as `a1b2cbc`, and both
+            engine flavors rebuilt and installed by the
+            programmer the same day. With the installed engines
+            the Boys and mass-velocity tests pass (19 of 19 in
+            each flavor) and four systems rerun
+            (`jobs/claude/boys_fix/checks/reinstalled/`) give
+            the energies of the test build. DESIGN 24 / PSEUDOCODE 50
             (task AB21) were agreed by the programmer that day;
             the generator was changed and `gaussIntegrals.f90`
             regenerated with the default table. Results of the

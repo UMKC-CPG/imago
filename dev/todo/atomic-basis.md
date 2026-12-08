@@ -515,7 +515,7 @@ photoemission (AB8) with the basis fixed.
   decide from that list whether the producer is to be turned
   round into a general program with the potential database as one
   use of it (DESIGN 22.9 item 11). An ARCHITECTURE question.
-- [ ] AB21. Repair the Boys function of the nuclear potential
+- [x] AB21. Repair the Boys function of the nuclear potential
   integrals (BUG-034, and with it BUG-014, of
   `dev/campaigns/debug.md`): DESIGN 24, PSEUDOCODE 50. Found by
   AB3. The routine is written by the generator
@@ -523,10 +523,14 @@ photoemission (AB8) with the basis fixed.
   `gaussIntegrals.f90` is regenerated whole. Ruled 2026-12-06:
   a table written by the generator. Agreed, coded, regenerated
   and checked 2026-12-08 (DESIGN 24.12): the absurd energies
-  are gone and nothing moves with the shipped basis. NOT YET
-  committed, and the engine is not reinstalled; the box stays
-  open until both are done. Left open beside it: BUG-036 (the
-  generator's own test program cannot run). Measurements in
+  are gone and nothing moves with the shipped basis. Committed
+  (`a1b2cbc`) and both engine flavors reinstalled the same day;
+  the installed engines pass the tests and repeat the energies.
+  Left open beside it: BUG-036 (the generator's own test
+  program cannot run). The update of the engine does not
+  replace files in `.imago/`: the programmer copied the new
+  `osrecurintgrc.py` there by hand, after which the installed
+  generator runs. Measurements in
   `jobs/claude/boys_fix/`.
 - [ ] AB22. A limit in the fitter on how far the terms of a
   fitted orbital may cancel, and on what the eight digits of a
