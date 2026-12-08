@@ -1,10 +1,10 @@
 ---
-# Fourth page of the Setup group: the optional second builds of the
+# Fifth page of the Setup group: the optional second builds of the
 # engine (parallel, debugging, profiling) kept beside production.
 layout: default
 title: Engine Flavors
 parent: Setup
-nav_order: 4
+nav_order: 5
 ---
 
 # Other builds of the engine: flavors

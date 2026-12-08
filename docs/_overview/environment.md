@@ -234,6 +234,11 @@ cpg
 simago
 ```
 
+If you would rather not maintain these lines by hand, Imago ships an
+optional file that defines the same shortcuts; it is introduced,
+with the whole of the `~/.bashrc` setup assembled in one place, on
+the [Shell Start-up Files](shell.html) page.
+
 The shortcuts are short, but each line in them is there for a
 reason, and knowing the reasons will save you an afternoon the day
 something does not work:

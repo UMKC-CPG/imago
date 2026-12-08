@@ -1,13 +1,15 @@
 ---
-# Landing page of the Setup group.  The four pages that name this
+# Landing page of the Setup group.  The five pages that name this
 # one as their `parent` appear beneath it in the sidebar, in the
 # order a new user should read them.  This is the ONE place the site
 # describes setting Imago up; the Tutorials collection points here.
 #
 # The division of labour among the child pages is deliberate.  The
 # first covers software that is NOT part of Imago, the second covers
-# Imago's own settings, and the third assumes both and only builds.
-# Cloning sits on this page because every one of them needs it.
+# Imago's own settings, the third assembles the ~/.bashrc lines the
+# first two introduce, and the fourth assumes all of that and only
+# builds.  Cloning sits on this page because every one of them needs
+# it.
 layout: default
 title: Setup
 nav_order: 2
@@ -41,6 +43,7 @@ the path; you will put it in the settings file.
 |:-----|:---------------|:------------------------------|
 |[Software Environment](environment.html) | Software that is *not* part of Imago: the compiler, HDF5, Python and its packages, and the shell shortcuts that switch them on. Includes ready-made recipes (the `cpg` and `cpgp` conda environments and a Python virtual environment). | A terminal in which `h5fc` and the Python packages are available. |
 |[Imago Configuration](configuration.html) | Imago's own settings: the `imagorc` file, the `IMAGO_*` variables and the scratch directory, and the `simago` shortcut that switches them on. | A terminal that knows where the clone, its programs and its databases are. |
+|[Shell Start-up Files](shell.html) | The lines the first two pages add to `~/.bashrc`, assembled in one place; an optional file, `dev/env/imago-shell.sh`, that supplies them in one line; and the mistakes that are easy to make. | The `cpg`, `cpgp` and `simago` shortcuts working in every new terminal. |
 |[Building and Installing](installation.html) | Compiling the engine, installing the scripts, unpacking the databases, checking the result. Also updating, and what to check when something is wrong. | A working Imago. |
 |[Engine Flavors](flavors.html) | Optional. A second engine beside the first, compiled in parallel or with debugging or profiling support. | Not needed for the tutorials. |
 

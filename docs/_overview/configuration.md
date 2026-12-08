@@ -83,8 +83,11 @@ alias simago='source ~/imago-venv/bin/activate && source ~/imago/.imago/imagorc'
 ```
 
 Change the two paths if your virtual environment or your clone is
-somewhere else. A working session then begins with two words, the
-first for the software environment and the second for Imago:
+somewhere else. (Imago also ships an optional file that defines all
+three shortcuts for you; see
+[Shell Start-up Files](shell.html#imago-shell).) A working session
+then begins with two words, the first for the software environment
+and the second for Imago:
 
 ```
 cpg
@@ -122,22 +125,12 @@ defines two shell commands you will meet on the following pages:
 * `imago_env` builds, lists and selects alternative builds of the
   engine; see [Engine Flavors](flavors.html).
 
-## Optional shortcuts
-
-Some people also add shortcuts to `~/.bashrc` for the directories
-and batch commands they use most. These are examples, not
-requirements:
-
-```
-alias cdbase='cd $IMAGO_DIR/build/base/'
-alias cddebug='cd $IMAGO_DIR/build/debug/'
-alias cdsrc='cd $IMAGO_DIR/src/imago/'
-alias cdjobs='cd $IMAGO_DIR/jobs/'
-alias interactive='srun -p interactive --mem=8G --pty /bin/bash'
-alias la='ls -latr'
-```
-
 ## What to do next
 
 With the variables set, go on to
+[Shell Start-up Files](shell.html). It shows the `~/.bashrc` lines
+from this page and the previous one assembled in order, adds some
+optional shortcuts for moving around the clone, and lists the
+mistakes that are easy to make in a start-up file. If your shortcuts
+already work and you would rather get on, skip to
 [Building and Installing](installation.html).

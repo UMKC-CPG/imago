@@ -1,12 +1,12 @@
 ---
-# Third page of the Setup group: build, databases, checks, updating,
+# Fourth page of the Setup group: build, databases, checks, updating,
 # and what to look at when it fails.  It assumes the software
-# environment (environment.md) and Imago's settings
-# (configuration.md) are both in place and explains neither.
+# environment (environment.md), Imago's settings (configuration.md)
+# and the shell shortcuts (shell.md) are in place and explains none.
 layout: default
 title: Building and Installing
 parent: Setup
-nav_order: 3
+nav_order: 4
 ---
 
 # Building and installing Imago
@@ -180,6 +180,10 @@ In the [software environment](environment.html):
    shell you run scripts from. If it does not, the Python virtual
    environment is not active, or the packages were not installed
    into it.
+
+(If a shortcut such as `cpg` is itself not found, or does not do
+what it should, see
+[Shell Start-up Files](shell.html#mistakes-worth-knowing-about).)
 
 In [Imago's configuration](configuration.html):
 
