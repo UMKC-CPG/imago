@@ -1,19 +1,29 @@
 ---
-# First page of the Setup group.  It states what Imago needs from the
-# machine and gives the recipes that provide it.
+# First page of the Setup group.  It covers ONLY the software that is
+# not part of the Imago repository: compilers, libraries, Python
+# packages, and the shell shortcuts that switch them on.  Imago's own
+# settings (imagorc and the IMAGO_* variables) are the next page,
+# configuration.md; keep the two apart when editing either.
 layout: default
-title: Environment
+title: Software Environment
 parent: Setup
 nav_order: 1
 ---
 
-# The environment Imago needs
+# The software environment Imago needs
 
 Imago is built from source. Before it can be built, the machine needs
 three things: a Fortran compiler, an HDF5 library built with that same
 compiler, and a Python 3 interpreter with a handful of packages. This
 page explains what each is for and how to check it, and then gives a
 recipe that provides all of them at once.
+
+Everything on this page is software that is *not* part of Imago:
+programs, compilers and libraries that other people wrote, and the
+few lines in your `~/.bashrc` that switch them on. Imago's own
+settings, the `imagorc` file and the `IMAGO_*` variables it defines,
+are a separate matter with a page of their own,
+[Imago Configuration](configuration.html), which comes next.
 
 There are three ways to arrive at a working environment. Pick the one
 that describes you:
@@ -136,7 +146,7 @@ machine beyond a conda installation. There are three pieces:
 | Name     | Kind                        | What it provides | Needed for |
 |:---------|:----------------------------|:-----------------|:-----------|
 |`cpg`     | conda environment           | gfortran, a serial HDF5 with `h5fc`, OpenBLAS, CMake, make, and a Python interpreter. | Building and running the engine. |
-|`simago`  | Python virtual environment  | The Python packages in the table above. The name is that of the shell shortcut that activates it and then sources Imago's own environment file. | Running every script. |
+|`imago-venv` | Python virtual environment | The Python packages in the table above. | Running every script. |
 |`cpgp`    | conda environment           | The same compiler with MPI, an MPI-enabled HDF5 with `h5pfc`, ScaLAPACK and ELPA. | The parallel `mpi` flavor only. Skip it until you want that. |
 
 The compiler environments and the Python environment are kept
@@ -144,7 +154,7 @@ apart on purpose. The Python packages link neither HDF5 nor MPI, so
 one virtual environment serves both `cpg` and `cpgp`, and swapping
 the compiler toolchain never disturbs the scripts.
 
-### 1. Install conda and clone Imago
+### 1. Install conda
 
 If the machine has no `conda` command, install
 [Miniforge](https://conda-forge.org/download/), which needs no
@@ -152,20 +162,14 @@ administrator rights and comes set up for the conda-forge channel
 the recipes use. It also provides `mamba`, a faster drop-in for the
 `conda` command; either name works in every command below.
 
-The recipe files are in the repository, so clone it now:
-
-```
-cd ~
-git clone https://github.com/umkc-cpg/imago.git
-cd imago
-```
-
-([Installing Imago](installation.html) says more about cloning, and
-continues from here once the environment is ready.)
+The recipe files are in the Imago repository, so the commands below
+are run from the top of your clone. If you have not cloned Imago
+yet, the [Setup](setup.html) page shows how.
 
 ### 2. Create the compiler environment, `cpg`
 
 ```
+cd ~/imago
 mamba env create -f dev/env/cpg.yml
 conda activate cpg
 ```
@@ -199,10 +203,10 @@ afterwards.
 ### 4. Add the shell shortcuts
 {: #shell-shortcuts}
 
-Each new terminal needs the environments switched on, in the right
-order and with a few variables set alongside. Three one-word
-shortcuts do it. Add these lines to `~/.bashrc`, below the lines
-that conda's installer added:
+Each new terminal needs a compiler environment switched on, with a
+few variables set alongside. Two one-word shortcuts do it, one for
+each toolchain. Add these lines to `~/.bashrc`, below the lines that
+conda's installer added:
 
 ```
 # Switch on one conda toolchain and point the build at it.  The first
@@ -216,14 +220,14 @@ imago_toolchain() {
 }
 alias cpg='imago_toolchain cpg h5fc'
 alias cpgp='imago_toolchain cpgp h5pfc'
-
-# Switch on the Python environment, then Imago's own environment file.
-alias simago='source ~/imago-venv/bin/activate && source ~/imago/.imago/imagorc'
 ```
 
-Change the two paths in the last line if your virtual environment
-or your clone is somewhere else. From then on, a working session
-begins with two words:
+From then on, typing `cpg` in a new terminal switches on the serial
+toolchain. A third shortcut, `simago`, switches on the Python
+environment together with Imago's own settings; because it involves
+both, it is defined on the next page,
+[Imago Configuration](configuration.html#the-simago-shortcut). A
+working session then begins with two words:
 
 ```
 cpg
@@ -247,18 +251,14 @@ something does not work:
   libraries and run against another. That mismatch does not announce
   itself. It appears as a build that works in some terminals and not
   in others.
-* **The Python environment is activated before `imagorc` is sourced.**
-  Activating a virtual environment resets `PYTHONPATH`, and `imagorc`
-  needs to add Imago's own scripts to it afterwards. The `simago`
-  shortcut fixes that order so that you do not have to remember it.
-* **`cpg` comes before `simago`.** Both put a `python` on your path,
-  and the one activated last wins. It must be the virtual
-  environment's, which has the packages.
+* **The compiler environment comes before the Python environment.**
+  Both put a `python` on your path, and the one activated last wins.
+  It must be the virtual environment's, which has the packages. That
+  is why `cpg` is typed before `simago`.
 
-The `simago` shortcut sources Imago's environment file, `imagorc`,
-which you will check and adjust in the second step of
-[Installing Imago](installation.html). Go there next; the rest of
-this page is for later.
+With the compiler environment and the Python environment made, go on
+to [Imago Configuration](configuration.html); the rest of this page
+is for later.
 
 ### The parallel environment, `cpgp`
 
@@ -320,7 +320,8 @@ copy for everyone, and the group's login files define the `cpg`,
 into your home directory as the README beside them describes; any
 member of the group can tell you where they are. Then clone Imago
 into `~/imago`, which is where the group's `simago` shortcut expects
-to find it, and carry on with [Installing Imago](installation.html).
+to find it, and carry on with
+[Imago Configuration](configuration.html).
 
 ## Without conda
 
@@ -342,9 +343,7 @@ source ~/imago-venv/bin/activate
 pip install -r dev/env/imago-requirements.txt
 ```
 
-Activate it before sourcing `imagorc`, for the reason given above.
-
 ## What to do next
 
 With a compiler, an `h5fc` that wraps it, and the Python packages
-installed, go on to [Installing Imago](installation.html).
+installed, go on to [Imago Configuration](configuration.html).

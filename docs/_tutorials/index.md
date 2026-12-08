@@ -19,11 +19,13 @@ actually reach for and why.
 
 **Set Imago up first.** The tutorials assume a working install. If
 you do not have one yet, follow [Setup](../overview/setup.html) in
-the Overview: its [Environment](../overview/environment.html) page
-provides the compiler, HDF5 and Python environment that Imago is
-built against, and its
-[Installing Imago](../overview/installation.html) page builds the
-engine, unpacks the databases and sets up your shell.
+the Overview. Its
+[Software Environment](../overview/environment.html) page provides
+the compiler, HDF5 and Python packages that Imago is built against,
+[Imago Configuration](../overview/configuration.html) sets up your
+shell, and
+[Building and Installing](../overview/installation.html) builds the
+engine and unpacks the databases.
 
 Then read the tutorials in order if you are new to Imago.
 
@@ -35,5 +37,5 @@ Then read the tutorials in order if you are new to Imago.
 Every tutorial assumes the one before it. If a command here does not
 behave as described, the most likely cause is an environment
 variable that is not set; the final section of
-[Installing Imago](../overview/installation.html#if-something-is-wrong)
+[Building and Installing](../overview/installation.html#if-something-is-wrong)
 lists what to check.

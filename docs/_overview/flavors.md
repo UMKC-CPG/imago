@@ -1,15 +1,15 @@
 ---
-# Third page of the Setup group: the optional second builds of the
+# Fourth page of the Setup group: the optional second builds of the
 # engine (parallel, debugging, profiling) kept beside production.
 layout: default
 title: Engine Flavors
 parent: Setup
-nav_order: 3
+nav_order: 4
 ---
 
 # Other builds of the engine: flavors
 
-[Installing Imago](installation.html) gives you one engine, the
+[Building and Installing](installation.html) gives you one engine, the
 production build in `$IMAGO_DIR/bin`. Sometimes you want a second
 engine compiled differently without giving up the first: a parallel
 build for a large cell, a build full of runtime checks to locate a
@@ -65,7 +65,7 @@ built against it, ScaLAPACK, and ELPA, with ELPA visible to
 `pkg-config`. A serial HDF5 and an MPI-enabled HDF5 generally cannot
 share one environment, so the parallel libraries live in a second
 environment that you activate in place of the serial one. The
-[environment page](environment.html#the-parallel-environment-cpgp)
+[Software Environment](environment.html#the-parallel-environment-cpgp) page
 gives the recipe for it, `cpgp`. With that environment active, two
 checks tell you it is complete:
 

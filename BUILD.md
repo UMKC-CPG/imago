@@ -13,10 +13,11 @@ machine, the step-by-step version with nothing site-specific in it
 is the Setup section of the documentation site,
 <https://umkc-cpg.github.io/imago/overview/setup.html>; the two
 agree on every command, and this note adds the toolchain detail
-behind them. That section's Environment page is also the one place
-that explains how to create `cpg`, `cpgp` and the Python virtual
-environment from the recipes in `dev/env/`, and what the `cpg`,
-`cpgp` and `simago` shell shortcuts do.
+behind them. That section's Software Environment page is the one
+place that explains how to create `cpg`, `cpgp` and the Python
+virtual environment from the recipes in `dev/env/` and what the
+`cpg` and `cpgp` shell shortcuts do; its Imago Configuration page
+does the same for `imagorc` and the `simago` shortcut.
 
 ## Prerequisites (environment)
 
