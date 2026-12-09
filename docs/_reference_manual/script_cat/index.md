@@ -90,7 +90,7 @@ scripts below.
 
 {% for page in site.reference_manual %}
    {% if page.script %}
-   <h3><a href="{{ page.url }}"> {{ page.script }} </a></h3>
+   <h3><a href="{{ page.url | relative_url }}"> {{ page.script }} </a></h3>
 
    {{ page.description }}
    {% endif %}
