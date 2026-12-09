@@ -72,6 +72,7 @@ import subprocess
 import sys
 import tomllib
 from datetime import datetime
+from decimal import Decimal, localcontext
 
 import numpy as np
 
@@ -888,6 +889,64 @@ def exact_norm(exponents, power, coefficients):
     return float(coefficients @ pair @ coefficients)
 
 
+# Number of decimal digits carried while the cancellation factor is
+#   summed. The factor of a badly spaced basis passes 1e17, which
+#   double precision cannot state (its sum of terms is then nothing
+#   but rounding error); fifty digits leave more than thirty to spare.
+CANCELLATION_DIGITS = 50
+
+
+def cancellation_factor(exponents, power, coefficients):
+    """Return how strongly the terms of a fitted function cancel.
+
+    The norm of r^power * sum_k c_k exp(-a_k r^2) is a sum over every
+    pair of terms (see `exact_norm`). Leaving out the constant
+    Gamma(power + 1/2) / 2 that all pairs share, one pair gives
+
+    ##  term_jk = c_j c_k / (a_j + a_k)^(power + 1/2) ,
+
+    and the factor returned is
+
+    ##  sum_jk |term_jk|  /  | sum_jk term_jk | .
+
+    It is 1 when every coefficient has the same sign. When neighbouring
+    Gaussians are nearly the same function, a fit resolves the small
+    difference between them with large coefficients of opposite sign,
+    and the factor grows: its logarithm to base ten is the number of
+    digits that the norm, and with it every matrix element of the
+    function, loses to subtraction, out of the sixteen that double
+    precision holds. A factor of 1e3 is harmless; 1e16 means that
+    nothing computed from the function in double precision is
+    trustworthy.
+
+    The sums are formed in decimal arithmetic of CANCELLATION_DIGITS
+    digits, from the coefficients and exponents exactly as given (the
+    rounded numbers that go into the basis file). `power` is a whole
+    number, so the half-integer power is a whole power times a square
+    root. Returns infinity if the terms cancel to exactly zero.
+    """
+    with localcontext() as context:
+        context.prec = CANCELLATION_DIGITS
+        exact_exponents = [Decimal(float(value)) for value in exponents]
+        exact_coefficients = [Decimal(float(value))
+                              for value in coefficients]
+        total = Decimal(0)
+        total_of_magnitudes = Decimal(0)
+        for exponent_j, coefficient_j in zip(exact_exponents,
+                                             exact_coefficients):
+            for exponent_k, coefficient_k in zip(exact_exponents,
+                                                 exact_coefficients):
+                exponent_sum = exponent_j + exponent_k
+                term = (coefficient_j * coefficient_k
+                        / (exponent_sum ** int(power)
+                           * exponent_sum.sqrt()))
+                total += term
+                total_of_magnitudes += abs(term)
+        if total == 0:
+            return math.inf
+        return float(total_of_magnitudes / abs(total))
+
+
 def evaluate_fit(radii, exponents, power, coefficients):
     """Return a fitted function on the grid.
 
@@ -1134,6 +1193,11 @@ def measure(item, exponents, coefficients, mesh, potential_values,
       largest_coefficient       the largest magnitude among the
                       coefficients; large values of alternating sign
                       mean the function is built from cancelling terms
+      cancellation    the cancellation factor of the function (see
+                      `cancellation_factor`): how many times larger the
+                      terms of its norm are than the norm. Recorded so
+                      that it can be watched; no fit passes or fails by
+                      it and the search does not look at it
 
     The energies are left out (None) for the four-component kind: the
     energy above is defined for a single radial function.
@@ -1156,6 +1220,8 @@ def measure(item, exponents, coefficients, mesh, potential_values,
         "radius_fitted": radius(fitted),
         "grid_norm": float(np.sum(weights * fitted**2)),
         "largest_coefficient": float(np.max(np.abs(coefficients))),
+        "cancellation": cancellation_factor(exponents, item["power"],
+                                            coefficients),
     }
     energy_keys = ("energy_original", "energy_target", "energy_fitted",
                    "kinetic_original", "kinetic_target",
@@ -1575,10 +1641,13 @@ def print_table(definition, valence_radius, best, items):
               f" {valence_radius:.3f} Bohr")
     print("Mean radius in Bohr as Grasp2K gave the orbital, as fitted"
           " to (after any")
-    print("compression) and of the fit. Energies in Hartree.")
+    print("compression) and of the fit. Energies in Hartree. 'cancel' is")
+    print("how many times larger the terms of the fit's norm are than")
+    print("the norm (1: no cancellation); it does not enter the verdict.")
     print(f"{'orb':10s}{'class':8s}{'run':12s}{'<r> orig':>9s}"
           f"{'target':>8s}{'fit':>8s}{'fit err':>10s}{'signs':>7s}"
-          f"{'compr cost':>12s}{'energy err':>12s}  verdict")
+          f"{'compr cost':>12s}{'energy err':>12s}{'cancel':>9s}"
+          f"  verdict")
 
     def number(value):
         return "           -" if value is None else f"{value:12.2e}"
@@ -1593,6 +1662,7 @@ def print_table(definition, valence_radius, best, items):
               f"{record['radius_fitted']:8.3f}"
               f"{record['fit_error']:10.2e}{signs:>7s}"
               f"{number(cost)}{number(record['energy_error'])}"
+              f"{record['cancellation']:9.1e}"
               f"  {'pass' if result['passed'] else 'FAIL'}")
     print(f"Terms for s, p, d, f: "
           + " ".join(str(count) for count in best["terms_by_l"]))

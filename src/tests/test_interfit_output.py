@@ -158,6 +158,36 @@ class TestFit:
         exact = fit.exact_norm(exponents, power, coefficients)
         assert on_grid == pytest.approx(exact, rel=1e-8)
 
+    def test_cancellation_factor_of_one_sign_is_one(self):
+        # With every coefficient of one sign no term of the norm is
+        #   negative, so the sum of magnitudes is the sum itself.
+        factor = fit.cancellation_factor(
+            [0.12, 0.5, 2.0], 1, [0.3, 0.2, 0.9])
+        assert factor == pytest.approx(1.0, abs=1e-14)
+
+    def test_cancellation_factor_of_two_terms(self):
+        # Two s-type terms (power 1) with coefficients 1 and -1 and
+        #   exponents 1 and 2. The pair sums are 2, 3, 3 and 4, so
+        ##   terms:  2^-1.5,  -3^-1.5 (twice),  4^-1.5
+        same = 2.0 ** -1.5 + 4.0 ** -1.5
+        cross = 2.0 * 3.0 ** -1.5
+        factor = fit.cancellation_factor([1.0, 2.0], 1, [1.0, -1.0])
+        assert factor == pytest.approx((same + cross) / (same - cross),
+                                       rel=1e-12)
+
+    def test_cancellation_factor_beyond_double_precision(self):
+        # Two nearly equal Gaussians with opposite coefficients: the
+        #   terms cancel to about one part in 1e20, which ordinary
+        #   arithmetic would return as zero or as noise. To leading
+        #   order the norm of the difference is (15/16) d^2 2^-1.5
+        #   for exponents 1 and 1 + d (the second difference of
+        #   x^-1.5 at x = 2), against four terms of 2^-1.5.
+        gap = 1.0e-10
+        factor = fit.cancellation_factor([1.0, 1.0 + gap], 1,
+                                         [1.0, -1.0])
+        assert factor == pytest.approx(4.0 / (15.0 / 16.0 * gap**2),
+                                       rel=1e-6)
+
     def test_geometric_series(self):
         series = fit.geometric_series(0.12, 2.0e5, 21)
         assert series[0] == 0.12 and series[-1] == 2.0e5
@@ -605,6 +635,9 @@ class TestOutput:
             assert fit.exact_norm(used, ang_mom + 1, coefficients) == (
                 pytest.approx(1.0, abs=1e-6))
             assert orbital["grid_norm"] == pytest.approx(1.0, abs=1e-6)
+            # The factor is recorded for every orbital, and cannot be
+            #   below 1: a sum is never larger than its magnitudes.
+            assert orbital["cancellation"] >= 1.0
 
     def test_fit_record(self, written):
         record = tomllib.loads((written[1] / 'trial.fit.toml').read_text())

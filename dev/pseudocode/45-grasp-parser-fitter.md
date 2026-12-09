@@ -465,6 +465,27 @@ measure(item, fitted, V of item.run, definition) -> record:
   energy_error = e_fitted - e_target            (total, kinetic)
   grid_norm = sum(weights * fitted^2)
   largest_coefficient = max |c|
+  cancellation = cancellation_factor(exponents, item.power, c)
+
+cancellation_factor(exponents, power, coefficients) -> number:
+  # DESIGN 19.9 measure 7. Decimal arithmetic of 50 digits; the
+  #   exponents and coefficients are taken as their rounded
+  #   values (the numbers of the file), converted exactly.
+  total = 0; total_of_magnitudes = 0
+  for each pair (j, k), both orders, j == k included:
+    s    = a_j + a_k
+    term = c_j * c_k / ( s^power * sqrt(s) )
+    total += term; total_of_magnitudes += |term|
+  if total == 0: return infinity
+  return total_of_magnitudes / |total|      (as a float)
+```
+
+The constant Gamma(p + 1/2) / 2 is common to every term and is
+left out. `power` is a whole number (l + 1), so the half-integer
+power of s is a whole power times a square root, both of which
+decimal arithmetic has. The factor is not passed to `judge`.
+
+```
 
 judge(record, limits of item.class) -> (passed, ratio):
   ratios = []
@@ -621,7 +642,7 @@ tables). The fitter does not import the driver's.
 `print_table` writes to standard output one line per orbital:
 label, class, run, mean radius original / target / fitted, fit
 error, sign changes target / fitted, compression cost, energy
-error, pass or FAIL; then the exponents, the counts and the
+error, cancellation factor, pass or FAIL; then the exponents, the counts and the
 verdict on the basis.
 
 ### 45.12 Entry point and settings (fitter)

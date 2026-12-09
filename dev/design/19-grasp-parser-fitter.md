@@ -419,6 +419,36 @@ All refer to unit-norm functions P on the grid.
    an error in a core function passes into every valence
    function of that l; this table shows it. Nothing is corrected
    on account of it.
+7. **The cancellation factor** (added 2026-12-08; task AB22).
+   The norm of the fitted function is a sum over pairs of terms,
+
+   ```
+     sum over j, k of  c_j c_k Gamma(p + 1/2)
+                       / ( 2 (a_j + a_k)^(p + 1/2) ) ,
+   ```
+
+   and the factor is the sum of the magnitudes of those terms
+   divided by the magnitude of their sum. It is 1 for a function
+   whose terms all have one sign. Its logarithm to base ten is
+   the number of digits that every matrix element of the
+   function loses to subtraction, of the sixteen that double
+   precision holds. It is computed in decimal arithmetic of
+   fifty digits from the coefficients and exponents as they are
+   written to the file, because ordinary arithmetic cannot state
+   a factor near or above 1e16.
+
+   **It is recorded and printed, and nothing is decided by it.**
+   It is not a tolerance, it does not enter the verdict on an
+   orbital and the search does not look at it (the programmer's
+   ruling of 2026-12-08: record it first; if anything is done
+   about cancellation, the first step is to limit the spacing of
+   the exponents by construction, not to steer the fit by this
+   number). For scale, measured that day
+   (`jobs/claude/ab22/`): the basis Imago ships has factors of 1
+   to 9 for occupied orbitals and up to 1e3 for unoccupied
+   ones, with a ratio of 2 between neighbouring exponents; the
+   compressed fits of Stage 1 have 6e4 to 2e10 with ratios of
+   1.09 to 1.19; the uncompressed fits reach 5e17.
 
 **The energy of a radial function** is
 
