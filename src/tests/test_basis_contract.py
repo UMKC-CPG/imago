@@ -75,9 +75,19 @@ import math
 import os
 import shutil
 import subprocess
+import sys
 import tomllib
 
 import pytest
+
+# The one reader of basis files lives in basisQuality.py; these tests
+#   read waveFn.dat through it and keep no reader of their own.
+SCRIPTS_DIR = os.path.join(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))), 'scripts')
+if SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, SCRIPTS_DIR)
+
+import basisQuality  # noqa: E402
 
 pytestmark = [pytest.mark.fortran, pytest.mark.integration]
 
@@ -436,41 +446,20 @@ def _read_contract_energies(run_directory):
     return energies
 
 
-def _read_wave_function_file(file_path):
-    """Read a waveFn.dat file.
+def _labels_and_whole_numbers(file_path):
+    """Return every word of a basis file that is a label or a whole
+    number, in order.
 
-    Returns (header, functions).  The header is every line of the file
-    that is not part of a radial function, as lists of words.  Each
-    function is (the two lines of whole numbers that precede it, its
-    coefficients).  A function begins at a line of exactly two whole
-    numbers; the next line has five; the lines of real numbers that
-    follow are its coefficients.
+    The basis-file reader keeps what the engine uses.  A basis file
+    also holds whole numbers the engine does not use (how many
+    functions the smaller bases have; and, for each function, twice j,
+    the number of states and the component number), and contract's
+    file is the standard for those too.  This list holds them all, so
+    two files can be required to agree on every one.
     """
     with open(file_path, encoding="ascii") as wave_file:
-        lines = [line.split() for line in wave_file if line.split()]
-
-    def is_whole_numbers(words, count):
-        return (len(words) == count
-                and all(word.lstrip("-").isdigit() for word in words))
-
-    header = []
-    functions = []
-    index = 0
-    while index < len(lines):
-        if (is_whole_numbers(lines[index], 2) and index + 1 < len(lines)
-                and is_whole_numbers(lines[index + 1], 5)):
-            labels = (lines[index], lines[index + 1])
-            index += 2
-            coefficients = []
-            while index < len(lines) and all(
-                    "." in word for word in lines[index]):
-                coefficients.extend(float(word) for word in lines[index])
-                index += 1
-            functions.append((labels, coefficients))
-        else:
-            header.append(lines[index])
-            index += 1
-    return header, functions
+        return [word for word in wave_file.read().split()
+                if not basisQuality.is_real_number(word)]
 
 
 def test_schroedinger_energies_match_contract(silicon_runs, contract_run):
@@ -497,16 +486,28 @@ def test_schroedinger_basis_file_matches_contract(silicon_runs,
     basisContract makes every function positive next to the nucleus.
     Everything else in the two files must be the same.
     """
-    our_header, our_functions = _read_wave_function_file(os.path.join(
-        silicon_runs[("schroedinger", 1)], "waveFn.dat"))
-    their_header, their_functions = _read_wave_function_file(
-        os.path.join(contract_run, "waveFn.dat"))
+    our_path = os.path.join(silicon_runs[("schroedinger", 1)],
+                            "waveFn.dat")
+    their_path = os.path.join(contract_run, "waveFn.dat")
+    # Both files are read by the one reader of basis files, which
+    #   accepts a file only if the engine could read it.
+    our_basis = basisQuality.read_basis_file(our_path)
+    their_basis = basisQuality.read_basis_file(their_path)
 
-    assert our_header == their_header
-    assert len(our_functions) == len(their_functions)
-    for ((our_labels, ours), (their_labels, theirs)) in zip(
-            our_functions, their_functions):
-        assert our_labels == their_labels
+    assert _labels_and_whole_numbers(our_path) == (
+        _labels_and_whole_numbers(their_path))
+    assert our_basis["counts"] == their_basis["counts"]
+    assert list(our_basis["alphas"]) == list(their_basis["alphas"])
+    assert len(our_basis["functions"]) == len(their_basis["functions"])
+    for (our_function, their_function) in zip(our_basis["functions"],
+                                              their_basis["functions"]):
+        our_labels = (our_function["n"], our_function["l"],
+                      our_function["role"], our_function["basis"])
+        assert our_labels == (
+            their_function["n"], their_function["l"],
+            their_function["role"], their_function["basis"])
+        ours = list(our_function["coefficients"])
+        theirs = list(their_function["coefficients"])
         assert len(ours) == len(theirs)
         largest = max(abs(value) for value in theirs)
         # Take the sign from the largest coefficient, which cannot be
@@ -525,11 +526,12 @@ def test_functions_are_positive_at_the_nucleus(silicon_runs):
     times the plain sum of a function's coefficients, and that sum is
     positive for every function of every basis file written."""
     for equation in ("schroedinger", "scalar", "dirac_high_j"):
-        _, functions = _read_wave_function_file(os.path.join(
+        basis = basisQuality.read_basis_file(os.path.join(
             silicon_runs[(equation, 1)], "waveFn.dat"))
-        assert functions
-        for (labels, coefficients) in functions:
-            assert sum(coefficients) > 0.0, f"{equation}: {labels}"
+        assert basis["functions"]
+        for function in basis["functions"]:
+            assert sum(function["coefficients"]) > 0.0, (
+                f"{equation}: n = {function['n']}, l = {function['l']}")
 
 
 # ---------------------------------------------------------------------

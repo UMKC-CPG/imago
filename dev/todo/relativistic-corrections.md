@@ -364,8 +364,27 @@ that follows, each needing its own design before any code.
   comparison by the fitter's basis definition, and the
   refusal of a Gaussian list with a gap. He read the section
   as a whole on 2026-12-21. PSEUDOCODE 52 was written that
-  day and awaits his reading. Then code and tests; neither
-  exists yet.
+  day and he read it.
+  CODED 2026-12-21, not committed, not installed:
+  `src/scripts/basisQuality.py`, `basisQualityrc.py`, both in
+  the lists of `src/scripts/CMakeLists.txt`, and
+  `src/tests/test_basis_quality.py` (90 tests, all passing;
+  no compiled program needed). `test_basis_contract.py` now
+  reads `waveFn.dat` through `read_basis_file` (20 passing
+  against `jobs/claude/basis_contract/bin`). First use made
+  by hand in `jobs/claude/basis_contract/quality_si_*`: the
+  silicon `schroedinger` basis shows the mean radii of
+  DESIGN 26.1 and the three order findings (5s, 5p, 4d).
+  Three things the first runs corrected, each in its
+  document before the code: the running total on a
+  reference grid (PSEUDOCODE 52.9); the statement that no
+  function can reach beyond the widest Gaussian (DESIGN
+  26.4: silicon 4s has 1.50); and where the inflection of a
+  node lies (note in PSEUDOCODE 52.7).
+  STILL OPEN: no comparison with a real Grasp2K run has been
+  made (the tests use a made-up hydrogen run); the three
+  default limits are provisional (26.12); no mutation check
+  of the tests.
 - [x] R32. `contract` and `basisContract` write, for each
   function, as many coefficients as the index of the last
   exponent its l uses, and the engine reads as many as the

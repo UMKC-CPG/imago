@@ -19,7 +19,8 @@ message("At the set of scripts.")
 #   for future repair.  Add one back here when it works again.
 set (SCRIPTS
    angle_utils.py
-   basis_gen.py bond_analysis.py build_initial_potentials.py
+   basis_gen.py basisQuality.py bond_analysis.py
+   build_initial_potentials.py
    cif2skl.py cluster_probe.py cod_fish.py
    condense.py curation_manifest.py
    deadmd.py deadmd_validity.py dump2skl.py
@@ -44,6 +45,7 @@ set (SCRIPTS
    xyz2skl.py)
 
 set (RC_FILES
+   basisQualityrc.py
    bond_analysisrc.py
    clusterrc.py
    condenserc.py

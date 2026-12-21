@@ -339,6 +339,14 @@ node is therefore kept whatever the threshold says, and it is
 recognized by lying within one grid step of the node. Without this
 every function with nodes would show fewer inflections than expected.
 
+Measured 2026-12-21: this paragraph describes a function that is
+nearly an orbital, such as the solutions `basisContract` writes, whose
+inflections do lie on their nodes. For an arbitrary sum of Gaussians
+the inflection that goes with a node can lie well away from it (0.673
+against a node at 0.730 Bohr for the two-Gaussian function of 52.14),
+where the function is large; it is then counted by the threshold and
+the rule above plays no part. Both cases give the expected count.
+
 ### 52.8 The Measures of a Basis (`analyse_basis`)
 
     function analyse_basis (basis, limits)
@@ -413,7 +421,7 @@ every function with nodes would show fewer inflections than expected.
        distance = sqrt(sum(w * difference^2))
 
        # where the difference lies
-       running = cumulative sum of w * difference^2
+       running = running_total(w, difference^2)      # see below
        (d10, d50, d90) = the radii at which running first reaches
           0.1, 0.5, 0.9 of its last value, interpolated linearly in r
           between grid points; absent if the last value is 0
@@ -430,12 +438,13 @@ every function with nodes would show fewer inflections than expected.
        ref_peak   = the top of the parabola through the three points
           (r, ref_P^2) at i_max-1, i_max, i_max+1; r[i_max] itself if
           i_max is at either end
-       ref_r99    = radius at which the cumulative sum of w * ref_P^2
-          first reaches 0.99 * ref_norm, interpolated linearly
+       enclosed   = running_total(w, ref_P^2)
+       ref_r99    = radius at which enclosed first reaches
+          0.99 * ref_norm, interpolated linearly in r
 
        # how much of the reference lies beyond the basis function
-       outside_share = sum over points with r > record_of_f.r99 of
-                       w * ref_P^2, divided by ref_norm
+       outside_share = 1 - (enclosed interpolated linearly at
+                            record_of_f.r99) / ref_norm
 
        return {overlap, distance, d10, d50, d90, ref_mean, ref_peak,
                ref_r99, ref_nodes_count, ref_nodes, outside_share,
@@ -444,6 +453,28 @@ every function with nodes would show fewer inflections than expected.
                r99_difference:  record_of_f.r99 - ref_r99,
                nodes_difference: len(record_of_f.significant_nodes)
                                  - ref_nodes_count}
+
+    function running_total (w, values)
+       # The integral from the first grid point to each point.  The
+       #   weights w are those of the trapezoid rule with the two end
+       #   points already halved (org_radwavefn.grid_weights), so the
+       #   whole contribution of point k is c[k] = w[k] * values[k]
+       #   with c[first] and c[last] doubled.
+       total[0] = 0
+       total[i] = total[i-1] + (c[i-1] + c[i]) / 2
+       return total            # total[last] equals sum(w * values)
+
+A plain cumulative sum of `w * values` is NOT this: it credits the
+whole of a point's weight at the point, where half of it belongs to
+the interval beyond, and so reaches any given share half a grid step
+too soon. On a Grasp2K grid, whose neighbouring radii differ by 5%,
+that placed the 99% radius of a function compared with itself 2.4% too
+far in (found by the first run of the tests, 2026-12-21, and corrected
+here before the code). With the running total above, what remains is
+the straight line drawn across one grid interval: the same radius is
+0.5% too far out, about 0.01 Bohr. That is the accuracy of `ref_r99`,
+`r99_difference`, `d10`, `d50` and `d90` on a Grasp2K grid, and it is
+small beside the differences those entries exist to show.
 
 **With another basis file.** Both functions are sums of Gaussians, so
 nothing is put on a grid that a closed form can give.
@@ -671,6 +702,13 @@ functions and files in `tmp_path`.
   fractions exactly 1; r50, r90, r99 against the same quantity
   integrated in the test by an independent rule (a plain fine sum in
   r); `grid_norm_error` below a limit set from the first run.
+  SET 2026-12-21: `grid_norm_error` below 1e-11 (the first run gave
+  2e-13 for every function of silicon, far better than the 1e-10
+  expected in 52.6). The enclosing radii agree with the plain sum to
+  2e-5 of their value (largest departure seen 6e-6): that is the
+  accuracy of the straight line 52.6 draws, in ln r, across one
+  interval of the search grid. Radii found by a search (nodes, peaks,
+  inflections) agree with their formulas to 1e-9.
 - **`pair_integral(f, f, 0)` equals `interFit.exact_norm`** to 1e-14.
 - **A difference of two Gaussians of l = 0**,
   r (exp(-a r^2) - b exp(-c r^2)): one node at

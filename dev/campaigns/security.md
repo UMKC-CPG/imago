@@ -1841,6 +1841,44 @@ PSEUDOCODE 11.8 and 48.7.
 Not examined by a scanner. No prediction is made about what one
 would report.
 
+### 2026-12-21: `basisQuality.py` added (DESIGN 26, PSEUDOCODE 52)
+
+A new leaf tool. No earlier finding touches it. It is entered
+here because it reads files it did not write.
+
+* **Files read.** A basis file (`waveFn.dat` or `<element>.wf`),
+  a `basisContract.toml`, optionally a second basis file, and
+  optionally a basis definition of the fitter with the Grasp2K
+  runs it names. The two TOML kinds are read with `tomllib`; the
+  definition and the runs go through `interFit.load_definition`
+  and `interFit.load_functions`, so everything the entry of
+  2026-12-03 says of those holds here unchanged.
+* **The basis file is read as labels and numbers only.**
+  `read_basis_file` takes the file word by word. A word is one of
+  five labels, compared with constants, or it becomes a value
+  through `int` or `float` after `is_whole_number` or
+  `is_real_number` has accepted it; anything else stops the read
+  with the file and line. Tests cover each refusal.
+* **One value becomes part of file paths:** `--name`, the stem
+  of the files written. It goes through `interFit.checked_name`
+  (the pattern `[A-Za-z0-9_.-]+`, not `.` or `..`). The files
+  are created with exclusive creation and an existing file is
+  never replaced.
+* **No child process.** The script starts none. It imports
+  `interFit`, which can start `git describe`; the report calls
+  no function of `interFit` that does (it calls the readers, the
+  norm, the evaluation and the TOML writers).
+* **The resource file `basisQualityrc.py` is imported as
+  Python** from `$IMAGO_RC`, as every script's resource file is.
+  That convention is unchanged by this work and is not assessed
+  here.
+
+`test_basis_contract.py` now reads `waveFn.dat` through
+`read_basis_file` and keeps no reader of its own.
+
+Not examined by a scanner. No prediction is made about what one
+would report.
+
 ---
 
 ## Found in passing -- not yet triaged

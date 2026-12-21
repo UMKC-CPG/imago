@@ -147,15 +147,25 @@ the root-mean-square radius, the square root of the integral of
 P^2 r^2, these describe how far the function reaches. r99 is the
 measure of diffuseness used in the comparisons below.
 
-**Reach against the limit of the list.** No function can reach
-further than the widest Gaussian available to its l, which is
+**Reach against the limit of the list.** The yardstick is the
+widest Gaussian available to the function's l, which is
 r^(l+1) exp(-a_min r^2) with a_min the smallest exponent that l
-uses. The report gives the mean radius and r99 of that single
-Gaussian and the function's own values as fractions of them. A
-function near 1 is pressed against the wall of the list: its outer
+uses. No function of the list falls off more slowly than this one
+does at large r. The report gives the mean radius and r99 of that
+single Gaussian and the function's own values as fractions of them.
+A function near 1 is pressed against the wall of the list: its outer
 shape is that of the list and not of the atom. This is the direct
 measure of the second weakness of 26.1. A fraction above a stated
 value (default 0.9) is a finding.
+
+The fraction can exceed 1, and the first report showed it (silicon,
+2026-12-21: 4s has 1.50 for the mean radius and 1.20 for r99; an
+earlier form of this paragraph said no function could). A function
+with nodes cancels its own inner part against the tighter Gaussians,
+and what is left lies further out than the widest Gaussian alone,
+though its tail still falls as that Gaussian's does. A fraction above
+1 therefore says the same thing as a fraction near 1, more strongly:
+the outer lobe is as far out as the list can put it.
 
 **Tail.** For a bound orbital of energy E the outer tail falls as
 exp(-q r) with q = sqrt(-2E), so the rate of fall, -d(ln|P|)/dr, is
