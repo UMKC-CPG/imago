@@ -263,6 +263,85 @@ next is started.
 - [ ] R17. Where a finished basis is stored and how
   `makeinput.py` draws from it (ARCHITECTURE 16.6 item 2).
   Needs its own ARCHITECTURE revision.
+
+The second route to a relativistic basis: the atom solved in a
+list of Gaussians by Imago's own programs (ARCHITECTURE 17,
+opened 2026-12-20, commit `7a3a24b`). R18 to R22 build and check
+`basisContract`, in order; each is a pointer to PSEUDOCODE 51
+and DESIGN 25 and not a specification. R23 onward are the work
+that follows, each needing its own design before any code.
+
+- [ ] R18. The programmer reads DESIGN 25 and PSEUDOCODE 51 as
+  a whole. Both were written on 2026-12-20 and carry his
+  rulings on single points only (DESIGN 25.12). No file is
+  created under `src/atomicBasis/` before this closes.
+- [ ] R19. The shared pieces and their test program: orbital
+  labels, the moment, the term lists, `radialIntegralTest`
+  and the build entries (PSEUDOCODE 51.1 to 51.4; 51.12
+  checks A and B). ARCHITECTURE 1, 2 and 4 gain the new
+  directory in the same edit (17.11). Closed when both checks
+  pass and their two tolerances are set from the run and
+  written into 51.12.
+- [ ] R20. `basisContract` itself: input, matrices, the solve
+  for the four values of `EQUATION`, the finishing of each
+  solution and the three output files (PSEUDOCODE 51.5 to
+  51.11).
+- [ ] R21. `src/tests/test_basis_contract.py` with checks C, D
+  and E for silicon, hydrogen and iron (PSEUDOCODE 51.12).
+  Check C is the first test of ARCHITECTURE 17.8: the same
+  functions as `contract`. The tolerance of check E is set
+  from the run.
+- [ ] R22. The checks made by hand, under
+  `jobs/claude/basis_contract/`: C to E for the other
+  first-wave elements, check E at Z = 14 and Z = 80, and
+  check F against the Grasp2K run records (DESIGN 25.9).
+  Results are written into DESIGN 25. The run at Z = 80 is
+  the measure of what a point nucleus costs (25.5).
+- [ ] R23. First trial bases for H, C, N, O, Si and Fe in the
+  present `atomSCF` potential, with `schroedinger`, `scalar`
+  and `dirac_high_j`, run on the Level 1 reference systems
+  (ARCHITECTURE 16.7) with the engine's scalar layer on and
+  off. Answers DESIGN 25.11 item 4 (whether `scalar`
+  solutions suit that layer) and item 5 (near linear
+  dependence). Input files are written by hand until R24.
+  Runs and a judgment by the programmer.
+- [ ] R24. The driver script that runs the three steps for an
+  element and stores the finished basis (ARCHITECTURE 17.7;
+  17.10 items 5 and 6). Decides whether `makeBDB.py` is
+  extended or a new script is written, writes the nuclear
+  cut-off exponent to all three inputs from one value (DESIGN
+  25.10 point 1), and settles what replaces `-subbasis` and
+  `-basisVis` for a finished basis. Needs its own DESIGN.
+- [ ] R25. The Gaussian list of each element for the Dirac
+  and scalar equations (ARCHITECTURE 17.10 item 1). Belongs
+  to the test programme of `atomic-basis.md`, whose plan was
+  written for the Grasp2K route only and needs a revision to
+  admit this one.
+- [ ] R26. `atomRSCF`: the Dirac local-density atom on a
+  radial grid (ARCHITECTURE 17.6). DESIGN, PSEUDOCODE, code.
+  Its design decides whether the relativistic correction to
+  exchange is included. Brings the fourth and fifth checks of
+  17.8, and is required before a relativistic basis is
+  released for heavy elements (17.4).
+- [ ] R27. A nucleus of finite size as a second value of
+  `NUCLEUS_MODEL` (DESIGN 25.5), and the question of the
+  engine's own nuclear integral (ARCHITECTURE 17.10 item 3).
+  Taken up with the heavy elements.
+- [ ] R28. A basis file for the two-component and the
+  four-component kind, designed together with the engine's
+  reader for it (ARCHITECTURE 17.10 item 4; DESIGN 25.8).
+  Waits for the engine's side of those layers (15.4).
+
+Open questions of the second route that are not increments:
+
+- [ ] R29. Whether `basisContract` replaces `contract`
+  (ARCHITECTURE 17.10 item 7). Check C of R21 is what would
+  allow it.
+- [ ] R30. Whether the potential database is remade with
+  `atomRSCF`, and under which name it and a basis set made by
+  this route are released (ARCHITECTURE 17.10 items 8 and 9;
+  DESIGN 20.8).
+
 - [ ] R5. Measure the narrow-Gaussian stand-in for the delta
   function, element by element (DESIGN 16.13 check 3). Begins
   by reading the contracted basis file format and writing the
