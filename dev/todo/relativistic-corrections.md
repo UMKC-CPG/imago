@@ -362,9 +362,10 @@ that follows, each needing its own design before any code.
   (26.12): the name, the three default limits for now, the
   fitter's measures imported from `interFit.py`, the Grasp2K
   comparison by the fitter's basis definition, and the
-  refusal of a Gaussian list with a gap. NEXT: he reads the
-  section as a whole; then PSEUDOCODE, then code and tests.
-  None of those exists yet.
+  refusal of a Gaussian list with a gap. He read the section
+  as a whole on 2026-12-21. PSEUDOCODE 52 was written that
+  day and awaits his reading. Then code and tests; neither
+  exists yet.
 - [x] R32. `contract` and `basisContract` write, for each
   function, as many coefficients as the index of the last
   exponent its l uses, and the engine reads as many as the

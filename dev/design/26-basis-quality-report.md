@@ -2,9 +2,10 @@
 
 Written 2026-12-21 at the programmer's direction, before TODO R23
 (the first trial bases), so that a basis is judged by stated measures
-and not by eye. No PSEUDOCODE and no code exist yet. Serves VISION
-Principle 17 (a stable basis for each element) and ARCHITECTURE
-17.12.
+and not by eye. READ by the programmer the same day, with the five
+rulings of 26.12; PSEUDOCODE 52 follows it. No code exists yet.
+Serves VISION Principle 17 (a stable basis for each element) and
+ARCHITECTURE 17.12.
 
 ### 26.1 The Problem
 

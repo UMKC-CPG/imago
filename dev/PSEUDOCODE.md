@@ -85,6 +85,7 @@ section.
 | 49 | [The Exchange-Correlation Mesh: Which Atoms Bound a Ray][49] | 23 |
 | 50 | [The Boys Function: A Table Written by the Generator][50] | 24 |
 | 51 | [`basisContract`: Solving the Atom in a List of Gaussians][51] | 25 |
+| 52 | [The Basis-Quality Report][52] | 26 |
 
 [1]: pseudocode/01-generate-tetrahedra.md
 [2]: pseudocode/02-lat-tdos.md
@@ -146,6 +147,7 @@ section.
 [49]: pseudocode/49-xc-mesh-ray-bounds.md
 [50]: pseudocode/50-boys-function.md
 [51]: pseudocode/51-basis-contract.md
+[52]: pseudocode/52-basis-quality-report.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates
      the file. Numbers are never reused. -->
