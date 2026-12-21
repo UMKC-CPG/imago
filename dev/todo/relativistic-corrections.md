@@ -334,13 +334,15 @@ that follows, each needing its own design before any code.
 
 Open questions of the second route that are not increments:
 
-- [ ] R29. Whether `basisContract` replaces `contract`
-  (ARCHITECTURE 17.10 item 7). Check C of R21 is what would
-  allow it.
-- [ ] R30. Whether the potential database is remade with
-  `atomRSCF`, and under which name it and a basis set made by
-  this route are released (ARCHITECTURE 17.10 items 8 and 9;
-  DESIGN 20.8).
+- [ ] R29. `basisContract` replaces `contract` when the
+  programmer judges it the better approach, and not before
+  (his ruling, 2026-12-20; ARCHITECTURE 17.10 item 7). Open
+  until that judgment; check C of R21 is one condition of it.
+- [ ] R30. The name under which a basis set made by this
+  route is released (ARCHITECTURE 17.10 item 9; DESIGN 20.8).
+  The potential database is NOT part of this work (the
+  programmer, 2026-12-20; 17.10 item 8): improving the
+  starting potentials is a separate activity.
 
 - [ ] R5. Measure the narrow-Gaussian stand-in for the delta
   function, element by element (DESIGN 16.13 check 3). Begins

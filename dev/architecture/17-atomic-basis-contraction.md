@@ -378,14 +378,17 @@ the only limit on the reach of a function.
 5. **The driver script** (17.7), and whether the element data it
    reads needs counts for each (l, j).
 6. **`-subbasis` and `-basisVis`** for a finished basis (17.7).
-7. **Whether `basisContract` replaces `contract`.** It covers the
-   non-relativistic case, so it could. Nothing here decides it; the
-   first check of 17.8 is what would allow it.
-8. **The potential database.** A relativistic atom gives slightly
-   different atomic potentials, which are the engine's starting
-   potentials (8). Whether that database is remade with `atomRSCF`,
-   and released under which name, follows the first relativistic
-   basis.
+7. **When `basisContract` replaces `contract`.** SETTLED 2026-12-20
+   by the programmer: it will, once it is judged the better
+   approach, and not before. Until then both programs are kept and
+   `contract` makes the basis in use. The first check of 17.8 (the
+   same functions as `contract`) is a condition of the judgment and
+   not the whole of it.
+8. **The potential database is not part of this work.** SETTLED
+   2026-12-20 by the programmer. The potentials of isolated atoms
+   serve only as starting potentials for the engine, and improving
+   those is a separate activity with its own methods (8). Nothing
+   placed in this section remakes or renames that database.
 9. **The name of a basis set made by this route** (DESIGN 20.8 holds
    the same question for every basis set).
 

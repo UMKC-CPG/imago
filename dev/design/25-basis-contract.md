@@ -395,7 +395,14 @@ every machine can be compared with a plain difference.
 for a function of two components, and a file layout specified with no
 reader on the other side would be specified from imagination. The
 complete solutions go to the record, from which a two-component or
-four-component file can be written when its reader is designed.
+four-component file can be written when its reader is designed. The
+programmer confirmed this on 2026-12-20: no such file now, and
+nothing in the program is to be built in a way that would make one
+hard to add (TODO R28). In this section that means two things: the
+`solution` record keeps the large and the small coefficients of
+every block with their l and j, whatever the equation, and the
+routine that writes the basis file takes its functions from those
+records and not from the solver's arrays.
 
 **`basisContract.toml`**, the record, for every equation. It
 holds the input as it was read; the speed of light used; and for
