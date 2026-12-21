@@ -821,6 +821,7 @@ class TestProgram:
         with open("basisQuality.plot") as handle:
             rows = handle.read().splitlines()
         assert len(rows) == 1 + 4000
+        assert rows[0].split() == ["r", "1s", "2s", "2p"]
         assert len(rows[1].split()) == 4
         assert os.path.isfile("basisQuality.txt")
         # A test calling main() leaves no record of a command line.
@@ -944,5 +945,8 @@ class TestProgram:
         assert abs(reference["mean_difference"]) < 1.0e-2
         with open("basisQuality.reference.plot") as handle:
             rows = handle.read().splitlines()
-        assert rows[0].split() == ["#", "r", "1s", "1s_ref"]
+        # One name for each column and nothing else on the line: the
+        #   plotting script takes its column names from it.
+        assert rows[0].split() == ["r", "1s", "1s_ref"]
+        assert len(rows[1].split()) == 3
         assert len(rows) == 1 + len(radii)

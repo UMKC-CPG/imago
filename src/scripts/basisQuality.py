@@ -1610,10 +1610,22 @@ def format_plot(report):
         at_first_peak = float(evaluate(function,
                                        record["peaks"][0])["P"][0])
         columns.append(values if at_first_peak >= 0.0 else -values)
-    header = "#" + "r".rjust(17) + "".join(
-        record["label"].rjust(18) for record in records)
+    return plot_text(["r"] + [record["label"] for record in records],
+                     columns)
+
+
+def plot_text(names, columns):
+    """Return the text of a file of columns: one line of column names,
+    then one row for each point.
+
+    The first line holds the names and nothing else, one for each
+    column. ``plotgraph.py`` takes its column names from that line, so
+    a comment mark in front of them would be read as a name and would
+    move every name one column to the right.
+    """
+    header = "".join(name.rjust(18) for name in names)
     rows = ["".join(f"{column[index]:18.9e}" for column in columns)
-            for index in range(len(radii))]
+            for index in range(len(columns[0]))]
     return header + "\n" + "\n".join(rows) + "\n"
 
 
@@ -1645,11 +1657,7 @@ def format_reference_plot(report):
             theirs = -theirs
         names += [label, label + "_ref"]
         columns += [ours, theirs]
-    header = "#" + names[0].rjust(17) + "".join(
-        name.rjust(18) for name in names[1:])
-    rows = ["".join(f"{column[index]:18.9e}" for column in columns)
-            for index in range(len(radii))]
-    return header + "\n" + "\n".join(rows) + "\n"
+    return plot_text(names, columns)
 
 
 def write_new(path, text):
