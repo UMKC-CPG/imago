@@ -271,21 +271,37 @@ opened 2026-12-20, commit `7a3a24b`). R18 to R22 build and check
 and DESIGN 25 and not a specification. R23 onward are the work
 that follows, each needing its own design before any code.
 
-- [ ] R18. The programmer reads DESIGN 25 and PSEUDOCODE 51 as
+- [x] R18. The programmer reads DESIGN 25 and PSEUDOCODE 51 as
   a whole. Both were written on 2026-12-20 and carry his
   rulings on single points only (DESIGN 25.12). No file is
   created under `src/atomicBasis/` before this closes.
-- [ ] R19. The shared pieces and their test program: orbital
+  CLOSED 2026-12-20: he read both, asked for no change, and
+  directed that R19 and R20 begin.
+- [x] R19. The shared pieces and their test program: orbital
   labels, the moment, the term lists, `radialIntegralTest`
   and the build entries (PSEUDOCODE 51.1 to 51.4; 51.12
   checks A and B). ARCHITECTURE 1, 2 and 4 gain the new
   directory in the same edit (17.11). Closed when both checks
   pass and their two tolerances are set from the run and
   written into 51.12.
+  CODED 2026-12-20, not committed. Check B agrees with the
+  engine's kernels to 6e-16; check A to 3e-14 for one-term
+  functions and 6e-10 where two terms cancel. Limits are in
+  51.12. Built by hand in `jobs/claude/basis_contract/build`
+  and through CMake in `jobs/claude/basis_contract/cmake_build`.
 - [ ] R20. `basisContract` itself: input, matrices, the solve
   for the four values of `EQUATION`, the finishing of each
   solution and the three output files (PSEUDOCODE 51.5 to
   51.11).
+  CODED 2026-12-20, not committed, awaiting his reading. First
+  runs under `jobs/claude/basis_contract/` (`r2_si_*`,
+  `si_contract`, `r2_hydrogenic_z*`): silicon with
+  `schroedinger` gives `contract`'s energies and coefficients
+  to the printed digits; one electron at Z = 1 and 26 gives
+  the closed Dirac energies. Two changes to the specification
+  came out of them and are recorded where they apply: the
+  sign rule (DESIGN 25.8, PSEUDOCODE 51.9) and the factors of
+  check D (DESIGN 25.9, PSEUDOCODE 51.12).
 - [ ] R21. `src/tests/test_basis_contract.py` with checks C, D
   and E for silicon, hydrogen and iron (PSEUDOCODE 51.12).
   Check C is the first test of ARCHITECTURE 17.8: the same
@@ -335,9 +351,12 @@ that follows, each needing its own design before any code.
 Open questions of the second route that are not increments:
 
 - [ ] R29. `basisContract` replaces `contract` when the
-  programmer judges it the better approach, and not before
-  (his ruling, 2026-12-20; ARCHITECTURE 17.10 item 7). Open
-  until that judgment; check C of R21 is one condition of it.
+  programmer is satisfied with the quality of its results, its
+  performance and its integration, and not before (his ruling,
+  2026-12-20, restated 2026-12-21; ARCHITECTURE 17.10 item 7).
+  This is a DECIDED matter and not a question: the box stays
+  unticked only because the replacement itself is work still
+  to be done. Check C of R21 is one condition of it.
 - [ ] R30. The name under which a basis set made by this
   route is released (ARCHITECTURE 17.10 item 9; DESIGN 20.8).
   The potential database is NOT part of this work (the

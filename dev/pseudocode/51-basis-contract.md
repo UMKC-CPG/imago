@@ -1,11 +1,10 @@
 ## 51. `basisContract`: Solving the Atom in a List of Gaussians
 ## (DESIGN 25)
 
-Written 2026-12-20 for the programmer to read before any code
-exists. UNREVIEWED. DESIGN 25 carries his three rulings of the same
-day (the `scalar` equation, integrals computed inside the program,
-a point nucleus) but has not been read by him as a whole, so this
-section rests on a design that may still change.
+Written 2026-12-20 before any code existed. READ by the programmer
+the same day, together with DESIGN 25, with no change asked for; he
+then directed that coding begin (TODO R18 closed, R19 and R20
+opened).
 
 Symbols are those of DESIGN 25: l, kappa, the exponents a_m, the
 large-component function P_m and the small-component function F_m
@@ -60,6 +59,10 @@ No existing source file other than `src/CMakeLists.txt` is changed.
        # The j = l - 1/2 partner first, as the engine's basis file
        #   numbers the components of an orbital (DESIGN 25.8).
        return [-1] if l == 0 else [l, -(l + 1)]
+
+    function twoJOfKappa (kappa)
+       # Twice j, for the record file (51.10).
+       return 2 * abs(kappa) - 1
 
 ### 51.3 The moment (`radialMoments.f90`)
 
@@ -124,6 +127,12 @@ The weights the program uses:
     the nuclear term of V      -Z           -1           alpha_nuc
     mean radius                1            +1           0
 
+One more routine exists for the test program alone (51.12), which
+must build its numerical integrand from the same term lists:
+
+    function evaluateTerms (numTerms, coeff, power, alpha, r)
+       return (sum over i of coeff(i) * r^power(i)) * exp(-alpha r^2)
+
 ### 51.5 Data (`contractData.f90`)
 
 Named as in `contract/dataModules.f90` where the meaning is the
@@ -154,6 +163,8 @@ same, so that the two programs can be read side by side.
     type solution
        l, kappa            # kappa is 0 when the equation has no j
        n
+       role                # 0 core; 1, 2, 3 minimal, full, extended
+                           #   (basisID of the valence orbital)
        energy
        meanRadius
        smallWeight
@@ -343,11 +354,15 @@ For each stored solution, with the matrices of its block:
     smallWeight = B^T T B / (2 c2)         # 0 for "schroedinger"
     meanRadius  = A^T RL A  +  B^T RS B / (4 c2)
 
-    # Fix the sign: positive at large r.
-    if A(1) < 0:  A = -A;  B = -B
+    # Fix the sign: positive next to the nucleus (DESIGN 25.8).
+    originValue = sum over m of A(m) * norm(m)
+    if originValue < 0:  A = -A;  B = -B
 
-A(1) belongs to the smallest exponent the block uses, and that
-Gaussian is the only one left at large r.
+`originValue` is the limit of P(r) / r^(l+1) as r goes to zero: every
+Gaussian is 1 there, so only the coefficients on the plain functions
+remain. It is never small for a solution, which is why the sign is
+taken there and not from A(1), the coefficient of the smallest
+exponent: for a core orbital A(1) is rounding noise.
 
     # The coefficients for waveFn.dat (DESIGN 25.8): on the plain
     #   functions r^l exp(-a r^2), with the large component alone
@@ -446,7 +461,8 @@ is a test result and must not be mistaken for a basis.
 
     read and check the input                       (51.6)
     solve the blocks                               (51.8)
-    finish each stored solution                    (51.9)
+       finishing each stored solution as its block is solved,
+       while the matrices of that block still exist (51.9)
     write basisContract.toml                       (51.10)
     if equation != "dirac" and lightSpeedFactor == 1:
        write waveFn.dat                            (51.10)
@@ -502,18 +518,40 @@ xyz/r^3).
 `basisContract` itself. It is skipped when the executables are not
 installed.
 
-- Checks A and B: every relative difference printed by
-  `radialIntegralTest` is below 1e-10 (A) and 1e-12 (B). *The two
-  limits are first guesses, to be set from the first run.*
+- Checks A and B: the four summary lines that `radialIntegralTest`
+  prints last are below these limits, set from the first run
+  (2026-12-20, `jobs/claude/basis_contract/build`), which gave the
+  values in the last column:
+
+      summary line                            limit     first run
+      MAX_RELATIVE_DIFFERENCE_A               1e-8      5.7e-10
+      MAX_RELATIVE_DIFFERENCE_A_ONE_TERM      1e-12     3.3e-14
+      MAX_RELATIVE_DIFFERENCE_KINETIC_KAPPA   1e-8      1.2e-10
+      MAX_RELATIVE_DIFFERENCE_B               1e-13     6.1e-16
+
+  The first line covers every comparison of check A. The second
+  covers those in which each function has one term. The gap between
+  them is not an error in either method: a small-component function
+  of two terms changes sign, and between exponents as far apart as
+  0.12 and 200000 the positive and negative parts of the integral
+  cancel to about six digits, so ten remain. The third line settles
+  which side loses them. It compares T made from the two-term
+  functions (j = l - 1/2) with T made from the one-term functions
+  (j = l + 1/2), which DESIGN 25.4 says are equal, and it involves
+  no numerical integration; the lines of this comparison begin with
+  K. Those matrix entries are themselves very small beside the
+  diagonal, since the two functions hardly overlap.
 - Check C: for silicon, the input of `share/atomicBDB/si/contract1_si`
   rewritten with `EQUATION schroedinger`, run beside `contract` on
   the same `gauss.fit`; the energies in the two output files agree
   to the digits printed, and the coefficients in the two
   `waveFn.dat` files agree up to the sign of each function.
 - Check D: the same input with "scalar", "dirac" and "dirac_high_j",
-  at `LIGHT_SPEED_FACTOR` 10, 100 and 1000; the difference of each
-  energy from the "schroedinger" energy falls by a factor between 90
-  and 110 at each step.
+  at `LIGHT_SPEED_FACTOR` 1, 2, 4, 8 and 16; the difference of each
+  core and minimal-basis energy from the "schroedinger" energy falls
+  by a factor between 3.9 and 4.1 at each step. Larger factors are
+  not used: rounding in the 2N problem grows as the square of the
+  factor and swamps the difference from about 100 on (DESIGN 25.9).
 - Check E: Z = 1 and Z = 26, `NUCLEAR_ALPHA` 0, an empty `gauss.fit`,
   a list of 40 exponents from 0.01 to 1e8; the lowest energy of each
   kappa block within a stated tolerance of the closed formula of

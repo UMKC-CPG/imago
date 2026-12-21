@@ -1,10 +1,11 @@
 ## 25. `basisContract`: Solving the Atom in a List of Gaussians
 
-Written 2026-12-20 for the programmer to read before any code
-exists. Not yet reviewed as a whole. The programmer ruled the same
-day on the three points gathered in 25.12: the `scalar` equation is
-offered (25.2), the integrals are computed inside the program
-(25.6), and the first version has a point nucleus (25.5).
+Written 2026-12-20 before any code existed. The programmer ruled
+the same day on the three points gathered in 25.12: the `scalar`
+equation is offered (25.2), the integrals are computed inside the
+program (25.6), and the first version has a point nucleus (25.5).
+He then READ the section as a whole, with PSEUDOCODE 51, asked for
+no change, and directed that coding begin.
 
 Governs: the program `basisContract`, to be created in
 `src/atomicBasis/`. Parent: ARCHITECTURE 17 (17.3 above all). Serves
@@ -385,11 +386,23 @@ For `dirac_high_j` the file still gives twice l and 2 (2l + 1)
 states for each function, because the one function stands for every
 state of its orbital in the engine; the record gives its true j.
 
-**The sign of each function is fixed:** the coefficient of the
-smallest exponent it uses is positive, so the function is positive
-at large r. `contract` leaves the sign to the eigenvalue routine.
-The engine is indifferent to it, but a file that is the same on
-every machine can be compared with a plain difference.
+**The sign of each function is fixed:** the function is positive
+next to the nucleus. There R(r) = P(r)/r behaves as r^l times the
+plain sum of the function's coefficients, so the rule is that this
+sum is positive. `contract` leaves the sign to the eigenvalue
+routine in `waveFn.dat` and applies this same rule only to its
+plots. The engine is indifferent to the sign, but a file that is the
+same on every machine can be compared with a plain difference.
+
+The rule is taken at the nucleus and not at large r because the
+value there is never small: no solution of angular momentum l has
+R(r)/r^l equal to zero at the origin. The opposite choice, a positive
+coefficient on the smallest exponent, was specified first and failed
+in the first silicon run (2026-12-20,
+`jobs/claude/basis_contract/si_schroedinger`): the 1s orbital has
+died away long before that Gaussian matters, its coefficient there
+is 2e-6 against coefficients of order 10, and its sign is left to
+rounding.
 
 **For `dirac`, no basis file is written.** The engine has no reader
 for a function of two components, and a file layout specified with no
@@ -436,9 +449,22 @@ atom program and are run before the first basis is made.
   same energies and, up to sign, the same coefficients, to the
   precision of the printed files. First check of ARCHITECTURE 17.8.
 - **D. The limit of slow electrons.** `dirac` and `scalar` with
-  `LIGHT_SPEED_FACTOR` raised by factors of ten, against
+  `LIGHT_SPEED_FACTOR` raised in steps of two, from 1 to 16, against
   `schroedinger`: the differences in energy must fall as the inverse
-  square of the factor. Second check of 17.8.
+  square of the factor, that is, by four at each step. Second check
+  of 17.8.
+
+  The factor cannot be raised much further, and the reason is worth
+  knowing. The 2N problem holds the negative-energy solutions near
+  -2c^2 beside the wanted ones near zero, and an eigenvalue routine
+  finds every energy to about 1e-16 of the largest in size. At the
+  true speed of light that is 4e-12 Hartree, which is harmless. At a
+  factor of 100 it is 4e-8, and at 1000 it is 4e-6, larger than the
+  difference being measured. The first silicon run showed exactly
+  this (2026-12-20, `jobs/claude/basis_contract/r2_si_dirac_c*`): the
+  ratio was 100.2 to 100.8 from factor 1 to 10, then 76 to 118 from
+  10 to 100, then noise. In steps of two up to 16 it was 4.02, 4.005,
+  4.001, 4.000 for every core and minimal-basis orbital.
 - **E. One electron and a bare nucleus.** With `NUCLEAR_ALPHA` zero
   and a `gauss.fit` of no terms, V is -Z/r exactly, and the Dirac
   energies are known in closed form:

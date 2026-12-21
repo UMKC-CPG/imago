@@ -5,6 +5,12 @@
 - Install prefix via `$IMAGO_DIR`
 - HDF5 required for primary I/O in imago
 - Supported compilers: gfortran, ifort
+- `src/atomicBasis/` is built after `src/imago/`, because its
+  test program `radialIntegralTest` links the Gaussian integral
+  library defined there. Its two executables, `basisContract`
+  and `radialIntegralTest`, each have a module directory of
+  their own, since both compile the directory's three shared
+  source files.
 
 ### 4.1 Debug instrumentation and build flavors
 

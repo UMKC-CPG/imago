@@ -10,6 +10,14 @@ src/
     populate.F90       Electron population / occupancy
   makeKPoints/
     makekpoints.F90    Standalone k-point mesh generator
+  atomicBasis/         Atomic basis functions from a solve of the
+                       atom in a list of Gaussians (section 17)
+    basisContract.f90  The program: Schroedinger, scalar or Dirac
+    contract*.f90      Its modules: data, input, matrices, solve,
+                       results, output
+    atomicLabels.f90, radialMoments.f90, radialTerms.f90
+                       Shared by every program of the directory
+    radialIntegralTest.f90   Test of the radial integrals
   scripts/             Python tools: flat .py files are CLI
                        entry points; subdirectories are Python
                        packages

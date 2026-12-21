@@ -18,3 +18,6 @@ add_subdirectory(makeKPoints)
 add_subdirectory(scripts)
 add_subdirectory(data)
 add_subdirectory(imago)
+# atomicBasis comes after imago because its test program links the
+# Gaussian integral library that the engine's directory defines.
+add_subdirectory(atomicBasis)

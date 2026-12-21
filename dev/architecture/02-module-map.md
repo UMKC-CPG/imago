@@ -109,6 +109,23 @@ Modules directly affected by the current development:
   reduction capabilities have been ported into imago's
   `initializeKPointMesh`. Retained only for backward
   compatibility; new workflows should not depend on it.
+- **basisContract** (`src/atomicBasis/`): Separate executable,
+  not linked into imago (section 17). Solves the one-electron
+  equation of the atom -- Schroedinger, scalar-relativistic or
+  Dirac -- in a list of Gaussians and in a fitted potential, and
+  writes the solutions as basis functions. Three of its modules
+  hold nothing specific to it and are meant for every program
+  of the directory: `O_AtomicLabels` (kappa, j, state counts),
+  `O_RadialMoments` (the one integral every matrix element
+  reduces to) and `O_RadialTerms` (radial functions as lists of
+  terms, and the integral between two of them). The other six
+  are its own: `O_ContractData`, `O_ContractInput`,
+  `O_ContractMatrices`, `O_ContractSolve`, `O_ContractResults`,
+  `O_ContractOutput`. It uses the shared `O_Kinds`,
+  `O_Constants`, `O_ReadDataSubs` and `O_WriteDataSubs`, and
+  LAPACK. The test program `radialIntegralTest` in the same
+  directory links the engine's `imagoGaussIntegrals` library;
+  that is the only tie between this directory and the engine.
 - **makeinput.py** (`src/scripts/makeinput.py`): Top-level
   orchestrator that prepares all input files for Imago. For
   k-points it supports three pipelines:

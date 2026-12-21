@@ -379,11 +379,13 @@ the only limit on the reach of a function.
    reads needs counts for each (l, j).
 6. **`-subbasis` and `-basisVis`** for a finished basis (17.7).
 7. **When `basisContract` replaces `contract`.** SETTLED 2026-12-20
-   by the programmer: it will, once it is judged the better
-   approach, and not before. Until then both programs are kept and
-   `contract` makes the basis in use. The first check of 17.8 (the
-   same functions as `contract`) is a condition of the judgment and
-   not the whole of it.
+   by the programmer: it will, once he is satisfied with three
+   things, and not before: the quality of its results, its
+   performance, and its integration with the rest of the package.
+   Until then both programs are kept and `contract` makes the basis
+   in use. The first check of 17.8 (the same functions as
+   `contract`) is a condition of the judgment and not the whole of
+   it.
 8. **The potential database is not part of this work.** SETTLED
    2026-12-20 by the programmer. The potentials of isolated atoms
    serve only as starting potentials for the engine, and improving
