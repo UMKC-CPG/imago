@@ -1,0 +1,543 @@
+## 51. `basisContract`: Solving the Atom in a List of Gaussians
+## (DESIGN 25)
+
+Written 2026-12-20 for the programmer to read before any code
+exists. UNREVIEWED. DESIGN 25 carries his three rulings of the same
+day (the `scalar` equation, integrals computed inside the program,
+a point nucleus) but has not been read by him as a whole, so this
+section rests on a design that may still change.
+
+Symbols are those of DESIGN 25: l, kappa, the exponents a_m, the
+large-component function P_m and the small-component function F_m
+(25.3); the matrices S, T, V, W (25.4); the potential (25.5); the
+moment M(n, p) (25.6).
+
+### 51.1 What this codes
+
+A new directory `src/atomicBasis/` holding one program and one test
+program, and the entries that build them.
+
+    src/atomicBasis/
+      CMakeLists.txt
+      atomicLabels.f90      orbital labels: l, kappa, j     (51.2)
+      radialMoments.f90     the moment M(n, p)              (51.3)
+      radialTerms.f90       term lists and their integrals  (51.4)
+      contractData.f90      the data modules                (51.5)
+      contractInput.f90     reading and checking the input  (51.6)
+      contractMatrices.f90  S, T, V, W, R for one block     (51.7)
+      contractSolve.f90     the blocks and their solution   (51.8)
+      contractResults.f90   norm, sign, radius, file form   (51.9)
+      contractOutput.f90    the three output files          (51.10)
+      basisContract.f90     the main program                (51.11)
+      radialIntegralTest.f90  the test program              (51.12)
+    src/tests/test_basis_contract.py                        (51.12)
+
+Also: one line in `src/CMakeLists.txt` (`add_subdirectory`), and in
+the same edit the entries of ARCHITECTURE 1, 2 and 4 that 17.11
+names.
+
+`atomicLabels.f90` and `radialMoments.f90` are written to be
+compiled by `atomRSCF` as well, when that program exists; nothing
+in them refers to a Gaussian list or to this program's input.
+
+No existing source file other than `src/CMakeLists.txt` is changed.
+
+### 51.2 Orbital labels (`atomicLabels.f90`)
+
+    function kappaOf (l, twoJ)
+       # twoJ is twice j, so that it is a whole number.
+       if twoJ == 2*l + 1:  return -(l + 1)     # j = l + 1/2
+       if twoJ == 2*l - 1 and l > 0:  return l   # j = l - 1/2
+       stop "no such j for this l"
+
+    function numStatesOfKappa (kappa)
+       return 2 * abs(kappa)                    # this is 2j + 1
+
+    function numKappaOf (l)
+       return 1 if l == 0 else 2
+
+    function kappaList (l)
+       # The j = l - 1/2 partner first, as the engine's basis file
+       #   numbers the components of an orbital (DESIGN 25.8).
+       return [-1] if l == 0 else [l, -(l + 1)]
+
+### 51.3 The moment (`radialMoments.f90`)
+
+    function gaussMoment (power, expSum)
+       # Integral from 0 to infinity of r^power exp(-expSum r^2) dr.
+       if power < 0 or expSum <= 0:  stop with a message
+       if power is even, power = 2k:
+          return doubleFactorial(2k - 1) * sqrt(pi / expSum)
+                 / (2^(k+1) * expSum^k)
+       else, power = 2k + 1:
+          return factorial(k) / (2 * expSum^(k+1))
+
+`doubleFactorial(-1)` is 1. The largest power the program asks for
+is 2 * 3 + 5 = 11 (the mean radius between two small-component
+functions of an f orbital), so both factorials are small whole
+numbers and are computed by a loop in double precision.
+
+### 51.4 Term lists (`radialTerms.f90`)
+
+A radial function is held as a list of terms and one exponent. Each
+term is a coefficient and a power of r; the function is the sum of
+the terms times exp(-alpha r^2). No list has more than two terms.
+
+    maxNumTerms = 2
+
+    subroutine largeTerms (l, numTerms, coeff, power)
+       # P = r^(l+1) exp(-alpha r^2)
+       numTerms = 1
+       coeff(1) = 1;  power(1) = l + 1
+
+    subroutine smallTerms (l, kappa, alpha, numTerms, coeff, power)
+       # F = dP/dr + (kappa/r) P
+       #   = (l + 1 + kappa) r^l  -  2 alpha r^(l+2),
+       #   times exp(-alpha r^2).
+       numTerms = 0
+       if l + 1 + kappa != 0:       # zero when j = l + 1/2
+          numTerms += 1
+          coeff(numTerms) = l + 1 + kappa;  power(numTerms) = l
+       numTerms += 1
+       coeff(numTerms) = -2 * alpha;  power(numTerms) = l + 2
+
+A weight is what stands between two functions in an integral:
+weightCoeff * r^weightPower * exp(-weightAlpha r^2).
+
+    function termIntegral (num1, coeff1, power1, alpha1,
+                           num2, coeff2, power2, alpha2,
+                           weightCoeff, weightPower, weightAlpha)
+       total = 0
+       for i in 1..num1:
+          for j in 1..num2:
+             total += coeff1(i) * coeff2(j) * weightCoeff
+                      * gaussMoment (power1(i) + power2(j)
+                                     + weightPower,
+                                     alpha1 + alpha2 + weightAlpha)
+       return total
+
+The weights the program uses:
+
+    purpose                    weightCoeff  weightPower  weightAlpha
+    overlap, kinetic energy    1            0            0
+    one Gaussian of V          c_k          0            g_k
+    the nuclear term of V      -Z           -1           alpha_nuc
+    mean radius                1            +1           0
+
+### 51.5 Data (`contractData.f90`)
+
+Named as in `contract/dataModules.f90` where the meaning is the
+same, so that the two programs can be read side by side.
+
+    # Input.
+    elementName
+    equation               # "schroedinger", "scalar", "dirac" or
+                           #   "dirac_high_j"
+    nucleusModel           # "point"
+    lightSpeedFactor
+    numCoreOrbitals(4)                  # s, p, d, f
+    numValeOrbitalsPerBasis(4, 3)       # minimal, full, extended
+    numValeOrbitals(4), numTotalOrbitals(4)
+    maxNumBasisGaussians, minBasisAlpha, maxBasisAlpha
+    atomicNumber, nuclearAlpha
+    selectGaussians(maxNumBasisGaussians, 4)     # 1 or 0
+    numPotGaussians, potCoeffs(:), potAlphas(:)  # from gauss.fit
+
+    # Derived from the input (51.6).
+    basisAlphas(maxNumBasisGaussians)
+    numBasisGaussians(4)   # how many exponents each l uses
+    numBasisTerms(4)       # index of the last exponent each l uses
+    basisID(:, 4)          # 1, 2 or 3 for each valence orbital
+    lightSpeed             # in atomic units, times the factor
+
+    # One entry for each kept solution (51.8, 51.9).
+    type solution
+       l, kappa            # kappa is 0 when the equation has no j
+       n
+       energy
+       meanRadius
+       smallWeight
+       largeCoeffs(maxNumBasisGaussians)   # A, see 51.9
+       smallCoeffs(maxNumBasisGaussians)   # B, zero if none
+       fileCoeffs(maxNumBasisGaussians)    # as written to waveFn.dat
+    solutions(:)
+
+### 51.6 Reading the input (`contractInput.f90`)
+
+Open `basisContract.dat` and `gauss.fit` as old files, and
+`basisContract.out` as a new one (the program stops if it exists).
+The labelled values are read with `readData` of `O_ReadDataSubs`,
+which echoes each to the output file and stops if a label is not the
+one expected. The labels are therefore all required and in this
+order:
+
+    ELEMENT_NAME
+    EQUATION
+    NUCLEUS_MODEL
+    LIGHT_SPEED_FACTOR
+    NUM_CORE_ORBITALS
+    NUM_VALE_ORBITALS_MB
+    NUM_VALE_ORBITALS_FB
+    NUM_VALE_ORBITALS_EB
+    MAX_NUM_GAUSSIANS
+    MIN_MAX_ALPHAS
+    ATOMIC_NUMBER
+    NUCLEAR_ALPHA
+    S_GAUSSIAN_LIST   (read only if numTotalOrbitals(1) > 0)
+    P_GAUSSIAN_LIST   (read only if numTotalOrbitals(2) > 0)
+    D_GAUSSIAN_LIST   (read only if numTotalOrbitals(3) > 0)
+    F_GAUSSIAN_LIST   (read only if numTotalOrbitals(4) > 0)
+
+With the three new labels taken out this is the order of
+`contract.dat` up to its last label (`CALCULATE_CHARGE`, which is
+not read here), and a Gaussian list is skipped under the same
+condition as in `contract` (`readOrbitalSelection`).
+
+Then `gauss.fit`: a count, and that many lines of coefficient and
+exponent, in that order on the line.
+
+Every value is checked after it is read, and the program stops with
+a message naming the label when a check fails:
+
+    equation is one of the four names
+    nucleusModel is "point"
+    lightSpeedFactor > 0
+    every orbital count >= 0
+    maxNumBasisGaussians >= 2
+    0 < minBasisAlpha < maxBasisAlpha
+    atomicNumber > 0;  nuclearAlpha >= 0
+    every entry of a Gaussian list is 0 or 1
+    numTotalOrbitals(l) <= numBasisGaussians(l) for every l
+    the count in gauss.fit >= 0;  every potential exponent > 0
+
+Derived values:
+
+    numValeOrbitals(l)  = sum of numValeOrbitalsPerBasis(l, :)
+    numTotalOrbitals(l) = numCoreOrbitals(l) + numValeOrbitals(l)
+    ratio = (maxBasisAlpha / minBasisAlpha)
+            ^ (1 / (maxNumBasisGaussians - 1))
+    basisAlphas(i) = minBasisAlpha * ratio^(i-1)
+    numBasisGaussians(l) = number of ones in selectGaussians(:, l)
+    numBasisTerms(l) = index of the last one in selectGaussians(:, l)
+    basisID: the valence orbitals of each l are numbered in order;
+       the first numValeOrbitalsPerBasis(l,1) get 1, the next
+       numValeOrbitalsPerBasis(l,2) get 2, the rest 3
+    lightSpeed = lightSpeedFactor * 1000 / fineStructure
+
+`fineStructure` in `constants.f90` holds the fine-structure constant
+in units of 0.001, hence the 1000.
+
+### 51.7 The matrices of one block (`contractMatrices.f90`)
+
+    subroutine blockMatrices (l, kappa, S, T, V, W, RL, RS)
+
+Let m and n run over the N = numBasisGaussians(l) exponents that l
+uses, in increasing order of exponent. For each m:
+
+    largeTerms (l, ...)                       -> termsLarge(m)
+    smallTerms (l, kappa, a_m, ...)           -> termsSmall(m)
+    norm(m) = 1 / sqrt( termIntegral(termsLarge(m), a_m,
+                                     termsLarge(m), a_m,
+                                     weight 1, 0, 0) )
+
+`norm(m)` makes the large-component function of each exponent hold
+one electron, so that S has ones on its diagonal whatever the
+exponent. The small-component function of m is scaled by the same
+`norm(m)`, which keeps F_m the function that the rule of DESIGN 25.3
+derives from the scaled P_m.
+
+For each pair (m, n), with f = norm(m) * norm(n):
+
+    S(m,n)  = f * termIntegral(large m, large n, weight 1, 0, 0)
+    T(m,n)  = f * termIntegral(small m, small n, weight 1, 0, 0) / 2
+    RL(m,n) = f * termIntegral(large m, large n, weight 1, +1, 0)
+    RS(m,n) = f * termIntegral(small m, small n, weight 1, +1, 0)
+
+    V(m,n) = f * termIntegral(large m, large n,
+                              weight -Z, -1, nuclearAlpha)
+    W(m,n) = f * termIntegral(small m, small n,
+                              weight -Z, -1, nuclearAlpha)
+    for each potential Gaussian k:
+       V(m,n) += f * termIntegral(large m, large n,
+                                  weight potCoeffs(k), 0, potAlphas(k))
+       W(m,n) += f * termIntegral(small m, small n,
+                                  weight potCoeffs(k), 0, potAlphas(k))
+
+RL and RS are the matrices of r between large and between small
+functions; they give the mean radius (51.9).
+
+T comes out the same for the two kappa of an l (DESIGN 25.4). The
+program does not rely on that: it computes T with the kappa it is
+given.
+
+### 51.8 The blocks and their solution (`contractSolve.f90`)
+
+    for l in 0..3 with numTotalOrbitals(l) > 0:
+
+       if equation == "schroedinger":
+          blockMatrices (l, -(l+1), ...)
+          solve  (T + V) x = E S x              # size N
+          kept = all N solutions, in order of energy
+          A = x;  B = 0;  kappa of the solutions = 0
+
+       if equation == "scalar":
+          blockMatrices for each kappa in kappaList(l)
+          # Average W and RS over the kappa of this l, weighting
+          #   each by its number of states.
+          W  = sum over kappa of numStatesOfKappa(kappa) * W(kappa)
+               / (2 * (2l + 1))
+          RS = the same average of RS(kappa)
+          solveRelativistic (S, T, V, W) -> kept solutions
+          kappa of the solutions = 0
+
+       if equation == "dirac":
+          for kappa in kappaList(l):
+             blockMatrices (l, kappa, ...)
+             solveRelativistic (S, T, V, W) -> kept solutions
+             kappa of the solutions = kappa
+
+       if equation == "dirac_high_j":
+          kappa = -(l + 1)                      # j = l + 1/2 only
+          blockMatrices (l, kappa, ...)
+          solveRelativistic (S, T, V, W) -> kept solutions
+          kappa of the solutions = kappa
+
+       from the kept solutions of each block, take the lowest
+       numTotalOrbitals(l) in energy and store each as a `solution`
+       with n = (its place in that order) + l
+
+For l = 0 there is one kappa, and the average is that one matrix.
+In `dirac`, numTotalOrbitals(l) solutions are taken from each of
+the two kappa blocks of l (DESIGN 25.7).
+
+    subroutine solveRelativistic (S, T, V, W)
+       c2 = lightSpeed^2
+       build the 2N x 2N matrices
+
+              | V        T            |          | S     0        |
+          H = |                       |      G = |                |
+              | T    W/(4 c2) - T     |          | 0   T/(2 c2)   |
+
+       solve  H x = E G x  with dsygv (ITYPE = 1, JOBZ = 'V')
+       if dsygv reports failure:  stop, naming l and kappa
+
+       numNegative = number of energies below -c2
+       if numNegative != N:
+          stop "the solve for l, kappa gave numNegative solutions
+                on the negative-energy branch where N were
+                expected"
+
+       kept = solutions N+1 .. 2N, in order of energy
+       for each:  A = x(1..N);  B = x(N+1..2N)
+
+`dsygv` returns the energies in increasing order and scales each
+solution so that x^T G x = 1, which is the normalization of
+DESIGN 25.4. The Schroedinger solve uses the same routine with G = S.
+
+### 51.9 Finishing a solution (`contractResults.f90`)
+
+For each stored solution, with the matrices of its block:
+
+    c2 = lightSpeed^2
+    largeNorm   = A^T S A                  # 1 for "schroedinger"
+    smallWeight = B^T T B / (2 c2)         # 0 for "schroedinger"
+    meanRadius  = A^T RL A  +  B^T RS B / (4 c2)
+
+    # Fix the sign: positive at large r.
+    if A(1) < 0:  A = -A;  B = -B
+
+A(1) belongs to the smallest exponent the block uses, and that
+Gaussian is the only one left at large r.
+
+    # The coefficients for waveFn.dat (DESIGN 25.8): on the plain
+    #   functions r^l exp(-a r^2), with the large component alone
+    #   scaled to hold one electron.
+    for m in 1..N:
+       packed(m) = A(m) * norm(m) / sqrt(largeNorm)
+
+    # Spread onto the positions of the full Gaussian list, with a
+    #   zero wherever l does not use an exponent.
+    fileCoeffs(:) = 0
+    count = 0
+    for i in 1..maxNumBasisGaussians:
+       if selectGaussians(i, l) == 1:
+          count += 1
+          fileCoeffs(i) = packed(count)
+
+`largeCoeffs` and `smallCoeffs` are spread onto the full list the
+same way, holding A(m) * norm(m) and B(m) * norm(m), so that the
+record states them on the plain functions of DESIGN 25.3 with no
+scaling for a reader to undo.
+
+### 51.10 Output (`contractOutput.f90`)
+
+**`waveFn.dat`**, for every equation but "dirac". Opened as a
+new file. Written with `writeLabel` and `writeData` of
+`O_WriteDataSubs`, in the order of `contract`'s `printWaveFns`:
+
+    NUM_ALPHA_S_P_D_F     numBasisGaussians(1..4)
+    ALPHAS                basisAlphas(1..maxNumBasisGaussians)
+    NUM_CORE_RADIAL_FNS   the total number of core orbitals, three
+                          times
+    NL_RADIAL_FUNCTIONS   (written only if there is a core orbital)
+       for l in 0..3, for each core orbital of l in order of energy:
+          1, 1                         # one component; in all bases
+          n, l, 2*l, 2*(2*l+1), 1
+          fileCoeffs(1..numBasisTerms(l))
+    NUM_VALE_RADIAL_FNS   the number of valence orbitals in the
+                          minimal, the full and the extended basis
+    NL_RADIAL_FUNCTIONS
+       for l in 0..3, for each valence orbital of l in order of
+       energy:
+          1, basisID
+          n, l, 2*l, 2*(2*l+1), 1
+          fileCoeffs(1..numBasisTerms(l))
+
+`writeData` prints a real number with eight digits after the first.
+
+**`basisContract.toml`**, for every equation. Opened as a new
+file and written with plain formatted writes: real numbers with
+sixteen digits, text values in double quotes.
+
+    program = "basisContract"
+    element = "si"
+    equation = "scalar"
+    nucleus_model = "point"
+    light_speed_factor = 1.0
+    light_speed = 137.035999...
+    atomic_number = 14.0
+    nuclear_alpha = 20.0
+    num_potential_gaussians = 30
+    max_num_gaussians = 21
+    min_alpha = 0.12
+    max_alpha = 200000.0
+    alphas = [ ... ]
+    num_core_orbitals = [2, 1, 0, 0]
+    num_vale_orbitals_mb = [1, 1, 0, 0]
+    num_vale_orbitals_fb = [1, 1, 1, 0]
+    num_vale_orbitals_eb = [1, 1, 1, 0]
+
+    [[solution]]
+    n = 2
+    l = 1
+    two_j = 0                # twice j; 0 when the equation has no j
+                             #   ("schroedinger" and "scalar")
+    role = "core"            # or "minimal", "full", "extended"
+    energy = ...
+    mean_radius = ...
+    small_weight = ...
+    large_coeffs = [ ... ]   # dirac only
+    small_coeffs = [ ... ]   # dirac only
+
+with one `[[solution]]` table for each stored solution, in the order
+l, then kappa as `kappaList` gives it, then energy.
+
+**`basisContract.out`** holds the echo of the input from `readData`,
+then for each block its l, kappa, size, the number of solutions on
+the negative-energy branch, and the energies of the kept solutions.
+
+If `lightSpeedFactor` is not 1, the first line of `waveFn.dat` cannot
+carry a note (the engine reads that file from its first line), so
+the note goes at the head of the other two files, and **`waveFn.dat`
+is not written at all**: a basis made with a changed speed of light
+is a test result and must not be mistaken for a basis.
+
+### 51.11 The main program (`basisContract.f90`)
+
+    read and check the input                       (51.6)
+    solve the blocks                               (51.8)
+    finish each stored solution                    (51.9)
+    write basisContract.toml                       (51.10)
+    if equation != "dirac" and lightSpeedFactor == 1:
+       write waveFn.dat                            (51.10)
+    close basisContract.out
+
+The program takes no command-line argument.
+
+### 51.12 Tests
+
+**`radialIntegralTest.f90`** is built in `src/atomicBasis/` and
+linked with the engine's Gaussian integral library
+(`imagoGaussIntegrals`), in the way `massVelKernelTest` is in
+`src/imago/auxiliary/CMakeLists.txt`. It reads nothing and prints
+one line for each comparison: what was compared, the two values and
+their relative difference. It makes checks A and B of DESIGN 25.9.
+
+*Check A, quadrature.* For l in 0..3, each kappa of l, and each pair
+drawn from the exponents 0.12, 1, 30, 1000 and 200000: every
+`termIntegral` that `blockMatrices` makes (S, T, RL, RS; V and W
+with the nuclear weight at alpha_nuc = 20 and with one Gaussian
+weight of exponent 0.5), against the same integral done numerically.
+The numerical integral uses the substitution r = t / sqrt(p), with p
+the sum of the exponents, and Simpson's rule in t from 0 to 12 with
+24000 steps; the integrand is built by evaluating the two functions
+from their term lists and the weight from its definition, so the
+test shares the term lists with the program and nothing else.
+
+*Check B, the engine's kernels.* For l in 0..3 and each pair of the
+same exponents, with all positions at the origin:
+
+    kernel            call                        compares with
+    overlap2CIntg     (a1, a2, A, B, sw, sh)      S integral
+    kinetic2CIntg     (a1, a2, A, B, sw, sh)      T integral
+    electron3CIntg    (a1, a2, 0.5, A, B, C, ..)  Gaussian weight
+    nuclear3CIntg     (a1, a2, 20, A, B, C, ..)   nuclear weight,
+                                                  with coefficient 1
+
+    l    switch sw    entry of sh    angular constant
+    0    17           (1, 1)         4 pi
+    1    34           (2, 2)         4 pi / 3
+    2    68           (5, 5)         4 pi / 15
+    3    136          (10, 10)       4 pi / 105
+
+The engine's value is the entry of `sh` divided by the angular
+constant; the program's value is the `termIntegral` between two
+large-component functions without `norm`. The switch is 2^l for the
+first function plus 16 * 2^l for the second, as `integrals.F90`
+forms it. The angular constant is the integral over all directions
+of the square of the angular function of that entry (1; x/r; xy/r^2;
+xyz/r^3).
+
+**`src/tests/test_basis_contract.py`** runs the test program and
+`basisContract` itself. It is skipped when the executables are not
+installed.
+
+- Checks A and B: every relative difference printed by
+  `radialIntegralTest` is below 1e-10 (A) and 1e-12 (B). *The two
+  limits are first guesses, to be set from the first run.*
+- Check C: for silicon, the input of `share/atomicBDB/si/contract1_si`
+  rewritten with `EQUATION schroedinger`, run beside `contract` on
+  the same `gauss.fit`; the energies in the two output files agree
+  to the digits printed, and the coefficients in the two
+  `waveFn.dat` files agree up to the sign of each function.
+- Check D: the same input with "scalar", "dirac" and "dirac_high_j",
+  at `LIGHT_SPEED_FACTOR` 10, 100 and 1000; the difference of each
+  energy from the "schroedinger" energy falls by a factor between 90
+  and 110 at each step.
+- Check E: Z = 1 and Z = 26, `NUCLEAR_ALPHA` 0, an empty `gauss.fit`,
+  a list of 40 exponents from 0.01 to 1e8; the lowest energy of each
+  kappa block within a stated tolerance of the closed formula of
+  DESIGN 25.9. *The tolerance is set from the first run.*
+
+Checks C to E for the other first-wave elements, the runs at Z = 14
+and Z = 80 of check E, and check F are made by hand under
+`jobs/claude/basis_contract/` and their results recorded in
+DESIGN 25.
+
+### 51.13 Things a coder could get wrong
+
+1. **The order within a line of `gauss.fit`** is coefficient, then
+   exponent.
+2. **`termIntegral` for the nuclear weight has weightPower -1.**
+   The lowest total power is then 2l + 1 between large functions and
+   2l - 1 between small functions of j = l - 1/2, which is 1 for
+   p (j = 1/2). It is never negative; `gaussMoment` stops if it is.
+3. **The kept solutions are the upper N, not the lower N.** `dsygv`
+   returns the negative-energy solutions first.
+4. **W enters as W / (4 c^2) and the right-hand matrix as
+   T / (2 c^2).** A factor of two misplaced in either still gives a
+   plausible spectrum for light atoms; check D catches it, because
+   the differences then fail to fall as the inverse square.
+5. **`scalar` averages W and RS, never the solutions.**
+6. **`norm(m)` appears twice:** inside the matrices, and again when
+   the coefficients are converted for the files (51.9).

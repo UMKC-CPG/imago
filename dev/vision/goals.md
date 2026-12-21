@@ -311,7 +311,11 @@
      matrix of twice the size by a coupling whose strength for
      each atom and orbital type is a number supplied from
      outside -- taken from experiment, or computed by a
-     separate atomic program such as GRASP2K.
+     separate atomic program such as GRASP2K. The basis for
+     this layer may keep the two values of an orbital's total
+     angular momentum, j = l - 1/2 and j = l + 1/2, as separate
+     radial functions, which is the form a Dirac calculation of
+     the atom gives them in.
    - **A basis with separate spin-up and spin-down functions,**
      so that the two spin directions are no longer forced to
      share one set of radial shapes.
@@ -342,8 +346,21 @@
    core, the basis functions, the forces -- so that the label
    is never broader than the physics.
 
-   Only the scalar-relativistic layer is being worked now. The
-   others are recorded so that it is built without closing the
-   way to them, and each will enter the chain through its own
-   design when its turn comes.
+   **The atomic functions are made at the level of the layer.**
+   The basis functions and the core orbitals that a layer uses
+   come from an atomic calculation with the same relativistic
+   effects as the layer and the same treatment of exchange and
+   correlation as the engine. A core made one way and placed in
+   a Hamiltonian built another way is not a small inconsistency:
+   for silicon it changes the total energy by tens of
+   millihartree. The programs that make the functions are
+   therefore Imago's own, so that both conditions can be met for
+   every element.
+
+   The scalar-relativistic layer is the one being worked in the
+   engine. The atomic programs that the later layers need are
+   being worked beside it (ARCHITECTURE 17). The other layers
+   are recorded so that nothing built now closes the way to
+   them, and the engine's side of each will enter the chain
+   through its own design when its turn comes.
 

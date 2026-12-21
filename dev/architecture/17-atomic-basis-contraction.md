@@ -1,0 +1,396 @@
+## 17. Atomic Basis Generation by Solving the Atom in Gaussians
+
+*Serves VISION Goal 9: "the atomic functions are made at the level of
+the layer", by programs that are Imago's own. Governed by VISION
+Principle 17: what these programs produce is stored once per element
+under a named release and used unchanged from one calculation to the
+next. This section places the programs. It is the second route to a
+relativistic basis; the first, which fits orbitals computed by
+Grasp2K, is ARCHITECTURE 16, and 17.9 states how the two stand to
+one another. No DESIGN section exists yet for anything placed here.*
+
+### 17.1 The Route, and the Chain It Starts From
+
+**The route has three steps, and the basis is made in the third.**
+
+```
+   [1 atom] ──> potential of the neutral atom on a radial grid
+                          │
+   [2 fit]  ──> the same potential as a sum of Gaussians
+                          │
+   [3 solve] ─> the atom's one-electron equation solved again,
+                this time in a fixed list of Gaussian functions
+                and in the fitted potential; the solutions are
+                the basis functions
+```
+
+Step 1 solves the atom self-consistently on a numerical grid and
+keeps only its potential. Step 2 fits that potential. Step 3 takes
+one list of Gaussian exponents for the element, builds the matrix of
+the one-electron equation in those Gaussians for each angular
+momentum, and diagonalizes it. Each solution is a set of coefficients
+on the Gaussians, which is exactly the form in which the engine holds
+a basis function. The lowest solutions are the core orbitals; the
+next ones are the valence orbitals of the minimal, the full and the
+extended basis.
+
+**The basis in use today is made this way.** The three programs are
+`atomSCF`, `gaussFit` and `contract`, run by `makeBDB.py` (steps 1
+and 2, once per element) and `makeinput.py` (step 3, each time an
+input is made). Three properties of that basis follow from the route
+and not from any setting, and the new work keeps all three:
+
+- **Nothing is fitted to an orbital.** A basis function is an exact
+  solution within its list of Gaussians. No orbital has to be
+  followed by a sum of Gaussians after the fact, so the difficulties
+  that a fit brings (closely spaced exponents, large coefficients of
+  opposite sign) do not arise.
+- **The Gaussian list bounds the reach of every function.** No
+  function can extend farther than the Gaussian of smallest exponent
+  allows. An orbital that would be diffuse in the free atom is
+  confined by the list; no separate compression step exists.
+- **The unoccupied orbitals come from the same matrix.** The
+  functions added in the full and extended bases are the next
+  solutions of the neutral atom's own equation. No calculation on an
+  ion is needed to make them.
+
+**The present chain is non-relativistic at every step.** `atomSCF`
+has a relativistic option that was never finished: the routine that
+would integrate the Dirac equation is absent. `contract` builds the
+non-relativistic kinetic energy and nothing else.
+
+### 17.2 What Is Being Built
+
+**Two new programs, in one new directory, `src/atomicBasis/`.**
+
+| Step | Today | New | Status of the new program |
+| --- | --- | --- | --- |
+| 1 atom | `atomSCF` | `atomRSCF` | second to be built (17.6) |
+| 2 fit | `gaussFit` | none | `gaussFit` is used as it is (17.4) |
+| 3 solve | `contract` | `basisContract` | first to be built (17.3) |
+
+**`basisContract` is built first, and it can be.** Step 3 needs only
+a potential, and for a first version the potential that `atomSCF` and
+`gaussFit` already produce will serve (17.4 says how well). So the
+Dirac solve in Gaussians can be written, tested and used to make
+trial bases before a relativistic atom program exists.
+
+**The new programs are new code, not edits to the old.** `atomSCF`,
+`gaussFit` and `contract` stay where they are and are not changed, so
+the basis in use today can always be made again exactly. The new
+programs are free to take a clearer structure than the old ones have.
+
+**One directory, because the two programs must agree.** The atom
+program and the solve must use the same model of the nucleus, the
+same value of the speed of light, the same labelling of orbitals and
+the same form of the potential file. In the present chain each
+program carries its own copy of such things and only the files
+written by `makeBDB.py` join them. In `src/atomicBasis/` they are
+modules that both programs compile, so the agreement is a property of
+the build. The modules shared across all of `src/` (`kinds.f90`,
+`constants.f90`, `radialGrid.f90`, the readers and writers) are used
+as they are by every other subprogram.
+
+### 17.3 `basisContract`
+
+**It solves one of three equations, chosen in its input.**
+
+- **Schroedinger.** One matrix for each orbital angular momentum l.
+  This is what `contract` does, and for the same input the two
+  programs must give the same functions; that is the first test of
+  the new program.
+- **Dirac.** One matrix for each pair of orbital and total angular
+  momentum (l, j): s with j = 1/2; p with j = 1/2 and p with
+  j = 3/2; and so on. Each solution has two radial parts, called the
+  large and the small component.
+- **Scalar relativistic.** The Dirac equation with its dependence on
+  the direction of the spin averaged out before it is solved. One
+  matrix for each l, as in the Schroedinger case, and one shape for
+  each orbital (n, l). It keeps the contraction of the inner
+  orbitals and the change of the orbital energies, and leaves out
+  the difference between the two j values. The functions it gives
+  are solutions of one stated equation and are orthogonal to one
+  another, which an average of the two Dirac solutions of an orbital
+  is not. This is the source of the one-component basis (17.5).
+  Added on the programmer's ruling of 2026-12-20; DESIGN 25.4 states
+  the equation.
+
+The input can also ask for the Dirac equation with only the
+j = l + 1/2 solution of each orbital, written as a one-component
+basis. That solution is the one relativity changes least. It is a
+case for the tests to compare with the scalar-relativistic basis,
+not a second source of the basis to be released (DESIGN 25.2).
+
+The non-relativistic case is a branch of the program in its own
+right and not the Dirac branch run with a very large speed of light.
+That limit is kept as a test of the Dirac branch (17.8), but as a
+method it loses accuracy to cancellation between very large numbers.
+
+**The large components use the element's Gaussian list; the small
+components use functions derived from it.** In the Dirac branch the
+large component of an orbital is expanded in the same Gaussians the
+Schroedinger branch would use. The small component needs functions
+of its own. They are not chosen freely: each is obtained from one
+large-component Gaussian by a fixed rule (it is called kinetic
+balance), and a solve that does not follow such a rule gives
+solutions with no physical meaning. Stating the rule and the
+one-centre integrals it needs is the main task of the DESIGN section.
+Two consequences are known now and are placed here because they
+reach beyond this program:
+
+- For j = l + 1/2, the small-component function is a Gaussian of
+  orbital angular momentum l + 1 with the same exponent. The small
+  component of an f orbital is therefore of g type. This is where
+  the g-type prerequisite named in 15.4 comes from.
+- For j = l - 1/2, the small-component function has orbital angular
+  momentum l - 1 but is not a plain Gaussian of that type: it carries
+  a second term with two more powers of r. A basis function in the
+  engine's file is r^l times a sum of Gaussians, which cannot hold
+  that term. This matters only for the four-component kind (17.5).
+
+**What it reads.**
+
+- **The contraction input,** written by a script from the element
+  data (17.7). It holds the element; how many core and valence
+  orbitals there are of each angular momentum, for each of the three
+  basis sizes; the Gaussian list (the smallest and largest exponent,
+  how many, and which ones each angular momentum uses); the equation
+  to solve; and the model of the nucleus.
+- **The fitted potential,** written by `gaussFit`: the Gaussian
+  exponents and coefficients of the atom's potential.
+
+The contraction input of `contract` counts orbitals for each l. The
+Dirac branch needs the count for each (l, j). The input states the
+count for each l and the program applies it to both j values, since
+an orbital (n, l) is core or valence as a whole (DESIGN 25.7).
+
+**What it writes.** A basis file in the engine's present form (the
+`.wf` body), and a record of the solve: the energy of every solution,
+its mean radius, and the measures by which a basis is judged (17.8).
+
+### 17.4 The Potential
+
+**The potential is one function of the radius, in every equation.**
+In the Dirac equation with a local-density potential, the same
+potential acts on the large and the small component and on both j
+values of a shell. There is no separate potential for either
+component, and for a closed-shell or spherically averaged atom none
+for either spin direction. The fitted-potential file therefore keeps
+its present form, and `gaussFit`, which fits whatever curve it is
+given, needs no relativistic counterpart. Should a shortcoming of
+`gaussFit` itself be found, a replacement would be placed here then.
+
+**A non-relativistic potential is an approximation whose error grows
+with the nuclear charge.** The potential depends on relativity only
+through the electron density that produces it.
+
+- For light elements the density changes by about (Z/137)^2, near 1%
+  for silicon, and the potential from `atomSCF` is adequate.
+- For heavy elements it is not. Relativity pulls the s and the
+  p (j = 1/2) orbitals toward the nucleus; the solve captures that in
+  any potential. The contracted core then screens the nucleus more
+  completely, and the d and f orbitals move outward and upward in
+  energy in response. That second effect is a change in the potential
+  and is missed entirely when the potential is non-relativistic.
+
+So `basisContract` run in an `atomSCF` potential is a development
+stage and a valid result for light elements. A relativistic basis
+that is released for every element requires `atomRSCF` (17.6).
+
+**The potential must be that of the engine's own approximation.**
+VISION Goal 9 requires the same treatment of exchange and correlation
+in the atom as in the engine. Both atom programs therefore use a
+local-density functional the engine also offers, and the functional
+used is recorded with the basis.
+
+### 17.5 The Nucleus, and the Three Kinds of Basis
+
+**The model of the nucleus is an input, and the first model is the
+point nucleus the whole chain uses today.** The engine, `atomSCF` and
+`contract` all write the attraction as that of a point charge, cut
+off at long range by a Gaussian factor, plus a smooth remainder
+(`nucAlpha` in `potTypes.f90`; the integrand of `nuclear3CIntg`
+keeps the 1/r of a point charge). DESIGN 25.5 gives the evidence.
+
+**Heavy elements will need a nucleus of finite size.** At a point
+nucleus the Dirac s and p (j = 1/2) orbitals vary as a small negative
+power of r near the origin, which no sum of Gaussians reproduces. The
+power is negligible for light elements and grows with the nuclear
+charge, and with it the dependence of the solve on the narrowest
+Gaussians of the list. A nucleus whose charge is spread as a Gaussian
+removes the difficulty and its integrals remain analytic. It is a
+second model, added when heavy elements are taken up; the model and
+its width for each element then belong to a shared module of
+`src/atomicBasis/`. Whether a basis made with a finite nucleus may be
+used with the engine's point nucleus, at which layers, and whether
+the engine must change, is open (17.10 item 3).
+
+**The relativistic equations yield all three kinds of basis** named
+in 16.1, the first from the scalar equation and the other two from
+the Dirac equation:
+
+- **one-component**: one radial function for each orbital (n, l),
+  the large component of the scalar-relativistic solution. The
+  engine can read this today. Under VISION Goal 9 it is to be used
+  with a layer that expects relativistic shapes, which today means
+  the scalar layer;
+- **two-component**: the large components of the two j partners kept
+  apart. VISION Goal 9 names this as the form the basis of the
+  spin-orbit layer may take;
+- **four-component**: the small components kept as well.
+
+**The basis file has room for the first two kinds and not, as it
+stands, for the third.** Each function in the file carries a count of
+components, twice its j, and a component number, written by
+`contract` and read by the engine (`readRadialFns`,
+`atomicTypes.f90`), which uses only the principal and orbital quantum
+numbers and assumes one component. The two-component kind fits those
+fields. The four-component kind needs the small component of
+j = l - 1/2 (17.3), which the present form cannot hold.
+
+**Only the one-component kind is to be produced for use at first.**
+The other two are computed in every Dirac solve and are written to
+the record, so that the program is never built in a way that serves
+the first kind only.
+
+### 17.6 `atomRSCF`
+
+**It is step 1 for the Dirac equation:** the neutral atom solved
+self-consistently on a radial grid, with each orbital a large and a
+small component labelled by (n, l, j), a local-density potential, and
+the nucleus model of 17.5. It writes the potential in the form
+`gaussFit` reads, as `atomSCF` does.
+
+**It also writes its orbitals,** which `atomSCF` does not. Numerical
+orbitals from the same equation and the same potential are the direct
+check on what `basisContract` produces in Gaussians (17.8), and they
+are what an orbital-fitting route (16) would take in place of
+Grasp2K's if that were ever wanted.
+
+**It is new code and not a completion of `atomSCF`.** The unfinished
+relativistic option of `atomSCF` reuses the spin-up and spin-down
+labels to mean the two j values, and its exchange-correlation step
+then treats the unequal j populations of a closed shell as a net
+spin. Untangling that inside a program the basis in use depends on is
+a greater risk than writing the atom program afresh beside it.
+
+**Open for its design:** whether the relativistic correction to the
+exchange energy is included. The engine has none, and VISION Goal 9
+asks for the same treatment in both.
+
+### 17.7 The Driver, and How a Basis Reaches a Calculation
+
+**The basis is made once and stored finished.** Today the third step
+runs inside `makeinput.py` every time an input is made, from a
+contraction input held in the database. For the new route the solve
+is run once for each element when the database is made, and the
+finished basis files are stored. That is what VISION Principle 17
+describes, and the way in for a finished basis already exists: a
+basis database of the second kind of DESIGN 20, which `makeinput.py`
+recognizes by the finished file it holds and copies without running
+any program.
+
+**A basis set is a named directory** below `$IMAGO_DATA/atomicBDB/`
+with one directory per element (16.6 item 2). Each element's
+directory holds its basis files with and without the core
+orthogonalized, and the inputs and records of all three steps, so
+that the basis can be traced and made again.
+
+**One script runs the three steps.** It writes each program's input
+from the element data, starts the programs, and stores the results.
+It is governed by ARCHITECTURE 13: a closed set of program names, a
+list argument vector, `shell=False`, and input passed through a file
+opened as standard input. Whether this is `makeBDB.py` extended or a
+new script is open (17.10 item 5).
+
+**Two options of `makeinput.py` act on `contract` at input time**
+(`-subbasis` and `-basisVis`) and are refused for a finished basis.
+What replaces them for the new route is open (17.10 item 6).
+
+### 17.8 How the Programs Are Checked
+
+Each check is one the program could fail.
+
+1. **The Schroedinger branch against `contract`,** for the same
+   input. Tests the new integrals and the output file.
+2. **The Dirac branch with the speed of light made very large,
+   against the Schroedinger branch.** Tests the Dirac matrix and the
+   small-component functions.
+3. **The Dirac branch for one electron in the field of a bare
+   nucleus, against the known closed-form energies.** Tests the
+   Dirac branch against an exact answer, with no fitted potential
+   involved.
+4. **`basisContract` against the numerical orbitals of `atomRSCF`,**
+   in the same potential. Shows what the Gaussian list costs, orbital
+   by orbital.
+5. **`atomRSCF` against published Dirac local-density energies of
+   atoms.** Tests the atom program.
+6. **Orbitals against Grasp2K's** (16). Shows the size of the
+   difference between a local-density and a Dirac-Fock atom.
+
+A basis made by this route is then judged as any candidate basis is:
+on the reference systems of 16.7, by `basis_gen.py`, with the
+measures of VISION Principle 17.
+
+### 17.9 How This Route Stands to the Grasp2K Route
+
+**Both exist; this one is where new work goes.** The programs of
+ARCHITECTURE 16 are not retired. Grasp2K remains the outside
+reference that the new programs are compared against, and its driver
+and run record are what make that comparison repeatable.
+
+**Why a second route.** Grasp2K solves the Dirac-Fock equations, and
+no version installed here offers a local-density potential. The
+engine uses a local-density potential. The core orbitals of the two
+differ enough that a Grasp2K core in the engine's Hamiltonian changed
+the total energy of silicon by tens of millihartree
+(`dev/todo/atomic-basis.md`, AB22). The route of this section makes
+the core, the valence orbitals and the unoccupied orbitals in the
+engine's own approximation, which is what VISION Goal 9 asks.
+
+**What carries over from 16 unchanged:** the three kinds of basis
+(16.1), where a basis set is stored (16.6 item 2), and the reference
+systems and the levels of testing (16.7).
+
+**What does not apply to this route:** the recipe and the run record
+of a Grasp2K calculation (16.3, 16.4), the choice of an ion for each
+unoccupied orbital (16.6 item 1), and the compression of an orbital
+before it is fitted (16.6 item 5). The question inside item 5 that
+does remain is the smallest Gaussian exponent, which in this route is
+the only limit on the reach of a function.
+
+### 17.10 What Is Not Yet Placed
+
+1. **The Gaussian list for each element.** The present lists (for
+   silicon, 21 exponents from 0.12 to 200000 in a constant ratio)
+   were chosen for the non-relativistic equation and a point
+   nucleus. Whether they serve the Dirac branch with a finite
+   nucleus, and how the smallest exponent is set, is decided by the
+   tests of `dev/todo/atomic-basis.md`.
+2. **How the two j partners are combined** into the one-component
+   kind. SETTLED 2026-12-20: they are not combined after the solve;
+   the scalar-relativistic equation of 17.3 is solved instead. What
+   remains open is whether its solutions suit the engine's scalar
+   layer in practice (DESIGN 25.11 item 4).
+3. **The nucleus in the engine** (17.5).
+4. **The four-component basis file** (17.5), which waits for the
+   engine's side of that layer (15.4).
+5. **The driver script** (17.7), and whether the element data it
+   reads needs counts for each (l, j).
+6. **`-subbasis` and `-basisVis`** for a finished basis (17.7).
+7. **Whether `basisContract` replaces `contract`.** It covers the
+   non-relativistic case, so it could. Nothing here decides it; the
+   first check of 17.8 is what would allow it.
+8. **The potential database.** A relativistic atom gives slightly
+   different atomic potentials, which are the engine's starting
+   potentials (8). Whether that database is remade with `atomRSCF`,
+   and released under which name, follows the first relativistic
+   basis.
+9. **The name of a basis set made by this route** (DESIGN 20.8 holds
+   the same question for every basis set).
+
+### 17.11 Sections That Gain an Entry When Code Arrives
+
+Sections 1, 2 and 4 (repository layout, module map, build system)
+each gain `src/atomicBasis/` and its two executables in the edit that
+creates the directory, and not before.

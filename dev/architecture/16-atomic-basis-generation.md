@@ -14,8 +14,18 @@ rule for the elements in general and never for one material.*
 
 A basis function in Imago is a radial shape, expressed as a sum
 of Gaussian functions, attached to an angular momentum. The
-radial shapes in the present basis database come from `atomSCF`,
-which solves the non-relativistic equation for a neutral atom.
+radial shapes in the present basis database come from `contract`,
+which solves the non-relativistic equation of a neutral atom in a
+list of Gaussians, in the potential that `atomSCF` computed
+(ARCHITECTURE 17.1).
+
+**Standing of this route** (2026-12-20). A second route to a
+relativistic basis is placed in ARCHITECTURE 17, and new work goes
+there. The programs of this section are kept: Grasp2K is the outside
+reference that the programs of 17 are checked against, and the
+driver and run record here make that check repeatable. 17.9 lists
+what of this section carries over to the new route and what does
+not.
 
 The work placed here produces radial shapes from Grasp2K, an
 atomic program that solves the Dirac equation. Grasp2K returns

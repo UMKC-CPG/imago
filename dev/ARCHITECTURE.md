@@ -32,6 +32,7 @@ in `README.md`.
 | 14 | [Electric Polarization by the Berry-Phase Method][14] |
 | 15 | [Relativistic Corrections][15] |
 | 16 | [Atomic Basis Generation from Grasp2K][16] |
+| 17 | [Atomic Basis Generation by Solving the Atom in Gaussians][17] |
 
 [1]: architecture/01-repository-layout.md
 [2]: architecture/02-module-map.md
@@ -49,6 +50,7 @@ in `README.md`.
 [14]: architecture/14-berry-phase-polarization.md
 [15]: architecture/15-relativistic-corrections.md
 [16]: architecture/16-atomic-basis-generation.md
+[17]: architecture/17-atomic-basis-contraction.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates
      the file. Numbers are never reused. -->
