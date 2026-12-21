@@ -218,8 +218,23 @@ a message naming the label when a check fails:
     0 < minBasisAlpha < maxBasisAlpha
     atomicNumber > 0;  nuclearAlpha >= 0
     every entry of a Gaussian list is 0 or 1
+    no Gaussian list has a gap: its ones come first, as one unbroken
+       run from the smallest exponent, and only zeros follow
     numTotalOrbitals(l) <= numBasisGaussians(l) for every l
     the count in gauss.fit >= 0;  every potential exponent > 0
+
+The refusal of a gap (the programmer's ruling of 2026-12-21, DESIGN
+26.12 item 5; it may be relaxed later) guards the basis file. The
+engine reads, for a function of angular momentum l, as many
+coefficients as l has exponents (the entry of `NUM_ALPHA_S_P_D_F`)
+and takes them to belong to the FIRST that many exponents of the
+list (`readRadialFns`, `src/imago/atomicTypes.f90`). A list such as
+`1 0 1 1` uses three exponents that are not the first three, and its
+function would be read wrongly with no message. With no gap,
+numBasisTerms(l) equals numBasisGaussians(l) and the file means what
+the engine takes it to mean. The check is made with those two
+numbers, once they are derived: the program stops if they differ for
+any l, naming the list. `contract` has no such check.
 
 Derived values:
 
@@ -622,6 +637,9 @@ tests, which need no outside reference:
   `small_coeffs` for "dirac" only (51.10);
 - a second run in a directory that holds results ends with a return
   code that is not zero and leaves the record as it was (51.6);
+- the silicon input with one entry of its d list changed, so that
+  the list has a gap, ends with a return code that is not zero,
+  writes no `waveFn.dat` and no record, and says "gap" (51.6);
 - the "scalar" energy of the 2p and 3p orbitals lies within a
   hundredth of the splitting of the weighted average of the two
   "dirac" energies (the first run gave 1.4 thousandths for 2p; the
@@ -633,7 +651,8 @@ tests, which need no outside reference:
   0.01.
 
 First run of the whole file: 2026-12-21, 19 tests, all passing, with
-the programs in `jobs/claude/basis_contract/bin`.
+the programs in `jobs/claude/basis_contract/bin`; 20 with the test
+of a list with a gap, added the same day.
 
 Checks C to E for the other first-wave elements, the runs at Z = 14
 and Z = 80 of check E, and check F are made by hand under

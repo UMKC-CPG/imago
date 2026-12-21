@@ -354,6 +354,30 @@ that follows, each needing its own design before any code.
   four-component kind, designed together with the engine's
   reader for it (ARCHITECTURE 17.10 item 4; DESIGN 25.8).
   Waits for the engine's side of those layers (15.4).
+- [ ] R31. The basis-quality report, `basisQuality.py`
+  (ARCHITECTURE 17.12; DESIGN 26). COMES BEFORE R23, by the
+  programmer's direction of 2026-12-21, so that the trial
+  bases are judged by stated measures. DESIGN 26 was written
+  that day and carries his rulings on its five points
+  (26.12): the name, the three default limits for now, the
+  fitter's measures imported from `interFit.py`, the Grasp2K
+  comparison by the fitter's basis definition, and the
+  refusal of a Gaussian list with a gap. NEXT: he reads the
+  section as a whole; then PSEUDOCODE, then code and tests.
+  None of those exists yet.
+- [x] R32. `contract` and `basisContract` write, for each
+  function, as many coefficients as the index of the last
+  exponent its l uses, and the engine reads as many as the
+  number of exponents it uses (`readRadialFns`). The two
+  differ for a Gaussian list with a gap, which the engine
+  would then misread with no message. No list of the shipped
+  database has a gap (693 checked, 2026-12-21), so nothing in
+  use is affected. Found while writing the seam inventory of
+  DESIGN 26.10.
+  CLOSED for `basisContract` 2026-12-21, not committed: by
+  his ruling it refuses such a list at input, for now
+  (PSEUDOCODE 51.6; one test added, 20 passing). `contract`
+  is left as it is.
 
 Open questions of the second route that are not increments:
 

@@ -399,3 +399,31 @@ the only limit on the reach of a function.
 Sections 1, 2 and 4 (repository layout, module map, build system)
 each gain `src/atomicBasis/` and its two executables in the edit that
 creates the directory, and not before.
+
+### 17.12 Judging the Functions: the Basis-Quality Report
+
+The checks of 17.8 establish that a program of this route solves its
+equation. They do not establish that the functions it writes are a
+good basis: a correct solve in a poor list of Gaussians gives poor
+functions, correctly. The weaknesses seen in `contract`'s functions
+(a higher function lying inside a lower one, a reach capped by the
+smallest exponent, bends) pass every check of 17.8.
+
+A separate tool therefore describes a finished basis by measures of
+its radial functions: nodes, where the electron is most likely and
+where it is on average, how far the function reaches against what
+its list allows, how smooth it is, and how it differs from a
+reference orbital. It is a script in `src/scripts/`, not a program
+of `src/atomicBasis/`, for three reasons:
+
+- it reads the basis file the engine reads, so it serves this route,
+  the Grasp2K route (16) and the shipped basis alike, and gives the
+  comparison with Grasp2K that 17.9 keeps that program for;
+- its reference is a Grasp2K run, and the one reader of those is the
+  Python library `org_radwavefn`;
+- it makes nothing that a calculation consumes.
+
+It states measures and lists findings against stated limits; it gives
+no verdict. It looks at the functions of the free atom only. How a
+basis behaves in a solid is the business of the test runner (DESIGN
+22), and the two are read together. DESIGN 26 specifies it.

@@ -579,6 +579,39 @@ def test_program_refuses_to_overwrite(silicon_runs):
         assert record_file.read() == before
 
 
+def test_gaussian_list_with_a_gap_is_refused(silicon_input,
+                                             tmp_path_factory):
+    """A list such as 1 0 1 1 is refused before anything is solved.
+
+    The engine reads, for a function of angular momentum l, as many
+    coefficients as l has exponents and takes them to belong to the
+    first that many exponents of the list.  That holds only when the
+    exponents an l uses are an unbroken run from the smallest; with a
+    gap the engine would read the function wrongly and say nothing.
+    The silicon d list uses the first twelve exponents; here its
+    second entry is turned off, which leaves eleven with a gap.
+    """
+    element, silicon_directory = silicon_input
+    gapped = dict(element)
+    gapped["gaussian_lists"] = [list(one_list)
+                                for one_list in element["gaussian_lists"]]
+    assert gapped["gaussian_lists"][2][:3] == [1, 1, 1]
+    gapped["gaussian_lists"][2][1] = 0
+
+    run_directory = tmp_path_factory.mktemp("si_gap")
+    shutil.copy(os.path.join(silicon_directory, "gauss.fit"), run_directory)
+    _write_basis_contract_input(run_directory, equation="schroedinger",
+                                light_speed_factor=1, **gapped)
+    completed = subprocess.run(
+        [_require_program(BASIS_CONTRACT_PROGRAM)], shell=False,
+        cwd=run_directory, capture_output=True, text=True)
+    assert completed.returncode != 0
+    assert "gap" in completed.stderr
+    assert not os.path.exists(os.path.join(run_directory, "waveFn.dat"))
+    assert not os.path.exists(
+        os.path.join(run_directory, "basisContract.toml"))
+
+
 # ---------------------------------------------------------------------
 # Relations among the equations that need no outside reference.
 # ---------------------------------------------------------------------

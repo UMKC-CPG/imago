@@ -214,6 +214,23 @@ subroutine readContractInput
       enddo
    enddo
 
+   ! Refuse a list with a gap, such as 1 0 1 1. The engine reads, for a
+   !   function of angular momentum l, as many coefficients as l has
+   !   exponents and takes them to belong to the FIRST that many
+   !   exponents of the list (readRadialFns in src/imago/atomicTypes.f90).
+   !   That is true only if the ones of the list form one unbroken run
+   !   starting at the smallest exponent, in which case the index of the
+   !   last exponent used equals the number used. With a gap the two
+   !   differ, and the engine would read the function wrongly and give no
+   !   message. (The older program contract makes no such check.)
+   do angMomIndex = 1, 4
+      if (numBasisTerms(angMomIndex) /= numBasisGaussians(angMomIndex)) then
+         call abortRun ("a Gaussian list has a gap, for one of s, p, " // &
+               & "d, f: its ones must come first, in one unbroken run " // &
+               & "from the smallest exponent")
+      endif
+   enddo
+
    ! An l cannot yield more orbitals than it has Gaussians.
    do angMomIndex = 1, 4
       if (numTotalOrbitals(angMomIndex) > &

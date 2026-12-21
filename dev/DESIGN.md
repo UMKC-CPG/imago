@@ -41,6 +41,7 @@ governs this file and its directory is stated once, in `README.md`.
 | 23 | [The Exchange-Correlation Mesh: Which Atoms Bound a Ray][23] |
 | 24 | [The Boys Function: A Table Written by the Generator][24] |
 | 25 | [`basisContract`: Solving the Atom in a List of Gaussians][25] |
+| 26 | [The Basis-Quality Report][26] |
 | — | [References][references] |
 
 [1]: design/01-lat-kpoint-integration.md
@@ -68,6 +69,7 @@ governs this file and its directory is stated once, in `README.md`.
 [23]: design/23-xc-mesh-ray-bounds.md
 [24]: design/24-boys-function.md
 [25]: design/25-basis-contract.md
+[26]: design/26-basis-quality-report.md
 [references]: design/references.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates
