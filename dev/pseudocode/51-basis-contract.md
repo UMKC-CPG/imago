@@ -552,10 +552,88 @@ installed.
   by a factor between 3.9 and 4.1 at each step. Larger factors are
   not used: rounding in the 2N problem grows as the square of the
   factor and swamps the difference from about 100 on (DESIGN 25.9).
-- Check E: Z = 1 and Z = 26, `NUCLEAR_ALPHA` 0, an empty `gauss.fit`,
-  a list of 40 exponents from 0.01 to 1e8; the lowest energy of each
-  kappa block within a stated tolerance of the closed formula of
-  DESIGN 25.9. *The tolerance is set from the first run.*
+- Check E: Z = 1 and Z = 26, `EQUATION dirac`, `NUCLEAR_ALPHA` 0, an
+  empty `gauss.fit`, a list of 40 exponents from 0.01 to 1e8, and
+  one orbital asked for from each of s, p, d and f, so that the
+  lowest energy of each of the seven kappa blocks is returned. Each
+  is compared with the closed formula of DESIGN 25.9, as a fraction
+  of the energy. The limits are set from the first run (2026-12-20,
+  `jobs/claude/basis_contract/r2_hydrogenic_z*`):
+
+      Z     blocks judged    limit     first run, largest
+      26    s, p, d, f       1e-6      1.1e-7  (4f)
+      1     s                1e-10     3.3e-12 (1s)
+      1     p                1e-6      1.4e-8  (2p)
+
+  The d and f blocks of Z = 1 are run but not judged. The 3d and 4f
+  orbitals of hydrogen reach out to tens of Bohr, and the smallest
+  exponent of this list, 0.01, cannot follow them: the first run
+  gave 2e-3 and 8e-2 there. That measures the list, not the program,
+  and Z = 26 judges the same blocks with a list that fits them.
+
+  The test also requires of every one of these solutions that the
+  two j of one l come out in the right order (j = l - 1/2 lower), a
+  check that needs no formula.
+
+How the test file is to be built:
+
+- It starts three programs and no others: `radialIntegralTest`,
+  `basisContract` and `contract`. Their names are constants of the
+  module, and a name is checked against that set before it is joined
+  to the directory of installed programs ($IMAGO_BIN, or
+  $IMAGO_DIR/bin), as ARCHITECTURE 13 requires. Each is started with
+  a list of arguments and `shell=False` written out. A test whose
+  program is not installed is skipped, with a reason that says which.
+- `basisContract` and `contract` read files of fixed names from the
+  directory they are started in, so each run gets a directory of its
+  own from pytest (`tmp_path_factory`), and nothing is written into
+  the source tree or the installed database.
+- The silicon input comes from `$IMAGO_DATA/atomicBDB/si/`
+  (`contract1_si` and `gauss.fit`), `$IMAGO_DATA` being the variable
+  the rest of the suite finds the database by; the checks that need
+  it are
+  skipped if it is absent. `contract1_si` is read as label and value
+  lines, and `basisContract.dat` is written from the values after
+  each has been rebuilt as a number, never by copying its text.
+  `contract` is given the copied `contract1_si` as `contract.dat`
+  and the one argument "0" (no plots).
+- Check C compares energies to 1e-6 Hartree, since `contract.out`
+  prints six decimal places, and each function of `waveFn.dat` to
+  1e-7 of its largest coefficient, since the file prints eight
+  digits; the sign of a whole function may differ, and every other
+  number of the two files must be equal.
+- The runs of check D are shared: one fixture runs each equation at
+  each factor once.
+- The closed formula of check E is not computed as DESIGN 25.9
+  writes it. Its bracket is the difference of two nearly equal
+  numbers, and c^2 multiplies the rounding that is left. With
+  x = (Z/c)^2 / (n - |kappa| + g)^2 and s = sqrt(1 + x) the bracket
+  is -x / (s (1 + s)), in which nothing cancels. A test of the
+  formula itself (a very large c must give -Z^2 / (2 n^2)) failed
+  with the first form and passes with the second.
+
+The silicon runs that checks C and D already make also serve these
+tests, which need no outside reference:
+
+- every function of every `waveFn.dat` written is positive next to
+  the nucleus (51.9);
+- `waveFn.dat` is written for every equation but "dirac" at a factor
+  of 1 and for no other run, and the record holds `large_coeffs` and
+  `small_coeffs` for "dirac" only (51.10);
+- a second run in a directory that holds results ends with a return
+  code that is not zero and leaves the record as it was (51.6);
+- the "scalar" energy of the 2p and 3p orbitals lies within a
+  hundredth of the splitting of the weighted average of the two
+  "dirac" energies (the first run gave 1.4 thousandths for 2p; the
+  agreement is not exact, since the equation is averaged and not its
+  solutions);
+- the s energies of "scalar", "dirac" and "dirac_high_j" are equal;
+- for 2p and 3p, j = l - 1/2 has the lower energy and the smaller
+  mean radius, and the small-component weight lies between 0 and
+  0.01.
+
+First run of the whole file: 2026-12-21, 19 tests, all passing, with
+the programs in `jobs/claude/basis_contract/bin`.
 
 Checks C to E for the other first-wave elements, the runs at Z = 14
 and Z = 80 of check E, and check F are made by hand under

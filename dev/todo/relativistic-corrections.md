@@ -307,6 +307,13 @@ that follows, each needing its own design before any code.
   Check C is the first test of ARCHITECTURE 17.8: the same
   functions as `contract`. The tolerance of check E is set
   from the run.
+  WRITTEN 2026-12-21, not committed: 19 tests, all passing
+  against the programs in `jobs/claude/basis_contract/bin`
+  (`IMAGO_BIN` pointed there). They are SKIPPED in the
+  ordinary suite until `basisContract` and
+  `radialIntegralTest` are installed, which has not been
+  done. Check E judges hydrogen's s and p blocks only; the
+  reason and every limit are in 51.12.
 - [ ] R22. The checks made by hand, under
   `jobs/claude/basis_contract/`: C to E for the other
   first-wave elements, check E at Z = 14 and Z = 80, and
