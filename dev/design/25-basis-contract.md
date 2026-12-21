@@ -545,3 +545,43 @@ The driver that writes `basisContract.dat` and stores the results
 4. **A one-component basis from the j = l + 1/2 solutions alone**
    (25.2). Asked for by the programmer on 2026-12-20, after the
    three points above, as a case to compare with `scalar`.
+
+### 25.13 Sources, and What Here Is Not New
+
+**The method of this section is published and standard.** Solving
+the Dirac equation of an atom in Gaussian functions has been done
+this way since the 1980s, and several programs in general use do it
+(DIRAC, BERTHA, ReSpect, BAGEL and PySCF among them). A publication
+that uses `basisContract` cites the method; it does not claim it.
+The full entries are in `references.md`.
+
+- **The small-component functions** (25.3): Stanton and Havriliak
+  1984; Dyall and Faegri 1990.
+- **The matrices V, T and W, the problem of size 2N, and the
+  `scalar` equation** (25.4): Dyall 1994.
+- **The exact energies of check E** (25.9): the texts of Dyall and
+  Faegri 2007 and of Grant 2007.
+- **The nucleus of finite size** (25.5): Visscher and Dyall 1997.
+- **The Dirac equation with a local-density potential:** Rajagopal
+  and Callaway 1973; MacDonald and Vosko 1979.
+- **The moment M(n, p)** (25.6): elementary calculus.
+
+**What belongs to this project** is the use the method is put to:
+the atom solved in a fitted local-density potential, in one shared
+list of Gaussians, to give the core and the three sizes of valence
+basis that the OLCAO method uses; the comparison of the resulting
+bases in the engine; and the observation that a core from a
+Dirac-Fock atom costs tens of millihartree in a local-density
+Hamiltonian (TODO AB22). Holding the functions as lists of terms
+(25.6) is a way of writing the program and not a method.
+
+**How this section was written.** Its equations were worked through
+from the Dirac equation by Claude on 2026-12-20, not copied from a
+source, and they agree with the published forms as they must. The
+citations were checked against bibliographic records the same day;
+the equations were not compared with the text of the papers. No
+source code of any other program was consulted. A language model
+cannot trace where its knowledge of a standard method came from, so
+none of this is a guarantee that a routine, once written, resembles
+no routine elsewhere; for the code, the safeguard is that it is
+written from PSEUDOCODE 51 in this project's own structure.

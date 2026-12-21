@@ -100,3 +100,73 @@ University of Missouri-Kansas City (2024).
 - Eq. 2.43 has the sign and the radial-derivative form
   that section 16.4 corrects; Eq. 2.40 (mass velocity as
   a sum of overlap integrals) is not what Imago runs
+
+
+The eight entries that follow are the sources of section 25. Their
+authors, titles, journals, volumes, pages and years were checked
+against bibliographic records on 2026-12-20. The equations of
+section 25 were NOT compared with the text of any of them: they
+were worked from the Dirac equation and agree with the forms these
+sources are known for. Comparing them with the papers in hand is
+part of the programmer's reading of the section (TODO R18).
+
+R. E. Stanton, S. Havriliak, "Kinetic balance: A partial solution
+to the problem of variational safety in Dirac calculations,"
+J. Chem. Phys. 81, 1910 (1984).
+- The rule that derives each small-component function from a
+  large-component function (section 25.3), and the reason a set
+  that breaks it gives energies far too low
+
+K. G. Dyall, K. Faegri Jr., "Kinetic balance and variational
+bounds failure in the solution of the Dirac equation in a finite
+Gaussian basis set," Chem. Phys. Lett. 174, 25 (1990).
+- The rule of section 25.3 applied to Gaussians, one small
+  function made from each large one; this is the form the
+  literature calls restricted kinetic balance
+- Shows that the energies of such a solve are not strict upper
+  bounds, which is why check E of section 25.9 asks only that
+  the exact energies be approached
+
+K. G. Dyall, "An exact separation of the spin-free and
+spin-dependent terms of the Dirac-Coulomb-Breit Hamiltonian,"
+J. Chem. Phys. 100, 2118 (1994). DOI: 10.1063/1.466508
+- The Dirac equation rewritten so that the potential between
+  small-component functions separates into a part that does not
+  depend on the spin and a part that does. Section 25.4's
+  matrices V, T and W are that form for one atom, and its
+  `scalar` equation keeps the first part only (the literature's
+  name is the spin-free Dirac equation)
+
+L. Visscher, K. G. Dyall, "Dirac-Fock atomic electronic structure
+calculations using different nuclear charge distributions,"
+At. Data Nucl. Data Tables 67, 207 (1997).
+DOI: 10.1006/adnd.1997.0751
+- The nucleus as a Gaussian distribution of charge, with a width
+  for each element (section 25.5; not used in the first version)
+- Reference energies of atoms for the first 109 elements with a
+  nucleus of finite size. They are Dirac-Fock energies, so they
+  test a program that treats exchange as Grasp2K does and not
+  one with a local-density potential
+
+A. K. Rajagopal, J. Callaway, "Inhomogeneous electron gas,"
+Phys. Rev. B 7, 1912 (1973). DOI: 10.1103/PhysRevB.7.1912
+
+A. H. MacDonald, S. H. Vosko, "A relativistic density functional
+formalism," J. Phys. C: Solid State Phys. 12, 2977 (1979).
+DOI: 10.1088/0022-3719/12/15/007
+- These two give the Dirac equation with a potential that is a
+  function of the electron density, which is the equation
+  `basisContract` solves in a fixed potential and `atomRSCF` will
+  solve self-consistently (ARCHITECTURE 17.4, 17.6)
+- MacDonald and Vosko give the relativistic correction to the
+  exchange energy, whose inclusion in `atomRSCF` is open (17.6)
+
+K. G. Dyall, K. Faegri Jr., "Introduction to Relativistic Quantum
+Chemistry," Oxford University Press (2007).
+
+I. P. Grant, "Relativistic Quantum Theory of Atoms and Molecules,"
+Springer (2007).
+- The two general texts. The quantum number kappa, the radial
+  Dirac equations, the exact energies of one electron at a point
+  nucleus (check E of section 25.9), and the solution of the
+  Dirac equation in a finite set of functions
