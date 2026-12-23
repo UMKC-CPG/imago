@@ -385,7 +385,8 @@ that follows, each needing its own design before any code.
   26.4: silicon 4s has 1.50); and where the inflection of a
   node lies (note in PSEUDOCODE 52.7).
   The comparison with real Grasp2K runs was made for silicon
-  on 2026-12-22 (section 2.4 of the note of R33).
+  on 2026-12-22 (section 2.4 of
+  `dev/notes/basis-strategy-2026-12-23.md`).
   STILL OPEN: the three default limits are provisional
   (26.12); no mutation check of the tests; the gaps of R37.
 - [ ] R33. What the functions a basis adds should be, and the
@@ -423,8 +424,9 @@ that follows, each needing its own design before any code.
   made when the input is built, and a way to change one
   element's definition from the run directory in place of
   `-subbasis` and copied database files. The programmer's
-  proposal of 2026-12-23; section 4 of the note of R33 lists
-  what is decided (made at input time; the functional and the
+  proposal of 2026-12-23; section 4 of
+  `dev/notes/basis-strategy-2026-12-23.md` lists what is
+  decided (made at input time; the functional and the
   equation follow `-xccode`; `adaptive` is held fixed by the
   user, not by code) and what is not (the file format; the
   cache key). Enters at VISION Principle 17 and ARCHITECTURE
@@ -433,8 +435,8 @@ that follows, each needing its own design before any code.
 - [ ] R35. The rule that gives each element its smallest
   exponent for the `standard` range. Starting point: the
   covalent and ionic radii. Observations and one candidate in
-  section 5 of the note of R33; a reach R corresponds to an
-  exponent of (2.13 / R)^2. First step when resumed: the table
+  section 5 of `dev/notes/basis-strategy-2026-12-23.md`; a
+  reach R corresponds to an exponent of (2.13 / R)^2. First step when resumed: the table
   for every element offered there. Waits for R26. Belongs
   with R25.
 - [ ] R36. One functional along the whole chain: `atomRSCF`,
@@ -444,7 +446,8 @@ that follows, each needing its own design before any code.
   Fitted potentials for each supported functional are to be
   computed ahead and stored (decided 2026-12-23). The first
   part is a requirement on the design of R26.
-- [ ] R37. Defects found on 2026-12-21 and 22, none acted on.
+- [ ] R37. Defects found on 2026-12-21 and 22, none acted on
+  (section 6 of `dev/notes/basis-strategy-2026-12-23.md`).
   `gaussFit` can return a negative exponent with success;
   nobelium's shipped `gauss.fit` has two. `basisQuality.py`
   has no finding for too many peaks and counts ripples of

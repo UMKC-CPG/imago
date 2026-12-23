@@ -393,6 +393,19 @@ the only limit on the reach of a function.
    placed in this section remakes or renames that database.
 9. **The name of a basis set made by this route** (DESIGN 20.8 holds
    the same question for every basis set).
+10. **What the functions a basis adds should be, and how a user
+    chooses a basis.** Four connected questions, opened 2026-12-21
+    to 2026-12-23 and on hold behind `atomRSCF`: what the added
+    functions are for and what potential they are solved in; a
+    `basis` keyword for `makeinput.py` that selects the range and
+    the growth of a basis, with the basis still made when the input
+    is built; a rule that gives each element its own smallest
+    exponent (which bears on item 1); and one exchange-correlation
+    functional through the atom, the basis and the engine. The
+    measurements, the programmer's proposal and what he has decided
+    are in `dev/notes/basis-strategy-2026-12-23.md`; the tasks are
+    R33 to R37 of `dev/todo/relativistic-corrections.md`. Nothing
+    of it is placed in this section yet.
 
 ### 17.11 Sections That Gain an Entry When Code Arrives
 
