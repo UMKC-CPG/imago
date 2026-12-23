@@ -731,6 +731,28 @@
   three.
   DESIGN 6.2.5; PSEUDOCODE 13.1 / 13.4 / 11.4.
 
+- [ ] D25. A check in the engine that a finished run is
+  physically possible, so that a numerical fault cannot be
+  reported as success. Moved here from AB22 (2026-12-16) because
+  it is the engine's matter and has nothing to do with the
+  fitter. The case that showed the need: in the third round of
+  Stage 1 (AB3 of `atomic-basis.md`), before the Boys function
+  was repaired (BUG-034), a hydrogen molecule came out at -88.2
+  Hartree with an occupied level at -43 Hartree, and methane at
+  -3776 Hartree; the self-consistency cycle settled, the run
+  was reported as converged and the success signal was written
+  exactly as for a good run. That cause is repaired, but
+  nothing in the engine would catch the next fault of the kind,
+  and the harvest that feeds the convergence database stores
+  any run that reports success. A fault of 5% would not be
+  plain even to a person. To be designed: which bounds no real
+  system can cross (for one, no level can lie below the deepest
+  level of the heaviest atom present, which its nuclear charge
+  alone fixes), where in the run they are tested, and that a
+  run crossing one stops with a plain message and no success
+  signal. Not designed; needs its own DESIGN and PSEUDOCODE
+  sections before any code.
+
 - [ ] D24. Revive the Anderson-mixing SCF convergence effort.
   Four routines in `potentialUpdate.F90` (`blendPotentialsSCF`,
   `blendPotentialsTE`, `shiftPotentials`, `blendJointPotentials`)

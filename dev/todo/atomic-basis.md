@@ -324,6 +324,29 @@ photoemission (AB8) with the basis fixed.
   Set from AB2 and AB3 as the tightest compression whose cost in
   total energy stays under a stated limit. ARCHITECTURE 16.6
   item 5; feeds the design of R16.
+  WHAT "COMPRESSION" SHOULD MEAN IS ITSELF OPEN (2026-12-16;
+  measurements under AB22). The present cutoff throws away 80%
+  to 98% of the higher added orbitals and scales the remnant up
+  severalfold, and its edge is where the fits ripple. The
+  programmer's remark: compression should change the region
+  near the nucleus negligibly. Three directions were named.
+  (1) Take each added orbital from a more highly charged ion, so
+  that it is compact as Grasp2K gives it and little or nothing
+  is cut; BEING EXAMINED FIRST, at his word
+  (`jobs/claude/ab22/charge/`; this is also AB6).
+  SET ASIDE, TO RETURN TO:
+  (2) a cutoff factor that is exactly 1 out to a chosen radius
+  and falls as a Gaussian beyond it, which a Gaussian basis can
+  follow without ripples; it mends the edge but still discards
+  most of a diffuse orbital;
+  (3) a cutoff radius tied to each orbital's own size in place
+  of one radius for the element, so that each loses a similar
+  modest share; the higher orbitals then stay diffuse, which is
+  what compression exists to prevent.
+  Also set aside under AB22 the same day, behind this: a
+  smallest allowed ratio between neighbouring exponents (an
+  amendment to DESIGN 19.7 / 19.10, not written), since the
+  floor that can be met depends on the compression.
 - [ ] AB6. The charge of the ion for each unoccupied orbital.
   A judgment by the programmer on the tables named above and on
   what AB2 shows. ARCHITECTURE 16.6 item 1; continues R15.
@@ -537,6 +560,300 @@ photoemission (AB8) with the basis fixed.
   coefficient in the basis file can carry; today a fit whose
   terms cancel to one part in 1e14 is written and used. Found
   with AB21 (the tables of `jobs/claude/absurd_energy/`). An
-  amendment to DESIGN 19 and PSEUDOCODE 45; not designed. Also
-  to be settled there: that the engine reports a run with an
-  occupied level at -43 Hartree as converged.
+  amendment to DESIGN 19 and PSEUDOCODE 45; not designed. (That
+  the engine reports a run with an occupied level at -43
+  Hartree as converged was first listed here; it is the
+  engine's matter and is now D25 of `design.md`.)
+  FIRST LOOK 2026-12-08 (`jobs/claude/ab22/`, `survey.txt`,
+  `survey_shipped.txt`, `probe_*.txt`). The cancellation factor
+  of an orbital is the sum of the magnitudes of the terms of its
+  norm over the norm. The basis Imago ships: 1 to 9 for occupied
+  orbitals, at most 1e3 for unoccupied ones, with a ratio of 2
+  between neighbouring exponents. The compressed fits of Stage
+  1: 6e4 to 2e10 with ratios of 1.09 to 1.19; the uncompressed
+  ones up to 5e17. The cause is the spacing: the same
+  compressed orbitals refitted with evenly spaced lists give
+  about 1e2 at a ratio of 2, and there the fits fail (silicon
+  5s 318 mHa and a wrong number of sign changes). Neither the
+  cutoff on small singular values (`rcond`, 1e-12 to 1e-4) nor
+  a gentler compression (power 2 or 3) changes this.
+  RECORDED 2026-12-08 (`1b865e7`): the fitter writes the factor
+  of every orbital to the fit record and prints it (DESIGN 19.9
+  measure 7). THE PROGRAMMER'S RULINGS that day: record it and
+  decide nothing by it yet; if anything is done about
+  cancellation, the first step is a limit on the spacing by
+  construction; no penalty on the size of the coefficients;
+  every orbital, added ones included, stays a fit of a Grasp2K
+  function (an atom solved in the Gaussian set was considered
+  for the added orbitals and set aside, since it would need a
+  relativistic solver to give four-component functions).
+  ONE CLASS AT A TIME, RUN 2026-12-08, read 2026-12-16
+  (`jobs/claude/ab22/classes/`, `analysis.txt`; job 20120813,
+  252 runs, all converged). The ten systems of Stage 1 at
+  smallest exponents 0.20, 0.16, 0.12 and 0.10, compressed, with
+  the limits of one class of orbital loosened from the tight
+  values of round 2 to the defaults while the other two stay
+  tight. Energy above the all-tight basis, mean over the four
+  exponents, in mHa, for core / valence / added loosened and
+  for all three at the defaults: diamond 0.3 / 0.5 / 0.0 and
+  2.2; silicon 0.8 / 0.0 / 0.2 and 0.7; 3C-SiC 0.6 / 0.2 / 0.4
+  and 1.7; quartz 1.1 / 3.3 / 2.7 and 10.8; graphene 0.2 / 0.5
+  / 0.0 and 2.4; N2 -0.2 / 0.2 / -0.1 and 1.9; CH4 0.1 / 0.2 /
+  0.1 and 1.0; H2O 0.1 / 0.6 / 0.0 and 1.3; H2 nothing. Added
+  orbitals at fit error 0.05 with no energy limit: quartz 14.3,
+  3C-SiC 2.2, the rest under 1. Energy differences between
+  volumes (diamond, silicon) move by 0.05 mHa or less. For
+  scale, the all-tight fitted basis is 21 to 203 mHa ABOVE the
+  shipped basis on these systems.
+  What it shows: (a) loosening the added orbitals to the
+  default limits costs next to nothing; (b) no one class
+  carries the loss of the all-default basis; (c) LOOSENING DOES
+  NOT WIDEN THE SPACING -- the smallest ratio stays near 1.1 in
+  every set and the worst factor for silicon falls only from
+  2e10 to 5e8. The close spacing comes from how the search
+  builds its lists, so a limit has to be imposed by
+  construction.
+  Beside it: the 0.12 runs of rounds 1 and 2 repeated on the
+  engine with the Boys function repaired agree with the old
+  ones to 4e-7 Hartree. NOT EXPLAINED: ammonia at 0.20 and 0.16
+  in rounds 1 and 2 is 15 mHa above every run of this test
+  (-11.5445 against -11.5601); ammonia is left out of the
+  figures above.
+  A SMALLEST ALLOWED RATIO, TRIED 2026-12-16
+  (`jobs/claude/ab22/spacing/`, `spacing_probe.py`, `probe_*.txt`;
+  fits only, smallest exponent 0.12, core and valence at the
+  tight limits, added at the defaults). The fitter's own search
+  with one rule added: a trial list whose closest pair of
+  exponents has a ratio below the floor is not tried. Every one
+  of H, C, N, O and Si passes up to a floor of 1.30, with 22 to
+  28 exponents and a worst factor of 8e3 to 5e4 (without the
+  rule: 3e4 to 4e5, silicon 1e10). At 1.35 oxygen fails (its
+  1s, 0.4 mHa against 0.1, at the limit of thirty terms); at
+  1.40 nitrogen and silicon too; at 1.45 and above no allowed
+  list for H, C, N or O is free of a wrong number of sign
+  changes. At a floor of 1.5 those fits are otherwise good
+  (hydrogen: fit errors under 0.007, energy errors under 0.6
+  mHa) and the extra sign changes are ripples of 0.1% to 4% of
+  the largest value, lying beyond the cutoff radius (hydrogen:
+  cutoff 3.0 Bohr, ripples at 4.7 and 5.5). So a floor that
+  would bring the factor to the 1e2-1e3 of the shipped basis
+  (ratio 1.75 to 2) is out of reach while the orbitals are
+  compressed as they are.
+  WHAT THE CUTOFF DOES TO EACH ORBITAL, MEASURED 2026-12-16
+  (`jobs/claude/ab22/compression_effect.py`). The cutoff factor
+  is near 1 at the nucleus, but the orbital is then scaled up
+  to unit norm, everywhere. Occupied valence orbitals lose 0 to
+  6% of their norm and are scaled by 1.05 to 1.13. Added
+  orbitals lose most of themselves: silicon 4s 23%, 4p 41%, 4d
+  71%, 5s 84%, 5p 83%; carbon 3s 49%, 4s 86%; hydrogen (added
+  orbitals from the neutral atom) 2s 93%, 3s 98%, 2p 81%, 3p
+  95%; and what remains is scaled by 1.5 to 7.6. After it the
+  higher orbital is the SMALLER one: silicon 5s has a mean
+  radius of 3.02 Bohr against 3.54 for 4s; hydrogen 2s 1.13
+  against 1.21 for 1s. The programmer's remark of that day:
+  compression should leave the region near the nucleus
+  negligibly changed. The form of the compression is task AB5.
+  ADDED ORBITALS FROM THE CHARGE-3 ION, AND ONE ADDED SHELL IN
+  PLACE OF TWO, TRIED 2026-12-16 (`jobs/claude/ab22/charge/`;
+  `<variant>/<element>/probe.txt` for the extended basis,
+  `fb_<variant>/...` for the full basis; fits only, C, N, O and
+  Si from the runs that exist, smallest exponent 0.12, same
+  limits as the ratio test above; hydrogen has no ion that
+  holds an electron). Extended basis (two added shells): charge
+  3 with the present cutoff behaves as charge 2 does; with the
+  cutoff at three times the valence radius C, N and O pass
+  only with close spacing and silicon not at all; with no
+  compression nothing passes (factor 5e11 to 9e13); at a
+  smallest ratio of 1.5 or 2 NOTHING passes in any variant, and
+  every failure is in the SECOND added shell (4s, 4p; silicon
+  5s, 5p), which even at charge 3 is 5.5 to 7.3 Bohr in mean
+  radius. Full basis (the first added shell only -- which is
+  all that the crystal runs of Stage 1 and of this task used):
+  with no limit on the spacing the worst factor is 8e2 to 6e3
+  for the Stage 1 definition, against 2e4 to 7e4 with two
+  shells; charge 3 with the cutoff at three times the valence
+  radius passes for C, N and O at a smallest ratio of 1.5 (17
+  to 21 exponents, factor 30 to 70; nitrogen's list has ratio
+  1.91); at a ratio of 2 nothing passes, by small margins for
+  C, N and O (first-shell added orbitals at 0.026 to 0.037
+  against 0.02). Silicon is the hard one: at 1.5 with the
+  present cutoff it fails only on 3s and 3p against the TIGHT
+  valence limit (fit error 0.001 and 0.003 against 0.001); with
+  the wider cutoff its 4s and 4p fail (0.04 to 0.06).
+  What it shows: the second added shell is what forced the
+  close spacing; with one shell, a higher charge and a wider
+  cutoff the factors of the shipped basis are within reach for
+  C, N and O. Not yet run in a crystal.
+  THE REACH OF THE BASIS, AND FITS ROUGH AT A DISTANCE,
+  2026-12-16 (`jobs/claude/ab22/tail/`, `weighted/`). One
+  function r^(l+1) exp(-a r^2) of the smallest exponent 0.12
+  peaks at 2.0 Bohr (s), 2.9 (p), 3.5 (d); nothing in the basis
+  peaks farther out without differences of functions. Outermost
+  peaks as Grasp2K gives the orbitals: occupied ones inside
+  that reach; the first added shell at charge 3 at 2.4 to 4.4
+  Bohr; the second at 5.1 to 8.0; hydrogen's (neutral atom
+  only) 4.2 to 13. THE SHIPPED BASIS, measured the same day
+  (`survey.py` on Al from `jobs/max/ti2alc`, Si, C, H): ratio 2,
+  factors 1 to 4 for occupied orbitals, 3 to 200 for the first
+  added shell, 10 to 900 for the second; its added functions
+  peak at 3.6 to 4.8 Bohr, and its second shell has a SMALLER
+  mean radius than its first (Al 5s 2.4 against 4s 3.3). The
+  programmer's rulings: cancellation is not ruled out, the
+  shipped basis uses it; be more accepting of a rough fit at a
+  distance so that the exponents need not be close; and the
+  higher function being the more compact one is a defect of
+  the physics that was accepted before and should be avoided
+  if it can be.
+  A candidate tail rule (`gaussian_tail.py`, nothing fitted):
+  leave the orbital alone out to where its own decay becomes
+  slower than that of the most diffuse Gaussian and continue it
+  as that Gaussian. For occupied orbitals the join is at 4.0 to
+  5.1 Bohr and the orbital is rescaled by 1.000 to 1.021
+  (present cutoff: 1.05 to 1.13). It has no join for an orbital
+  whose outer peak is beyond the reach.
+  Distance-weighted fits (`weighted_fit.py`, `weighted_fit.txt`):
+  orbitals NOT compressed, added ones from charge 3, one evenly
+  spaced list from 0.12 to 1e5 at ratio 2.05, the fitter's
+  routine given the weight 1 / (1 + (r / r_w)^8). Plain fit /
+  r_w = 4 Bohr, energy error of the fit in mHa: occupied C 2s
+  0.1 / 0.1, 2p 1.0 / 0.6; O under 0.1; H 1s 1.0 / 0.6; Si 3s
+  2.9 / 1.0, 3p 17 / 6. First added shell: O 3s, 3p 0.3 / 0.2;
+  C 3s 11 / 4, 3p 4 / 2; Si 3d 0.2, 4s 189 / 59, 4p 163 / 50
+  (4p has the right sign changes only with the weight).
+  Factors 1 to 20 (Si 4s 3e2). Second shell and hydrogen's
+  added orbitals: hundreds to thousands of mHa and wrong sign
+  changes, weight or no weight. So with one added shell from
+  charge 3, C and O fit at the spacing of the shipped basis
+  with NO compression and less cancellation than it has; the
+  weight helps two- to fourfold but does not rescue an orbital
+  whose outer lobe is beyond about twice the reach.
+  FITS JUDGED BY ENERGY AND NODES, AND THE FIRST CRYSTAL RUNS
+  OF AN UNCOMPRESSED BASIS, 2026-12-17
+  (`jobs/claude/ab22/energy_nodes/`, `make_bases.py`,
+  `make_bases.out`; runs in `runs/`, job 20194553). The fitter
+  as it stands: no compression, one added shell from charge 3,
+  an evenly spaced list from 0.12, the largest exponent tried
+  at nine values for each element, limits on the energy error
+  only (core 0.1, valence 1, added 5 mHa) and on the sign
+  changes. At a ratio of 2.0: O and N pass (19 exponents,
+  largest 3e4, factors up to 7); C fails on its 3s alone (9.9
+  mHa) and passes at 1.6; Si fails at every ratio (4s and 4p 88
+  to 161 mHa, 3p 14 to 16), so spacing is not what silicon
+  lacks. The largest exponent matters to the 1s only: silicon
+  8.95 mHa at 1e4, 0.13 at 1e5; carbon 0.13 and 0.00.
+  Crystal runs, total energy against the shipped basis (and the
+  compressed tight basis of Stage 1 at 0.12): diamond +16.0 mHa
+  at ratio 2.0, +17.1 at 1.6 (compressed +20.9); graphene -27.1
+  and -25.2 (compressed +43.6); N2 -137.2 and -137.5
+  (compressed +60.0). Diamond relative to its middle volume:
+  +3.30 / -0.21 mHa at 0.95 / 1.05 (shipped +2.67 / +0.46).
+  READ WITH CARE: the engine's iteration record gives the
+  number of electrons the fitted density fails to hold
+  (`electronDiff`, potentialUpdate.F90). For diamond it is
+  0.0014 of 8 with every basis, so that comparison is sound:
+  removing the compression recovers 5 of the 21 mHa and no
+  more. For graphene it is 0.18 (shipped 0.12) and for N2 0.28
+  of 10 (shipped 0.12, compressed 0.24), so those totals are
+  not comparable between bases and the large negative numbers
+  are not evidence of a better basis. NOT EXPLAINED: what the
+  remaining 16 mHa of diamond is.
+  DIAMOND'S 16 mHa TRACED BY SWAPPING ORBITALS, 2026-12-17
+  (`jobs/claude/ab22/swap/`, `make_swaps.py`; runs in `runs/`,
+  job 20195560). Carbon's Grasp2K orbitals fitted on the
+  SHIPPED list of exponents (twenty, 0.12 to 5e4), so that
+  single functions can be exchanged with the shipped ones in
+  one file. Diamond, total energy against the shipped basis in
+  mHa: every function fitted +16.5; the 1s alone taken from the
+  shipped basis +3.0; 1s, 2s and 2p shipped with the fitted 3s
+  and 3p -2.2; 1s, 2s, 2p fitted with the shipped 3s and 3p
+  +22.5; a file assembled wholly from shipped functions 0.0 (it
+  repeats -11.44849, so the assembly is sound). So 13.5 of the
+  16.5 mHa is the 1s CORE function, about 5 more the occupied
+  2s and 2p, and the fitted added shell is the better of the
+  two by 2 to 6 mHa. The 1s moves the energy differences
+  between volumes by 0.2 mHa only; it is nearly a constant for
+  each atom. The density is held equally well in all five
+  (0.0013 to 0.0014 electrons missing). NOT ESTABLISHED: why.
+  The fit of the 1s is good to 0.01 mHa in its own atom, so it
+  is the orbital and not the fit. A likely reason, not tested:
+  Grasp2K solves the atom by the Dirac-Fock method and the
+  engine and the shipped basis use the local density
+  approximation, so the Grasp2K core is not the core the
+  engine's own equations would give.
+  THE SAME SWAP FOR SILICON, 2026-12-20 (`make_swaps_si.py`,
+  runs in `swap/runs_si/`, job 20221733; shipped list of
+  twenty-one exponents, 0.12 to 2e5). Silicon crystal, total
+  energy against the shipped basis in mHa: every function
+  fitted +43.4; the 1s alone shipped +44.3; 1s, 2s and 2p
+  shipped -15.0; those and the 3s, 3p shipped -8.2; 1s to 3p
+  fitted with the shipped 4s, 4p, 3d +78.0; a file assembled
+  wholly from shipped functions 0.0. So the core carries 58
+  mHa, more than the whole gap, and it is the 2s and 2p that do
+  it: the 1s changes nothing (0.9 mHa, the other way). In both
+  elements it is the OUTERMOST core shell. With the shipped
+  core, the fitted occupied and added functions give an energy
+  15 mHa BELOW the shipped basis, although on this widely
+  spaced list the fitted 3p, 4s and 4p miss their own limits
+  badly (17, 196 and 165 mHa; the 4p with wrong sign changes).
+  The core's effect is less of a constant than in carbon: it
+  changes the energy difference between volumes 0.95 and 1.05
+  by 1.6 mHa. The electrons the fitted density fails to hold
+  are 0.09 to 0.10 in every one of the six, the shipped basis
+  included, and the core swap does not change that number
+  (0.0890 to 0.0889), so the 58 mHa is a comparison at equal
+  quality of the density. The explanation above is still not
+  tested directly; what would test it is a core from the local
+  density approximation fitted the same way.
+  THAT TEST, 2026-12-20 (`jobs/claude/ab22/ldacore/`,
+  `lda_core.py`, `lda_core.txt`; runs in `runs/`, job
+  20222072). The potential of the local-density atom behind
+  the shipped basis (`share/atomicBDB/si/numericalPot.dat`,
+  read only) was solved for 1s to 3p by a script of the task's
+  own; its orbital energies repeat those atomSCF printed to
+  2e-7 Hartree. RESULT: THE EXPLANATION HOLDS. (a) The shipped
+  1s, 2s, 2p ARE the local-density orbitals (one minus the
+  overlap below 1e-8). (b) The Grasp2K core is more compact:
+  mean radius 1s 0.1111 against 0.1120 Bohr, 2s 0.561 against
+  0.573, 2p 0.535 against 0.540. (c) In the local-density
+  potential a Grasp2K core orbital lies above the true one by
+  9.1 (1s), 3.7 (2s) and 1.0 (2p) mHa for each electron, which
+  is 63 mHa for the ten core electrons of two atoms; the
+  crystal gave 58. (d) The local-density core orbitals fitted
+  by the fitter's own routine on the same list, with the
+  Grasp2K fits for all the rest, give the crystal -15.1 mHa
+  against the shipped basis, the same as the shipped core
+  (-15.0). So the gap is the difference between a Dirac-Fock
+  and a local-density core and nothing else. Two notes. The
+  1s swapped ALONE changed nothing although it carries the
+  largest share in (c): a 1s and a 2s of different origin are
+  not orthogonal to one another, so swaps of single core
+  functions are not clean and only the whole core's number is
+  to be trusted (this applies to carbon's 1s too, which is its
+  whole core and therefore sound). And the shipped 3s and 3p
+  are NOT the free atom's local-density orbitals (3p mean
+  radius 2.63 against 2.82 Bohr). OPEN, for the programmer and
+  above this task: where the core is to come from.
+  A RULE THAT ADJUSTS THE GRASP2K ORBITALS (the programmer's
+  suggestion, 2026-12-20), first probe: `ldacore/scale_probe.py`,
+  `scale_probe.txt`. The simplest rule, a uniform stretch
+  sqrt(s) P(s r) with the best s for each orbital of C, O, Si:
+  s runs from 0.965 to 1.004 with no evident pattern; it
+  removes two thirds to four fifths of the cost of the 1s and
+  of silicon's 2s, and makes the 2p orbitals and the occupied
+  valence orbitals slightly WORSE in energy. Silicon's core
+  cost falls from 32 to 14 mHa for each atom. A uniform
+  stretch is therefore not the rule; the difference between
+  the two kinds of orbital changes with radius.
+  LETTING THE ENGINE SOLVE FOR THE CORE (makeinput `-nocore`),
+  2026-12-20: `jobs/claude/ab22/nocore/runs/`, job 20224750,
+  six runs, all converged. Silicon crystal with the core
+  functions kept in the equations: shipped basis -576.04733,
+  all-Grasp2K fitted basis -576.01521 Hartree, the fitted one
+  32.1 mHa ABOVE. With the core held fixed it was 43.4 above,
+  and with a local-density core 15 below; so the engine
+  recovers about 11 of the 58 mHa by itself. One contracted
+  function for each core orbital does not give the core the
+  freedom to change its shape. `-nocore` as it stands is
+  therefore not a way round the question of the core's source.
+  (Electrons the fitted density fails to hold, under
+  `-nocore`: 0.050 shipped, 0.029 fitted.)
