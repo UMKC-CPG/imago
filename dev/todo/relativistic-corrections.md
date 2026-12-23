@@ -346,6 +346,9 @@ that follows, each needing its own design before any code.
   exchange is included. Brings the fourth and fifth checks of
   17.8, and is required before a relativistic basis is
   released for heavy elements (17.4).
+  NEXT, by the programmer's direction of 2026-12-23. Its
+  design must also meet R36: the functionals it offers are
+  the engine's, named the same way.
 - [ ] R27. A nucleus of finite size as a second value of
   `NUCLEUS_MODEL` (DESIGN 25.5), and the question of the
   engine's own nuclear integral (ARCHITECTURE 17.10 item 3).
@@ -365,7 +368,7 @@ that follows, each needing its own design before any code.
   refusal of a Gaussian list with a gap. He read the section
   as a whole on 2026-12-21. PSEUDOCODE 52 was written that
   day and he read it.
-  CODED 2026-12-21, not committed, not installed:
+  CODED 2026-12-21 (`4126fff`, `44d589e`), not installed:
   `src/scripts/basisQuality.py`, `basisQualityrc.py`, both in
   the lists of `src/scripts/CMakeLists.txt`, and
   `src/tests/test_basis_quality.py` (90 tests, all passing;
@@ -381,10 +384,73 @@ that follows, each needing its own design before any code.
   function can reach beyond the widest Gaussian (DESIGN
   26.4: silicon 4s has 1.50); and where the inflection of a
   node lies (note in PSEUDOCODE 52.7).
-  STILL OPEN: no comparison with a real Grasp2K run has been
-  made (the tests use a made-up hydrogen run); the three
-  default limits are provisional (26.12); no mutation check
-  of the tests.
+  The comparison with real Grasp2K runs was made for silicon
+  on 2026-12-22 (section 2.4 of the note of R33).
+  STILL OPEN: the three default limits are provisional
+  (26.12); no mutation check of the tests; the gaps of R37.
+- [ ] R33. What the functions a basis adds should be, and the
+  potential they are solved in. ON HOLD behind R26 by the
+  programmer's direction of 2026-12-23. RESUME FROM
+  `dev/notes/basis-strategy-2026-12-23.md`, which holds every
+  measurement and every point decided; DESIGN 27 is an earlier
+  draft, set aside, whose rulings are no longer awaited. State
+  on that day: across 102 neutral atoms the energy order and
+  the node counts are always right, and the radial order is
+  wrong for nearly every added function, all of them unbound.
+  A gentle wall applied only to the added functions, solved
+  orthogonal to the kept ones, cures the bends and largely the
+  order of added d functions in silicon and iron; nothing
+  tried changes the order of added s and p. Open: whether
+  radial order is a requirement at all; the untested idea of
+  splitting the occupied orbital; and a fixed set of solids to
+  judge a candidate basis by (R23). The first account, of
+  2026-12-21, follows. The functions a basis adds are unbound in the
+  neutral atom's potential, which is why 5s lies inside 4s,
+  5p inside 4p and 4d inside 3d in silicon, and lowering the
+  smallest exponent from 0.12 to 0.10 only stretches the
+  picture. Trials of that day, under
+  `jobs/claude/basis_contract/alpha_min/` and
+  `ion_potential/`: an added ion tail cures the d functions
+  and binds 4s and 4p; 5s and 5p do not fit in the list at
+  any charge up to 3: no combination of the s list reaches a
+  99% radius beyond 6.14 Bohr (0.12) or 6.70 (0.10). Also
+  found: `gaussFit` fits an ion's potential well but can end
+  on a pair of exponents next to zero, one of them negative,
+  with a return code of zero.
+- [ ] R34. How a user chooses a basis: a `basis` keyword for
+  `makeinput.py` (range `old_style` / `standard` / `adaptive`,
+  and growth by n or by angular momentum), the basis still
+  made when the input is built, and a way to change one
+  element's definition from the run directory in place of
+  `-subbasis` and copied database files. The programmer's
+  proposal of 2026-12-23; section 4 of the note of R33 lists
+  what is decided (made at input time; the functional and the
+  equation follow `-xccode`; `adaptive` is held fixed by the
+  user, not by code) and what is not (the file format; the
+  cache key). Enters at VISION Principle 17 and ARCHITECTURE
+  17, then the `makeinput.py` interface. Overlaps R24, which
+  is to be read with it.
+- [ ] R35. The rule that gives each element its smallest
+  exponent for the `standard` range. Starting point: the
+  covalent and ionic radii. Observations and one candidate in
+  section 5 of the note of R33; a reach R corresponds to an
+  exponent of (2.13 / R)^2. First step when resumed: the table
+  for every element offered there. Waits for R26. Belongs
+  with R25.
+- [ ] R36. One functional along the whole chain: `atomRSCF`,
+  `basisContract`, the engine. Every shipped atom was made
+  with `atomSCF` code 1 (Wigner) whatever the engine is told;
+  `atomSCF` has codes 0 to 6 and `xc_code.dat` also has PBE.
+  Fitted potentials for each supported functional are to be
+  computed ahead and stored (decided 2026-12-23). The first
+  part is a requirement on the design of R26.
+- [ ] R37. Defects found on 2026-12-21 and 22, none acted on.
+  `gaussFit` can return a negative exponent with success;
+  nobelium's shipped `gauss.fit` has two. `basisQuality.py`
+  has no finding for too many peaks and counts ripples of
+  negligible height (a change to DESIGN 26.4 and 26.10).
+  Bends in 20 bound d functions of the minimal basis have no
+  known cause. Only the Schroedinger equation was surveyed.
 - [x] R32. `contract` and `basisContract` write, for each
   function, as many coefficients as the index of the last
   exponent its l uses, and the engine reads as many as the
