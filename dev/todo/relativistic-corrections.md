@@ -436,9 +436,9 @@ that follows, each needing its own design before any code.
   exponent for the `standard` range. Starting point: the
   covalent and ionic radii. Observations and one candidate in
   section 5 of `dev/notes/basis-strategy-2026-12-23.md`; a
-  reach R corresponds to an exponent of (2.13 / R)^2. First step when resumed: the table
-  for every element offered there. Waits for R26. Belongs
-  with R25.
+  reach R corresponds to an exponent of (2.13 / R)^2. First
+  step when resumed: the table for every element offered
+  there. Waits for R26. Belongs with R25.
 - [ ] R36. One functional along the whole chain: `atomRSCF`,
   `basisContract`, the engine. Every shipped atom was made
   with `atomSCF` code 1 (Wigner) whatever the engine is told;
