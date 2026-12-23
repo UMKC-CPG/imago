@@ -349,6 +349,9 @@ that follows, each needing its own design before any code.
   NEXT, by the programmer's direction of 2026-12-23. Its
   design must also meet R36: the functionals it offers are
   the engine's, named the same way.
+  ARCHITECTURE 17.6 revised and DESIGN 28 drafted 2026-12-23.
+  DESIGN 28.18 holds five points for the programmer's ruling;
+  PSEUDOCODE follows his reading of the section.
 - [ ] R27. A nucleus of finite size as a second value of
   `NUCLEUS_MODEL` (DESIGN 25.5), and the question of the
   engine's own nuclear integral (ARCHITECTURE 17.10 item 3).
@@ -454,6 +457,58 @@ that follows, each needing its own design before any code.
   negligible height (a change to DESIGN 26.4 and 26.10).
   Bends in 20 bound d functions of the minimal basis have no
   known cause. Only the Schroedinger equation was surveyed.
+- [ ] R38. One module of exchange-correlation functionals that
+  the engine and `atomRSCF` both compile, in place of the two
+  codings that ARCHITECTURE 17.6 allows for now. Means taking
+  the routines out of `potentialUpdate.F90`; a large change to
+  the engine, deferred by the programmer on 2026-12-23. Until
+  then a test compares the two codings and each names the
+  other in a comment.
+- [ ] R39. The `libxc` library (https://libxc.gitlab.io/) as
+  the source of functionals for the engine and the atomic
+  programs, with room kept for functionals of Imago's own.
+  The programmer's intention, stated 2026-12-23; enters at
+  VISION. `atomRSCF` is built with its functional behind one
+  interface so that this needs no change to the rest of it.
+- [ ] R40. The Wigner functional in the engine (`wignerXC`,
+  `wignerXCEnergy`) has its constants rounded to three
+  figures: 0.738 for 0.738559 and 0.984 for 0.984745 in the
+  exchange, and a correlation term that is 0.2% below
+  Wigner's -0.44 / (r_s + 7.8). Energy for each electron is
+  0.08% to 0.12% smaller in size than the unrounded form over
+  r_s = 0.1 to 10. To be unified on the unrounded form (ruled
+  2026-12-23); `atomRSCF` is coded with it. Changing the
+  engine changes every total energy computed with codes 100
+  and 300 and goes down the chain as its own step. The
+  engine's Ceperley-Alder and Hedin-Lundqvist routines carry
+  constants and the exponent 0.33333333 in single precision
+  (about seven figures); to be examined in the same step.
+- [ ] R41. Two functionals of `atomSCF` are coded wrongly.
+  Found by reading on 2026-12-23; neither is used by any
+  shipped atom, all of which use code 1 (Wigner), and
+  `atomSCF` is not to be changed, so this is a record.
+  Code 5 (`ceperleyAlder`): the two ranges of r_s are
+  exchanged (the form meant for r_s above 1 is applied below
+  1 and the reverse), and in the first range the result for
+  full spin alignment is stored over the result for none.
+  Code 2 (`hidenLundqvist`): the potential has the factor
+  0.45 where the energy has 0.045; the potential is ten
+  times too large.
+- [ ] R42. The engine's Ceperley-Alder routines
+  (`ceperleyAlderXC`, `ceperleyAlderXCEnergy`,
+  `ceperleyAlderSP` in `potentialUpdate.F90`) appear to apply
+  half the correlation of the functional. Each adds an
+  exchange energy in Rydberg to a correlation energy computed
+  with Perdew and Zunger's constants and halves the sum; the
+  constants are already in Hartree (DESIGN 28.8 gives the
+  reasoning). Found by reading on 2026-12-23, NOT confirmed
+  against the paper and not tested. If right, codes 101, 301,
+  150 and 350 are affected. `ceperleyAlderSP` also uses the
+  constant of the unpolarized gas for the fully polarized one
+  above r_s = 1, and its core branch below r_s = 1 has
+  `CP*lnrs` where the other branches have `CP*rs*lnrs`. May
+  bear on R10. The programmer to confirm; then down the chain
+  as an engine change of its own.
 - [x] R32. `contract` and `basisContract` write, for each
   function, as many coefficients as the index of the last
   exponent its l uses, and the engine reads as many as the

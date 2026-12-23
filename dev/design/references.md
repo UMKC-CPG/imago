@@ -159,7 +159,46 @@ DOI: 10.1088/0022-3719/12/15/007
   `basisContract` solves in a fixed potential and `atomRSCF` will
   solve self-consistently (ARCHITECTURE 17.4, 17.6)
 - MacDonald and Vosko give the relativistic correction to the
-  exchange energy, whose inclusion in `atomRSCF` is open (17.6)
+  exchange energy, which `atomRSCF` offers as an input choice
+  (section 28.8)
+
+D. D. Koelling, B. N. Harmon, "A technique for relativistic
+spin-polarised calculations," J. Phys. C: Solid State Phys. 10,
+3107 (1977). DOI: 10.1088/0022-3719/10/16/019
+- The scalar-relativistic radial equation, which is the `scalar`
+  equation of `atomRSCF` on the grid (section 28.2)
+
+O. Certik, J. E. Pask, J. Vackar, "dftatom: A robust and general
+Schroedinger and Dirac solver for atomic structure calculations,"
+Comput. Phys. Commun. 184, 1777 (2013).
+DOI: 10.1016/j.cpc.2013.02.014
+- A published account of node counting, integration from both
+  ends and the correction of the energy for the Schroedinger and
+  Dirac radial equations (sections 28.5, 28.6). Cited for the
+  method; its source code was not consulted
+
+S. Kotochigova, Z. H. Levine, E. L. Shirley, M. D. Stiles,
+C. W. Clark, "Local-density-functional calculations of the energy
+of atoms," Phys. Rev. A 55, 191 (1997); erratum Phys. Rev. A 56,
+5191 (1997). Tables: NIST Standard Reference Database 141.
+- Total and orbital energies of every atom from H to U in the
+  non-relativistic, scalar-relativistic and Dirac local-density
+  approximations, with the functional of Vosko, Wilk and Nusair
+  and the exchange correction of MacDonald and Vosko (check 5 of
+  section 28.14)
+
+J. P. Perdew, A. Zunger, "Self-interaction correction to
+density-functional approximations for many-electron systems,"
+Phys. Rev. B 23, 5048 (1981).
+- The fit to the correlation energy of Ceperley and Alder that
+  the `ceperley-alder` functional uses (section 28.8). A comment
+  in `atomSCF` gives the page as 5075
+
+Not checked against a bibliographic record (2026-12-23); given as
+remembered, to be checked before they are relied on:
+E. Wigner, Phys. Rev. 46, 1002 (1934);
+D. M. Ceperley, B. J. Alder, Phys. Rev. Lett. 45, 566 (1980);
+L. Hedin, B. I. Lundqvist, J. Phys. C 4, 2064 (1971).
 
 K. G. Dyall, K. Faegri Jr., "Introduction to Relativistic Quantum
 Chemistry," Oxford University Press (2007).

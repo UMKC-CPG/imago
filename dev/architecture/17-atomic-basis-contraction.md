@@ -255,17 +255,122 @@ the first kind only.
 
 ### 17.6 `atomRSCF`
 
-**It is step 1 for the Dirac equation:** the neutral atom solved
-self-consistently on a radial grid, with each orbital a large and a
-small component labelled by (n, l, j), a local-density potential, and
-the nucleus model of 17.5. It writes the potential in the form
-`gaussFit` reads, as `atomSCF` does.
+*Revised 2026-12-23 on the programmer's direction. A paragraph
+marked RULED records his decision of that date.*
 
-**It also writes its orbitals,** which `atomSCF` does not. Numerical
+**It is step 1 at every level of relativity the route offers.** The
+atom is solved self-consistently on a radial grid, in a potential
+that is one function of the radius (17.4), with the nucleus model of
+17.5. What the program is for is that potential: it writes the
+converged potential in the form `gaussFit` reads, as `atomSCF` does.
+
+**It solves one of three equations, the same three as
+`basisContract` and under the same names** (17.3): `schroedinger`,
+`scalar` and `dirac`. The potential depends on relativity only
+through the density that produces it (17.4), so a potential is made
+at the level of a layer when its density comes from the equation the
+basis is afterwards solved with. The three choices follow from that:
+
+- **`schroedinger`** is a branch in its own right, as in 17.3, and
+  for the same input it must give the potential `atomSCF` gives
+  (17.8, check 7).
+- **`scalar`** solves on the grid the equation DESIGN 25.4 states
+  for Gaussians: one radial function for each orbital (n, l).
+- **`dirac`** gives each orbital a large and a small component,
+  labelled by (n, l, j). The electrons of an orbital (n, l) are
+  divided between its two j values in proportion to the number of
+  states each holds, 2j + 1, so that a filled orbital fills both
+  and a partly filled one is spread evenly over its states.
+
+**One statement of the physics is laid down here and followed by
+every later step.** The statement is: the equation, the
+exchange-correlation functional, the treatment of spin, the nucleus
+model, the speed of light, and the number of electrons in every
+orbital. `atomRSCF` writes it into a record beside the potential, in
+a form a program can read. The later steps take it from there
+instead of being told a second time:
+
+- `basisContract` solves in that potential. It is to refuse an
+  equation or a nucleus model that differs from the record unless
+  the input asks for the difference in so many words. The
+  development-stage use of an `atomSCF` potential (17.4) is such a
+  case.
+- The basis carries the statement on, to the point where
+  `makeinput.py` pairs a basis with the row of `xc_code.dat` that
+  the user chose (15.3).
+
+How the second and third steps read and enforce the statement is the
+subject of R34 and R36 and is not placed here. What is placed is that
+the statement has one origin, this program, and that nothing later
+in the chain states the same physics independently.
+
+**The functionals are the engine's, under the engine's names.**
+The input names a functional as `xc_code.dat` names it (`wigner`,
+`ceperley-alder`, `hedin-lundqvist`, ...). `atomSCF` has a numbered
+list of its own (0 to 6), whose members and whose coding both differ
+from the engine's; that list is not carried over. The first version
+offers the three local functionals that do not use the gradient of
+the density; `pbe` follows later.
+
+**The functionals are coded a second time, for now, and a test
+holds the two codings together.** RULED 2026-12-23. The engine's
+routines are inside `potentialUpdate.F90`, and taking them out into
+a module that both programs compile is a large change to the engine
+that is not to be made yet (R38). Until it is, `atomRSCF` has its
+own coding in one module of `src/atomicBasis/`. A comment at the
+head of that module and a comment beside the engine's routines each
+name the other copy and the test that compares them, so that nobody
+changes one without learning of the other.
+
+**The functional is evaluated behind one interface:** the density
+at a point (and, later, its gradient) goes in; the energy for each
+electron and the potential come out. Nothing else in `atomRSCF`
+knows which functional is in use. This is what later lets the
+functionals come from the `libxc` library, which the programmer
+intends for the whole package, and lets a functional of Imago's own
+be added beside them (R39).
+
+**The relativistic correction to exchange is offered, as a choice
+stated in the input and written in the record.** RULED 2026-12-23.
+`atomSCF` applies such a correction when its relativistic flag is
+set. The engine has none at any layer today. The engine is to gain
+relativistic options, and what is built here is the seed the engine
+is then matched to, so the correction is kept. Because it is part
+of the statement of the physics, a basis made with it for an engine
+that lacks it is a recorded mismatch, visible to the later steps,
+and not a hidden one.
+
+**Equal numbers of spin-up and spin-down electrons in the first
+version.** RULED 2026-12-23. The atom is spherical, with whole or fractional
+occupations, and one potential. A basis is not a property of a spin
+arrangement (note of 2026-12-23, section 4), and the potential
+database is not this program's business (17.10 item 8), so nothing
+that is to be built now needs a spin-polarized atom. For a row of
+`xc_code.dat` that is spin-polarized the atom uses the same
+functional with no spin difference. The layer of VISION Goal 9 that
+gives the two spin directions their own radial functions would need
+a polarized atom; the program is designed so that the density and
+the potential can later be held for each spin direction, and only
+for `schroedinger` and `scalar`, since in the Dirac equation spin is
+not a label an orbital carries.
+
+**It writes its orbitals,** which `atomSCF` does not. Numerical
 orbitals from the same equation and the same potential are the direct
 check on what `basisContract` produces in Gaussians (17.8), and they
 are what an orbital-fitting route (16) would take in place of
 Grasp2K's if that were ever wanted.
+
+**It writes measures of how far each orbital and the density
+reach.** For every orbital: its energy, its number of nodes, the
+radius of its largest peak, its mean radius, and the radii that
+enclose 90% and 99% of its electron. For the density: the radii that
+enclose stated fractions of the whole charge and of the valence
+charge. The definitions are those of the basis-quality report
+(17.12), so the numbers of the grid solution and of the Gaussian
+solution can be set side by side. They go into the record, where
+whatever sets an element's Gaussian list can read them (17.10 items
+1 and 10). `atomSCF` computes several of them and prints them only
+in its log.
 
 **It is new code and not a completion of `atomSCF`.** The unfinished
 relativistic option of `atomSCF` reuses the spin-up and spin-down
@@ -273,10 +378,20 @@ labels to mean the two j values, and its exchange-correlation step
 then treats the unequal j populations of a closed shell as a net
 spin. Untangling that inside a program the basis in use depends on is
 a greater risk than writing the atom program afresh beside it.
+`atomSCF` is nevertheless the second input to the design: the DESIGN
+section carries an inventory of everything `atomSCF` does, each item
+marked kept, changed or dropped with the reason, so that no decision
+or opportunity in the old program is lost by not being noticed.
 
-**Open for its design:** whether the relativistic correction to the
-exchange energy is included. The engine has none, and VISION Goal 9
-asks for the same treatment in both.
+**The charged shell of `atomSCF` is carried over.** RULED
+2026-12-23. `SHELL_CHARGE` and `SHELL_RADIUS` add a potential that
+is constant inside a radius and falls as 1/r outside it. No shipped
+atom uses it, and it is off unless the input asks for it. It is a
+means of binding orbitals that the isolated atom does not hold,
+which bears on 17.10 item 10. It is part of the statement of the
+physics and is written in the record.
+
+DESIGN 28 is the design.
 
 ### 17.7 The Driver, and How a Basis Reaches a Calculation
 
@@ -327,6 +442,11 @@ Each check is one the program could fail.
    atoms.** Tests the atom program.
 6. **Orbitals against Grasp2K's** (16). Shows the size of the
    difference between a local-density and a Dirac-Fock atom.
+7. **The `schroedinger` branch of `atomRSCF` against `atomSCF`,**
+   for the same atom, grid and functional. Tests everything in the
+   new atom program that is not relativistic: the grid, the
+   potential of the electrons, the self-consistency loop and the
+   potential file.
 
 A basis made by this route is then judged as any candidate basis is:
 on the reference systems of 16.7, by `basis_gen.py`, with the

@@ -43,6 +43,7 @@ governs this file and its directory is stated once, in `README.md`.
 | 25 | [`basisContract`: Solving the Atom in a List of Gaussians][25] |
 | 26 | [The Basis-Quality Report][26] |
 | 27 | [The Potential the Added Functions Are Solved In][27] |
+| 28 | [`atomRSCF`: the Atom on a Radial Grid][28] |
 | — | [References][references] |
 
 [1]: design/01-lat-kpoint-integration.md
@@ -72,6 +73,7 @@ governs this file and its directory is stated once, in `README.md`.
 [25]: design/25-basis-contract.md
 [26]: design/26-basis-quality-report.md
 [27]: design/27-potential-for-added-functions.md
+[28]: design/28-atom-rscf.md
 [references]: design/references.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates
