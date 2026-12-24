@@ -42,6 +42,8 @@ src/
     kaleidoscope/      Parsl flight dispatcher, "kaleidoscope" (9.4)
   kinds.f90            Shared precision kinds
   constants.f90        Shared physical/mathematical constants
+  xcFunctionals.f90    Shared exchange-correlation functionals: one
+                       coding for the engine and for atomRSCF (18)
 dev/
   README.md            The layout rule for this directory; what is
                        and is not part of the chain

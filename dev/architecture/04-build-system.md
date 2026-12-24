@@ -13,6 +13,12 @@
   directory of their own, since they compile source files in
   common: the directory's shared files, and `src/kinds.f90`,
   `src/constants.f90` and `src/xcFunctionals.f90`.
+- `src/xcFunctionals.f90` is named in five source lists: the
+  engine's two (`src/imago/complex/` and `src/imago/real/`,
+  directly after `constants.f90` so that it is compiled
+  before `potentialUpdate.F90`), the test program
+  `xcFunctionalTest` (`src/imago/auxiliary/`), and
+  `atomRSCF` and `atomXCTest` (`src/atomicBasis/`).
 
 ### 4.1 Debug instrumentation and build flavors
 

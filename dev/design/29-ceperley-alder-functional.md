@@ -353,11 +353,43 @@ test program that links the module alone and are judged by a file of
    R10 copied into `jobs/claude/r42/`. The two exchange-correlation
    energies must agree to the precision the engine prints. If they
    do not, defect 3 was not the whole of R10 and R10 stays open.
+
+   **Result, 2026-12-24: they agree.** Runs in
+   `jobs/claude/r42/knbo3_after/` (`nr101`, `nr150`), with the
+   corrected engine from the overlay `jobs/claude/r42/bin`,
+   `makeinput.py -xccode N -kpd 200`, 14 iterations each. The
+   exchange-correlation energy is -23.75168 Hartree with both
+   codes, to all seven figures printed; the total energies are
+   -103.95624750 and -103.95624751. Before the correction the two
+   differed by 0.0607 Hartree. One thing is NOT explained: code
+   150 still reports a magnetic moment that is not zero (-0.00092;
+   -0.00203 before), and its gap differs from that of code 101 in
+   the fifth figure (0.03817299 against 0.03819601). It is not an
+   effect of the functional's energy, and it was there before.
 7. **The size of the change in a solid.** The same crystal with
    code 101 before and after the correction: total energy, its
    exchange-correlation part, and the gap, set down in the record of
    the work. There is no pass mark. It is the number a user of the
    old code needs.
+
+   **Result, 2026-12-24,** cubic KNbO3 (five atoms), code 101, in
+   Hartree; "before" is the engine installed 2026-12-08
+   (`jobs/claude/r42/knbo3_before/nr101`), "after" the corrected
+   one (`jobs/claude/r42/knbo3_after/nr101`):
+
+   ```
+                              before          after         change
+   total energy          -102.83830926  -103.95624750   -1.11793824
+   exchange-correlation   -22.59701      -23.75168      -1.15467
+   gap                      0.03793161     0.03819601   +0.00026440
+   ```
+
+   The total energy falls by 1.12 Hartree for the cell, because
+   the correlation energy is no longer halved. The gap rises by
+   0.26 thousandths of a Hartree (7 meV). An absolute total energy
+   of the old code cannot be compared with one of the new; the
+   size of the change in energy DIFFERENCES between structures
+   has not been measured.
 8. **The old routines against the new, point by point**
    (ARCHITECTURE 18.5, step 2). Done once, with a copy of the three
    old routines in a program under `jobs/claude/r42/` that is not

@@ -231,6 +231,21 @@ Modules directly affected by the current development:
   PSCF owner uses it when post-SCF parallelization arrives,
   which is also the natural moment to unify the two owners'
   duplicated file-name construction here.
+- **O_XCFunctionals** (`src/xcFunctionals.f90`): the
+  exchange-correlation functionals that the engine and the
+  atomic program `atomRSCF` both compile, so that the atom
+  that makes a basis and the solid that uses it are held to
+  one coding (section 18). It holds `ceperleyAlder`, and for
+  the atom `exchangeUnpol` and `exchangeRelCorrection`. Each
+  routine takes the density and the spin difference at one
+  point and returns an energy and the potentials of the two
+  spin directions, in Hartree; it keeps no state and uses
+  only `O_Kinds` and `O_Constants`. In the engine its one
+  caller is `makeSCFPot` of `potentialUpdate.F90`, for codes
+  101, 301, 150 and 350; the other functionals are still
+  coded inside that file until each is moved (section 18.5).
+  The test program `xcFunctionalTest`
+  (`src/imago/auxiliary/`) links it alone.
 
 ---
 

@@ -366,14 +366,18 @@ that follows, each needing its own design before any code.
   `atomXC.f90`, `atomXCTest` and `test_atom_rscf.py`.
   gfortran warns that the three functionals of `atomXC.f90`
   do not use their spin-difference argument, which is by
-  design. Step 4 is coded (2026-12-23), built and passing
-  under `jobs/claude/atom_rscf/`, not committed: the whole
-  program, because its tests need a program that runs
-  (PSEUDOCODE 54.17 lists this and ten other things found
-  while coding, which await his reading). Tests 5 to 7, 12
-  and 14 pass (48 tests; 64 in the file). The
-  self-consistent cycle is coded and has not been run. Next
-  is step 5 of 54.15: tests 8 to 11 and 15 to 18.
+  design. Step 4 is coded and committed (`b8e1d7f`,
+  2026-12-23): the whole program, because its tests need a
+  program that runs (PSEUDOCODE 54.17 lists this and ten
+  other things found while coding, which await his
+  reading). Step 5 is done (2026-12-24), not committed: the
+  self-consistent cycle ran correctly on first use, and
+  tests 8 to 11 and 15 to 18 pass (74 tests in the file).
+  PSEUDOCODE 54.18 records what differs from 54.14: the
+  tolerances against `atomSCF` are set by `atomSCF`'s own
+  accuracy, and the potential has a step where the density
+  falls below the functional's cut (R47). Next is step 6 of
+  54.15: test 13 and the checks made by hand.
 - [ ] R27. A nucleus of finite size as a second value of
   `NUCLEUS_MODEL` (DESIGN 25.5), and the question of the
   engine's own nuclear integral (ARCHITECTURE 17.10 item 3).
@@ -560,8 +564,25 @@ that follows, each needing its own design before any code.
   0.03793161, all in Hartree. Code 150: -102.77763961,
   -22.53628, 0.03787776, and a magnetic moment of -0.00203
   where none is expected. The difference of 0.0607 Hartree
-  between the two is that of R10. Next is step 4 of 53.7,
-  the edits of `potentialUpdate.F90`.
+  between the two is that of R10. Step 4 of 53.7 is done
+  (2026-12-24), not committed: `makeSCFPot` calls
+  `ceperleyAlder` of `O_XCFunctionals` for codes 101, 301,
+  150 and 350, the three old routines are deleted, and both
+  engines are built in `jobs/claude/r42/cmake_build` and
+  copied to `jobs/claude/r42/bin`. Steps 5 to 7 are done
+  (2026-12-24), not committed. The full suite: 2005 pass,
+  one expected failure, and one failure that is not of this
+  work (`test_element_data.py`, `test_silicon_coeffs`: the
+  test expects the silicon Lennard-Jones value that commit
+  `6b61c29` replaced). KNbO3 with the corrected engine
+  (`jobs/claude/r42/knbo3_after/`): codes 101 and 150 now
+  give the same exchange-correlation energy, -23.75168, and
+  the same total energy to 1e-8 (DESIGN 29.9 check 6, which
+  closes R10); the total energy with code 101 falls by 1.118
+  Hartree and the gap rises by 0.00026 (check 7). Code 150
+  still reports a small magnetic moment (-0.00092) where
+  none is expected: R48. ARCHITECTURE 1 to 4 have their
+  entries. Remaining: step 8, install on his word.
   Still his: the comparison with the paper (DESIGN 29.9
   check 5; R46).
 - [ ] R43. Divide `makeSCFPot`, one routine of about 2,160
@@ -602,6 +623,22 @@ that follows, each needing its own design before any code.
   programmer's); and the bibliographic entries that
   `references.md` lists as not checked. A test is added
   only from numbers taken from a paper in hand.
+- [ ] R47. The step in the atomic potential where the density
+  falls below `smallThresh`. Every functional of
+  `O_XCFunctionals` and `O_AtomXC` returns zero below 1e-8
+  electrons per cubic Bohr (ARCHITECTURE 18.2), where the
+  exchange-correlation potential is still about -0.0038
+  Hartree. The potential `atomRSCF` writes therefore has a
+  step of that size at the radius where the density crosses
+  the cut (12.9 Bohr in silicon), which `atomSCF`'s potential
+  does not have. Measured 2026-12-24 (PSEUDOCODE 54.18 item
+  2): removing the cut lowers the silicon orbital energies by
+  about 4e-7 Hartree. Not examined: what `gaussFit` makes of
+  a potential with a step, and whether the engine's use of
+  the same cut on its own mesh matters there. A question for
+  the programmer, entering at DESIGN 28.8 and 29: keep the
+  cut in the atom for the sake of one coding with the
+  engine, lower it for the atom alone, or lower it for both.
 - [x] R32. `contract` and `basisContract` write, for each
   function, as many coefficients as the index of the last
   exponent its l uses, and the engine reads as many as the
@@ -655,13 +692,32 @@ Open questions that are not increments:
   own design.
 - [ ] R9. Forces omit the mass-velocity term and have not been
   examined for the Darwin term (DESIGN 16.9).
-- [ ] R10. The unpolarized and polarized forms of one
+- [x] R10. The unpolarized and polarized forms of one
   functional give different exchange-correlation ENERGIES for
   a density with no spin difference: codes 101 and 150 on
   cubic KNbO3 differ by 0.0607 Hartree (-22.59701 against
   -22.53634) while every other energy, the eigenvalues and
   the potential agree. Codes 301 and 350 differ by the same
   amount. Found by check 2 of DESIGN 16.13; it predates the
-  relativistic work and is not caused by it. Not examined:
-  whether the two rows are meant to be the same functional,
-  or the polarized energy formula has an error.
+  relativistic work and is not caused by it.
+  CLOSED 2026-12-24 by R42. The cause was an error in the
+  energy at the core density of the old polarized routine
+  (DESIGN 29.1, defect 3: a factor of r_s missing from one
+  term). With the one routine of `O_XCFunctionals` serving
+  both codes, in `jobs/claude/r42/knbo3_after/`: codes 101
+  and 150 both give -23.75168 Hartree and total energies of
+  -103.95624750 and -103.95624751; codes 301 and 350 both
+  give -23.79139 and -104.43905827 (DESIGN 29.9 check 6).
+  The corrected engine is built and not installed.
+- [ ] R48. A magnetic moment where none is expected. Cubic
+  KNbO3 with code 150 and no spin difference asked for ends
+  with a moment of -0.00092 electrons (-0.00203 with the
+  engine before R42), and its gap differs from that of code
+  101 in the fifth figure. With code 350 the moment is
+  -0.00001. Seen 2026-12-23 and 2026-12-24 in
+  `jobs/claude/r42/knbo3_before/nr150` and
+  `knbo3_after/nr150`; not examined. It is not R10: the
+  energies of the two codes now agree. First question:
+  whether the spin difference starts at exactly zero or is
+  seeded, and whether it is shrinking from one iteration to
+  the next.

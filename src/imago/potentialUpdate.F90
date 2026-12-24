@@ -88,6 +88,9 @@ subroutine makeSCFPot (totalEnergy)
    use O_Darwin, only: darwinNuclearPart, darwinCoulombPart, &
          & darwinExchCorrPart, evaluateGaussianSum
    use O_Verboseness, only: isVerbose, VERB_DETAIL, VERB_TRACE
+   ! The Ceperley-Alder functional, in the module of functionals that the
+   !   atomic program atomRSCF also compiles (../xcFunctionals.f90).
+   use O_XCFunctionals, only: ceperleyAlder
 
    ! Make sure that no funny variables are defined.
    implicit none
@@ -150,6 +153,14 @@ subroutine makeSCFPot (totalEnergy)
    real (kind=double) :: weightedPotDiff
    real (kind=double) :: totalMagneticMoment
    real (kind=double), dimension (4) :: currentExchCorrPot
+   ! A functional of O_XCFunctionals returns an energy and the potentials
+   !   of the two spin directions. Where only the energy is wanted (at the
+   !   core density) the potentials are received by these two and never
+   !   read. They are two variables and not one because Fortran does not
+   !   allow one variable to be given to a routine in two places when the
+   !   routine assigns to both.
+   real (kind=double) :: unusedPotUp
+   real (kind=double) :: unusedPotDown
    real (kind=double), dimension (2) :: totalEnergySpin
    real (kind=double), dimension (2) :: kineticEnergySpin
    real (kind=double), dimension (2) :: massVelEnergySpin
@@ -1113,10 +1124,22 @@ subroutine makeSCFPot (totalEnergy)
                enddo
             enddo
       elseif ((xcCode == 101) .or. (xcCode == 301)) then
+            ! Ceperley and Alder Exchange-Correlation (LDA). The density
+            !   has no spin difference here, so the functional is called
+            !   with a spin difference of zero and the potential of a
+            !   spin-up electron (which then equals that of a spin-down
+            !   one) is THE potential. The results go where the three
+            !   accumulations below expect them: (1) the potential and (2)
+            !   the energy for each electron at the total density, (3)
+            !   the energy for each electron at the core density.
             do j = 1, numRayPoints
-               call ceperleyAlderXC(exchCorrRho(1,j),currentExchCorrPot(1:2))
-               call ceperleyAlderXCEnergy(exchCorrRhoCore(1,j),&
-                     & currentExchCorrPot(3))
+               call ceperleyAlder (exchCorrRho(1,j), 0.0_double, &
+                     & currentExchCorrPot(2), currentExchCorrPot(1), &
+                     & unusedPotDown)
+               ! The core density is given a spin difference of zero
+               !   because the core electrons are taken to have none.
+               call ceperleyAlder (exchCorrRhoCore(1,j), 0.0_double, &
+                     & currentExchCorrPot(3), unusedPotUp, unusedPotDown)
                do k = 1,3
                   exchCorrPot(:,k) = exchCorrPot(:,k) + &
                         & radialWeight(j) * currentExchCorrPot(k) * &
@@ -1136,10 +1159,20 @@ subroutine makeSCFPot (totalEnergy)
                enddo
             enddo
       elseif ((xcCode == 150) .or. (xcCode == 350)) then
-            ! Ceperley and Alder Exchange-Correlation (LSDA)
+            ! Ceperley and Alder Exchange-Correlation (LSDA). The results
+            !   go where the four accumulations below expect them: (1)
+            !   the potential of a spin-up electron, (2) that of a
+            !   spin-down electron, (3) the energy for each electron at
+            !   the total density, (4) the energy for each electron at
+            !   the core density.
             do j = 1, numRayPoints
-               call ceperleyAlderSP(exchCorrRho(1,j),exchCorrRhoSpin(1,j),&
-                     & exchCorrRhoCore(1,j),currentExchCorrPot(:))
+               call ceperleyAlder (exchCorrRho(1,j), exchCorrRhoSpin(1,j), &
+                     & currentExchCorrPot(3), currentExchCorrPot(1), &
+                     & currentExchCorrPot(2))
+               ! The core density is given a spin difference of zero
+               !   because the core electrons are taken to have none.
+               call ceperleyAlder (exchCorrRhoCore(1,j), 0.0_double, &
+                     & currentExchCorrPot(4), unusedPotUp, unusedPotDown)
 !write (20,*) "i,j,pts",i,j,numRayPoints
 !write (20,*) exchCorrRho(1,j),exchCorrRhoSpin(1,j),&
 !   & exchCorrRhoCore(1,j),currentExchCorrPot(:)
@@ -3261,141 +3294,6 @@ end subroutine wignerXCEnergy
 
 
 
-subroutine ceperleyAlderXC (rho,answer)
-
-   ! Include kind definitions
-   use O_Kinds
-   use O_Constants, only: pi, smallThresh
-
-   implicit none
-
-   ! Define dummy variable passed to this function and the return value.
-   real (kind=double) :: rho
-   real (kind=double),dimension (2) :: answer
-
-   ! Define local variables used in this function
-   real (kind=double) :: alpha  ! alpha sub 0
-   real (kind=double) :: rs     ! r sub s
-   real (kind=double) :: g      ! gamma
-   real (kind=double) :: B1
-   real (kind=double) :: B2
-   real (kind=double) :: ec     ! e sub c
-   real (kind=double) :: ex     ! e sub x
-   real (kind=double) :: ex0    ! e sub x sup 0
-   real (kind=double) :: sqrtrs ! sqrt(rs)
-   real (kind=double) :: lnrs   ! ln(rs)
-   real (kind=double) :: AF     ! A sub P (Paramagnetic) was AP
-   real (kind=double) :: BF     ! B sub P (Paramagnetic) was BP
-   real (kind=double) :: CF     ! C sub P (Paramagnetic) was CP
-   real (kind=double) :: DF     ! D sub P (Paramagnetic) was DP
-
-   if (rho < smallThresh) then
-      answer(:) = 0.0_double
-      return
-   endif
-
-   alpha = (4.0_double/(9.0_double*pi))**0.33333333
-   rs = (3.0_double/(4.0_double*pi*rho))**0.33333333
-   ex0 = 3.0_double/(2.0_double * pi * alpha)
-
-   if (rs >= 1.0) then
-      g  = -0.1423
-      B1 = 1.0529
-      B2 = 0.3334
-      ! answer(2) = ex + ec.
-      sqrtrs = sqrt(rs)
-      ex = -ex0/rs
-      ec = g / (1 + B1*sqrtrs + B2*rs)
-      answer(2) = (ex + ec)
-
-      ! answer(1) = ux + uc
-      answer(1) = (4.0/3.0*ex + ec * ec/g * &
-            & (1 + 7.0/6.0*B1*sqrtrs + 4.0/3.0*B2*rs))
-   else
-      AF =  0.0311
-      BF = -0.0480
-      CF =  0.0020
-      DF = -0.0116
-
-      lnrs = log(rs) ! log is the natural log (ln) in fortran.
-
-      ! answer(2) = ex + ec.
-      ex = -ex0/rs
-      answer(2) = (ex + AF*lnrs + BF + CF*rs*lnrs + DF*rs)
-
-      ! answer(1) = ux + uc
-      answer(1) = (4.0/3.0*ex + AF*lnrs + &
-            & (BF - 1.0/3.0*AF) + 2.0/3.0*CF*rs*lnrs + &
-            & 1.0/3.0*(2*DF - CF)*rs)
-   endif
-
-   answer(:) = answer(:) * 0.5
-
-end subroutine ceperleyAlderXC
-
-subroutine ceperleyAlderXCEnergy (rho,answer)
-
-   ! Include kind definitions
-   use O_Kinds
-   use O_Constants, only: pi, smallThresh
-
-   implicit none
-
-   ! Define dummy variable passed to this function and the return value.
-   real (kind=double) :: rho ! Core Rho
-   real (kind=double) :: answer
-
-   ! Define local variables used in this function
-   real (kind=double) :: alpha  ! alpha sub 0
-   real (kind=double) :: rs     ! r sub s
-   real (kind=double) :: g      ! gamma
-   real (kind=double) :: B1
-   real (kind=double) :: B2
-   real (kind=double) :: ec     ! e sub c
-   real (kind=double) :: ex     ! e sub x
-   real (kind=double) :: ex0    ! e sub x sup 0
-   real (kind=double) :: sqrtrs ! sqrt(rs)
-   real (kind=double) :: lnrs   ! ln(rs)
-   real (kind=double) :: AF     ! A sub P (Paramagnetic) was AP
-   real (kind=double) :: BF     ! B sub P (Paramagnetic) was BP
-   real (kind=double) :: CF     ! C sub P (Paramagnetic) was CP
-   real (kind=double) :: DF     ! D sub P (Paramagnetic) was DP
-
-   if (rho < smallThresh) then
-      answer = 0.0_double
-      return
-   endif
-
-   alpha = (4.0_double/(9.0_double*pi))**0.33333333
-   rs = (3.0_double/(4.0_double*pi*rho))**0.33333333
-   ex0 = 3.0_double/(2.0_double * pi * alpha)
-
-   if (rs >= 1.0) then
-      g  = -0.1423
-      B1 = 1.0529
-      B2 = 0.3334
-      ! answer = ex + ec.
-      sqrtrs = sqrt(rs)
-      ex = -ex0/rs
-      ec = g / (1 + B1*sqrtrs + B2*rs)
-      answer = (ex + ec)
-   else
-      AF =  0.0311
-      BF = -0.0480
-      CF =  0.0020
-      DF = -0.0116
-
-      lnrs = log(rs) ! log is the natural log (ln) in fortran.
-
-      ! answer = ex + ec.
-      ex = -ex0/rs
-      answer = (ex + AF*lnrs + BF + CF*rs*lnrs + DF*rs)
-   endif
-
-   answer = answer * 0.5
-
-end subroutine ceperleyAlderXCEnergy
-
 subroutine hedinLundqvistXC (rho,answer)
 
    ! Include kind definitions and the HL constants.
@@ -3795,188 +3693,6 @@ subroutine vonBarthHedin (totalRho,spinDiffRho,coreRho,answer)
 !
 
 end subroutine vonBarthHedin
-
-
-subroutine ceperleyAlderSP (totalRho,spinDiffRho,coreRho,answer)
-
-   ! Include kind definitions and the spin polarized vBH constants
-   use O_Kinds
-   use O_Constants, only: pi, smallThresh
-
-   implicit none
-
-   ! Define dummy variables passed to this function and the return value.
-   real (kind=double), intent(in) :: totalRho,spinDiffRho,coreRho
-   real (kind=double), intent(out), dimension (4) :: answer
-
-   ! Define local varibles
-   real (kind=double) :: zeta
-   real (kind=double) :: fofzeta
-   real (kind=double) :: dfofzeta
-   real (kind=double) :: rs
-   real (kind=double) :: g
-   real (kind=double) :: sqrtrs ! sqrt(rs)
-   real (kind=double) :: lnrs   ! ln(rs)
-   real (kind=double) :: alpha
-   real (kind=double) :: ecP
-   real (kind=double) :: ecF
-   real (kind=double) :: ec
-   real (kind=double) :: exPara
-   real (kind=double) :: exF ! Dont want to use exP since it is reserved.
-   real (kind=double) :: ex
-   real (kind=double) :: ex0
-   real (kind=double) :: fourThirds  ! 4/3
-   real (kind=double) :: twoThirds   ! 2/3
-   real (kind=double) :: oneThird    ! 1/3
-   real (kind=double) :: B1P
-   real (kind=double) :: B1F
-   real (kind=double) :: B2P
-   real (kind=double) :: B2F
-   real (kind=double) :: AP     ! A sub P
-   real (kind=double) :: BP     ! B sub P
-   real (kind=double) :: CP     ! C sub P
-   real (kind=double) :: DP     ! D sub P
-   real (kind=double) :: AF     ! A sub F
-   real (kind=double) :: BF     ! B sub F
-   real (kind=double) :: CF     ! C sub F
-   real (kind=double) :: DF     ! D sub F
-   real (kind=double) :: mucF   ! Ferromagnetic
-   real (kind=double) :: mucP   ! Paramagnetic
-   real (kind=double) :: muxF   ! Ferromagnetic
-   real (kind=double) :: muxP   ! Paramagnetic
-   real (kind=double) :: mucUp
-   real (kind=double) :: mucDn
-   real (kind=double) :: muxUp
-   real (kind=double) :: muxDn
-
-   answer(:) = 0.0_double
-   fourThirds = 4.0_double/3.0_double
-   twoThirds  = 2.0_double/3.0_double
-   oneThird   = 1.0_double/3.0_double
-
-
-   if (totalRho >= smallThresh) then
-
-      alpha = (4.0_double/(9.0_double*pi))**0.33333333_double
-      rs = (3.0_double/(4.0_double*pi*totalRho))**0.33333333_double
-      zeta = spinDiffRho/totalRho
-      ex0 = 3.0_double/(2.0_double * pi * alpha)
-
-      if (rs >= 1.0_double) then
-         g   = -0.1423_double
-         B1P =  1.0529_double
-         B1F =  1.3981_double
-         B2P =  0.3334_double
-         B2F =  0.2611_double
-         sqrtrs = sqrt(rs)
-         fofzeta = ((1.0_double+zeta)**fourThirds &
-               & + (1.0_double-zeta)**fourThirds - 2.0_double) &
-               & / (2.0_double**fourThirds - 2.0_double)
-         dfofzeta = (fourThirds * (1.0_double+zeta)**oneThird - &
-                  &  fourThirds * (1.0_double-zeta)**oneThird)/ &
-                  &  (2.0_double**fourThirds - 2.0_double)
-         ! answer(3) = ex + ec.
-         ecP = g / (1.0_double + B1P*sqrtrs + B2P*rs)
-         ecF = g / (1.0_double + B1F*sqrtrs + B2F*rs)
-         ec  = ecP + fofzeta*(ecF-ecP)
-         exPara = -ex0/rs
-         exF = exPara * 2.0_double**oneThird
-         ex  = exPara + fofzeta*(exF-exPara)
-         answer(3) = ex + ec
-
-         ! answer(1,2) = ux + uc
-         mucP = ecP * ecP / g * (1.0_double + 7.0_double/6.0_double*B1P*sqrtrs &
-               & + 4.0_double/3.0_double*B2P*rs)
-         mucF = ecF * ecF / g * (1.0_double + 7.0_double/6.0_double*B1F*sqrtrs &
-               & + 4.0_double/3.0_double*B2F*rs)
-         muxP  = fourThirds * exPara 
-         muxF  = fourThirds * exF
-         mucUp = mucP + fofzeta*(mucF-mucP) + (ecF-ecP) &
-            & *( 1.0_double-zeta)*dfofzeta
-         mucDn = mucP + fofzeta*(mucF-mucP) + (ecF-ecP) &
-            & *(-1.0_double-zeta)*dfofzeta
-         muxUp = muxP + fofzeta*(muxF-muxP) + (exF-exPara) &
-            & *( 1.0_double-zeta)*dfofzeta
-         muxDn = muxP + fofzeta*(muxF-muxP) + (exF-exPara) &
-            & *(-1.0_double-zeta)*dfofzeta
-         answer(1) = (muxUp + mucUp)
-         answer(2) = (muxDn + mucDn)
-      else
-         AP =  0.03110_double
-         AF =  0.01555_double
-         BP = -0.04800_double
-         BF = -0.02690_double
-         CP =  0.00200_double
-         CF =  0.00070_double
-         DP = -0.01160_double
-         DF = -0.00480_double
-
-         lnrs = log(rs) ! log is the natural log (ln) in fortran.
-         fofzeta = ((1.0_double+zeta)**fourThirds &
-               & + (1.0_double-zeta)**fourThirds - 2.0_double) &
-               & / (2.0_double**fourThirds - 2.0_double)
-         dfofzeta = (fourThirds * (1.0_double+zeta)**oneThird - &
-                  &  fourThirds * (1.0_double-zeta)**oneThird)/ &
-                  &  (2.0_double**fourThirds - 2.0_double)
-
-         ! answer(3) = ex + ec.
-         ecP = AP*lnrs + BP + CP*rs*lnrs + DP*rs
-         ecF = AF*lnrs + BF + CF*rs*lnrs + DF*rs
-         ec = ecP + fofzeta*(ecF-ecP)
-         exPara = -ex0/rs
-         exF = exPara * 2.0_double**oneThird
-         ex = exPara + fofzeta*(exF-exPara)
-         answer(3) = ex + ec
-
-         ! answer(1,2) = ux + uc
-         mucP  = AP*lnrs + (BP - oneThird*AP) + twoThirds*CP*rs*lnrs + &
-               & oneThird*(2.0_double*DP - CP)*rs
-         mucF  = AF*lnrs + (BF - oneThird*AF) + twoThirds*CF*rs*lnrs + &
-               & oneThird*(2.0_double*DF - CF)*rs
-         muxP  = fourThirds * exPara 
-         muxF  = fourThirds * exF
-         mucUp = mucP + fofzeta*(mucF-mucP) + (ecF-ecP)   *( 1.0-zeta)*dfofzeta
-         mucDn = mucP + fofzeta*(mucF-mucP) + (ecF-ecP)   *(-1.0-zeta)*dfofzeta
-         muxUp = muxP + fofzeta*(muxF-muxP) + (exF-exPara)*( 1.0-zeta)*dfofzeta
-         muxDn = muxP + fofzeta*(muxF-muxP) + (exF-exPara)*(-1.0-zeta)*dfofzeta
-         answer(1) = (muxUp + mucUp)
-         answer(2) = (muxDn + mucDn)
-      endif
-      answer(1) = 0.5_double * answer(1)
-      answer(2) = 0.5_double * answer(2)
-      answer(3) = 0.5_double * answer(3)
-   endif
-
-   ! Consider the core charge where zeta = 0 so f(zeta) = 0.
-   if (coreRho >= smallThresh) then
-      alpha = (4.0_double/(9.0_double*pi))**0.33333333_double
-      rs = (3.0_double/(4.0_double*pi*coreRho))**0.33333333_double
-      sqrtrs = sqrt(rs)
-      ex0 = 3.0_double/(2.0_double * pi * alpha)
-
-      if (rs >= 1.0) then
-         g   = -0.1423_double
-         B1P =  1.0529_double
-         B2P =  0.3334_double
-
-         ! answer(4) = ex + ec (core charge) (zeta = 0)
-         ec = g / (1 + B1P*sqrtrs + B2P*rs)
-         answer(4) = (-ex0 / rs + ec)
-      else
-         AP =  0.03110_double
-         BP = -0.04800_double
-         CP =  0.00200_double
-         DP = -0.01160_double
-         lnrs = log(rs)
-
-         ! answer(4) = ex + ec (core charge) (zeta = 0)
-         ec = AP*lnrs + BP + CP*lnrs + DP*rs
-         answer(4) = (-ex0 / rs + ec)
-      endif
-
-      answer(4) = 0.5_double * answer(4)
-   endif
-end subroutine ceperleyAlderSP
 
 
 subroutine oldEXCORR(rh,sold,rhc,answer)
