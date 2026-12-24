@@ -350,8 +350,15 @@ that follows, each needing its own design before any code.
   design must also meet R36: the functionals it offers are
   the engine's, named the same way.
   ARCHITECTURE 17.6 revised and DESIGN 28 drafted 2026-12-23.
-  DESIGN 28.18 holds five points for the programmer's ruling;
-  PSEUDOCODE follows his reading of the section.
+  The five points of DESIGN 28.18 were ruled the same day.
+  PSEUDOCODE 54 is written and awaits his reading; DESIGN 28.6
+  (the first grid points), 28.8 (a reference functional) and
+  28.10 (no virial test) were amended while it was written.
+  54 was then revised for the rulings of DESIGN 29.10:
+  Ceperley-Alder and the correction to exchange come from
+  `O_XCFunctionals`. Coding follows the order of work of
+  54.15, under `jobs/claude/atom_rscf/`; its step 3 needs
+  step 1 of PSEUDOCODE 53.7 done first.
 - [ ] R27. A nucleus of finite size as a second value of
   `NUCLEUS_MODEL` (DESIGN 25.5), and the question of the
   engine's own nuclear integral (ARCHITECTURE 17.10 item 3).
@@ -464,6 +471,14 @@ that follows, each needing its own design before any code.
   the engine, deferred by the programmer on 2026-12-23. Until
   then a test compares the two codings and each names the
   other in a comment.
+  BEGUN 2026-12-23 by R42: the module is `O_XCFunctionals`
+  (ARCHITECTURE 18), and Ceperley-Alder is the first
+  functional in it. The rest move one at a time by the steps
+  of ARCHITECTURE 18.5: Wigner (with R40), Hedin-Lundqvist,
+  von Barth-Hedin, then `pbe` (after R44). `oldEXCORR`,
+  codes 152 and 352, is to be retired and not moved (the
+  programmer, 2026-12-23); what becomes of its two rows of
+  `xc_code.dat` is decided then.
 - [ ] R39. The `libxc` library (https://libxc.gitlab.io/) as
   the source of functionals for the engine and the atomic
   programs, with room kept for functionals of Imago's own.
@@ -507,8 +522,56 @@ that follows, each needing its own design before any code.
   constant of the unpolarized gas for the fully polarized one
   above r_s = 1, and its core branch below r_s = 1 has
   `CP*lnrs` where the other branches have `CP*rs*lnrs`. May
-  bear on R10. The programmer to confirm; then down the chain
-  as an engine change of its own.
+  bear on R10.
+  TAKEN UP 2026-12-23 on the programmer's word; the argument
+  that the reading holds is DESIGN 29.2. Designed, ruled
+  (DESIGN 29.10) and checked by `/refine` the same day:
+  ARCHITECTURE 18 (the module of functionals that R38
+  names, begun with this functional and with the
+  relativistic correction to exchange as a routine of its
+  own), DESIGN 29 and PSEUDOCODE 53. Nothing is coded. The
+  code follows the order of PSEUDOCODE 53.7 once he has
+  read 53; its step 1 (the module and its test program)
+  comes before step 3 of PSEUDOCODE 54.15. Still his: the
+  comparison with the paper (DESIGN 29.9 check 5; R46).
+- [ ] R43. Divide `makeSCFPot`, one routine of about 2,160
+  lines in `potentialUpdate.F90`. The programmer's intention,
+  stated 2026-12-23; not designed. Exchange and correlation
+  is one part of it. ARCHITECTURE 18.4 says how the
+  functional module is kept clear of it: the module takes the
+  evaluation at a point and leaves the loop, the arrays and
+  the fit as they are. Enters at ARCHITECTURE.
+- [ ] R44. Two things noticed in the `pbe` part of
+  `makeSCFPot` while reading for R42, neither examined
+  (PSEUDOCODE 53.8). The call of `pbe96` for the core density
+  passes `exchCorrRho(10,j)` where `exchCorrRhoCore(10,j)`
+  appears to be meant. Several second derivatives of the
+  density (`SXY`, `SXZ`, `SYZ`, and the first term of `SXX`,
+  `SYY`, `SZZ`) are sums of the operator with no density
+  coefficient. Codes 200 and 400 would be affected. A third:
+  `pbe96` forms a radius as (3/4) pi rho to the one-third
+  power where 3 / (4 pi rho) is expected; whether the value
+  is used was not looked at.
+- [ ] R45. The functional of Vosko, Wilk and Nusair in the
+  engine. The programmer's intention, stated 2026-12-23.
+  `atomRSCF` codes it as a reference functional that no
+  basis is to be made with (DESIGN 28.8; PSEUDOCODE 54.5).
+  It enters the engine through `O_XCFunctionals` by the
+  steps of ARCHITECTURE 18.5, with a DESIGN section of its
+  own that includes the form for unequal spin populations
+  and a row of `xc_code.dat`. On that day the coding in
+  `atomRSCF` is removed and the mark `reference_only` with
+  it.
+- [ ] R46. Compare with the papers, before a basis made by
+  `atomRSCF` is released, what was written from memory or
+  taken from existing code (DESIGN 28.19, 29.11): the
+  constants of Vosko, Wilk and Nusair (DESIGN 28.8); the
+  formulas of Wigner and of Hedin and Lundqvist; the
+  factors of MacDonald and Vosko (DESIGN 29.12); the table
+  of Perdew and Zunger (DESIGN 29.9 check 5, which is the
+  programmer's); and the bibliographic entries that
+  `references.md` lists as not checked. A test is added
+  only from numbers taken from a paper in hand.
 - [x] R32. `contract` and `basisContract` write, for each
   function, as many coefficients as the index of the last
   exponent its l uses, and the engine reads as many as the

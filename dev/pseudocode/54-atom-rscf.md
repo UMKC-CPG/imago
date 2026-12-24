@@ -1,0 +1,1101 @@
+## 54. `atomRSCF`: the Atom on a Radial Grid
+## (DESIGN 28)
+
+Written 2026-12-23 before any code existed, after the programmer
+read DESIGN 28 and gave the five rulings recorded in 28.18, and
+revised the same day for his rulings of DESIGN 29.10 (54.5, 54.13,
+54.14 and 54.15). NOT YET READ by the programmer. Nothing under
+`src/` is to be written from it until he has read it.
+
+Symbols are those of DESIGN 28: P and the second function (Q for
+`dirac` and `scalar`, G for `schroedinger`), V, E, l, kappa, M
+(28.2); the grid numbers R_max, A, B and a (28.4); n(r), V_H, v_xc
+(28.7). Hartree atomic units throughout. "Point i" is grid point i,
+counted from 1; point 1 is the nucleus, r = 0.
+
+`atomRSCF` compiles the module of functionals that the engine
+compiles, `O_XCFunctionals` in `src/xcFunctionals.f90` (ARCHITECTURE
+18; PSEUDOCODE 53.2). That file is written by the work of PSEUDOCODE
+53, and must exist before step 3 of 54.15.
+
+### 54.1 What this codes
+
+One new program and one test program in `src/atomicBasis/`, one
+small module that `basisContract` is changed to share, and comments
+in two existing files.
+
+    src/atomicBasis/
+      atomicPhysics.f90   names and the speed of light      (54.2)
+      atomData.f90        the data module                   (54.3)
+      atomInput.f90       reading and checking the input    (54.4)
+      atomXC.f90          the functionals                   (54.5)
+      atomGrid.f90        the grid and its integrals        (54.6)
+      atomRadialEq.f90    the three equations as one pair   (54.7)
+      atomOrbital.f90     solving one orbital               (54.8)
+      atomPotential.f90   density, potential, energy        (54.9)
+      atomMeasures.f90    the measures of reach             (54.11)
+      atomOutput.f90      the five output files             (54.12)
+      atomRSCF.f90        the main program                  (54.10)
+      atomXCTest.f90      the test program                  (54.14)
+    src/tests/test_atom_rscf.py                             (54.14)
+
+Changed:
+
+- `src/atomicBasis/contractData.f90`, `contractInput.f90` and
+  `CMakeLists.txt`, as 54.2 and 54.13 say. PSEUDOCODE 51.5 and 51.6
+  are edited in the same commit as this section to say the same.
+- `src/radialGrid.f90`: comments only (54.6).
+- `src/imago/potentialUpdate.F90`: one comment (54.5).
+
+In the edit that adds the program: the entries of ARCHITECTURE 1, 2
+and 4 that 17.11 names.
+
+### 54.2 The shared names (`atomicPhysics.f90`)
+
+Module `O_AtomicPhysics`. It uses `O_Kinds` and, from `O_Constants`,
+`fineStructure`. Everything in it is public.
+
+    equationSchroedinger = "schroedinger"
+    equationScalar       = "scalar"
+    equationDirac        = "dirac"
+    equationDiracHighJ   = "dirac_high_j"
+    nucleusPoint         = "point"
+
+    function lightSpeedOf (lightSpeedFactor)
+       return lightSpeedFactor * 1000 / fineStructure
+
+`fineStructure` holds the fine-structure constant in units of
+0.001, hence the 1000 (PSEUDOCODE 51.6).
+
+**The change to `basisContract`.** The five character constants are
+deleted from `O_ContractData`, which gains `use O_AtomicPhysics`;
+because that module's names are public, every file that uses
+`O_ContractData` still sees them and none of them changes. In
+`contractInput.f90` the line that computes `lightSpeed` becomes
+`lightSpeed = lightSpeedOf(lightSpeedFactor)`. `atomicPhysics.f90`
+joins `ATOMIC_BASIS_SHARED_SOURCES`. The check is that
+`src/tests/test_basis_contract.py` passes as before and that a
+silicon `waveFn.dat` made before and after the change is the same
+file.
+
+`dirac_high_j` is a choice of `basisContract` alone. `atomRSCF`
+refuses it (54.4): the potential for such a basis is that of a
+`dirac` atom.
+
+### 54.3 Data (`atomData.f90`)
+
+Module `O_AtomRSCFData`. Names follow `O_ContractData` where the
+meaning is the same.
+
+    # Units and file names.
+    inputUnit, logUnit, potUnit, rhoUnit, orbUnit, recordUnit
+    "atomRSCF.dat", "atomRSCF.out", "numericalPot.dat",
+    "numericalRho.dat", "numericalOrbitals.dat", "atomRSCF.toml"
+
+    # Input, in the order it is read (54.4).
+    elementName, atomicNumber
+    equation, nucleusModel, nuclearAlpha
+    lightSpeedFactor, bareNucleusTest
+    functionalName, exchangeRelativistic
+    shellCharge, shellRadius
+    gridMaxRadius, gridInnerFineness, gridPointsPerEfold
+    maxIteration, convgTolerance
+    mixingStart, mixingReduction, mixingFloor
+    initialDensityDecay
+    fitNumTerms, fitMinAlpha, fitMaxAlpha
+    numInputOrbitals
+    inputQNn(:), inputQNl(:), inputElectrons(:), inputIsCore(:)
+
+    # Derived.
+    lightSpeed
+    numElectrons            # sum of inputElectrons
+    numSpin = 1             # the one value of this version
+    writePotential          # false if lightSpeedFactor /= 1 or
+                            #   bareNucleusTest == 1
+
+    # Numbers of the method. Named parameters with a comment each;
+    #   they are not physics and are not input.
+    startShrink      = 1e-6   # 54.8, where the starting forms hold
+    startLogStep     = 0.005  # 54.8, step in ln(r) of the start
+    tailExponent     = 40     # 54.8, practical infinity
+    minTailPoints    = 8      # 54.8, room for the inward start
+    minTurnPoint     = 10     # 54.8, smallest usable turning point
+    energyCeiling    = -1e-9  # 54.8, upper end of every bracket
+    energyTolerance  = 1e-12  # 54.8, relative, on one orbital
+    maxOrbitalTrials = 200    # 54.8
+    maxOrbitalAngMom = 3      # 54.4, largest l of a listed orbital
+
+    # One entry for each orbital that is solved (54.4).
+    type orbital
+       n, l
+       kappa                # 0 unless the equation is "dirac"
+       twoJ                 # twice j; 0 unless "dirac"
+       electrons
+       isCore
+       energy
+       hasEnergy            # false until first solved
+       isBound
+       practicalInfinity    # index; 54.8
+       cutByGrid            # true if practical infinity is the
+                            #   last grid point
+       largeFn(:)           # P at every point
+       secondFn(:)          # Q or G at every point
+       probability(:)       # 28.2, at every point
+       # the measures of 54.11
+       numNodes, nodeRadii(:)
+       peakRadius, meanRadius, rmsRadius
+       radius50, radius90, radius99
+       smallWeight
+    orbitals(:), numOrbitals
+
+    # On the grid. The second index is the spin direction.
+    radialDensity(:, numSpin)       # n(r)
+    coreDensity(:), valeDensity(:)
+    nucleusPot(:), shellPot(:)
+    hartreePot(:)
+    xcPot(:, numSpin), xcEnergy(:)  # v_xc and e_xc
+    elecPotIn(:, numSpin)           # V_H + v_xc that orbitals feel
+    elecPotOut(:, numSpin)          # the same, from their density
+
+    # Progress and results.
+    iteration, converged, mixingFactor
+    potChange, lastPotChange
+    integratedCharge
+    energyEigenSum, energyHartree, energyXCPot, energyXC,
+    energyTotal
+
+### 54.4 Reading the input (`atomInput.f90`)
+
+Open `atomRSCF.dat` as an old file and `atomRSCF.out` as a new one;
+the program stops if the log exists, and before anything is computed
+it stops if any other output file of 54.12 exists. A title line is
+read with `readLabel`. The labelled values are read with `readData`
+of `O_ReadDataSubs` (`readDataSerial.f90`, as in `basisContract`),
+which echoes each to the log and stops on an unexpected label. All
+are required, in this order:
+
+    ELEMENT_NAME             one word
+    ATOMIC_NUMBER            one real
+    EQUATION                 one word
+    NUCLEUS_MODEL            one word
+    NUCLEAR_ALPHA            one real
+    LIGHT_SPEED_FACTOR       one real
+    BARE_NUCLEUS_TEST        one integer
+    FUNCTIONAL               one word
+    EXCHANGE_RELATIVISTIC    one integer
+    SHELL_CHARGE             one real
+    SHELL_RADIUS             one real
+    RADIAL_GRID              three reals: R_max, A, B
+    MAX_ITERATION            one integer
+    CONVG_TOLERANCE          one real
+    MIXING                   three reals: start, reduction, floor
+    INITIAL_DENSITY_DECAY    one real
+    FIT_SETTINGS             one integer and two reals
+    NUM_ORBITALS             one integer
+
+then `numInputOrbitals` lines read list-directed, each holding n, l,
+the number of electrons, and the word `core` or `valence`.
+
+Checks, each stopping with a message that names the label:
+
+    atomicNumber > 0
+    equation is "schroedinger", "scalar" or "dirac"
+    nucleusModel is "point"
+    nuclearAlpha >= 0
+    lightSpeedFactor > 0
+    bareNucleusTest is 0 or 1
+    functionalName is one of the four names of 54.5
+    exchangeRelativistic is 0 or 1, and 0 if "schroedinger"
+    shellRadius > 0 if shellCharge /= 0
+    gridMaxRadius > 0; gridPointsPerEfold > 0
+    maxIteration >= 1; convgTolerance > 0
+    0 < mixingFloor <= mixingStart <= 1; 0 < mixingReduction < 1
+    initialDensityDecay > 0
+    fitNumTerms >= 2; 0 < fitMinAlpha < fitMaxAlpha
+    numInputOrbitals >= 1
+    for each orbital: n >= 1; 0 <= l < n; l <= maxOrbitalAngMom;
+       0 <= electrons <= 2 (2l + 1); the fourth word is one of two
+    no (n, l) appears twice
+    numElectrons > 0
+    atomicNumber / lightSpeed < 1 for a relativistic equation
+       (the power g of DESIGN 28.6 must be real)
+
+l is limited to 3 because nothing later in the chain holds a g
+orbital (ARCHITECTURE 17.3). The limit is one named parameter,
+`maxOrbitalAngMom`, of `O_AtomRSCFData`; nothing in the solver
+depends on its value. It is a limit on the l an orbital is labelled
+by, which is that of its large component. The small component of a
+`dirac` orbital has an angular part one unit of l away from the
+large one (g-like for an f orbital with j = 7/2), but on the grid
+it is only the second radial function Q, and no angular function of
+it is ever formed here (DESIGN 28.12).
+
+**Building the list of orbitals.** For "schroedinger" and "scalar"
+one orbital for each input line, with kappa = 0 and twoJ = 0. For
+"dirac", for each input line, using `kappaOf` and `numStatesOfKappa`
+of `O_AtomicLabels`:
+
+    if l > 0:   kappa = +l        electrons * l / (2l + 1)
+    always:     kappa = -(l + 1)  electrons * (l + 1) / (2l + 1)
+
+in that order, so that j = l - 1/2 comes first. The order of the
+input lines is kept and is the order of every table written.
+
+### 54.5 The functionals (`atomXC.f90`)
+
+Module `O_AtomXC`. It uses `O_Kinds`; `pi` and `smallThresh` from
+`O_Constants`; and `ceperleyAlder`, `exchangeUnpol` and
+`exchangeRelCorrection` from `O_XCFunctionals` (PSEUDOCODE 53.2). It
+uses nothing of the program's data: every routine is a function of
+its arguments.
+
+**What is coded here and what is not** (DESIGN 28.8; ARCHITECTURE
+18.6). Ceperley-Alder, the exchange of the unpolarized gas and the
+relativistic correction to exchange have one coding, in
+`O_XCFunctionals`, and this module calls it. Wigner and
+Hedin-Lundqvist are coded here a second time, each until it moves
+into that module (TODO R38). The reference functional of Vosko, Wilk
+and Nusair is coded here and nowhere else.
+
+**The head comment** says that the engine holds its own coding of
+`wigner` and `hedin-lundqvist` in `src/imago/potentialUpdate.F90`
+(`wignerXC`, `wignerXCEnergy`, `hedinLundqvistXC`,
+`hedinLundqvistXCEnergy`), that each pair is to become one routine
+of `src/xcFunctionals.f90` (ARCHITECTURE 18.5; TODO R38), that until
+then `src/tests/test_atom_rscf.py` compares them, and that the
+Wigner constants differ on purpose until TODO R40 is done. The
+comment added to `potentialUpdate.F90`, above `wignerXC`, says the
+same in the other direction in four lines. That file is being
+changed by the work of PSEUDOCODE 53; this comment is added after
+that work is committed, not during it.
+
+**Each of the three functionals coded here keeps the contract of
+ARCHITECTURE 18.2:**
+
+    name (totalRho, spinDiffRho, exchCorrEnergy, potUp, potDown)
+
+with the note in its comment that this coding is valid for
+spinDiffRho = 0 only and returns potUp = potDown. Below a density of
+`smallThresh` all three results are zero, as in PSEUDOCODE 53.2.
+Each begins:
+
+    exchangeUnpol (totalRho, exchEnergy, exchPot)  # of the module
+    densityParam = (3 / (4 pi totalRho))^(1/3)     # r_s
+
+    wigner:
+       corrEnergy = -0.44 / (densityParam + 7.8)
+       corrPot    = -0.44 (4 densityParam / 3 + 7.8)
+                    / (densityParam + 7.8)^2
+
+    hedinLundqvist:      x = densityParam / 21
+       corrPot    = -0.0225 ln(1 + 1/x)
+       corrEnergy = -0.0225 [ (1 + x^3) ln(1 + 1/x)
+                              + x/2 - x^2 - 1/3 ]
+       # For x > 500 the bracket loses its digits to cancellation;
+       #   there use its expansion in 1/x, as atomSCF does:
+       #   [ ... ] = (3/4)/x - (3/10)/x^2 + (1/6)/x^3
+       #   (atomSCF writes the same three terms nested).
+
+    voskoWilkNusair:     x = sqrt(densityParam)
+       the formula and constants of DESIGN 28.8, with
+       dEdx = A [ 2/x - (2x + b)/X - 4b / (Q^2 + (2x + b)^2)
+                  - (b x0 / X(x0)) ( 2/(x - x0) - (2x + b)/X
+                     - 4 (b + 2 x0) / (Q^2 + (2x + b)^2) ) ]
+       corrPot = corrEnergy - (x / 6) dEdx
+
+    each then:  exchCorrEnergy = exchEnergy + corrEnergy
+                potUp = potDown = exchPot + corrPot
+
+Constants are double-precision parameters of the module, with the
+source named beside each group (DESIGN 28.19).
+
+**`ceperley-alder`** is `ceperleyAlder` of `O_XCFunctionals`.
+RULED 2026-12-23 (DESIGN 29.10 item 1). Nothing is coded for it
+here.
+
+**The relativistic correction to exchange** is
+`exchangeRelCorrection` of `O_XCFunctionals` (DESIGN 29.12;
+PSEUDOCODE 53.2), which returns what the correction adds to the
+energy and to the potential. Nothing is coded for it here. It is
+the same addition whichever of the four functionals is in use,
+because all four have the same exchange.
+
+**The one routine the program calls:**
+
+    evaluateXC (functionalName, useExchangeRel, lightSpeed,
+                totalRho, exchCorrEnergy, exchCorrPot)
+       choose by name:
+          "ceperley-alder"     ceperleyAlder     (the module's)
+          "wigner"             wigner
+          "hedin-lundqvist"    hedinLundqvist
+          "vosko-wilk-nusair"  voskoWilkNusair
+       call it with spinDiffRho = 0
+       exchCorrPot = potUp
+       if useExchangeRel:
+          exchangeRelCorrection (totalRho, lightSpeed,
+                                 addedEnergy, addedPot)
+          exchCorrEnergy += addedEnergy
+          exchCorrPot    += addedPot
+
+The choice by name lives here only until `O_XCFunctionals` has a
+routine that chooses (ARCHITECTURE 18.5), which then replaces it.
+
+    isReferenceOnly (functionalName)
+       true for "vosko-wilk-nusair"
+
+### 54.6 The grid and its integrals (`atomGrid.f90`)
+
+Module `O_AtomGrid`, using `O_RadialGrid`.
+
+    makeGrid:
+       radialMaxDist = gridMaxRadius
+       aaWhatever    = gridInnerFineness
+       bbWhatever    = gridPointsPerEfold
+       call setupRadialGrid (atomicNumber)
+       stop with a message if numRadialPoints < 50
+
+Afterwards `radialPoints(i)` is r_i and `radialPoints2(i)` is dr/di
+at point i (DESIGN 28.4). `radialIntFactors` is not used.
+
+    runningIntegral (values, running)
+       # running(i) = integral of values from r_1 to r_i.
+       # g is the integrand in the point number.
+       g(i) = values(i) * radialPoints2(i)
+       running(1) = 0
+       running(2) = (5 g(1) + 8 g(2) - g(3)) / 12
+       for i = 3 .. numRadialPoints:
+          running(i) = running(i-2)
+                       + (g(i-2) + 4 g(i-1) + g(i)) / 3
+
+    gridIntegral (values)
+       the last entry of runningIntegral
+
+The step from i-2 to i is Simpson's rule; the one interval from 1
+to 2 uses the three-point rule for a single interval. Both are
+standard (Hairer, Norsett and Wanner 1993, or any text). Every
+integral of the program, the norm of an orbital included, goes
+through these two routines, so that the charge of 54.9 is consistent
+with the norms.
+
+**The comments of `src/radialGrid.f90`** are replaced (ruled
+2026-12-23). No statement changes and no name changes; `atomSCF` and
+`contract` compile the file as before. The new comments:
+
+- at `aaWhatever` and `bbWhatever`: what each is, in the words of
+  DESIGN 28.4 ("what each number changes"), and that the names are
+  kept because three programs use them;
+- in place of the paragraph that says the origin of the two is
+  unknown: the formula, the three bullets of "what it produces", and
+  the sentence on the spacing;
+- at `radialPoints2`: that it is dr/di, the spacing of the grid at
+  each point, and the weight of every integral over the point
+  number; the two comments that guess at this are removed;
+- at `radialIntFactors`: that the factors 2 and 4 are those of
+  Simpson's rule, to be divided by 3 by the caller, and that the
+  pattern is not adjusted at the two ends;
+- in `setupRadialGrid`: the comment that is unsure why there are two
+  arrays is replaced by one line pointing to the head of the module.
+
+### 54.7 The three equations as one pair (`atomRadialEq.f90`)
+
+Module `O_AtomRadialEq`. Everything that differs between the three
+equations is in this module; 54.8 does not test the equation's name.
+
+    totalPotential (i, spin)
+       nucleusPot(i) + shellPot(i) + elecPotIn(i, spin)
+
+    pairCoefficients (orb, energy, r, pot, a, b, c, d)
+       # P' = a P + b Q,  Q' = c P + d Q   (DESIGN 28.2)
+       schroedinger:
+          a = 1/r;  b = 1
+          c = l(l+1)/r^2 + 2 (pot - energy);  d = -1/r
+       dirac:
+          massFactor = 1 + (energy - pot) / (2 lightSpeed^2)
+          a = -kappa/r;  b = 2 lightSpeed massFactor
+          c = -(energy - pot) / lightSpeed;  d = kappa/r
+       scalar:
+          massFactor as above
+          a = 1/r;  b = 2 lightSpeed massFactor
+          c = l(l+1) / (2 massFactor lightSpeed r^2)
+              - (energy - pot) / lightSpeed
+          d = -1/r
+       stop with a message if massFactor <= 0
+
+    probabilityAt (orb, energy, r, pot, largeValue, secondValue)
+       schroedinger:  largeValue^2
+       dirac:         largeValue^2 + secondValue^2
+       scalar:        largeValue^2 + secondValue^2
+                      + l(l+1) largeValue^2
+                        / (2 massFactor lightSpeed r)^2
+
+    nucleusStart (orb, secondOverLarge)
+       # The ratio of the second function to P as r -> 0, for
+       #   P = 1 (DESIGN 28.6). zOverC = atomicNumber / lightSpeed.
+       schroedinger:  not used; see 54.8
+       dirac:   g = sqrt(kappa^2 - zOverC^2)
+                kappa < 0:  zOverC / (kappa - g)
+                kappa > 0:  (kappa + g) / zOverC
+       scalar:  g = sqrt(l(l+1) + 1 - zOverC^2)
+                l > 0:   (g - 1) / zOverC
+                l = 0:   -zOverC / (1 + g)
+
+    decayRate (energy)
+       schroedinger:  sqrt(-2 energy)
+       others:        sqrt(-2 energy - energy^2 / lightSpeed^2)
+
+    tailRatio (orb, energy, r, pot, rate, secondOverLarge)
+       # The second function over P where P = exp(-rate r), from
+       #   the first equation of the pair with P' = -rate P:
+       secondOverLarge = (-rate - a) / b
+
+    energyStep (orb, largeAtTurn, secondOut, secondIn, norm)
+       # DESIGN 28.6 step 4.
+       schroedinger:  (1/2) largeAtTurn (secondOut - secondIn) / norm
+       others:  lightSpeed largeAtTurn (secondOut - secondIn) / norm
+
+The signs of `energyStep` are those of DESIGN 28.6, which says they
+are to be confirmed. They follow from one argument for all three
+equations: a function that satisfies the pair everywhere but has a
+jump in its second function at r_t has an expectation value of the
+energy that differs from the trial energy by the term the jump
+contributes, and for `schroedinger` that term is
+(1/2) P (P'_out - P'_in), with P' - P/r = G. Test 3 of 54.14 fails
+at once if a sign is wrong.
+
+### 54.8 Solving one orbital (`atomOrbital.f90`)
+
+Module `O_AtomOrbital`. Public: `solveOrbital`.
+
+**The first grid points** (DESIGN 28.6, as amended).
+
+    startAtNucleus (orb, energy, spin, largeFn, secondFn)
+       # Sets points 2..5. Point 1 is zero for both functions.
+       r2 = radialPoints(2)
+       schroedinger:
+          rInner = startShrink * r2
+          P = 1;  G = l / rInner
+       dirac, scalar:
+          rInner = startShrink * min(r2,
+                      atomicNumber / (2 lightSpeed^2))
+          P = 1;  Q = nucleusStart(orb)
+       r = rInner
+       for target = 2 .. 5:
+          numSteps = ceiling( ln(radialPoints(target) / r)
+                              / startLogStep )
+          step = ln(radialPoints(target) / r) / numSteps
+          take numSteps steps of the classical fourth-order
+             Runge-Kutta method in t = ln(r), where
+             d(P, Q)/dt = r * (a P + b Q,  c P + d Q)
+             with the coefficients from pairCoefficients at
+             r = exp(t) and the potential from potentialInside(r)
+          r = radialPoints(target)
+          largeFn(target) = P;  secondFn(target) = Q
+
+    potentialInside (r, spin)
+       # The potential at a radius that is not a grid point, inside
+       #   point 5.
+       nucleus:   -atomicNumber / r        (the point model)
+       shell:     its formula at r (54.9)
+       electrons: elecPotIn at point 2 if r <= radialPoints(2);
+                  else straight-line interpolation in r between
+                  the two grid points that enclose r
+
+The classical Runge-Kutta method is used because it needs no earlier
+points (Hairer, Norsett and Wanner 1993). With P = 1 at rInner the
+values at point 5 can be as large as (r_5 / rInner)^(l+1), about
+1e40 for an f orbital of hydrogen with a raised speed of light;
+that is far inside the range of double precision and the orbital is
+normalized later.
+
+**The step along the grid.** With f(i) = radialPoints2(i) times the
+right-hand sides of the pair at point i, the Adams-Moulton formula
+of four steps (fifth order; Hairer, Norsett and Wanner 1993) is
+
+    y(k+1) = y(k) + [ 251 f(k+1) + 646 f(k) - 264 f(k-1)
+                      + 106 f(k-2) - 19 f(k-3) ] / 720
+
+for y = (P, Q). f(k+1) contains y(k+1), and because the pair is
+linear the formula is solved for y(k+1) exactly, as two equations in
+two unknowns, with no predictor:
+
+    stepOutward (k):
+       w = (251/720) radialPoints2(k+1)
+       known = y(k) + [ 646 f(k) - 264 f(k-1) + 106 f(k-2)
+                        - 19 f(k-3) ] / 720
+       solve   (1 - w a) P - w b Q  = known_P
+               -w c P + (1 - w d) Q = known_Q
+       with a, b, c, d at point k+1; store y(k+1) and f(k+1)
+
+    stepInward (k):
+       the same formula with the sign of every f term reversed and
+       the roles of k+1, k-1, ... taken by k-1, k+1, ...
+
+`atomSCF` uses a predictor of the same family followed by a
+corrector. Solving the corrector exactly is the simplification that
+a linear equation allows.
+
+**One trial energy.**
+
+    trial (orb, energy, spin) -> status, step
+       # status: tooLow, tooHigh or candidate.
+       wantedNodes = n - l - 1
+
+       # The turning point: the outermost point at which the
+       #   electron is classically allowed.
+       turnPoint = largest i <= numRadialPoints - minTailPoints
+                   with totalPotential(i) + l(l+1)/(2 r_i^2)
+                   < energy
+       if there is none, or turnPoint < minTurnPoint:
+          return tooLow
+
+       startAtNucleus
+       for k = 5 .. turnPoint - 1: stepOutward (k)
+       numNodes = number of k in 2 .. turnPoint-1 with
+                  largeFn(k) * largeFn(k+1) < 0
+       if numNodes > wantedNodes: return tooHigh
+       if numNodes < wantedNodes: return tooLow
+
+       # Practical infinity, and the inward piece.
+       rate = decayRate(energy)
+       infPoint = smallest i > turnPoint with
+                  rate * (r_i - r_turnPoint) >= tailExponent,
+                  or numRadialPoints if there is none
+       if infPoint - turnPoint < minTailPoints:
+          stop: the orbital reaches the edge of the grid; the
+          message names the orbital and says to raise R_max
+       for i = infPoint, infPoint-1, infPoint-2, infPoint-3:
+          inLarge(i)  = exp(-rate (r_i - r_infPoint))
+          inSecond(i) = inLarge(i) * tailRatio(i)
+       for k = infPoint-3 down to turnPoint+1: stepInward (k)
+
+       # Join, and the step in energy.
+       scale = largeFn(turnPoint) / inLarge(turnPoint)
+       secondOut = secondFn(turnPoint)
+       secondIn  = scale * inSecond(turnPoint)
+       copy scale * (inLarge, inSecond) into points
+          turnPoint+1 .. infPoint; zero beyond infPoint
+       probability(i) = probabilityAt(...) for every i
+       norm = gridIntegral(probability)
+       step = energyStep(orb, largeFn(turnPoint), secondOut,
+                         secondIn, norm)
+       return candidate
+
+If `inLarge(turnPoint)` is zero to rounding the join is made one
+point further in; this cannot happen with the right number of
+nodes unless the potential is pathological, and the code stops with
+a message if it happens twice.
+
+**The search.**
+
+    solveOrbital (orb, spin)
+       energyHigh = energyCeiling
+       s = trial(energyHigh)
+       if s is tooLow, or candidate with step > 0:
+          orb.isBound = false; return
+       # (tooHigh, or a candidate that wants to move down: there is
+       #   a bound orbital below.)
+
+       energyLow = -(atomicNumber + |shellCharge|)^2 / (2 n^2)
+       repeat:
+          s = trial(energyLow)
+          if s is tooLow, or candidate with step > 0: exit
+          energyLow = 2 * energyLow
+          stop with a message if energyLow < -lightSpeed^2
+             (for "schroedinger": below -1e8)
+
+       energy = orb.energy if orb.hasEnergy and it lies inside
+                (energyLow, energyHigh); else the middle
+       for count = 1 .. maxOrbitalTrials:
+          s = trial(energy)
+          tooLow:   energyLow = energy;   energy = the middle
+          tooHigh:  energyHigh = energy;  energy = the middle
+          candidate:
+             if |step| <= energyTolerance * max(1, |energy|):
+                converged; exit
+             if step > 0: energyLow = energy
+             else:        energyHigh = energy
+             energy = energy + step
+             if energy is not inside (energyLow, energyHigh):
+                energy = the middle
+       stop with a message if not converged
+
+       # The functions of the last trial are the orbital.
+       divide largeFn, secondFn by sqrt(norm); probability by norm
+       if largeFn(2) < 0: reverse the sign of both functions
+       orb.energy = energy; orb.hasEnergy = orb.isBound = true
+       orb.practicalInfinity = infPoint
+       orb.cutByGrid = (infPoint == numRadialPoints)
+
+The first trial of a later self-consistency iteration is the energy
+of the iteration before. The two ends of the bracket cost one or
+two trials each; that is accepted in exchange for never trusting a
+narrow bracket.
+
+**What the caller does with an orbital that is not bound** is in
+54.10.
+
+### 54.9 Density, potential and energy (`atomPotential.f90`)
+
+    fixedPotentials:               # once
+       for i >= 2:
+          nucleusPot(i) = -atomicNumber / r_i
+          shellPot(i)   = -shellCharge / max(r_i, shellRadius)
+       point 1: both set to their value at point 2 (never used in
+          an equation; set so that no array holds an undefined
+          number)
+
+    startingDensity:               # DESIGN 28.9 step 1
+       d = initialDensityDecay
+       radialDensity(i, 1) = numElectrons (d^3 / 2) r_i^2
+                             exp(-d r_i)
+
+    densityFromOrbitals:
+       radialDensity = sum of electrons * probability over the
+          orbitals with electrons > 0; coreDensity and valeDensity
+          the same over the two kinds
+       integratedCharge = gridIntegral(radialDensity)
+
+    electronPotential (density -> hartreePot, xcPot, xcEnergy,
+                       elecPot):
+       if bareNucleusTest == 1: all four are zero; return
+       inside  = runningIntegral(density)         # charge inside r
+       overR(i) = density(i) / r_i for i >= 2;  overR(1) = 0
+       outer   = runningIntegral(overR)
+       for i >= 2:
+          hartreePot(i) = inside(i) / r_i
+                          + outer(numRadialPoints) - outer(i)
+          rho = density(i) / (4 pi r_i^2)
+          evaluateXC (..., rho, xcEnergy(i), xcPot(i, 1))
+          elecPot(i, 1) = hartreePot(i) + xcPot(i, 1)
+       point 1: every array takes its value at point 2
+
+`overR(1) = 0` is the limit of n / r at the nucleus for every
+equation: n falls as r^(2g) with 2g greater than 1 (28.6).
+
+    totalEnergy:                   # DESIGN 28.10
+       energyEigenSum = sum of electrons * energy
+       energyHartree  = (1/2) gridIntegral(density * hartreePot)
+       energyXCPot    = gridIntegral(density * xcPot)
+       energyXC       = gridIntegral(density * xcEnergy)
+       energyTotal    = energyEigenSum - energyHartree
+                        - energyXCPot + energyXC
+
+computed with the density and the potentials of the final pass of
+54.10, which are consistent with the orbital energies to the
+convergence tolerance.
+
+For `schroedinger` only, each orbital's kinetic energy
+(1/2) integral of [ G^2 + 2 P G / r + (l(l+1) + 1) P^2 / r^2 ]
+(which is (1/2) integral of [ P'^2 + l(l+1) P^2 / r^2 ] with
+P' = G + P/r) and its potential energy in the field of the nucleus
+and the shell, the integral of P^2 (nucleusPot + shellPot), as
+`atomSCF` prints them. The virial sum that `atomSCF` also prints is
+NOT carried over: it needs the correlation part of the energy and of
+the potential separately, which the contract of 54.5 does not
+return. DESIGN 28.10 and 28.15 are amended to say so.
+
+### 54.10 The main program (`atomRSCF.f90`)
+
+    read and check the input                          (54.4)
+    makeGrid                                          (54.6)
+    fixedPotentials; startingDensity                  (54.9)
+    electronPotential(startingDensity) -> elecPotIn
+    mixingFactor = mixingStart; lastPotChange = huge
+
+    for iteration = 1 .. maxIteration:
+       for each orbital with electrons > 0: solveOrbital
+          if it is not bound: write the log and the record, and
+          stop with the message of DESIGN 28.6
+       densityFromOrbitals
+       electronPotential(radialDensity) -> elecPotOut
+       potChange = largest |elecPotOut(i) - elecPotIn(i)|, i >= 2
+       write the line of the log: iteration, potChange,
+          mixingFactor, integratedCharge,
+          integratedCharge - numElectrons
+       write a progress mark to the terminal, as atomSCF does
+       if bareNucleusTest == 1 or potChange < convgTolerance:
+          converged = true; exit
+       if potChange > lastPotChange:
+          mixingFactor = max(mixingFloor,
+                             mixingReduction * mixingFactor)
+       elecPotIn = elecPotIn
+                   + mixingFactor * (elecPotOut - elecPotIn)
+       lastPotChange = potChange
+
+    if converged:
+       # The final pass: every orbital, in the potential the
+       #   converged density makes.
+       elecPotIn = elecPotOut
+       for each orbital: solveOrbital
+          (one with electrons that is not bound stops the program;
+           one without is recorded as not bound)
+       densityFromOrbitals; electronPotential -> elecPotOut
+       totalEnergy                                    (54.9)
+       measures                                       (54.11)
+    write the log tables and the record               (54.12)
+    if converged: write numericalRho.dat and
+       numericalOrbitals.dat
+    if converged and writePotential: write numericalPot.dat
+    end with a return code that is not zero if not converged
+
+The potential written is `elecPotIn` of the final pass, the one the
+written orbitals were solved in.
+
+The program takes no command-line argument.
+
+### 54.11 The measures of reach (`atomMeasures.f90`)
+
+For each bound orbital, from `largeFn` and `probability` on the
+grid, with cumulative(i) = runningIntegral(probability):
+
+    numNodes, nodeRadii: each k in 2 .. practicalInfinity - 1 with
+       largeFn(k) * largeFn(k+1) < 0; the radius by straight-line
+       interpolation of largeFn between the two points
+    peakRadius: the point of largest probability, moved to the top
+       of the parabola through it and its two neighbours
+    meanRadius = gridIntegral(r * probability)
+    rmsRadius  = sqrt(gridIntegral(r^2 * probability))
+    radius50, radius90, radius99: the radius at which cumulative
+       crosses 0.50, 0.90, 0.99, by straight-line interpolation
+    smallWeight = 1 - gridIntegral(largeFn^2)   (0 for schroedinger)
+
+For each of the three densities (all, core, valence): the charge
+(its grid integral); the mean radius; and the radii at which its
+running integral crosses 0.50, 0.90, 0.99 and 0.999 of that charge.
+A density with no charge (an atom with no core) gets no radii.
+
+### 54.12 Output (`atomOutput.f90`)
+
+**`numericalPot.dat`** (DESIGN 28.13), list-directed where `atomSCF`
+is list-directed, so that `gaussFit` reads it unchanged:
+
+    COEFFS0_ALPHAS1
+    1
+    NUM_GAUSSIAN_TERMS
+    fitNumTerms
+    MIN_GAUSSIAN_ALPHA
+    fitMinAlpha
+    MAX_GAUSSIAN_ALPHA
+    fitMaxAlpha
+    NUM_NUMERICAL_POINTS
+    numRadialPoints - 1
+    RMS_RADIAL_WEIGHT
+    0
+    RADIAL_COEFF
+    0
+    for i = 2 .. numRadialPoints:
+       r_i   fitPot(i)   wholePot(i)
+
+    wholePot(i) = nucleusPot(i) + shellPot(i) + elecPotIn(i, 1)
+    fitPot(i)   = wholePot(i)
+                  + atomicNumber exp(-nuclearAlpha r_i^2) / r_i
+
+The 1, the two zeros and their labels are named constants of the
+module with a comment on what `gaussFit` does with each (DESIGN
+28.16).
+
+**`numericalRho.dat`**: for i = 2 .. numRadialPoints, r_i, half of
+radialDensity(i), the same half, and radialDensity(i).
+
+**`numericalOrbitals.dat`**: for each orbital that is bound, a line
+beginning with `#` that holds n, l, twoJ, electrons and energy; then
+for i = 1 .. numRadialPoints a line with r_i, largeFn(i) and
+secondFn(i); then a blank line.
+
+**`atomRSCF.toml`**, written by small routines of the kind
+`contractOutput.f90` has (`writeRealEntry` and its fellows), every
+real with seventeen significant figures:
+
+    [physics]
+    element, atomic_number, equation, functional, reference_only,
+    exchange_relativistic, spin_treatment = "equal",
+    nucleus_model, nuclear_alpha, light_speed_factor, light_speed,
+    bare_nucleus_test, shell_charge, shell_radius, num_electrons
+
+    [[physics.orbital]]        # one for each INPUT line
+    n, l, electrons, kind = "core" or "valence"
+
+    [grid]
+    max_radius, inner_fineness, points_per_efold, num_points
+
+    [fit]
+    num_terms, min_alpha, max_alpha, potential_written
+
+    [convergence]
+    converged, iterations, potential_change, tolerance,
+    mixing_factor_last, integrated_charge, charge_difference
+
+    [energy]                   # only if converged
+    eigenvalue_sum, hartree, xc_potential, xc, total
+
+    [measures]
+    probability = "large and small parts together"
+    # DESIGN 28.11: the one difference from the measures that
+    #   basisQuality.py reports (DESIGN 26.4), which use P^2 alone.
+
+    [[orbital]]                # one for each SOLVED orbital
+    n, l, two_j, kappa, electrons, kind, bound
+    # and, if bound:
+    energy, num_nodes, node_radii, peak_radius, mean_radius,
+    rms_radius, radius_50, radius_90, radius_99, small_weight,
+    practical_infinity_radius, cut_by_grid
+
+    [density.all], [density.core], [density.valence]
+    charge, mean_radius, radius_50, radius_90, radius_99,
+    radius_999
+
+With a `LIGHT_SPEED_FACTOR` other than 1, or `BARE_NUCLEUS_TEST` 1,
+the first line of the record and of the log is a note saying so, as
+in `basisContract` (PSEUDOCODE 51.10).
+
+**`atomRSCF.out`**: the echo of the input (written by the reader);
+the iteration lines of 54.10; then tables of the orbitals (n, l, j,
+electrons, energy, mean radius, r99), of the energy terms, and of
+the densities; and, for `schroedinger`, the kinetic and potential
+energy of each orbital.
+
+### 54.13 The build
+
+In `src/atomicBasis/CMakeLists.txt`:
+
+- `atomicPhysics.f90` is added to `ATOMIC_BASIS_SHARED_SOURCES`.
+- a new program
+
+      add_executable(atomRSCF ../kinds.f90 ../constants.f90
+         ../xcFunctionals.f90
+         ../readDataSerial.f90 ../radialGrid.f90
+         atomicLabels.f90 atomicPhysics.f90 atomData.f90
+         atomInput.f90 atomXC.f90 atomGrid.f90 atomRadialEq.f90
+         atomOrbital.f90 atomPotential.f90 atomMeasures.f90
+         atomOutput.f90 atomRSCF.f90)
+
+  with a comment in the manner of the one above `basisContract`;
+- a new program `atomXCTest` from `../kinds.f90`,
+  `../constants.f90`, `../xcFunctionals.f90`, `atomXC.f90` and
+  `atomXCTest.f90`;
+- both names are added to the `foreach` that gives each program its
+  own module directory, and to the `install` line.
+
+Whether `readDataSerial.f90` needs `writeData.f90` beside it, as the
+`basisContract` list has it, is read from that file before coding.
+
+### 54.14 Tests
+
+**`atomXCTest.f90`** judges nothing. It reads from standard input,
+list-directed, in one of two forms.
+
+The first is the first form of `xcFunctionalTest` (PSEUDOCODE 53.5)
+exactly, so that a functional's tests go with it unchanged on the
+day it moves into the module:
+
+    functionalName          "wigner", "hedin-lundqvist" or
+                            "vosko-wilk-nusair"
+    numPoints
+    totalRho  spinDiffRho   numPoints lines
+
+with one line of output for each point, seventeen significant
+figures: `exchCorrEnergy  potUp  potDown`, from the functional's own
+routine. A spin difference that is not zero stops the program with a
+message, since these three are coded for none.
+
+The second exercises the routine the program calls:
+
+    evaluate                this word
+    functionalName          any of the four names of 54.5
+    useExchangeRel          0 or 1
+    lightSpeed
+    numPoints
+    totalRho                numPoints lines
+
+with one line of output for each point: `exchCorrEnergy
+exchCorrPot`, from `evaluateXC`.
+
+Any other first word stops the program with a message that names
+the word and a return code that is not zero.
+
+**`src/tests/test_atom_rscf.py`**, built as PSEUDOCODE 51.12 says
+its test file is built: the programs it starts (`atomRSCF`,
+`atomXCTest`, `gaussFit`, `basisContract`, `xcFunctionalTest`) are
+constants of the module checked before they are joined to the
+directory of installed programs; each is started with a list of
+arguments and `shell=False` written out; input goes through a file
+opened as standard input or through files of fixed names in a
+directory of the test's own from pytest; the record is read with
+`tomllib`; a test whose program or data is absent is skipped with a
+reason. Input files are written from numbers by one helper, never by
+copying text.
+
+The functionals (check 6 of DESIGN 28.14):
+
+Ceperley-Alder and the correction to exchange are tested where they
+are coded (PSEUDOCODE 53.6). The tests here are of the three
+functionals coded in `O_AtomXC` and of `evaluateXC`:
+
+1. `test_potential_is_derivative_of_energy`. For each of the three
+   names coded here, by the first form, at forty values of r_s
+   spaced evenly in the logarithm from 0.01 to 100: the centred
+   difference of rho times the energy, with a step of 1e-5 rho,
+   against the potential, to 1e-7 of its size.
+2. `test_wigner_against_the_engine`,
+   `test_hedin_lundqvist_against_the_engine`. The engine's formulas
+   are written out in the test file from `wignerXC` and
+   `hedinLundqvistXC`, each with a comment naming the routine. For
+   Wigner the difference must lie between 0.05% and 0.15% of the
+   energy (TODO R40; the test is tightened to 1e-12 when R40 is
+   done). For Hedin-Lundqvist it must be below 1e-6 of the size.
+   *This compares with a transcription and not with the engine's
+   compiled routines, which cannot be linked without the whole
+   engine; the comment in the test says so. The comparison becomes
+   exact when the functional moves into the shared module (R38).*
+3. `test_evaluate_chooses_the_named_functional`. With the
+   correction off, at the r_s values of test 1, the second form
+   gives for each name the energy and the spin-up potential of the
+   first form, and for `ceperley-alder` those of `xcFunctionalTest`
+   at zero spin difference; to 1e-14 of their size (the same
+   routine is behind both).
+4. `test_evaluate_adds_the_exchange_correction`. For each of the
+   four names, at the r_s values of test 1 with 0.001 added and
+   with the speed of light of `lightSpeedOf(1)`: the second form
+   with the correction on, less the same with it off, equals the
+   `addedEnergy` and `addedPot` that `xcFunctionalTest` gives in
+   its `exchange-correction` form, to 1e-12 of the size of the
+   exchange. Tests 3 and 4 are skipped if `xcFunctionalTest` is
+   absent.
+
+The solver (check 2):
+
+5. `test_one_electron_schroedinger`. `BARE_NUCLEUS_TEST 1`, Z = 1,
+   14, 26, 80 and 92; 1s, 2s, 2p, 3d and 4f each holding one
+   electron in a run of its own: energy against -Z^2 / (2 n^2) to
+   1e-8 of its size; mean radius against [3 n^2 - l(l+1)] / (2 Z)
+   to 1e-7.
+6. `test_one_electron_dirac`. The same five nuclei and orbitals
+   with `EQUATION dirac`: every (n, l, j) energy against the closed
+   form, computed as PSEUDOCODE 51.12 says it must be to avoid
+   cancellation, to 1e-7 of its size.
+7. `test_scalar_equals_dirac_for_s`. For the same five nuclei, the
+   `scalar` and `dirac` energies of 1s and of 2s agree to 1e-10 of
+   their size.
+8. `test_slow_light_limit` (check 3). Silicon, `dirac` and
+   `scalar`, `LIGHT_SPEED_FACTOR` 1, 2, 4, 8, 16, self-consistent:
+   the difference of each orbital energy from the `schroedinger`
+   run falls by a factor between 3.9 and 4.1 at each step from 2
+   on.
+
+The whole atom:
+
+9. `test_against_atomscf` (check 1). Silicon with the settings of
+   `$IMAGO_DATA/atomicBDB/si/atomSCF.dat`: every line of
+   `numericalPot.dat` against the shipped file (the same radius to
+   1e-12; the two potentials to 1e-6 Hartree), and the orbital
+   energies against the shipped `atomSCF.out` to 1e-6. Both runs
+   are converged to 1e-8; the allowance above that is for the two
+   programs' different rules of integration (DESIGN 28.14 check 1).
+   Iron is compared by hand, below.
+10. `test_charge_is_conserved`. In the run of test 9 the record's
+    `charge_difference` is below 1e-8.
+11. `test_dirac_division_of_electrons`. Silicon `dirac`: the record
+    holds 2p with two_j = 1 and 2 electrons and with two_j = 3 and
+    4 electrons; the j = 1/2 partner has the lower energy. And in a
+    silicon `scalar` run the small weight of 2p lies between the
+    small weights of those two partners, which fails if the third
+    term of the `scalar` probability is left out (54.16 item 4).
+12. `test_measures`. In the run of test 5 for hydrogen 1s:
+    peak radius 1 to 1e-4, mean radius 1.5, r50 = 1.3370 to 1e-3
+    (the last from the closed form of the hydrogen 1s cumulative
+    probability, solved in the test).
+13. `test_basis_contract_in_the_same_potential` (check 4). Silicon
+    `scalar`: `atomRSCF`, then `gaussFit` on its potential, then
+    `basisContract` with `EQUATION scalar` and the Gaussian list of
+    the shipped silicon input: core and minimal-basis energies agree
+    with the grid's to 5e-3 Hartree, and their mean radii to 1% of
+    the radius. The tolerances are first estimates of what the
+    Gaussian list and the fit cost; the first run sets them, with
+    the numbers recorded in DESIGN 28.14.
+
+Refusals (check 8):
+
+14. One test for each check of 54.4, by changing one value of a
+    good input: the return code is not zero and the log names the
+    label.
+15. `test_unbound_orbital_stops`. Hydrogen with one electron in 1s
+    and one in 2s (the negative ion, which the local-density
+    approximation does not bind in this form, or whichever orbital
+    the first run shows to be unbound): a return code that is not
+    zero and a message that names the orbital.
+16. `test_not_converged_writes_no_potential`. `MAX_ITERATION 2`: a
+    return code that is not zero, a record with converged = false,
+    and no `numericalPot.dat`.
+17. `test_no_overwrite`. A second run in the same directory changes
+    nothing and ends with a return code that is not zero.
+18. `test_test_modes_write_no_potential`. `LIGHT_SPEED_FACTOR 2`
+    and `BARE_NUCLEUS_TEST 1` each give a record and no
+    `numericalPot.dat`.
+
+Every tolerance above is a first estimate. If a correct program
+misses one, the tolerance is examined and changed with the reason
+written beside it; it is not loosened to make a failure pass.
+
+**Made by hand** under `jobs/claude/atom_rscf/`, with the results
+recorded in DESIGN 28.14: iron for check 1; iron and uranium for
+check 4; check 5 against the tables of Kotochigova and others, with
+`vosko-wilk-nusair`, for a light, a middle and a heavy atom in each
+of the three equations, the numbers copied from the NIST pages with
+their address at the time; check 7, silicon and uranium with B
+doubled and with R_max raised from 80 to 120, where no orbital
+energy is to move by more than 1e-6 Hartree (a first estimate, set
+by the first run as the tolerances above are).
+
+### 54.15 Order of work
+
+Each step is built and tested before the next begins. Builds go to
+`jobs/claude/atom_rscf/build` with an overlay `bin` beside it, never
+to a production build tree.
+
+1. `atomicPhysics.f90` and the change to `basisContract` (54.2);
+   the existing tests of `basisContract` pass.
+2. The comments of `radialGrid.f90` (54.6); `atomSCF` and
+   `contract` build, and the silicon `atomSCF` run gives the shipped
+   potential file.
+3. `atomXC.f90`, `atomXCTest.f90` and tests 1 to 4. This step
+   needs `src/xcFunctionals.f90` and `xcFunctionalTest`, which are
+   step 1 of PSEUDOCODE 53.7; that step is done first. Steps 1 and
+   2 here do not depend on it.
+4. Data, input, grid, the equations and the orbital solver, driven
+   by `BARE_NUCLEUS_TEST`; tests 5 to 7, 12 and 14.
+5. The potential, the main loop and the output; tests 8 to 11 and
+   15 to 18.
+6. Test 13 and the checks made by hand.
+7. The comment in `potentialUpdate.F90` (54.5), when the work of
+   PSEUDOCODE 53 is committed.
+
+### 54.16 Things a coder could get wrong
+
+1. **Point 1 is r = 0.** Every division by r starts at point 2. The
+   arrays hold a defined number at point 1 so that nothing
+   uninitialized is ever printed, but no equation reads it.
+2. **`radialPoints2` is dr/di, not r^2** and not the distance to the
+   next point.
+3. **The second function is G for `schroedinger` and Q for the
+   other two,** and they differ by a factor near 2c. Nothing outside
+   `atomRadialEq.f90` may assume which it holds.
+4. **The probability of `scalar` has a third term** and depends on
+   the energy through M. For l = 0 the term is zero, so test 7
+   cannot catch its omission. Test 11 is therefore extended: in a
+   silicon `scalar` run the small weight of 2p lies between the
+   small weights of the two 2p partners of the `dirac` run.
+5. **Hartree, not Rydberg,** in `numericalPot.dat` (DESIGN 28.16
+   point 2). Test 9 catches a factor of two.
+6. **The division of electrons for `dirac` is by l and l + 1,** not
+   by j and j + 1.
+7. **`energyCeiling` is negative.** A bracket whose upper end is
+   zero gives a decay rate of zero and a practical infinity at the
+   edge of the grid.
+8. **The inward formula is not the outward one read backwards.**
+   Stepping from k to k-1 changes the sign of the step, which
+   changes the sign of every f term and of w in the two equations.
+9. **`elecPotIn` and `elecPotOut` must not be the same array** at
+   any moment between the solve and the mixing.
+10. **The names of the grid variables in the shared module are
+    `aaWhatever` and `bbWhatever`** and stay so; only the comments
+    change.

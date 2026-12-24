@@ -86,6 +86,8 @@ section.
 | 50 | [The Boys Function: A Table Written by the Generator][50] | 24 |
 | 51 | [`basisContract`: Solving the Atom in a List of Gaussians][51] | 25 |
 | 52 | [The Basis-Quality Report][52] | 26 |
+| 53 | [The Ceperley-Alder Functional in the Functional Module][53] | 29 |
+| 54 | [`atomRSCF`: the Atom on a Radial Grid][54] | 28 |
 
 [1]: pseudocode/01-generate-tetrahedra.md
 [2]: pseudocode/02-lat-tdos.md
@@ -148,6 +150,8 @@ section.
 [50]: pseudocode/50-boys-function.md
 [51]: pseudocode/51-basis-contract.md
 [52]: pseudocode/52-basis-quality-report.md
+[53]: pseudocode/53-ceperley-alder-functional.md
+[54]: pseudocode/54-atom-rscf.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates
      the file. Numbers are never reused. -->

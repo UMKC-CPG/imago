@@ -1,0 +1,204 @@
+## 18. The Exchange-Correlation Functional Module
+
+*Drafted 2026-12-23 for the programmer's review and revised the same
+day after his rulings, which are marked RULED. Nothing here is
+coded. It was opened by TODO R42, the correction of the engine's
+Ceperley-Alder routines, and it is written so that the correction is
+the first step of a module that is meant to last, and not a repair
+that the later refactoring of `potentialUpdate.F90` has to undo.*
+
+*Serves VISION Goal 9 ("the atomic functions are made at the level
+of the layer"): the atom that makes a basis and the engine that
+uses it can be held to one functional only if both compile the same
+coding of it.*
+
+### 18.1 What the Module Is
+
+**One module holds the exchange-correlation functionals, and it
+holds nothing else.** It is `O_XCFunctionals`, in
+`src/xcFunctionals.f90`, at the top of `src/` beside the other
+modules that more than one program compiles (`kinds.f90`,
+`constants.f90`, `radialGrid.f90`). It uses `O_Kinds` and
+`O_Constants` and no other module, so a test program can link it
+with no crystal, no files and no self-consistent cycle, which is the
+same reason `O_Darwin` is a module of its own (15.2).
+
+**It is the module that TODO R38 names,** the one that the engine
+and `atomRSCF` are both to compile. It begins with a single
+functional, Ceperley-Alder, because that is the one being corrected
+(DESIGN 29). The others stay where they are in `potentialUpdate.F90`
+until R38 moves them, one at a time, by the steps of 18.5.
+
+### 18.2 The Contract Every Functional in the Module Keeps
+
+A functional in this module is one routine, and the routine answers
+one question: at a point where the electron density is this, what is
+the exchange-correlation energy for each electron and what potential
+does an electron of each spin direction feel?
+
+- **In:** the density of all the electrons at the point, and the
+  spin difference there (the density of spin-up electrons less that
+  of spin-down electrons).
+- **Out:** the exchange-correlation energy for each electron, the
+  potential for spin up, and the potential for spin down.
+- **Units:** Hartree atomic units, in and out.
+- **A calculation that is not spin polarized is the same routine
+  with a spin difference of zero.** There is no second coding of a
+  functional for that case, so the two cannot drift apart. TODO R10
+  records what happened when there were two.
+- **The routine keeps nothing and reads nothing.** It has no data
+  that changes, opens no file and writes no message. The same
+  arguments give the same answer on every rank and in every program.
+- **The routine knows the physics of the functional and no more.**
+  It does not know the numbers of `xc_code.dat`, the mesh, the
+  Gaussians of the potential, or which electrons are core electrons.
+
+**The relativistic correction to exchange is in the module, coded
+once, as a routine of its own.** RULED 2026-12-23, both that it is
+in the module now and that it has this form. Given the density at
+a point and the speed of light, the routine returns what the
+correction adds to the energy for each electron and to the
+potential. A caller that wants the correction calls the
+functional, calls this routine, and adds. `atomRSCF` does so when
+its input asks (17.6). The engine never calls it, because it has no
+such correction at any layer today, and its calls of the functionals
+carry nothing for it. The speed of light is the caller's to give, so
+that a program which changes it for a test (DESIGN 28.12) changes it
+here as well.
+
+The routine is defined for a density with no spin difference, which
+is the only case any program has. It can stand apart from the
+functionals because every functional that uses the density alone has
+the same exchange, a known formula of the density; what the
+correction adds is therefore the same whichever of them is in use,
+and does not need to be worked into each. For a functional that uses
+the gradient this is not so, and no correction is offered for one.
+
+*Considered and not adopted:* a switch for the correction in the
+argument list of every functional. A separate routine gives one
+coding, in the module, and no later change to the engine's calls,
+without two arguments at every call that the engine would never
+use.
+
+**A functional that also needs the gradient of the density** (`pbe`)
+keeps the same contract and takes three more numbers in. RULED
+2026-12-23 as to the form; nothing of it is coded until that
+functional is moved (R38). The three are the quantities the formula
+of such a functional depends on at a point, and each is a single
+number that does not depend on how the axes are chosen:
+
+- the size of the gradient of the density;
+- the Laplacian of the density;
+- the gradient of the density multiplied, component by component
+  and summed, with the gradient of its own size.
+
+The reason for this form is that the two programs hold different
+derivatives. The engine has the three first and the six second
+derivatives of the density along x, y and z; `atomRSCF` has the
+first and second derivatives along the radius and nothing else.
+Either can form the three numbers from what it holds, and neither
+can supply the other's. Turning derivatives into the three numbers
+is geometry and stays with each caller, as the density itself does.
+The engine's `pbe96` takes the nine derivatives today and does that
+step inside itself; when it moves, that step is left behind in
+`makeSCFPot`. The functional's own examination comes first (TODO
+R44).
+
+### 18.3 What Stays with the Caller
+
+- **Choosing the functional.** The engine's `makeSCFPot` chooses by
+  `xcCode` today and goes on doing so. The module gains a routine
+  that chooses by name only when it holds more than one functional
+  (18.5).
+- **The energy of the core electrons.** The engine evaluates the
+  functional a second time at the density of the core electrons
+  alone, because its total energy counts that part separately
+  (`potentialUpdate.F90`, the sum that forms `exchCorrEnergy`). That
+  is bookkeeping of the engine's energy and not part of any
+  functional. The old routines took the core density as one more
+  argument; in the module the caller makes a second call.
+- **Everything about where the points are:** the mesh, the weights,
+  the projection of the results onto the Gaussians of the potential,
+  and the treatment of a density that comes out negative.
+
+### 18.4 How This Stands to the Refactoring of `makeSCFPot`
+
+`makeSCFPot` is one routine of about 2,160 lines. The programmer
+intends to divide it (stated 2026-12-23; TODO R43). That division
+has not been designed, and this section does not begin it.
+
+For exchange and correlation the routine does four things in turn,
+for each potential site: it reads the site's mesh and the operator
+that turns density coefficients into densities at the mesh points;
+it forms the densities at each point; it evaluates the functional
+at each point; and it adds the results, weighted, into the
+right-hand sides of the fit that follows the loop over sites.
+
+**The module takes out the third of these and leaves the other three
+exactly as they are.** The reason this is safe to do first is that
+the third is the only one whose proper boundary does not depend on
+how the rest is later divided. However the reading, the forming of
+densities and the projection are separated, the functional will
+still be asked the question of 18.2 one point at a time. Nothing
+done now presumes an answer to a question the refactoring has yet to
+ask.
+
+**What is deliberately not done now,** because each would be a piece
+of that refactoring made without its design:
+
+- no routine that chooses among functionals, while the module holds
+  one;
+- no change to the loop over sites or over points, to the arrays
+  the results are packed into, or to the other functionals' calls;
+- no thin routines left in `potentialUpdate.F90` under the old
+  names. The three old Ceperley-Alder routines are deleted and their
+  two calls are rewritten. A routine kept only to preserve an old
+  argument list would be exactly the residue that has to be cleared
+  away later.
+
+### 18.5 How the Other Functionals Arrive (R38)
+
+One functional at a time, and each by the same steps:
+
+1. it is written in the module to the contract of 18.2, from its
+   published form, with a DESIGN section of its own;
+2. a test compares it, point by point, with the routine it replaces,
+   and every difference is explained before anything is removed.
+   DESIGN 29 does this for Ceperley-Alder, where the differences are
+   the defects being corrected;
+3. the call in `makeSCFPot` is rewritten and the old routine is
+   deleted.
+
+When the last has moved, the chain of tests on `xcCode` in
+`makeSCFPot` becomes one call to a routine of the module that takes
+the functional's name. The `libxc` library (R39) would then sit
+behind that one routine, unseen by either program. `libxc` returns
+its results for a gradient functional in a different form from the
+one of 18.2, and what that means for the callers is a question for
+R39.
+
+**One routine is expected not to move at all.** `oldEXCORR` (codes
+152 and 352) is, by its own comment, meant to be the same functional
+as `vonBarthHedin`. The programmer intends to retire it (stated
+2026-12-23), and that is decided within R38 when its turn comes.
+
+### 18.6 `atomRSCF` Compiles This Module from Its First Version
+
+RULED 2026-12-23. `atomRSCF` takes each functional from this module
+as soon as the functional is in it, and codes for itself only those
+that have not yet moved. On the day of the ruling that means
+Ceperley-Alder comes from the module, and Wigner and
+Hedin-Lundqvist are coded a second time in `src/atomicBasis/` under
+the arrangement 17.6 describes, each until it moves. This narrows
+the ruling 17.6 recorded earlier the same day, which had all three
+coded a second time; 17.6 and DESIGN 28.8 now say so.
+
+Whatever `atomRSCF` codes for itself keeps the contract of 18.2, so
+that the rest of that program is unchanged on the day a functional
+moves.
+
+### 18.7 Sections That Gain an Entry When Code Arrives
+
+Section 1 (the file at the top of `src/`), section 2 (the module),
+section 3 (the engine and the test program depend on it) and
+section 4 (the source lists that name it).

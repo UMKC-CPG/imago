@@ -253,6 +253,15 @@ Derived values:
 `fineStructure` in `constants.f90` holds the fine-structure constant
 in units of 0.001, hence the 1000.
 
+*Amended 2026-12-23 for `atomRSCF` (PSEUDOCODE 54.2); not yet
+coded.* The names of the four equations, the name of the nucleus
+model and this expression for the speed of light move to
+`atomicPhysics.f90` (module `O_AtomicPhysics`), which `atomRSCF`
+also compiles. `O_ContractData` uses that module and no longer
+declares the five names; the line above becomes
+`lightSpeed = lightSpeedOf(lightSpeedFactor)`. Nothing else in this
+section changes, and the program's results must not.
+
 ### 51.7 The matrices of one block (`contractMatrices.f90`)
 
     subroutine blockMatrices (l, kappa, S, T, V, W, RL, RS)

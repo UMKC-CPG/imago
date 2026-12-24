@@ -310,7 +310,12 @@ The input names a functional as `xc_code.dat` names it (`wigner`,
 list of its own (0 to 6), whose members and whose coding both differ
 from the engine's; that list is not carried over. The first version
 offers the three local functionals that do not use the gradient of
-the density; `pbe` follows later.
+the density; `pbe` follows later. RULED 2026-12-23: it also holds
+one functional the engine does not yet have, that of Vosko, Wilk
+and Nusair, because the published atomic energies of check 5 (17.8)
+were computed with it. Until the engine offers it (R45) it is a
+reference functional: the record marks a run made with it, and no
+basis is to be made from such a run.
 
 **The functionals are coded a second time, for now, and a test
 holds the two codings together.** RULED 2026-12-23. The engine's
@@ -322,10 +327,20 @@ head of that module and a comment beside the engine's routines each
 name the other copy and the test that compares them, so that nobody
 changes one without learning of the other.
 
-**The functional is evaluated behind one interface:** the density
-at a point (and, later, its gradient) goes in; the energy for each
-electron and the potential come out. Nothing else in `atomRSCF`
-knows which functional is in use. This is what later lets the
+**Narrowed the same day, when the correction of the engine's
+Ceperley-Alder routines (R42) began that module.** RULED 2026-12-23.
+The module is `O_XCFunctionals` (section 18). `atomRSCF` compiles it
+from its first version and takes from it every functional it holds:
+Ceperley-Alder at once, the others as each is moved. Only a
+functional that has not yet moved is coded a second time, under the
+arrangement of the paragraph above. Today those are Wigner and
+Hedin-Lundqvist.
+
+**The functional is evaluated behind one interface,** which is the
+contract of 18.2: the density at a point (and, later, its gradient)
+goes in; the energy for each electron and the potential come out.
+Nothing else in `atomRSCF` knows which functional is in use. This is
+what later lets the
 functionals come from the `libxc` library, which the programmer
 intends for the whole package, and lets a functional of Imago's own
 be added beside them (R39).

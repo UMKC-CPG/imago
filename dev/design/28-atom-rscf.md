@@ -3,11 +3,13 @@
 *Serves VISION Goal 9 ("the atomic functions are made at the level
 of the layer"). Placed by ARCHITECTURE 17.6, whose rulings of
 2026-12-23 this section follows. It is the design of TODO R26 and
-meets the requirement R36 puts on it. PSEUDOCODE does not exist yet;
-nothing under `src/` is to be written from this section directly.*
+meets the requirement R36 puts on it. PSEUDOCODE 54 is written from
+it; nothing under `src/` is to be written from this section
+directly.*
 
-*DRAFT of 2026-12-23, not yet read by the programmer. 28.18 lists
-what needs his ruling.*
+*Read by the programmer on 2026-12-23; his rulings are in 28.18.
+Paragraphs marked "amended" were changed after that reading, while
+PSEUDOCODE 54 was written and checked against this section.*
 
 ### 28.1 Problem
 
@@ -290,19 +292,23 @@ give the program two ways of starting that could disagree.
 
 ### 28.6 Solving for One Orbital: the Steps
 
-1. **Bracket.** The upper end of the energy interval is zero. The
-   lower end starts at the energy the orbital would have with no
-   other electrons, -Z^2 / (2 n^2), and is lowered by doubling until
-   an outward integration there shows no more than n - l - 1 nodes.
-   From the second self-consistency iteration on, the interval is
-   instead a narrow one about the orbital's energy in the iteration
-   before, widened by doubling if the node count shows the orbital
-   is not inside it.
-2. **Halve by node count** until the outward solution at the middle
-   energy has exactly n - l - 1 nodes and the interval is narrow
-   enough for step 4 to take over.
+1. **Bracket.** The upper end of the energy interval is just below
+   zero. The lower end starts at the energy the orbital would have
+   with no other electrons, -Z^2 / (2 n^2), and is lowered by
+   doubling until the trial there is certainly too low. The first
+   trial energy is the middle of the interval, or, from the second
+   self-consistency iteration on, the orbital's energy in the
+   iteration before.
+2. **Halve by node count** while the outward solution at the trial
+   energy has more nodes than n - l - 1 (too high) or fewer (too
+   low). With exactly that many nodes the trial is close enough for
+   steps 3 and 4.
 3. **Integrate from both ends.** Outward from the nucleus to the
-   *turning point*, the outermost radius at which V is below E, and
+   *turning point*, the outermost radius at which
+   V + l(l+1) / (2 r^2) is below E (the outermost place an electron
+   of that energy and angular momentum could be found if it obeyed
+   classical mechanics; amended 2026-12-23 to include the second
+   term), and
    inward from *practical infinity*, a radius beyond which the
    orbital is negligible, to the same point. The inward piece is
    scaled so that P is continuous there. The second function (Q or
@@ -331,9 +337,15 @@ give the program two ways of starting that could disagree.
 5. **Normalize** so that the integral of the probability is 1, with
    P positive next to the nucleus, the sign rule of DESIGN 25.8.
 
-**The step-by-step integration** is by a predictor and corrector of
-the Adams kind in the point number i, as in `atomSCF`. PSEUDOCODE
-gives the order and the formulas.
+**The step-by-step integration** is by an Adams formula in the
+point number i. `atomSCF` uses a pair of them: one that predicts
+the next point from earlier ones, and one that corrects the
+prediction using the equation at the new point. *Amended
+2026-12-23:* `atomRSCF` uses the correcting formula alone. Because
+each of the three equations is linear in P and its second function,
+that formula can be solved exactly for the new point, as two
+equations in two unknowns, and no prediction is needed. PSEUDOCODE
+54.8 gives the order and the formulas.
 
 **The first points next to the nucleus** cannot come from the
 integration formula, which needs several earlier points, and are
@@ -354,8 +366,33 @@ with the second function in a fixed ratio to P:
 (Each pair of forms is the same number; the one shown is the one
 that does not subtract two nearly equal quantities.) The power g is
 less than l + 1: this is the behaviour DESIGN 25.5 describes, which
-Gaussians cannot follow and a grid can. PSEUDOCODE adds the next
-term of each series, as `atomSCF` does for the Schroedinger case.
+Gaussians cannot follow and a grid can.
+
+*Amended 2026-12-23 while the pseudocode was written.* **These
+forms hold only very close to the nucleus, and for a light atom the
+first grid points are not that close.** In the relativistic
+equations the power g and the fixed ratio describe the solution
+where r is much less than Z / (2 c^2), which is 2.7e-5 Bohr times Z.
+Farther out the solution goes over to the non-relativistic shape,
+r^(l+1). The second grid point of silicon is at 1e-5 Bohr, inside
+that region; that of hydrogen is at 1.4e-4 Bohr, five times outside
+it, and with `LIGHT_SPEED_FACTOR` at 16 it is a thousand times
+outside. A power series in r about the nucleus does not bridge the
+two regions: for `scalar` it converges only inside Z / (2 c^2).
+
+So the first grid points are reached by a short integration of
+their own. It begins at a radius far inside both the second grid
+point and Z / (2 c^2), where the forms above are exact to one part
+in a million, and it steps outward evenly in the logarithm of r, by
+a method that needs no earlier points, to grid points 2 to 5. The
+same procedure serves all three equations (for `schroedinger` it
+begins from r^(l+1)) and every element, and it does not constrain
+the grid numbers of 28.4. Inside the fifth grid point the potential
+of the electrons, which is nearly constant there and thousands of
+times smaller than that of the nucleus, is taken by straight-line
+interpolation between grid points. `atomSCF` sets its first points
+from three terms of the Schroedinger series, which has no second
+region to cross.
 
 **The first points at practical infinity** are set from the decay
 of a bound orbital, P ~ exp(-q r) with q = sqrt(-2E) for
@@ -429,10 +466,15 @@ cuts an orbital off, and either should be seen.
 whether the relativistic correction to exchange is on, and the
 density rho at one point; it returns e_xc, the exchange-correlation
 energy for each electron, and v_xc, the potential. Nothing else in
-the program knows which functional is in use. A functional that
-needs the gradient of the density (`pbe`), the functionals of
-`libxc`, and functionals of Imago's own are later additions behind
-this interface (ARCHITECTURE 17.6; TODO R39).
+the program knows which functional is in use. Each functional
+behind it is written to the contract of ARCHITECTURE 18.2 (the
+density and the spin difference in; the energy and the potential of
+each spin direction out), with the spin difference always zero in
+this version, so that a functional can later move into the shared
+module of ARCHITECTURE 18 without a change to its arguments. A
+functional that needs the gradient of the density (`pbe`), the
+functionals of `libxc`, and functionals of Imago's own are later
+additions behind this interface (ARCHITECTURE 17.6; TODO R39).
 
 **The names are those of `xc_code.dat`** (R36). The first version
 offers the three that do not use the gradient:
@@ -442,6 +484,29 @@ offers the three that do not use the gradient:
 | `wigner` | Wigner 1934 |
 | `ceperley-alder` | Ceperley and Alder 1980; fit of Perdew and Zunger 1981 |
 | `hedin-lundqvist` | Hedin and Lundqvist 1971 |
+
+**A fourth, for reference only** (ruled 2026-12-23):
+`vosko-wilk-nusair`, the fit of Vosko, Wilk and Nusair (1980) to
+the same Ceperley-Alder energies, in the form for equal spin
+populations. It is the functional of the published tables of check
+5 (28.14). The engine does not offer it yet, so it is not in
+`xc_code.dat`; the record marks a run made with it as
+`reference_only`, and the driver is to refuse it for a basis until
+the engine has it. Its formula, with x = sqrt(r_s),
+X(x) = x^2 + b x + c and Q = sqrt(4 c - b^2):
+
+    e_c = A { ln(x^2 / X(x)) + (2 b / Q) atan(Q / (2x + b))
+              - (b x0 / X(x0)) [ ln((x - x0)^2 / X(x))
+                + (2 (b + 2 x0) / Q) atan(Q / (2x + b)) ] }
+    v_c = e_c - (x / 6) de_c/dx
+    A = 0.0310907, x0 = -0.10498, b = 3.72744, c = 12.9352
+
+(The symbol c is the constant of the fit here, not the speed of
+light.) *These constants are written from memory and are to be
+compared with the paper before the functional is used; the tests
+of the pseudocode check that v_c is the derivative the formula
+implies and that the published energies are reproduced, which a
+wrong constant would not survive.*
 
 **The formulas,** in Hartree, with the density parameter
 r_s = (3 / (4 pi rho))^(1/3):
@@ -491,10 +556,24 @@ applies. It is refused with `EQUATION schroedinger`. The engine has
 no such correction (ARCHITECTURE 17.6), so a basis made with it
 carries that fact in the record.
 
-**These formulas are coded a second time,** beside the engine's own
-routines in `potentialUpdate.F90`, until one module serves both
-(ruled 2026-12-23; TODO R38). Three things keep the duplication
-visible:
+**Ceperley-Alder and the correction to exchange are not coded
+here at all.** RULED 2026-12-23, later the same day than the ruling
+of the next paragraph. `atomRSCF` compiles the module of functionals
+that the engine compiles, `O_XCFunctionals` (ARCHITECTURE 18), and
+takes from it every functional the module holds. It holds
+Ceperley-Alder (DESIGN 29.3), and the relativistic correction to
+exchange as a routine of its own (DESIGN 29.12) whose result
+`atomRSCF` adds to that of whichever functional is in use. Each
+functional is called to the contract of ARCHITECTURE 18.2, with a
+spin difference of zero. The formulas above for those two remain as
+the statement of what `atomRSCF` expects of the module.
+
+**The formulas of Wigner and of Hedin-Lundqvist are coded a second
+time,** beside the engine's own routines in `potentialUpdate.F90`,
+until each is moved into that module (ruled 2026-12-23; TODO R38).
+The reference functional of Vosko, Wilk and Nusair is coded here
+and nowhere else, since the engine does not have it. Three things
+keep the duplication visible:
 
 - a comment at the head of the functional module of `atomRSCF`
   names the engine's routines and the test;
@@ -525,8 +604,10 @@ much.** Reading both on 2026-12-23 showed:
   engine's codes 101, 301, 150 and 350 have had half the correlation
   of the functional they name. This is recorded as TODO R42 and is
   the programmer's to confirm against the paper; nothing in the
-  engine is changed by this section. `atomRSCF` is coded with the
-  published form, and the test reports the difference.
+  engine is changed by this section. DESIGN 29, drafted the same
+  day, takes the engine's correction up, and by the ruling above
+  `atomRSCF` then uses the corrected routine itself, so that for
+  this functional there are no two codings to compare.
 
 `atomSCF`'s own codings of Ceperley-Alder and Hedin-Lundqvist are
 wrong in other ways (R41) and are not the model for anything here.
@@ -581,9 +662,12 @@ energy is not handed to any later step. It is there because it is
 the number published tables give (check 5 of 28.14).
 
 `atomSCF` also prints each orbital's kinetic and potential energy
-and a test of the virial theorem. These are kept for
-`schroedinger`, where the virial theorem in that form holds, and
-left out for the other two.
+and a test of the virial theorem. The two orbital energies are kept
+for `schroedinger` and left out for the other two. The virial test
+is not carried over (amended 2026-12-23): it needs the correlation
+part of the energy and of the potential on their own, and a
+functional written to the contract of ARCHITECTURE 18.2 returns
+exchange and correlation together.
 
 ### 28.11 Measures of Reach
 
@@ -632,6 +716,7 @@ reader (`O_ReadDataSubs`). First a title line, then:
 | `NUCLEUS_MODEL` | `point` |
 | `NUCLEAR_ALPHA` | the cut-off of 28.13, as in DESIGN 25.5 |
 | `LIGHT_SPEED_FACTOR` | a multiplier on c; 1.0 in every real use |
+| `BARE_NUCLEUS_TEST` | 1 leaves out the electrons' potential; else 0 |
 | `FUNCTIONAL` | a name of 28.8 |
 | `EXCHANGE_RELATIVISTIC` | 1 for the correction of 28.8, else 0 |
 | `SHELL_CHARGE` | Q_s of 28.7; 0 for no shell |
@@ -659,6 +744,12 @@ module that both programs compile (28.16). With a
 record and its orbitals and no potential file, for the reason 25.7
 gives.
 
+**`BARE_NUCLEUS_TEST`** exists for check 2 of 28.14 and for nothing
+else. With the value 1 the potential of the electrons (V_H and
+v_xc) is left out, the orbitals are solved once in the potential of
+the nucleus and the shell, and no potential file is written, as
+with a changed speed of light.
+
 **`FIT_SETTINGS`** are copied into the head of the potential file
 for `gaussFit`. `atomSCF` has 30 terms and the exponents 0.12 and
 10,000,000 in its source. In the mode that file selects, `gaussFit`
@@ -671,7 +762,27 @@ an `EQUATION`, `NUCLEUS_MODEL` or `FUNCTIONAL` that is not in the
 list; `EXCHANGE_RELATIVISTIC 1` with `schroedinger`; an orbital with
 l not below n, with a negative number of electrons or with more than
 2 (2l + 1); the same (n, l) twice; a shell charge with a radius that
-is not positive.
+is not positive. *Amended 2026-12-23,* three more:
+
+- **`EQUATION dirac_high_j`.** That is a choice of what
+  `basisContract` writes; the potential for such a basis is that of
+  a `dirac` atom.
+- **A nuclear charge of c or more** with a relativistic equation,
+  where the power g of 28.6 is not a real number. No element is
+  near it (Z / c is 0.67 for uranium); it can be reached only by
+  lowering `LIGHT_SPEED_FACTOR`.
+- **An orbital with l above 3.** Nothing later in the chain holds a
+  g orbital (ARCHITECTURE 17.3), and no element through Z = 120
+  has an electron in one. The solver itself has no such limit, and
+  the number is one named parameter. This is a limit on the l of
+  the large component, by which an orbital is labelled. In the
+  Dirac equation the small component of an orbital has an angular
+  part one unit of l away from that of the large component, so an
+  f orbital with j = 7/2 has a small component with the angular
+  form of a g function. That needs nothing here: on the grid the
+  small component is only the radial function Q, and its angular
+  part is never formed. It will matter in the engine, for a basis
+  file that carries both components (TODO R28).
 
 **Not carried over from `atomSCF.dat`:** `SPIN_POLARIZATION_FLAG`
 and `RELATIVISTIC_FLAG`, replaced by `EQUATION` and the ruling on
@@ -739,8 +850,10 @@ Each is a test the program could fail.
    and occupations of the shipped silicon and iron atoms: the
    potential file against the shipped `numericalPot.dat`, point by
    point, and the orbital energies against `atomSCF.out`. Check 7 of
-   ARCHITECTURE 17.8. Agreement is expected to the convergence
-   tolerance and no closer, since the integration rules differ.
+   ARCHITECTURE 17.8. Both programs converge to 10^-8, but their
+   rules of integration differ, so agreement is asked to 10^-6
+   Hartree, a first estimate that the first run settles. Silicon is
+   an automated test; iron is compared by hand.
 2. **One electron and a bare nucleus.** One orbital holding one
    electron, with the electrons' potential switched off for the
    test, for Z = 1, 14, 26, 80 and 92. `schroedinger` against
@@ -764,14 +877,16 @@ Each is a test the program could fail.
    scalar-relativistic and the Dirac local-density approximations.
    Check 5 of ARCHITECTURE 17.8. **Those tables use the functional
    of Vosko, Wilk and Nusair, which the engine does not offer,** and
-   the relativistic correction to exchange of 28.8. The check
-   therefore needs that functional in `atomRSCF`; 28.18 asks whether
-   to add it for this purpose.
+   the relativistic correction to exchange of 28.8. The check is
+   therefore made with the reference functional of 28.8.
 6. **The functionals against the engine's coding** (28.8), over
-   r_s from 0.01 to 100.
+   r_s from 0.01 to 100: Wigner and Hedin-Lundqvist, the two that
+   are coded a second time. Ceperley-Alder and the correction to
+   exchange have one coding, tested by DESIGN 29.9.
 7. **Independence of the grid.** Silicon and uranium with B doubled
-   and with R_max raised: the orbital energies must not move by more
-   than a stated amount.
+   and with R_max raised from 80 to 120: no orbital energy is to
+   move by more than 10^-6 Hartree, a first estimate that the first
+   run settles.
 8. **Refusals.** Each input error of 28.12 stops the program with
    its message; an orbital that holds electrons and is not bound
    stops it; a run that does not converge writes no potential file.
@@ -844,8 +959,10 @@ where the reason is.
   `gaussFit` is unchanged.
 - Orbital nodes, extrema and the 90% and 99% radii, in the log.
   KEPT, extended and moved to the record (28.11).
-- Orbital kinetic and potential energies and the virial test. KEPT
-  for `schroedinger` only (28.10).
+- Orbital kinetic and potential energies. KEPT for `schroedinger`
+  only (28.10).
+- The virial test. DROPPED: the functionals no longer return
+  correlation separately (28.10).
 - The total energy and its terms. KEPT (28.10).
 - Progress marks on the terminal. KEPT: harmless, and `makeBDB.py`
   captures them.
@@ -863,8 +980,9 @@ Consumed:
 
 - **The input file.** Written by hand under `jobs/claude/` until the
   driver exists (TODO R24). Read through `readLabel` and `readData`
-  of `O_ReadDataSubs` (`src/readData.f90`), which `atomSCF` and
-  `basisContract` use the same way.
+  of `O_ReadDataSubs`. Two files at the top of `src/` hold a module
+  of that name; `atomRSCF` compiles `src/readDataSerial.f90`, the
+  one `atomSCF`, `gaussFit` and `basisContract` compile.
 - **The grid.** `setupRadialGrid(atomicNumber)` of `O_RadialGrid`
   takes Z as a real number and reads three module variables that
   the caller must set first: `radialMaxDist`, `aaWhatever` (A) and
@@ -873,7 +991,29 @@ Consumed:
   `radialIntFactors`. `atomRSCF` uses the first two arrays and the
   count, and computes its own integration weights; it does not use
   `radialIntFactors`, whose pattern takes no care of the two ends.
-  The module is not edited by this work (but see 28.18 item 4).
+  The module's comments are replaced by the description of 28.4
+  (ruled, 28.18 item 4). No statement and no name in it changes,
+  so `atomSCF` and `contract`, which also compile it, are
+  unaffected; that they still build and that `atomSCF` still gives
+  the shipped silicon potential is the check.
+- **The functionals that have one coding.** From `O_XCFunctionals`
+  (`src/xcFunctionals.f90`; ARCHITECTURE 18), which the engine also
+  compiles and which the work of DESIGN 29 creates. Three routines
+  are called, each a function of its arguments alone, with nothing
+  to allocate or load:
+  `ceperleyAlder` (total density and spin difference in; energy for
+  each electron and the potential of each spin direction out),
+  called with a spin difference of zero;
+  `exchangeUnpol` (density in; exchange energy and potential out),
+  used by the functionals coded in `atomRSCF`;
+  `exchangeRelCorrection` (density and speed of light in; what the
+  correction adds to the energy and to the potential out), called
+  with the speed of light `atomRSCF` solves its equation with.
+  All are in Hartree, and all return zeros below the density
+  `smallThresh` of `constants.f90` (10^-8). `atomRSCF` calls them
+  once for each grid point after the first, in each iteration,
+  where it forms the potential of the electrons. The file must
+  exist before `atomRSCF` can be built.
 - **c.** From `fineStructure` in `constants.f90`, which holds the
   fine-structure constant in units of 0.001, times
   `LIGHT_SPEED_FACTOR`. `basisContract` computes the same number
@@ -953,12 +1093,26 @@ Points at these seams where an error would be silent:
    to compare the relativistic total energies against; checks 1 to
    4 would still stand.
 3. **The engine's Ceperley-Alder correlation** (28.8; R42): to be
-   confirmed or refuted against Perdew and Zunger's paper.
+   confirmed or refuted against Perdew and Zunger's paper. DESIGN
+   29.2 gives an argument that does not need the paper; the
+   comparison itself is check 5 of DESIGN 29.9.
 4. **The comments of the shared grid module** (`radialGrid.f90`).
    They say the meaning of the parameters is unknown. 28.4 could
    replace them, changing comments only and no statement. The module
    is shared with `atomSCF`, which is otherwise left alone.
 5. **Every label required, no defaults in the program** (28.12).
+
+RULED 2026-12-23, after the programmer read this section:
+
+1. Node counting is used.
+2. The functional of Vosko, Wilk and Nusair is added as a reference
+   functional. The programmer intends to add it to the engine soon,
+   at which point it stops being reference only.
+3. The engine's Ceperley-Alder routines are being corrected
+   (DESIGN 29).
+4. The comments of `radialGrid.f90` are replaced by the description
+   of 28.4.
+5. Every label is required.
 
 ### 28.19 Sources, and What Here Is Not New
 
@@ -980,7 +1134,15 @@ in `references.md`.
   Hartree; described for all three equations by Certik, Pask and
   Vackar 2013.
 - **The functionals** (28.8): Wigner 1934; Ceperley and Alder 1980
-  with Perdew and Zunger 1981; Hedin and Lundqvist 1971.
+  with Perdew and Zunger 1981; Hedin and Lundqvist 1971; Vosko,
+  Wilk and Nusair 1980.
+- **The numerical rules** (28.4, 28.6): Simpson's rule, the Adams
+  formulas and the Runge-Kutta method used to reach the first grid
+  points are in every text on numerical analysis; Hairer, Norsett
+  and Wanner 1993 is the one named in `references.md`.
+- **The two regions next to the nucleus** (28.6, as amended): the
+  radius Z / (2 c^2) follows from the equations of 28.2 and was
+  worked out for this section; no source was used for it.
 - **The reference energies of check 5:** Kotochigova, Levine,
   Shirley, Stiles and Clark 1997.
 - **The grid, the mixing rule and the form of the potential file**

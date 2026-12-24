@@ -191,14 +191,22 @@ J. P. Perdew, A. Zunger, "Self-interaction correction to
 density-functional approximations for many-electron systems,"
 Phys. Rev. B 23, 5048 (1981).
 - The fit to the correlation energy of Ceperley and Alder that
-  the `ceperley-alder` functional uses (section 28.8). A comment
-  in `atomSCF` gives the page as 5075
+  the `ceperley-alder` functional uses (sections 28.8 and 29). A
+  comment in `atomSCF` gives the page as 5075
 
 Not checked against a bibliographic record (2026-12-23); given as
 remembered, to be checked before they are relied on:
 E. Wigner, Phys. Rev. 46, 1002 (1934);
 D. M. Ceperley, B. J. Alder, Phys. Rev. Lett. 45, 566 (1980);
-L. Hedin, B. I. Lundqvist, J. Phys. C 4, 2064 (1971).
+L. Hedin, B. I. Lundqvist, J. Phys. C 4, 2064 (1971);
+M. Gell-Mann, K. A. Brueckner, Phys. Rev. 106, 364 (1957), for the
+exact high-density coefficient of the correlation energy that
+section 29.2 uses;
+S. H. Vosko, L. Wilk, M. Nusair, Can. J. Phys. 58, 1200 (1980),
+for the reference functional of section 28.8;
+E. Hairer, S. P. Norsett, G. Wanner, "Solving Ordinary Differential
+Equations I: Nonstiff Problems," 2nd ed., Springer (1993), for the
+Adams and Runge-Kutta formulas of PSEUDOCODE 54.
 
 K. G. Dyall, K. Faegri Jr., "Introduction to Relativistic Quantum
 Chemistry," Oxford University Press (2007).
