@@ -1,0 +1,27 @@
+# Cut list for dev/design/28-atom-rscf.md (as of commit 924cd6f)
+# -> dev/design/28-atom-rscf/
+#
+# The head (the section heading and its two opening paragraphs)
+# stayed in the section file, which became the index of the directory.
+
+head   28-atom-rscf.head.md
+14     28-atom-rscf/01-problem.md
+43     28-atom-rscf/02-units-symbols-equations.md
+142    28-atom-rscf/03-orbitals-and-electrons.md
+181    28-atom-rscf/04-grid.md
+265    28-atom-rscf/05-one-orbital-plan.md
+304    28-atom-rscf/06-one-orbital-steps.md
+426    28-atom-rscf/07-density-and-potential.md
+474    28-atom-rscf/08-functionals.md
+626    28-atom-rscf/09-self-consistency.md
+661    28-atom-rscf/10-total-energy.md
+683    28-atom-rscf/11-measures-of-reach.md
+716    28-atom-rscf/12-input.md
+804    28-atom-rscf/13-output.md
+856    28-atom-rscf/14-checks.md
+1050   28-atom-rscf/15-atomscf-parts.md
+1131   28-atom-rscf/16-seam-inventory.md
+1225   28-atom-rscf/17-not-settled.md
+1239   28-atom-rscf/18-for-ruling.md
+1273   28-atom-rscf/19-sources.md
+1324   28-atom-rscf/20-scalar-equation-as-ruled.md
