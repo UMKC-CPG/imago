@@ -40,6 +40,18 @@ target_link_libraries(radialIntegralTest imagoGaussIntegrals)
 target_include_directories(radialIntegralTest PRIVATE
    $<TARGET_PROPERTY:imagoGaussIntegrals,BINARY_DIR>)
 
+# atomRSCF: solve one atom self-consistently on a radial grid and write
+#   its potential for gaussFit, with a record of the physics and of how
+#   far each orbital reaches. It shares the radial grid (../radialGrid.f90)
+#   with atomSCF and contract, the labelled-input reader with
+#   basisContract, and the module of exchange-correlation functionals
+#   (../xcFunctionals.f90) with the engine.
+add_executable(atomRSCF ../kinds.f90 ../constants.f90
+   ../xcFunctionals.f90 ../readDataSerial.f90 ../radialGrid.f90
+   atomicLabels.f90 atomicPhysics.f90 atomData.f90 atomXC.f90
+   atomInput.f90 atomGrid.f90 atomRadialEq.f90 atomOrbital.f90
+   atomPotential.f90 atomMeasures.f90 atomOutput.f90 atomRSCF.f90)
+
 # atomXCTest: drive the exchange-correlation functionals of atomRSCF
 #   (atomXC.f90) from standard input, with no atom around them
 #   (src/tests/test_atom_rscf.py judges its output). atomXC.f90 takes the
@@ -55,11 +67,12 @@ add_executable(atomXCTest ../kinds.f90 ../constants.f90
 #   write the same module files at the same time in a parallel build, and
 #   one would now and then read a file another had half written. Giving
 #   each program its own module directory removes the collision.
-foreach(atomic_basis_program basisContract radialIntegralTest atomXCTest)
+foreach(atomic_basis_program basisContract radialIntegralTest atomRSCF
+      atomXCTest)
    set_target_properties(${atomic_basis_program} PROPERTIES
       Fortran_MODULE_DIRECTORY
       ${CMAKE_CURRENT_BINARY_DIR}/${atomic_basis_program}_modules)
 endforeach()
 
-install(TARGETS basisContract radialIntegralTest atomXCTest
+install(TARGETS basisContract radialIntegralTest atomRSCF atomXCTest
    DESTINATION bin)

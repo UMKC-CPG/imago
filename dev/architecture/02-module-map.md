@@ -124,8 +124,27 @@ Modules directly affected by the current development:
   `O_ContractOutput`. It uses the shared `O_Kinds`,
   `O_Constants`, `O_ReadDataSubs` and `O_WriteDataSubs`, and
   LAPACK. The test program `radialIntegralTest` in the same
-  directory links the engine's `imagoGaussIntegrals` library;
-  that is the only tie between this directory and the engine.
+  directory links the engine's `imagoGaussIntegrals` library.
+- **atomRSCF** (`src/atomicBasis/`): Separate executable, not
+  linked into imago (section 17.6). Solves one atom
+  self-consistently on a radial grid -- Schroedinger,
+  scalar-relativistic or Dirac -- and writes its potential for
+  `gaussFit`, with a record of the physics asked for and of how
+  far each orbital reaches. Its modules: `O_AtomRSCFData`,
+  `O_AtomInput`, `O_AtomGrid` (integrals over the grid),
+  `O_AtomRadialEq` (the three equations as one pair),
+  `O_AtomOrbital` (one orbital), `O_AtomXC` (the choice of
+  functional, and the functionals not yet in
+  `O_XCFunctionals`), `O_AtomPotential`, `O_AtomMeasures`,
+  `O_AtomOutput`. It shares `O_AtomicLabels` and
+  `O_AtomicPhysics` (equation names, the speed of light) with
+  `basisContract`, `O_RadialGrid` with `atomSCF` and
+  `contract`, and `O_XCFunctionals` with the engine (section
+  18). The test program `atomXCTest` drives `O_AtomXC` alone.
+  The two source files shared with the engine,
+  `src/xcFunctionals.f90` here and the `imagoGaussIntegrals`
+  library above, are the only ties between this directory and
+  the engine.
 - **makeinput.py** (`src/scripts/makeinput.py`): Top-level
   orchestrator that prepares all input files for Imago. For
   k-points it supports three pipelines:

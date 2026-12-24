@@ -358,20 +358,22 @@ that follows, each needing its own design before any code.
   Ceperley-Alder and the correction to exchange come from
   `O_XCFunctionals`. Coding follows the order of work of
   54.15, under `jobs/claude/atom_rscf/`. Steps 1 to 3 of
-  54.15 are coded (2026-12-23), built and passing there, not
-  committed and not installed: `atomicPhysics.f90` (shared
-  with `basisContract`, whose 20 tests pass and whose silicon
+  54.15 are coded and committed (`9d3a420`, 2026-12-23), not
+  installed: `atomicPhysics.f90` (shared with
+  `basisContract`, whose 20 tests pass and whose silicon
   basis files are unchanged), the comments of
   `src/radialGrid.f90` (silicon `atomSCF` output unchanged),
-  `atomXC.f90`, `atomXCTest` and `test_atom_rscf.py` (15
-  tests). Next is step 4 of 54.15. Two things to settle
-  there: gfortran warns that the three functionals of
-  `atomXC.f90` do not use their spin-difference argument,
-  which is by design; and step 2 of 54.15 says the silicon
-  `atomSCF` run "gives the shipped potential file", which it
-  does not to the last digit, before the change or after
-  (the shipped file was written by another compiler; the
-  largest difference in the fitted potential is 4e-12).
+  `atomXC.f90`, `atomXCTest` and `test_atom_rscf.py`.
+  gfortran warns that the three functionals of `atomXC.f90`
+  do not use their spin-difference argument, which is by
+  design. Step 4 is coded (2026-12-23), built and passing
+  under `jobs/claude/atom_rscf/`, not committed: the whole
+  program, because its tests need a program that runs
+  (PSEUDOCODE 54.17 lists this and ten other things found
+  while coding, which await his reading). Tests 5 to 7, 12
+  and 14 pass (48 tests; 64 in the file). The
+  self-consistent cycle is coded and has not been run. Next
+  is step 5 of 54.15: tests 8 to 11 and 15 to 18.
 - [ ] R27. A nucleus of finite size as a second value of
   `NUCLEUS_MODEL` (DESIGN 25.5), and the question of the
   engine's own nuclear integral (ARCHITECTURE 17.10 item 3).
@@ -550,8 +552,16 @@ that follows, each needing its own design before any code.
   against the new, was run 2026-12-23 under
   `jobs/claude/r42/old_vs_new/`: every difference is one
   that DESIGN 29.1 names (result in DESIGN 29.9 check 8).
-  Next is step 3 of 53.7, the KNbO3 runs with the unchanged
-  engine, before `potentialUpdate.F90` is edited.
+  Step 3 of 53.7, cubic KNbO3 with the unchanged installed
+  engine (serial, built 2026-12-08), was run 2026-12-23 in
+  `jobs/claude/r42/knbo3_before/` (`makeinput.py -xccode N
+  -kpd 200`, 14 iterations each). Code 101: total energy
+  -102.83830926, exchange-correlation energy -22.59701, gap
+  0.03793161, all in Hartree. Code 150: -102.77763961,
+  -22.53628, 0.03787776, and a magnetic moment of -0.00203
+  where none is expected. The difference of 0.0607 Hartree
+  between the two is that of R10. Next is step 4 of 53.7,
+  the edits of `potentialUpdate.F90`.
   Still his: the comparison with the paper (DESIGN 29.9
   check 5; R46).
 - [ ] R43. Divide `makeSCFPot`, one routine of about 2,160

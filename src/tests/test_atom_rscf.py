@@ -18,9 +18,21 @@ solid can be held to the same physics.
 What this file tests so far
 ---------------------------
 atomRSCF is being built in stages (PSEUDOCODE 54.15) and this file
-grows with it.  So far it holds the tests of the exchange-correlation
-functionals, tests 1 to 4 of PSEUDOCODE 54.14.
+grows with it.  So far it holds three groups of tests of PSEUDOCODE
+54.14:
 
+  - the exchange-correlation functionals (tests 1 to 4);
+  - the solver of one orbital, on an atom whose answers are known in
+    closed form: one electron and a bare nucleus (tests 5 to 7 and
+    12).  The input value BARE_NUCLEUS_TEST, which removes the
+    repulsion between the electrons, exists for these tests;
+  - the refusals: every value of the input that the program must not
+    accept (test 14).
+
+The tests of the self-consistent atom are not written yet.
+
+The functionals
+---------------
 A functional gives, for the electron density at one point, the
 exchange-correlation energy for each electron and the potential (see
 the head of src/xcFunctionals.f90).  atomRSCF offers four, and they
@@ -57,18 +69,28 @@ This module starts the programs named in the constants below and no
 others; a name is checked against that set before it is joined to a
 directory.  Each is started with an explicit list of arguments and
 shell=False written out, and its input is written to a file that is
-passed as standard input (ARCHITECTURE 13).  The programs are looked
-for in $IMAGO_BIN, or in $IMAGO_DIR/bin when that is not set.  A test
-whose program cannot be found is SKIPPED with a reason that says
-which.
+passed as standard input (ARCHITECTURE 13).  atomRSCF itself takes
+no argument and no standard input: it reads atomRSCF.dat from the
+directory it is started in, so every run gets a fresh directory from
+pytest and its input file is written there from numbers by one
+helper.  The programs are looked for in $IMAGO_BIN, or in
+$IMAGO_DIR/bin when that is not set.  A test whose program cannot be
+found is SKIPPED with a reason that says which.
 """
 
 import math
 import os
 import subprocess
+import tomllib
 
 import numpy as np
 import pytest
+
+# The closed formula for the energy of one electron bound to a point
+#   nucleus by the Dirac equation is coded once, in the tests of
+#   basisContract, with the care it needs against rounding.  It is
+#   used from there and not coded again.
+from test_basis_contract import exact_dirac_energy
 
 pytestmark = pytest.mark.unit
 
@@ -77,10 +99,11 @@ pytestmark = pytest.mark.unit
 # The programs this module may start.
 # ---------------------------------------------------------------------
 
+ATOM_RSCF_PROGRAM = "atomRSCF"
 ATOM_XC_TEST_PROGRAM = "atomXCTest"
 XC_FUNCTIONAL_TEST_PROGRAM = "xcFunctionalTest"
 ALLOWED_PROGRAMS = frozenset(
-    [ATOM_XC_TEST_PROGRAM, XC_FUNCTIONAL_TEST_PROGRAM])
+    [ATOM_RSCF_PROGRAM, ATOM_XC_TEST_PROGRAM, XC_FUNCTIONAL_TEST_PROGRAM])
 
 # The names of the functionals, as an input file writes them.
 CEPERLEY_ALDER = "ceperley-alder"
@@ -469,3 +492,362 @@ def test_unknown_functional_is_refused(tmp_path):
             ATOM_XC_TEST_PROGRAM, str(tmp_path), input_lines, check=False)
         assert completed.returncode != 0
         assert "no-such-functional" in completed.stderr + completed.stdout
+
+
+# ---------------------------------------------------------------------
+# Running atomRSCF.
+# ---------------------------------------------------------------------
+
+# The nuclei of the one-electron tests: hydrogen, silicon, iron,
+#   mercury and uranium, from the lightest to nearly the heaviest.
+ONE_ELECTRON_NUCLEI = (1, 14, 26, 80, 92)
+
+# The orbitals of the one-electron tests, as (n, l): the lowest of each
+#   angular momentum, and 2s for an orbital with a zero crossing.
+ONE_ELECTRON_ORBITALS = ((1, 0), (2, 0), (2, 1), (3, 2), (4, 3))
+
+# Agreement required with the closed formulas, as a fraction of the
+#   size.  First estimates of PSEUDOCODE 54.14 (the rule for changing
+#   one is beside DERIVATIVE_TOLERANCE above).
+SCHROEDINGER_ENERGY_TOLERANCE = 1.0e-8
+MEAN_RADIUS_TOLERANCE = 1.0e-7
+DIRAC_ENERGY_TOLERANCE = 1.0e-7
+SCALAR_DIRAC_TOLERANCE = 1.0e-10
+
+# Every value of an input file that a test does not set itself.  The
+#   grid is that of the shipped atoms; a one-electron test replaces its
+#   outer radius (see one_electron_settings).
+DEFAULT_SETTINGS = {
+    "element_name": "x",
+    "atomic_number": 1.0,
+    "equation": "schroedinger",
+    "nucleus_model": "point",
+    "nuclear_alpha": 20.0,
+    "light_speed_factor": 1.0,
+    "bare_nucleus_test": 0,
+    "functional": CEPERLEY_ALDER,
+    "exchange_relativistic": 0,
+    "shell_charge": 0.0,
+    "shell_radius": 0.0,
+    "radial_grid": (80.0, 5.0, 50.0),
+    "max_iteration": 100,
+    "convg_tolerance": 1.0e-8,
+    "mixing": (0.4, 0.5, 0.05),
+    "initial_density_decay": 1.0,
+    "fit_settings": (30, 0.12, 1.0e7),
+    "orbitals": ((1, 0, 1.0, "core"),),
+}
+
+WORD_CHARACTERS = frozenset(
+    "abcdefghijklmnopqrstuvwxyz0123456789_-")
+
+
+def _word(text):
+    """One word of an input file, rebuilt from the characters a word
+    may hold (lower-case letters, digits, hyphen, underscore), so that
+    nothing else can reach the file whatever a test passes in."""
+    return "".join(character for character in str(text)
+                   if character in WORD_CHARACTERS)
+
+
+def write_atom_input(run_directory, **changes):
+    """Write atomRSCF.dat into a directory: the default settings with
+    the given changes.  Every number is rebuilt from a float or an int
+    and every word through _word; nothing is copied as text."""
+    unknown = set(changes) - set(DEFAULT_SETTINGS)
+    if unknown:
+        raise ValueError(f"not settings of atomRSCF: {sorted(unknown)}")
+    settings = dict(DEFAULT_SETTINGS, **changes)
+
+    def real_line(*values):
+        return " ".join(repr(float(value)) for value in values) + "\n"
+
+    def int_line(value):
+        return f"{int(value)}\n"
+
+    lines = ["written by test_atom_rscf.py\n"]
+
+    def entry(label, value_line):
+        lines.append(label + "\n")
+        lines.append(value_line)
+
+    entry("ELEMENT_NAME", _word(settings["element_name"]) + "\n")
+    entry("ATOMIC_NUMBER", real_line(settings["atomic_number"]))
+    entry("EQUATION", _word(settings["equation"]) + "\n")
+    entry("NUCLEUS_MODEL", _word(settings["nucleus_model"]) + "\n")
+    entry("NUCLEAR_ALPHA", real_line(settings["nuclear_alpha"]))
+    entry("LIGHT_SPEED_FACTOR", real_line(settings["light_speed_factor"]))
+    entry("BARE_NUCLEUS_TEST", int_line(settings["bare_nucleus_test"]))
+    entry("FUNCTIONAL", _word(settings["functional"]) + "\n")
+    entry("EXCHANGE_RELATIVISTIC",
+          int_line(settings["exchange_relativistic"]))
+    entry("SHELL_CHARGE", real_line(settings["shell_charge"]))
+    entry("SHELL_RADIUS", real_line(settings["shell_radius"]))
+    entry("RADIAL_GRID", real_line(*settings["radial_grid"]))
+    entry("MAX_ITERATION", int_line(settings["max_iteration"]))
+    entry("CONVG_TOLERANCE", real_line(settings["convg_tolerance"]))
+    entry("MIXING", real_line(*settings["mixing"]))
+    entry("INITIAL_DENSITY_DECAY",
+          real_line(settings["initial_density_decay"]))
+    num_terms, min_alpha, max_alpha = settings["fit_settings"]
+    entry("FIT_SETTINGS",
+          f"{int(num_terms)} " + real_line(min_alpha, max_alpha))
+    entry("NUM_ORBITALS", int_line(len(settings["orbitals"])))
+    for n, l, electrons, kind in settings["orbitals"]:
+        lines.append(f"{int(n)} {int(l)} {float(electrons)!r} "
+                     f"{_word(kind)}\n")
+
+    with open(os.path.join(run_directory, "atomRSCF.dat"), "w",
+              encoding="ascii") as input_file:
+        input_file.writelines(lines)
+
+
+def run_atom(run_directory, **changes):
+    """Write the input, start atomRSCF in the directory, and return
+    the completed process.  The return code is NOT judged here: some
+    tests expect the program to refuse."""
+    write_atom_input(run_directory, **changes)
+    program_path = _require_program(ATOM_RSCF_PROGRAM)
+    return subprocess.run(
+        [program_path], shell=False, cwd=run_directory,
+        capture_output=True, text=True)
+
+
+def run_atom_for_record(run_directory, **changes):
+    """Run atomRSCF, require it to end well, and return its record."""
+    completed = run_atom(run_directory, **changes)
+    assert completed.returncode == 0, (
+        f"atomRSCF ended with code {completed.returncode} in "
+        f"{run_directory}:\n{completed.stdout}\n{completed.stderr}")
+    with open(os.path.join(run_directory, "atomRSCF.toml"),
+              "rb") as record_file:
+        return tomllib.load(record_file)
+
+
+def one_electron_settings(atomic_number, equation, occupied):
+    """The settings of a run with one electron and a bare nucleus.
+
+    The five orbitals of ONE_ELECTRON_ORBITALS are all asked for; the
+    one electron is in `occupied`, an (n, l).  With no repulsion
+    between the electrons the answers do not depend on where the
+    electron is; the program solves the orbitals that hold none in its
+    final pass.
+
+    Every length of a one-electron atom is proportional to 1/Z, so the
+    outer radius of the grid is too: 400/Z Bohr, at which the widest of
+    the five orbitals (4f, which decays as exp(-Z r / 4)) has long
+    died away.
+    """
+    orbitals = tuple(
+        (n, l, 1.0 if (n, l) == occupied else 0.0, "valence")
+        for (n, l) in ONE_ELECTRON_ORBITALS)
+    return dict(
+        atomic_number=float(atomic_number), equation=equation,
+        bare_nucleus_test=1, orbitals=orbitals,
+        radial_grid=(400.0 / atomic_number, 5.0, 50.0))
+
+
+# ---------------------------------------------------------------------
+# The solver (check 2 of DESIGN 28.14): one electron, bare nucleus.
+# ---------------------------------------------------------------------
+
+@pytest.mark.parametrize("atomic_number", ONE_ELECTRON_NUCLEI)
+def test_one_electron_schroedinger(tmp_path, atomic_number):
+    """The Schroedinger equation for one electron and a nucleus of
+    charge Z has the energies -Z^2 / (2 n^2) and the mean radii
+    [3 n^2 - l(l+1)] / (2 Z).  Each of the five orbitals holds the
+    electron in a run of its own, and is judged in that run."""
+    for (n, l) in ONE_ELECTRON_ORBITALS:
+        run_directory = tmp_path / f"n{n}l{l}"
+        run_directory.mkdir()
+        record = run_atom_for_record(
+            str(run_directory),
+            **one_electron_settings(atomic_number, "schroedinger", (n, l)))
+        (solved,) = [orbital for orbital in record["orbital"]
+                     if (orbital["n"], orbital["l"]) == (n, l)]
+        assert solved["bound"]
+        assert not solved["cut_by_grid"]
+        assert solved["energy"] == pytest.approx(
+            -atomic_number ** 2 / (2.0 * n * n),
+            rel=SCHROEDINGER_ENERGY_TOLERANCE)
+        assert solved["mean_radius"] == pytest.approx(
+            (3.0 * n * n - l * (l + 1)) / (2.0 * atomic_number),
+            rel=MEAN_RADIUS_TOLERANCE)
+        # The name of an orbital fixes its number of zero crossings.
+        assert solved["num_nodes"] == n - l - 1
+        assert solved["small_weight"] == 0.0
+
+
+@pytest.mark.parametrize("atomic_number", ONE_ELECTRON_NUCLEI)
+def test_one_electron_dirac(tmp_path, atomic_number):
+    """The Dirac equation for one electron and a point nucleus has
+    energies known in closed form (exact_dirac_energy).  Every (n, l,
+    j) that the five orbitals give, eight in all, is compared."""
+    judged = 0
+    for (n, l) in ONE_ELECTRON_ORBITALS:
+        run_directory = tmp_path / f"n{n}l{l}"
+        run_directory.mkdir()
+        record = run_atom_for_record(
+            str(run_directory),
+            **one_electron_settings(atomic_number, "dirac", (n, l)))
+        for solved in record["orbital"]:
+            if (solved["n"], solved["l"]) != (n, l):
+                continue
+            assert solved["bound"]
+            exact = exact_dirac_energy(
+                atomic_number, record["physics"]["light_speed"],
+                solved["n"], solved["kappa"])
+            assert solved["energy"] == pytest.approx(
+                exact, rel=DIRAC_ENERGY_TOLERANCE)
+            assert solved["num_nodes"] == n - l - 1
+            # A Dirac orbital has some of its probability in the small
+            #   component, and more of it the heavier the nucleus.
+            assert 0.0 < solved["small_weight"] < 0.5
+            judged += 1
+    assert judged == 8
+
+
+@pytest.mark.parametrize("atomic_number", ONE_ELECTRON_NUCLEI)
+def test_scalar_equals_dirac_for_s(tmp_path, atomic_number):
+    """An s orbital has no orbital angular momentum for the spin to
+    couple to, so the scalar-relativistic equation, which leaves that
+    coupling out, loses nothing: its 1s and 2s must have the energies
+    of the Dirac equation.  (The two equations are in fact identical
+    for l = 0.)  A slip in either set of coefficients fails here."""
+    energies = {}
+    for equation in ("scalar", "dirac"):
+        run_directory = tmp_path / equation
+        run_directory.mkdir()
+        record = run_atom_for_record(
+            str(run_directory),
+            **one_electron_settings(atomic_number, equation, (1, 0)))
+        energies[equation] = {
+            orbital["n"]: orbital["energy"]
+            for orbital in record["orbital"] if orbital["l"] == 0}
+    for n in (1, 2):
+        assert energies["scalar"][n] == pytest.approx(
+            energies["dirac"][n], rel=SCALAR_DIRAC_TOLERANCE)
+
+
+def test_measures(tmp_path):
+    """The measures of reach, on the one orbital for which every one
+    of them is known: hydrogen 1s, whose probability per Bohr is
+    4 r^2 exp(-2r).  Its peak is at r = 1 and its mean radius is 3/2.
+    The share of it inside the radius r is
+    1 - exp(-2r) (1 + 2r + 2r^2), and the radius at which that is one
+    half is found here by halving an interval."""
+    record = run_atom_for_record(
+        str(tmp_path), **one_electron_settings(1, "schroedinger", (1, 0)))
+    (solved,) = [orbital for orbital in record["orbital"]
+                 if (orbital["n"], orbital["l"]) == (1, 0)]
+
+    def share_inside(radius):
+        return 1.0 - math.exp(-2.0 * radius) * (
+            1.0 + 2.0 * radius + 2.0 * radius ** 2)
+
+    low, high = 0.0, 10.0
+    for _ in range(100):
+        middle = 0.5 * (low + high)
+        if share_inside(middle) < 0.5:
+            low = middle
+        else:
+            high = middle
+    exact_radius_50 = 0.5 * (low + high)
+    assert exact_radius_50 == pytest.approx(1.3370, abs=1.0e-4)
+
+    assert solved["peak_radius"] == pytest.approx(1.0, abs=1.0e-4)
+    assert solved["mean_radius"] == pytest.approx(
+        1.5, rel=MEAN_RADIUS_TOLERANCE)
+    assert solved["radius_50"] == pytest.approx(exact_radius_50, abs=1.0e-3)
+    # The root of the average of r^2, which is 3 for this orbital.
+    assert solved["rms_radius"] == pytest.approx(
+        math.sqrt(3.0), rel=MEAN_RADIUS_TOLERANCE)
+    assert solved["num_nodes"] == 0
+    assert solved["node_radii"] == []
+    # A test run says so and writes no potential.
+    assert record["physics"]["bare_nucleus_test"] == 1
+    assert record["fit"]["potential_written"] is False
+    assert not os.path.exists(os.path.join(tmp_path, "numericalPot.dat"))
+
+
+# ---------------------------------------------------------------------
+# The refusals (check 8 of DESIGN 28.14).
+# ---------------------------------------------------------------------
+
+## Each entry changes one thing in a good input and names the label
+##   that the program's message must hold.  The good input is one
+##   electron in hydrogen 1s with the scalar-relativistic equation and
+##   a bare nucleus, so that a refusal that failed to happen would cost
+##   a fraction of a second and not a self-consistent run.
+REFUSALS = [
+    ("ATOMIC_NUMBER", dict(atomic_number=0.0)),
+    ("EQUATION", dict(equation="dirac_high_j")),
+    ("NUCLEUS_MODEL", dict(nucleus_model="finite")),
+    ("NUCLEAR_ALPHA", dict(nuclear_alpha=-1.0)),
+    ("LIGHT_SPEED_FACTOR", dict(light_speed_factor=0.0)),
+    ("BARE_NUCLEUS_TEST", dict(bare_nucleus_test=2)),
+    ("FUNCTIONAL", dict(functional="pbe")),
+    ("EXCHANGE_RELATIVISTIC", dict(exchange_relativistic=2)),
+    ("EXCHANGE_RELATIVISTIC",
+     dict(exchange_relativistic=1, equation="schroedinger")),
+    ("SHELL_RADIUS", dict(shell_charge=1.0, shell_radius=0.0)),
+    ("RADIAL_GRID", dict(radial_grid=(0.0, 5.0, 50.0))),
+    ("RADIAL_GRID", dict(radial_grid=(80.0, 5.0, 0.0))),
+    # A grid too small to hold an orbital: fewer than 50 points.
+    ("RADIAL_GRID", dict(radial_grid=(80.0, 5.0, 2.0))),
+    ("MAX_ITERATION", dict(max_iteration=0)),
+    ("CONVG_TOLERANCE", dict(convg_tolerance=0.0)),
+    ("MIXING", dict(mixing=(0.4, 0.5, 0.0))),
+    ("MIXING", dict(mixing=(0.4, 0.5, 0.6))),
+    ("MIXING", dict(mixing=(1.5, 0.5, 0.05))),
+    ("MIXING", dict(mixing=(0.4, 1.0, 0.05))),
+    ("INITIAL_DENSITY_DECAY", dict(initial_density_decay=0.0)),
+    ("FIT_SETTINGS", dict(fit_settings=(1, 0.12, 1.0e7))),
+    ("FIT_SETTINGS", dict(fit_settings=(30, 0.12, 0.12))),
+    ("NUM_ORBITALS", dict(orbitals=())),
+    ("NUM_ORBITALS", dict(orbitals=((0, 0, 1.0, "core"),))),
+    ("NUM_ORBITALS", dict(orbitals=((2, 2, 1.0, "core"),))),
+    # l = 4, a g orbital, which nothing later in the chain holds.
+    ("NUM_ORBITALS", dict(orbitals=((5, 4, 1.0, "core"),))),
+    ("NUM_ORBITALS", dict(orbitals=((1, 0, 2.5, "core"),))),
+    ("NUM_ORBITALS", dict(orbitals=((1, 0, -1.0, "core"),))),
+    ("NUM_ORBITALS", dict(orbitals=((1, 0, 1.0, "inner"),))),
+    ("NUM_ORBITALS", dict(orbitals=((1, 0, 1.0, "core"),
+                                    (1, 0, 0.0, "core")))),
+    ("NUM_ORBITALS", dict(orbitals=((1, 0, 0.0, "core"),))),
+    # Z greater than the speed of light, which a small factor asks for.
+    ("LIGHT_SPEED_FACTOR", dict(atomic_number=92.0,
+                                light_speed_factor=0.5)),
+]
+
+
+@pytest.mark.parametrize(
+    "label, changes", REFUSALS,
+    ids=[f"{index:02d}-{label}"
+         for index, (label, _) in enumerate(REFUSALS)])
+def test_bad_input_is_refused(tmp_path, label, changes):
+    """Every value the program must not accept stops it with a return
+    code that is not zero and a message, in the log, that names the
+    label at fault; and nothing but the log is written."""
+    settings = dict(equation="scalar", bare_nucleus_test=1)
+    settings.update(changes)
+    completed = run_atom(str(tmp_path), **settings)
+    assert completed.returncode != 0
+    with open(os.path.join(tmp_path, "atomRSCF.out"),
+              encoding="ascii") as log_file:
+        log_text = log_file.read()
+    assert "atomRSCF STOPPED" in log_text
+    assert label in log_text.split("atomRSCF STOPPED")[-1]
+    for file_name in ("atomRSCF.toml", "numericalPot.dat",
+                      "numericalRho.dat", "numericalOrbitals.dat"):
+        assert not os.path.exists(os.path.join(tmp_path, file_name))
+
+
+def test_good_input_of_the_refusals_runs(tmp_path):
+    """The input that the refusals each change one thing in is itself
+    accepted.  Without this, a mistake in that input would make every
+    refusal pass for the wrong reason."""
+    record = run_atom_for_record(
+        str(tmp_path), equation="scalar", bare_nucleus_test=1)
+    assert record["convergence"]["converged"] is True
+    assert record["orbital"][0]["bound"]

@@ -17,7 +17,16 @@ src/
                        results, output
     atomicLabels.f90, radialMoments.f90, radialTerms.f90
                        Shared by every program of the directory
+    atomicPhysics.f90  Equation names and the speed of light,
+                       shared by basisContract and atomRSCF
     radialIntegralTest.f90   Test of the radial integrals
+    atomRSCF.f90       The program: the atom on a radial grid,
+                       Schroedinger, scalar or Dirac (17.6)
+    atomData.f90, atomInput.f90, atomGrid.f90, atomRadialEq.f90,
+    atomOrbital.f90, atomXC.f90, atomPotential.f90,
+    atomMeasures.f90, atomOutput.f90
+                       Its modules
+    atomXCTest.f90     Test of its functionals
   scripts/             Python tools: flat .py files are CLI
                        entry points; subdirectories are Python
                        packages
