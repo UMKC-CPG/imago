@@ -376,8 +376,21 @@ that follows, each needing its own design before any code.
   PSEUDOCODE 54.18 records what differs from 54.14: the
   tolerances against `atomSCF` are set by `atomSCF`'s own
   accuracy, and the potential has a step where the density
-  falls below the functional's cut (R47). Next is step 6 of
-  54.15: test 13 and the checks made by hand.
+  falls below the functional's cut (R47). Step 6 is done
+  (2026-12-24), not committed: test 13 is written and passes
+  (75 tests in the file), and the checks by hand are run in
+  `jobs/claude/atom_rscf/step6/` with their numbers in
+  DESIGN 28.14 and PSEUDOCODE 54.19. `schroedinger` and
+  `dirac` agree with the NIST tables to about 1e-6 Hartree
+  (silicon, iron) and with `basisContract` as far as the fit
+  and the Gaussian list allow. Three things are open and are
+  his to rule on or to have examined: `scalar` is not the
+  same equation in `atomRSCF` and `basisContract` (R49); the
+  `scalar` density is not that of the NIST tables (R50); the
+  relativistic uranium atom is not converged on the default
+  grid (R51). The uranium `scalar` and `dirac` runs of check
+  4 had not finished. Next is step 7 of 54.15, the comment
+  in `potentialUpdate.F90` (54.5).
 - [ ] R27. A nucleus of finite size as a second value of
   `NUCLEUS_MODEL` (DESIGN 25.5), and the question of the
   engine's own nuclear integral (ARCHITECTURE 17.10 item 3).
@@ -582,7 +595,9 @@ that follows, each needing its own design before any code.
   Hartree and the gap rises by 0.00026 (check 7). Code 150
   still reports a small magnetic moment (-0.00092) where
   none is expected: R48. ARCHITECTURE 1 to 4 have their
-  entries. Remaining: step 8, install on his word.
+  entries. Step 8: the programmer installed the mpi engine
+  and the scripts 2026-12-24 (his report; the serial
+  environment was not mentioned).
   Still his: the comparison with the paper (DESIGN 29.9
   check 5; R46).
 - [ ] R43. Divide `makeSCFPot`, one routine of about 2,160
@@ -623,6 +638,52 @@ that follows, each needing its own design before any code.
   programmer's); and the bibliographic entries that
   `references.md` lists as not checked. A test is added
   only from numbers taken from a paper in hand.
+- [ ] R49. `scalar` is two different equations in the chain.
+  `atomRSCF` solves the equation of Koelling and Harmon
+  (DESIGN 28.2); `basisContract` averages the Dirac matrix W
+  over the two j (DESIGN 25.4). They agree for l = 0 and
+  differ for l > 0: for one electron and a bare nucleus the
+  2p energies differ by 3.5e-3 Hartree at Z = 26 and by 6.6
+  at Z = 92; in the atoms, silicon 2p by 2.9e-5 and iron 2p
+  by 2.0e-3 (DESIGN 28.14, results of check 4, found
+  2026-12-24 in `jobs/claude/atom_rscf/step6/`). The
+  potential a basis is made in and the functions made in it
+  therefore do not belong to one equation when `scalar` is
+  chosen. The programmer's decision, entering at DESIGN 25.4
+  and 28.2: which equation the chain uses, and so which
+  program changes. To be weighed: the engine's own scalar
+  layer agrees with both only to second order in Z/c; the
+  Koelling-Harmon form is the one the NIST tables check; the
+  averaged-W form is the one a basis of Gaussians solves
+  without an energy inside the operator. Until it is ruled,
+  `dirac` and `schroedinger` are consistent along the chain
+  and `scalar` is not.
+- [ ] R50. The density of the `scalar` equation in `atomRSCF`.
+  DESIGN 28.2 builds it from the large and small parts of
+  each orbital; the NIST scalar tables build it from the
+  large part alone, and with that one change `atomRSCF`
+  reproduces them to 1e-6 Hartree (DESIGN 28.14, results of
+  check 5). As designed the 1s energy differs from the
+  tables by 4.8e-3 Hartree in silicon and 6.3 in uranium.
+  The programmer's decision, with R49: the engine's density
+  is made of the basis functions alone and has no small
+  part, which argues for the large part alone; the Dirac
+  density, which `scalar` is meant to approximate, has both.
+- [ ] R51. The grid and a heavy nucleus. With the default
+  grid (80, 5, 50) the relativistic uranium atom is not
+  converged to the 1e-6 Hartree of DESIGN 28.14 check 7:
+  orbital energies move by 4e-5 and the total energy by
+  1.4e-3 when B is doubled, and by 8e-6 and 2e-4 more when it
+  is doubled again. The Schroedinger uranium atom moves by
+  7e-6 and is then converged; silicon by 6e-8. Not examined.
+  First things to try: the bare-nucleus uranium orbitals
+  with B doubled (the tests of one electron pass at B = 50,
+  which suggests the orbitals are not the cause and the
+  density or the energy integrals near a point nucleus are,
+  where the density rises as a power of r that is not a
+  whole number); and whether the grid guidance of
+  `radialGrid.f90` should give a heavier default for
+  relativistic heavy atoms.
 - [ ] R47. The step in the atomic potential where the density
   falls below `smallThresh`. Every functional of
   `O_XCFunctionals` and `O_AtomXC` returns zero below 1e-8

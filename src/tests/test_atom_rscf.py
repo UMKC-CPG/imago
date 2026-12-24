@@ -36,8 +36,11 @@ grows with it.  So far it holds three groups of tests of PSEUDOCODE
     relativistic energies to the non-relativistic ones as the speed
     of light is raised (8).
 
-Test 13, which runs gaussFit and basisContract after atomRSCF, is not
-written yet.
+  - the chain: the potential of atomRSCF fitted by gaussFit, and
+    basisContract run in the fit with the same equation, whose
+    orbitals must be those of the grid as far as a list of Gaussians
+    and a fit allow (test 13).  It takes about 45 seconds, nearly
+    all of them in gaussFit.
 
 What the comparison with atomSCF can and cannot show
 ----------------------------------------------------
@@ -106,6 +109,7 @@ found is SKIPPED with a reason that says which.
 
 import math
 import os
+import shutil
 import subprocess
 import tomllib
 
@@ -117,6 +121,12 @@ import pytest
 #   basisContract, with the care it needs against rounding.  It is
 #   used from there and not coded again.
 from test_basis_contract import exact_dirac_energy
+# The writer of basisContract's input, the reader of its record, and
+#   the fixture that reads the shipped silicon input of the basis
+#   database: one copy of each, in the test file of that program.
+from test_basis_contract import _read_record as read_contract_record
+from test_basis_contract import _write_basis_contract_input
+from test_basis_contract import silicon_input  # noqa: F401 (a fixture)
 
 pytestmark = pytest.mark.unit
 
@@ -128,8 +138,11 @@ pytestmark = pytest.mark.unit
 ATOM_RSCF_PROGRAM = "atomRSCF"
 ATOM_XC_TEST_PROGRAM = "atomXCTest"
 XC_FUNCTIONAL_TEST_PROGRAM = "xcFunctionalTest"
+GAUSS_FIT_PROGRAM = "gaussFit"
+BASIS_CONTRACT_PROGRAM = "basisContract"
 ALLOWED_PROGRAMS = frozenset(
-    [ATOM_RSCF_PROGRAM, ATOM_XC_TEST_PROGRAM, XC_FUNCTIONAL_TEST_PROGRAM])
+    [ATOM_RSCF_PROGRAM, ATOM_XC_TEST_PROGRAM, XC_FUNCTIONAL_TEST_PROGRAM,
+     GAUSS_FIT_PROGRAM, BASIS_CONTRACT_PROGRAM])
 
 # The names of the functionals, as an input file writes them.
 CEPERLEY_ALDER = "ceperley-alder"
@@ -1227,3 +1240,90 @@ def test_test_modes_write_no_potential(tmp_path, silicon_runs):
     with open(os.path.join(run_directory, "atomRSCF.toml"),
               encoding="ascii") as record_file:
         assert not record_file.readline().startswith("# NOTE:")
+
+
+# ---------------------------------------------------------------------
+# The chain: atomRSCF, gaussFit, basisContract.
+# ---------------------------------------------------------------------
+
+## What the basis may differ from the grid by, in the silicon chain
+##   with the scalar equation.  Each number is a measured value with
+##   room above it (jobs/claude/atom_rscf/step6, 2026-12-24), and each
+##   has a different cause:
+##
+##   core s (1s, 2s)   energy 2.5e-4 Hartree, mean radius 3e-6 of the
+##                     radius.  The cost of fitting the potential
+##                     with 30 Gaussians; the same with every
+##                     equation.
+##   core 2p           energy 2.9e-5 Hartree.  NOT the fit, which
+##                     costs 6e-7 here with the other two equations.
+##                     The two programs solve scalar equations that
+##                     agree for l = 0 and differ for l > 0 (TODO
+##                     R49); this is that difference in silicon.  In
+##                     iron it is 2e-3.
+##   valence (3s, 3p)  energy 4.6e-3 Hartree, mean radius 6.8% too
+##                     small.  The Gaussian list: its smallest
+##                     exponent, 0.12, cannot follow the tail of 3p.
+##                     The same with every equation.
+CHAIN_CORE_S_ENERGY = 1.0e-3
+CHAIN_CORE_S_RADIUS = 1.0e-4
+CHAIN_CORE_P_ENERGY = 1.0e-4
+CHAIN_VALENCE_ENERGY = 1.0e-2
+CHAIN_VALENCE_RADIUS = 0.10
+
+
+def test_basis_contract_in_the_same_potential(
+        tmp_path, silicon_runs, silicon_input):
+    """Check 4.  The three programs of the chain, in order, on silicon
+    with the scalar equation: atomRSCF makes the potential on the
+    grid; gaussFit fits it with Gaussians; basisContract solves the
+    same equation in the fit with the shipped list of Gaussians.  The
+    orbitals that come out must be the ones atomRSCF found, as far as
+    the fit and the list allow.  It is the test that the programs
+    mean the same atom."""
+    element, _ = silicon_input
+    atom_directory, atom_record = silicon_runs["scalar"]
+
+    # gaussFit reads the potential file from its standard input and
+    #   writes gauss.fit where it runs.
+    fit_directory = tmp_path / "fit"
+    fit_directory.mkdir()
+    with open(os.path.join(atom_directory, "numericalPot.dat"),
+              "rb") as potential_file:
+        completed = subprocess.run(
+            [_require_program(GAUSS_FIT_PROGRAM)], shell=False,
+            cwd=str(fit_directory), stdin=potential_file,
+            capture_output=True, text=True)
+    assert completed.returncode == 0, completed.stderr
+
+    contract_directory = tmp_path / "contract"
+    contract_directory.mkdir()
+    shutil.copy(fit_directory / "gauss.fit", contract_directory)
+    _write_basis_contract_input(
+        str(contract_directory), equation="scalar",
+        light_speed_factor=1, **element)
+    completed = subprocess.run(
+        [_require_program(BASIS_CONTRACT_PROGRAM)], shell=False,
+        cwd=str(contract_directory), capture_output=True, text=True)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    contract_record = read_contract_record(str(contract_directory))
+
+    in_the_basis = {(solution["n"], solution["l"]): solution
+                    for solution in contract_record["solution"]}
+    judged = 0
+    for orbital in atom_record["orbital"]:
+        solution = in_the_basis[(orbital["n"], orbital["l"])]
+        energy_difference = solution["energy"] - orbital["energy"]
+        radius_difference = (
+            solution["mean_radius"] / orbital["mean_radius"] - 1.0)
+        if orbital["kind"] == "valence":
+            assert abs(energy_difference) < CHAIN_VALENCE_ENERGY
+            assert -CHAIN_VALENCE_RADIUS < radius_difference < 0.0
+        elif orbital["l"] == 0:
+            assert abs(energy_difference) < CHAIN_CORE_S_ENERGY
+            assert abs(radius_difference) < CHAIN_CORE_S_RADIUS
+        else:
+            assert abs(energy_difference) < CHAIN_CORE_P_ENERGY
+            assert abs(radius_difference) < CHAIN_CORE_S_RADIUS
+        judged += 1
+    assert judged == 5
