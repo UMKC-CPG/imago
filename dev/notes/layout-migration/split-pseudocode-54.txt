@@ -1,0 +1,27 @@
+# Cut list for dev/pseudocode/54-atom-rscf.md (as of commit 924cd6f)
+# -> dev/pseudocode/54-atom-rscf/
+#
+# The head (the section heading and its three opening paragraphs)
+# stayed in the section file, which became the index of the directory.
+
+head   54-atom-rscf.head.md
+23     54-atom-rscf/01-what-this-codes.md
+55     54-atom-rscf/02-shared-names.md
+87     54-atom-rscf/03-data.md
+169    54-atom-rscf/04-reading-input.md
+246    54-atom-rscf/05-functionals.md
+363    54-atom-rscf/06-grid-and-integrals.md
+416    54-atom-rscf/07-three-equations-one-pair.md
+487    54-atom-rscf/08-solving-one-orbital.md
+663    54-atom-rscf/09-density-potential-energy.md
+723    54-atom-rscf/10-main-program.md
+772    54-atom-rscf/11-measures-of-reach.md
+793    54-atom-rscf/12-output.md
+883    54-atom-rscf/13-build.md
+908    54-atom-rscf/14-tests.md
+1077   54-atom-rscf/15-order-of-work.md
+1105   54-atom-rscf/16-coder-pitfalls.md
+1136   54-atom-rscf/17-found-coding-step-4.md
+1211   54-atom-rscf/18-found-step-5.md
+1253   54-atom-rscf/19-found-step-6.md
+1305   54-atom-rscf/20-scalar-equation-as-ruled.md
