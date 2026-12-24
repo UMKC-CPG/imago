@@ -1,0 +1,132 @@
+!! SPDX-License-Identifier: ECL-2.0
+!! Copyright (c) 2026 Paul Rulis
+
+!****************************************************************************
+!
+! Exercise the module of exchange-correlation functionals, O_XCFunctionals
+!   (PSEUDOCODE 53.5; DESIGN 29.9 checks 1 to 4 and 9).
+!
+! Inside the engine a functional is evaluated in the middle of the
+!   self-consistent cycle, at the points of a mesh, from densities that
+!   exist only there. The arithmetic of a functional, however, needs
+!   nothing but the density at one point (see the head of
+!   ../../xcFunctionals.f90 for what a functional is and for the contract
+!   each one keeps). This program supplies densities from standard input,
+!   so that a functional can be checked against known answers with no
+!   crystal, no files and no self-consistent cycle.
+!
+! This program judges nothing. It prints what the module returned, and the
+!   companion test (test_xc_functionals.py in src/tests) decides whether
+!   that is right.
+!
+! INPUT, read list-directed from standard input, in one of two forms. The
+!   first word says which.
+!
+! Form 1, a functional. The first word is the functional's name as
+!   xc_code.dat writes it. Only "ceperley-alder" is in the module so far;
+!   the name is in the input so that the form does not have to change
+!   when a second functional arrives.
+!
+!!   functionalName
+!!   numPoints
+!!   totalRho  spinDiffRho          numPoints lines
+!
+!   OUTPUT: one line for each point,
+!
+!!   exchCorrEnergy  potUp  potDown
+!
+! Form 2, the relativistic correction to exchange. The first word is
+!   "exchange-correction".
+!
+!!   exchange-correction
+!!   lightSpeed
+!!   numPoints
+!!   totalRho                       numPoints lines
+!
+!   OUTPUT: one line for each point,
+!
+!!   addedEnergy  addedPot  exchEnergy  exchPot
+!
+!   The last two are the uncorrected exchange of the unpolarized gas at
+!   the point, printed so that a test can form the two factors of the
+!   correction by division without coding the exchange itself:
+!
+!!   energy factor    = 1 + addedEnergy / exchEnergy
+!!   potential factor = 1 + addedPot / exchPot
+!
+! Every number is written with seventeen significant figures, which is
+!   enough to recover a double precision number exactly. All quantities
+!   are in Hartree atomic units.
+!
+! Any other first word stops the program with a message that names the
+!   word and a status that is not zero.
+!
+!****************************************************************************
+program xcFunctionalTest
+
+   ! Import necessary modules.
+   use O_Kinds
+   use O_XCFunctionals
+
+   ! Make sure that no funny variables are defined.
+   implicit none
+
+   ! The first word of the input: a functional's name, or the word that
+   !   selects the correction to exchange.
+   character (len=64) :: firstWord
+
+   ! What is read for each point, and for the run.
+   integer :: numPoints
+   real (kind=double) :: totalRho    ! Density of all electrons.
+   real (kind=double) :: spinDiffRho ! Spin up less spin down.
+   real (kind=double) :: lightSpeed  ! In atomic units (form 2 only).
+
+   ! What a functional returns.
+   real (kind=double) :: exchCorrEnergy ! Energy for each electron.
+   real (kind=double) :: potUp          ! Potential of a spin-up electron.
+   real (kind=double) :: potDown        ! Potential of a spin-down electron.
+
+   ! What the correction to exchange returns, and the plain exchange.
+   real (kind=double) :: addedEnergy
+   real (kind=double) :: addedPot
+   real (kind=double) :: exchEnergy
+   real (kind=double) :: exchPot
+
+   ! Loop index.
+   integer :: point
+
+   read (5,*) firstWord
+
+   if (trim(firstWord) == "ceperley-alder") then
+
+      read (5,*) numPoints
+      do point = 1, numPoints
+         read (5,*) totalRho, spinDiffRho
+         call ceperleyAlder (totalRho, spinDiffRho, exchCorrEnergy, &
+               & potUp, potDown)
+         write (6,fmt="(3es26.16e3)") exchCorrEnergy, potUp, potDown
+      enddo
+
+   elseif (trim(firstWord) == "exchange-correction") then
+
+      read (5,*) lightSpeed
+      read (5,*) numPoints
+      do point = 1, numPoints
+         read (5,*) totalRho
+         call exchangeRelCorrection (totalRho, lightSpeed, addedEnergy, &
+               & addedPot)
+         call exchangeUnpol (totalRho, exchEnergy, exchPot)
+         write (6,fmt="(4es26.16e3)") addedEnergy, addedPot, exchEnergy, &
+               & exchPot
+      enddo
+
+   else
+
+      write (0,fmt="(3a)") "xcFunctionalTest: '", trim(firstWord), &
+            & "' is neither a functional of O_XCFunctionals nor the " &
+            & // "word exchange-correction."
+      stop 1
+
+   endif
+
+end program xcFunctionalTest

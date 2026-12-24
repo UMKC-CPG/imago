@@ -329,7 +329,13 @@ test program that links the module alone and are judged by a file of
 2. **The two ranges join** at r_s = 1, for zeta = 0 and for
    zeta = 1: energy and potentials just below against just above, to
    within 10^-4 Hartree. This is the check that fails with -0.1423
-   in the polarized gas, where the step is 0.02.
+   in the polarized gas, where the step is 0.02. *Corrected
+   2026-12-23 when the test first ran:* one of the six quantities
+   is allowed 3 x 10^-4. At zeta = 1 the spin-down potential holds
+   the term -2 f'(1) (e_Pol - e_Unpol) with 2 f'(1) = 6.46, so it
+   carries the step of the unpolarized energy (3.2 x 10^-5, 29.4)
+   multiplied by 6.46, which is 2.1 x 10^-4; 1.99 x 10^-4 was
+   measured. That is the published rounding again, not a defect.
 3. **The symmetries.** Changing the sign of the spin difference
    exchanges v_up and v_down and leaves the energy; at zero spin
    difference the two potentials are equal.

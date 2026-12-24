@@ -50,11 +50,19 @@ add_executable(darwinTest ../../kinds.f90 ../../constants.f90
 add_executable(overlapRcondTest ../../kinds.f90 ../mpi.F90
    ../interfaces.F90 overlapRcondTest.f90)
 
+# The functional test drives O_XCFunctionals (../../xcFunctionals.f90), the
+#   module of exchange-correlation functionals that the engine and atomRSCF
+#   both compile, with no engine around it. That module needs only the
+#   precision kinds and the physical constants
+#   (src/tests/test_xc_functionals.py judges the output).
+add_executable(xcFunctionalTest ../../kinds.f90 ../../constants.f90
+   ../../xcFunctionals.f90 xcFunctionalTest.f90)
+
 # Give each program that compiles the shared sources its own directory for
-#   Fortran module files. Four programs above list kinds.f90 and
+#   Fortran module files. Five programs above list kinds.f90 and
 #   constants.f90 among their sources, so each of them compiles those two
 #   files and each writes o_kinds.mod and o_constants.mod. Left alone, all
-#   four write them into this one build directory. Nothing orders the four
+#   five write them into this one build directory. Nothing orders the five
 #   programs with respect to one another, so a parallel build (make -j)
 #   compiles them at the same moment, and two compilers then try to rename
 #   their temporary file onto the same o_constants.mod; one of them fails
@@ -68,11 +76,12 @@ add_executable(overlapRcondTest ../../kinds.f90 ../mpi.F90
 #   are left out because each compiles only its own source file and
 #   defines no module.
 foreach(auxiliary_program imagoKKc imagoRhoV gaussIntgTest darwinTest
-      overlapRcondTest)
+      overlapRcondTest xcFunctionalTest)
    set_target_properties(${auxiliary_program} PROPERTIES
       Fortran_MODULE_DIRECTORY
       ${CMAKE_CURRENT_BINARY_DIR}/${auxiliary_program}_modules)
 endforeach()
 
 install(TARGETS imagoKKc imagoRhoV gaussIntgTest massVelKernelTest
-   boysKernelTest darwinTest overlapRcondTest DESTINATION bin)
+   boysKernelTest darwinTest overlapRcondTest xcFunctionalTest
+   DESTINATION bin)

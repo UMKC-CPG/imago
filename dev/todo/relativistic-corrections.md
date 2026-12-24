@@ -529,11 +529,15 @@ that follows, each needing its own design before any code.
   ARCHITECTURE 18 (the module of functionals that R38
   names, begun with this functional and with the
   relativistic correction to exchange as a routine of its
-  own), DESIGN 29 and PSEUDOCODE 53. Nothing is coded. The
-  code follows the order of PSEUDOCODE 53.7 once he has
-  read 53; its step 1 (the module and its test program)
-  comes before step 3 of PSEUDOCODE 54.15. Still his: the
-  comparison with the paper (DESIGN 29.9 check 5; R46).
+  own), DESIGN 29 and PSEUDOCODE 53. Step 1 of PSEUDOCODE
+  53.7 is coded (2026-12-23): `src/xcFunctionals.f90`,
+  `xcFunctionalTest` and `test_xc_functionals.py`, built
+  and passing under `jobs/claude/r42/`, not installed. The
+  engine is unchanged. Next is step 2 of 53.7, the old
+  routines against the new, before `potentialUpdate.F90`
+  is edited. Step 3 of PSEUDOCODE 54.15 can now proceed.
+  Still his: the comparison with the paper (DESIGN 29.9
+  check 5; R46).
 - [ ] R43. Divide `makeSCFPot`, one routine of about 2,160
   lines in `potentialUpdate.F90`. The programmer's intention,
   stated 2026-12-23; not designed. Exchange and correlation

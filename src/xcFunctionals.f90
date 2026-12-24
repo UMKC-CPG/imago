@@ -1,0 +1,544 @@
+!! SPDX-License-Identifier: ECL-2.0
+!! Copyright (c) 2026 Paul Rulis
+
+!****************************************************************************
+!
+! The exchange-correlation functionals (ARCHITECTURE 18; DESIGN 29;
+!   PSEUDOCODE 53.2).
+!
+! WHAT A FUNCTIONAL IS. In density functional theory the many-body part of
+!   the energy of the electrons (everything beyond their classical
+!   electrostatic repulsion and the kinetic energy of independent
+!   particles) is written as a functional of the electron density. In the
+!   local density approximation that energy is built up point by point: at
+!   each point in space the electrons are taken to have the
+!   exchange-correlation energy that a uniform electron gas of the same
+!   density would have. A "functional" in this module is one published
+!   formula for that energy of the uniform gas, together with the
+!   potential that follows from it.
+!
+! THE CONTRACT EVERY FUNCTIONAL IN THIS MODULE KEEPS. A functional is one
+!   subroutine, and the subroutine answers one question: at a point where
+!   the electron density is this, what is the exchange-correlation energy
+!   for each electron and what potential does an electron of each spin
+!   direction feel?
+!
+!!   in:   totalRho        density of all the electrons at the point
+!!         spinDiffRho     density of spin-up electrons less that of
+!!                         spin-down electrons at the point
+!!   out:  exchCorrEnergy  exchange-correlation energy for each electron
+!!         potUp           potential felt by a spin-up electron
+!!         potDown         potential felt by a spin-down electron
+!
+!   - Everything is in Hartree atomic units, in and out: densities in
+!     electrons per cubic Bohr, energies and potentials in Hartree.
+!   - A calculation that is not spin polarized calls the same subroutine
+!     with a spin difference of zero. There is no second coding of a
+!     functional for that case, so the two cannot drift apart.
+!   - The subroutine keeps nothing and reads nothing. It has no data that
+!     changes, opens no file and writes no message. The same arguments
+!     give the same answer on every process and in every program.
+!   - The subroutine knows the physics of the functional and no more. It
+!     does not know the code numbers of xc_code.dat, the mesh of points,
+!     the Gaussians of the potential, or which electrons are core
+!     electrons. All of that stays with the caller.
+!   - The potential is the derivative of the energy. With e the energy for
+!     each electron, the energy in a unit volume is rho * e, and the
+!     potential of a spin direction is the derivative of rho * e with
+!     respect to the density of electrons of that spin direction.
+!
+! WHAT IS HERE. One functional, Ceperley-Alder (the subroutine
+!   ceperleyAlder), and one correction that can be added to any functional
+!   of the density alone, the relativistic correction to exchange (the
+!   subroutine exchangeRelCorrection). The exchange of the unpolarized
+!   electron gas, which both of them need and which every local functional
+!   shares, is the subroutine exchangeUnpol.
+!
+! WHAT IS NOT HERE YET. The other functionals of the engine (Wigner,
+!   Hedin-Lundqvist, von Barth-Hedin and PBE) are still inside
+!   imago/potentialUpdate.F90. Each is to move here, one at a time, to the
+!   contract above.
+!
+! WHO USES THIS MODULE. The engine (imago, through makeSCFPot of
+!   potentialUpdate.F90) and the atomic program atomRSCF both compile this
+!   file, so that the atom that makes a basis set and the solid that uses
+!   it are held to one coding of each functional. The module uses nothing
+!   but the precision kinds and two constants, so a test program can link
+!   it with no crystal, no files and no self-consistent cycle
+!   (imago/auxiliary/xcFunctionalTest.f90; tests/test_xc_functionals.py).
+!
+!****************************************************************************
+module O_XCFunctionals
+
+   ! Import the precision variables.
+   use O_Kinds
+
+   ! Make sure that there are not accidental variable declarations.
+   implicit none
+
+   ! Everything is private except the three subroutines named here.
+   private
+   public :: ceperleyAlder
+   public :: exchangeRelCorrection
+   public :: exchangeUnpol
+
+   ! THE CONSTANTS OF THE CEPERLEY-ALDER FUNCTIONAL.
+   !
+   ! Ceperley and Alder (1980) computed the energy of the uniform electron
+   !   gas numerically at a number of densities. Perdew and Zunger (1981)
+   !   fitted a formula to those energies, and it is their fit that is
+   !   coded here (see perdewZungerCorr below for the formula). Two states
+   !   of the gas are fitted, each with its own seven constants:
+   !
+   !!   Unpol   the unpolarized gas: as many spin-up as spin-down
+   !!           electrons at every point (zeta = 0).
+   !!   Pol     the fully polarized gas: every electron has the same
+   !!           spin direction (zeta = +1 or -1).
+   !
+   ! A NOTE ON NAMES. Older Imago routines called these two states
+   !   "paramagnetic" (with the letter P) and "ferromagnetic" (with the
+   !   letter F). Perdew and Zunger call them U and P. The letter P
+   !   therefore means opposite things in the two conventions, and the
+   !   names here use neither letter.
+   !
+   ! THE CONSTANTS ARE IN HARTREE. This matters, because the electron gas
+   !   literature often works in Rydberg (1 Hartree = 2 Rydberg) and a
+   !   mistaken unit halves or doubles the correlation. Three facts show
+   !   the unit (DESIGN 29.2):
+   !!   1. At high density the correlation energy is A ln(r_s) + ..., and
+   !!      A is known exactly: (1 - ln 2) / pi^2 = 0.031091 Hartree. The
+   !!      fitted A of the unpolarized gas is 0.0311.
+   !!   2. The fit has one formula for r_s >= 1 and another for r_s < 1.
+   !!      The two meet at r_s = 1 only if both are in the same unit, and
+   !!      they do meet: -0.059632 against B + D = -0.0596.
+   !!   3. The same holds for the polarized gas: -0.031701 against
+   !!      B + D = -0.0317.
+   !
+   ! The first three constants serve r_s >= 1 and the last four r_s < 1.
+   real (kind=double), parameter :: gammaUnpol      = -0.1423_double
+   real (kind=double), parameter :: beta1Unpol      =  1.0529_double
+   real (kind=double), parameter :: beta2Unpol      =  0.3334_double
+   real (kind=double), parameter :: logCoeffUnpol   =  0.0311_double ! A
+   real (kind=double), parameter :: constCoeffUnpol = -0.0480_double ! B
+   real (kind=double), parameter :: rsLogCoeffUnpol =  0.0020_double ! C
+   real (kind=double), parameter :: rsCoeffUnpol    = -0.0116_double ! D
+
+   real (kind=double), parameter :: gammaPol        = -0.0843_double
+   real (kind=double), parameter :: beta1Pol        =  1.3981_double
+   real (kind=double), parameter :: beta2Pol        =  0.2611_double
+   real (kind=double), parameter :: logCoeffPol     =  0.01555_double ! A
+   real (kind=double), parameter :: constCoeffPol   = -0.0269_double  ! B
+   real (kind=double), parameter :: rsLogCoeffPol   =  0.0007_double  ! C
+   real (kind=double), parameter :: rsCoeffPol      = -0.0048_double  ! D
+
+   contains
+
+
+! The Ceperley-Alder local density functional: the exchange of the uniform
+!   electron gas, plus the correlation energy that Ceperley and Alder
+!   computed for it as fitted by Perdew and Zunger, for any degree of spin
+!   polarization (DESIGN 29.3).
+!
+! THE TWO VARIABLES. The functional is written in terms of
+!
+!!   r_s  = (3 / (4 pi rho))^(1/3)    the radius, in Bohr, of the sphere
+!!                                    that holds one electron on average
+!!   zeta = s / rho                   the spin fraction, from -1 to 1
+!
+!   with rho the total density and s the spin difference. A high density
+!   is a small r_s.
+!
+! THE TWO STATES. Exchange and correlation are each known for the
+!   unpolarized gas (zeta = 0) and for the fully polarized gas (zeta = 1
+!   or -1). With e the energy for each electron and v the potential of
+!   each state (exchange and correlation added together):
+!
+!!   e_Unpol = e_x_Unpol + e_c_Unpol      v_Unpol = v_x_Unpol + v_c_Unpol
+!!   e_Pol   = e_x_Pol   + e_c_Pol        v_Pol   = v_x_Pol   + v_c_Pol
+!
+!   The exchange of the polarized gas is 2^(1/3) times that of the
+!   unpolarized gas at the same total density, and in each state the
+!   exchange potential is 4/3 of the exchange energy.
+!
+! BETWEEN THE TWO STATES. A gas that is partly polarized is given an
+!   energy between those of the two states, weighted by a function f of
+!   the spin fraction that is 0 at zeta = 0 and 1 at zeta = 1 or -1:
+!
+!!   f(zeta)  = [ (1 + zeta)^(4/3) + (1 - zeta)^(4/3) - 2 ]
+!!              / (2^(4/3) - 2)
+!!   f'(zeta) = (4/3) [ (1 + zeta)^(1/3) - (1 - zeta)^(1/3) ]
+!!              / (2^(4/3) - 2)
+!!
+!!   e_xc   = e_Unpol + f (e_Pol - e_Unpol)
+!!   v_up   = v_Unpol + f (v_Pol - v_Unpol)
+!!            + (e_Pol - e_Unpol) ( 1 - zeta) f'
+!!   v_down = v_Unpol + f (v_Pol - v_Unpol)
+!!            + (e_Pol - e_Unpol) (-1 - zeta) f'
+!
+!   For exchange this weighting is exact. For correlation it is the
+!   approximation that Perdew and Zunger adopt.
+!
+! WHY THE POTENTIALS HAVE THE EXTRA TERM IN f'. A potential is the change
+!   of the energy when a little density of one spin direction is added.
+!   Adding spin-up density raises the total density, which is what the
+!   first two terms account for, and it also raises the spin fraction,
+!   which moves the gas toward the polarized state. The last term is the
+!   energy of that move. Adding spin-down density lowers the spin
+!   fraction instead, which is why the term has the opposite sense for
+!   the spin-down potential.
+!
+! A calculation with no spin polarization passes spinDiffRho = 0. Then
+!   zeta, f and f' are all exactly zero (1 raised to any power is exactly
+!   1 in floating point arithmetic), the results are those of the
+!   unpolarized gas, and the two potentials are equal. No separate branch
+!   is needed for that case.
+subroutine ceperleyAlder (totalRho, spinDiffRho, exchCorrEnergy, potUp, &
+      & potDown)
+
+   ! Import the constants needed here.
+   use O_Constants, only: pi, smallThresh
+
+   ! Make sure that no funny variables are defined.
+   implicit none
+
+   ! Define the dummy variables passed to this subroutine.
+   real (kind=double), intent (in)  :: totalRho    ! Density of all electrons.
+   real (kind=double), intent (in)  :: spinDiffRho ! Spin up less spin down.
+   real (kind=double), intent (out) :: exchCorrEnergy ! For each electron.
+   real (kind=double), intent (out) :: potUp       ! Potential, spin up.
+   real (kind=double), intent (out) :: potDown     ! Potential, spin down.
+
+   ! Define the local variables.
+   real (kind=double) :: oneThird
+   real (kind=double) :: fourThirds
+   real (kind=double) :: densityParam ! r_s.
+   real (kind=double) :: spinFraction ! zeta.
+   real (kind=double) :: exchUnpol    ! Exchange energy, unpolarized gas.
+   real (kind=double) :: exchPotUnpol ! Exchange potential, unpolarized gas.
+   real (kind=double) :: exchPol      ! Exchange energy, polarized gas.
+   real (kind=double) :: corrUnpol    ! Correlation energy, unpolarized.
+   real (kind=double) :: corrPotUnpol ! Correlation potential, unpolarized.
+   real (kind=double) :: corrPol      ! Correlation energy, polarized.
+   real (kind=double) :: corrPotPol   ! Correlation potential, polarized.
+   real (kind=double) :: energyUnpol  ! e_Unpol of the comment above.
+   real (kind=double) :: energyPol    ! e_Pol.
+   real (kind=double) :: potUnpol     ! v_Unpol.
+   real (kind=double) :: potPol       ! v_Pol.
+   real (kind=double) :: weightNorm   ! 2^(4/3) - 2.
+   real (kind=double) :: spinWeight   ! f(zeta).
+   real (kind=double) :: spinWeightSlope ! f'(zeta).
+   real (kind=double) :: potBoth      ! The part common to both potentials.
+
+   ! Where there are (almost) no electrons there is nothing to compute,
+   !   and r_s would overflow.
+   if (totalRho < smallThresh) then
+      exchCorrEnergy = 0.0_double
+      potUp          = 0.0_double
+      potDown        = 0.0_double
+      return
+   endif
+
+   ! The fractions are formed by division so that they carry the full
+   !   precision of a double. (Written as a decimal, 0.33333333 has only
+   !   the digits that were typed.)
+   oneThird   = 1.0_double / 3.0_double
+   fourThirds = 4.0_double / 3.0_double
+
+   ! The density parameter r_s and the spin fraction zeta. The spin
+   !   fraction is confined to the range -1 to 1: one unit of rounding
+   !   beyond it would put a negative number under a fractional power.
+   densityParam = (3.0_double / (4.0_double * pi * totalRho))**oneThird
+   spinFraction = spinDiffRho / totalRho
+   spinFraction = max(-1.0_double, min(1.0_double, spinFraction))
+
+   ! Exchange of the two states, as an energy for each electron.
+   call exchangeUnpol (totalRho, exchUnpol, exchPotUnpol)
+   exchPol = 2.0_double**oneThird * exchUnpol
+
+   ! Correlation of the two states: the same formula with each state's
+   !   own seven constants.
+   call perdewZungerCorr (densityParam, gammaUnpol, beta1Unpol, &
+         & beta2Unpol, logCoeffUnpol, constCoeffUnpol, rsLogCoeffUnpol, &
+         & rsCoeffUnpol, corrUnpol, corrPotUnpol)
+   call perdewZungerCorr (densityParam, gammaPol, beta1Pol, beta2Pol, &
+         & logCoeffPol, constCoeffPol, rsLogCoeffPol, rsCoeffPol, &
+         & corrPol, corrPotPol)
+
+   ! Exchange and correlation together, for each state.
+   energyUnpol = exchUnpol + corrUnpol
+   energyPol   = exchPol   + corrPol
+   potUnpol    = exchPotUnpol         + corrPotUnpol
+   potPol      = fourThirds * exchPol + corrPotPol
+
+   ! The weight between the two states, f(zeta), and its slope.
+   weightNorm = 2.0_double**fourThirds - 2.0_double
+   spinWeight = ((1.0_double + spinFraction)**fourThirds &
+         & + (1.0_double - spinFraction)**fourThirds - 2.0_double) &
+         & / weightNorm
+   spinWeightSlope = fourThirds * ((1.0_double + spinFraction)**oneThird &
+         & - (1.0_double - spinFraction)**oneThird) / weightNorm
+
+   ! The energy for each electron, and the potential of each direction.
+   exchCorrEnergy = energyUnpol + spinWeight * (energyPol - energyUnpol)
+   potBoth = potUnpol + spinWeight * (potPol - potUnpol)
+   potUp   = potBoth + (energyPol - energyUnpol) &
+         & * ( 1.0_double - spinFraction) * spinWeightSlope
+   potDown = potBoth + (energyPol - energyUnpol) &
+         & * (-1.0_double - spinFraction) * spinWeightSlope
+
+end subroutine ceperleyAlder
+
+
+! The correlation energy for each electron, and the correlation potential,
+!   of one state of the uniform electron gas (unpolarized or fully
+!   polarized) in the fit of Perdew and Zunger. The caller says which
+!   state by passing that state's seven constants.
+!
+! The fit has one formula for low density and another for high density,
+!   with r_s the density parameter (see ceperleyAlder):
+!
+!!   r_s >= 1  (low density):
+!!     e_c = gamma / (1 + beta1 sqrt(r_s) + beta2 r_s)
+!!     v_c = e_c (1 + (7/6) beta1 sqrt(r_s) + (4/3) beta2 r_s)
+!!               / (1 + beta1 sqrt(r_s) + beta2 r_s)
+!!
+!!   r_s < 1   (high density):
+!!     e_c = A ln(r_s) + B + C r_s ln(r_s) + D r_s
+!!     v_c = A ln(r_s) + (B - A/3) + (2/3) C r_s ln(r_s)
+!!           + (2 D - C) r_s / 3
+!
+!   In both, v_c is the derivative of rho * e_c with respect to rho, which
+!   in terms of r_s is e_c - (r_s / 3) d(e_c)/d(r_s). The logarithm is the
+!   natural logarithm. The arguments logCoeff, constCoeff, rsLogCoeff and
+!   rsCoeff are the A, B, C and D of the formula.
+!
+! r_s = 1 exactly takes the formula for low density. The two formulas
+!   differ there by about 3e-5 Hartree for the unpolarized gas, because
+!   the published constants are rounded to four figures. That small step
+!   is a property of the functional as published and is left as it is.
+!
+! This is one subroutine, called twice, so that the formula is typed in
+!   one place only.
+subroutine perdewZungerCorr (densityParam, gamma, beta1, beta2, logCoeff, &
+      & constCoeff, rsLogCoeff, rsCoeff, corrEnergy, corrPot)
+
+   ! Make sure that no funny variables are defined.
+   implicit none
+
+   ! Define the dummy variables passed to this subroutine.
+   real (kind=double), intent (in)  :: densityParam ! r_s.
+   real (kind=double), intent (in)  :: gamma, beta1, beta2 ! For r_s >= 1.
+   real (kind=double), intent (in)  :: logCoeff     ! A, for r_s < 1.
+   real (kind=double), intent (in)  :: constCoeff   ! B, for r_s < 1.
+   real (kind=double), intent (in)  :: rsLogCoeff   ! C, for r_s < 1.
+   real (kind=double), intent (in)  :: rsCoeff      ! D, for r_s < 1.
+   real (kind=double), intent (out) :: corrEnergy   ! For each electron.
+   real (kind=double), intent (out) :: corrPot      ! Correlation potential.
+
+   ! Define the local variables.
+   real (kind=double) :: rootParam   ! sqrt(r_s).
+   real (kind=double) :: denominator ! 1 + beta1 sqrt(r_s) + beta2 r_s.
+   real (kind=double) :: logParam    ! ln(r_s).
+
+   if (densityParam >= 1.0_double) then
+      rootParam   = sqrt(densityParam)
+      denominator = 1.0_double + beta1 * rootParam + beta2 * densityParam
+      corrEnergy  = gamma / denominator
+      corrPot     = corrEnergy * (1.0_double &
+            & + (7.0_double / 6.0_double) * beta1 * rootParam &
+            & + (4.0_double / 3.0_double) * beta2 * densityParam) &
+            & / denominator
+   else
+      logParam   = log(densityParam)
+      corrEnergy = logCoeff * logParam + constCoeff &
+            & + rsLogCoeff * densityParam * logParam &
+            & + rsCoeff * densityParam
+      corrPot    = logCoeff * logParam &
+            & + (constCoeff - logCoeff / 3.0_double) &
+            & + (2.0_double / 3.0_double) * rsLogCoeff * densityParam &
+            & * logParam &
+            & + (2.0_double * rsCoeff - rsLogCoeff) * densityParam &
+            & / 3.0_double
+   endif
+
+end subroutine perdewZungerCorr
+
+
+! The exchange energy for each electron, and the exchange potential, of
+!   the unpolarized uniform electron gas (Dirac's exchange):
+!
+!!   e_x = -(3/4) (3/pi)^(1/3) rho^(1/3)   =  -0.458165 / r_s
+!!   v_x = (4/3) e_x
+!
+!   Exchange is the lowering of the energy that comes from the rule that
+!   two electrons of the same spin cannot be at the same place: each
+!   electron is surrounded by a region that other electrons of its spin
+!   avoid, and so it is repelled less than the classical electrostatic
+!   energy supposes. Every local functional has this same exchange and
+!   differs only in its correlation.
+!
+! It is written once, here, because ceperleyAlder and
+!   exchangeRelCorrection both need it, as will every functional that is
+!   moved into this module. It is public for two callers outside the
+!   module: the test program, and atomRSCF, for the functionals that
+!   program codes for itself until they are moved here.
+!
+! Unlike the functionals, this subroutine does not test for a density
+!   near zero; its callers do. At a density of zero it returns two zeros.
+subroutine exchangeUnpol (totalRho, exchEnergy, exchPot)
+
+   ! Import the constants needed here.
+   use O_Constants, only: pi
+
+   ! Make sure that no funny variables are defined.
+   implicit none
+
+   ! Define the dummy variables passed to this subroutine.
+   real (kind=double), intent (in)  :: totalRho   ! Density of all electrons.
+   real (kind=double), intent (out) :: exchEnergy ! For each electron.
+   real (kind=double), intent (out) :: exchPot    ! Exchange potential.
+
+   ! Define the local variables.
+   real (kind=double) :: oneThird
+
+   oneThird = 1.0_double / 3.0_double
+
+   exchEnergy = -0.75_double * (3.0_double / pi)**oneThird &
+         & * totalRho**oneThird
+   exchPot    = (4.0_double / 3.0_double) * exchEnergy
+
+end subroutine exchangeUnpol
+
+
+! The relativistic correction to exchange of MacDonald and Vosko (1979),
+!   for a density with no spin difference (DESIGN 29.12).
+!
+! WHAT IT IS. The exchange of exchangeUnpol is that of electrons moving
+!   slowly compared with light. Where the density is very high, which in
+!   practice means close to a heavy nucleus, the fastest electrons of the
+!   local gas move at a good fraction of the speed of light and their
+!   exchange is weaker. The correction multiplies the exchange energy and
+!   the exchange potential each by a factor that depends on the density
+!   alone. With c the speed of light:
+!
+!!   beta = (3 pi^2 rho)^(1/3) / c      (0.0140 / r_s for the true c)
+!!   eta  = sqrt(1 + beta^2)
+!!   xi   = ln(beta + eta)
+!!
+!!   energy factor     =  1 - (3/2) [ (beta eta - xi) / beta^2 ]^2
+!!   potential factor  = -1/2 + (3/2) xi / (beta eta)
+!
+!   beta is the speed of the fastest electrons of the gas, in units of c,
+!   as it would be without relativity. Both factors are 1 at low density.
+!   They fall as the density rises, pass through zero, and approach -1/2
+!   at densities far above any found in an atom:
+!
+!!     r_s      beta       energy factor   potential factor
+!!     100      0.00014    0.99999999      0.99999998
+!!     1        0.0140     0.999869        0.999804
+!!     0.01     1.40       0.369           0.208
+!!     0.001    14.0      -0.457          -0.475
+!
+! WHAT IS RETURNED. Not the factors, but what the correction ADDS to the
+!   energy for each electron and to the potential:
+!
+!!   addedEnergy = e_x (energy factor - 1)
+!!   addedPot    = v_x (potential factor - 1)
+!
+!   with e_x and v_x from exchangeUnpol. A caller that wants the
+!   correction calls a functional, calls this subroutine, and adds the
+!   two results to the energy and to the potential the functional
+!   returned.
+!
+! WHY IT CAN BE ADDED FROM OUTSIDE A FUNCTIONAL. Every functional that
+!   uses the density alone has the same exchange, so what the correction
+!   adds is the same whichever of them is in use. This is not true of a
+!   functional that also uses the gradient of the density, and the
+!   correction is not offered for one.
+!
+! NO SPIN DIFFERENCE. The subroutine takes the total density and has no
+!   argument for a spin difference. It is for a density with as many
+!   spin-up as spin-down electrons.
+!
+! WHO CALLS IT. The atomic program atomRSCF, when its input asks for the
+!   correction. The engine does not call it: the engine has no
+!   relativistic correction to exchange.
+!
+! WHY THE SPEED OF LIGHT IS AN ARGUMENT. atomRSCF can be run with the
+!   speed of light multiplied by a factor, to test that its relativistic
+!   equations approach the Schroedinger equation as light is made faster.
+!   The correction must then use the same changed value, so the caller
+!   supplies it.
+!
+! SMALL beta. The energy factor as written divides a difference of two
+!   nearly equal numbers by beta^2, and loses its digits when beta is
+!   small. Below beta = 1e-4 the first terms of the expansion in beta are
+!   used instead:
+!
+!!   energy factor     =  1 - (2/3) beta^2
+!!   potential factor  =  1 - beta^2
+!
+!   They differ from the exact factors there by less than 1e-16. The two
+!   are consistent as an energy and its potential: beta^2 goes as
+!   rho^(2/3), and the derivative with respect to rho of
+!   rho^(4/3) (1 - (2/3) k rho^(2/3)) is (4/3) rho^(1/3) (1 - k rho^(2/3)).
+subroutine exchangeRelCorrection (totalRho, lightSpeed, addedEnergy, &
+      & addedPot)
+
+   ! Import the constants needed here. (O_Constants also holds a speed of
+   !   light, in metres per second. It is not the one wanted here and is
+   !   deliberately not imported.)
+   use O_Constants, only: pi, smallThresh
+
+   ! Make sure that no funny variables are defined.
+   implicit none
+
+   ! Define the dummy variables passed to this subroutine.
+   real (kind=double), intent (in)  :: totalRho    ! Density of all electrons.
+   real (kind=double), intent (in)  :: lightSpeed  ! In atomic units.
+   real (kind=double), intent (out) :: addedEnergy ! Added to the energy.
+   real (kind=double), intent (out) :: addedPot    ! Added to the potential.
+
+   ! Define the local variables.
+   real (kind=double) :: fermiSpeedRatio ! beta of the comment above.
+   real (kind=double) :: rootTerm        ! eta.
+   real (kind=double) :: logTerm         ! xi.
+   real (kind=double) :: energyFactor
+   real (kind=double) :: potFactor
+   real (kind=double) :: exchEnergy      ! Uncorrected exchange energy.
+   real (kind=double) :: exchPot         ! Uncorrected exchange potential.
+
+   ! Where there are (almost) no electrons there is nothing to correct.
+   if (totalRho < smallThresh) then
+      addedEnergy = 0.0_double
+      addedPot    = 0.0_double
+      return
+   endif
+
+   ! The speed of the fastest electrons of the gas, in units of the speed
+   !   of light, as it would be without relativity.
+   fermiSpeedRatio = (3.0_double * pi**2 * totalRho) &
+         & **(1.0_double / 3.0_double) / lightSpeed
+
+   if (fermiSpeedRatio < 1.0e-4_double) then
+      energyFactor = 1.0_double &
+            & - (2.0_double / 3.0_double) * fermiSpeedRatio**2
+      potFactor    = 1.0_double - fermiSpeedRatio**2
+   else
+      rootTerm = sqrt(1.0_double + fermiSpeedRatio**2)
+      logTerm  = log(fermiSpeedRatio + rootTerm)
+      energyFactor = 1.0_double - 1.5_double &
+            & * ((fermiSpeedRatio * rootTerm - logTerm) &
+            & / fermiSpeedRatio**2)**2
+      potFactor    = -0.5_double &
+            & + 1.5_double * logTerm / (fermiSpeedRatio * rootTerm)
+   endif
+
+   call exchangeUnpol (totalRho, exchEnergy, exchPot)
+   addedEnergy = exchEnergy * (energyFactor - 1.0_double)
+   addedPot    = exchPot    * (potFactor    - 1.0_double)
+
+end subroutine exchangeRelCorrection
+
+
+end module O_XCFunctionals

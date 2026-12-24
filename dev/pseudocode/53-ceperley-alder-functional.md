@@ -331,7 +331,9 @@ The tests, by the check of DESIGN 29.9 that each one is:
    size of the potential.
 2. `test_ranges_join` (check 2). At r_s = 1 - 10^-9 and 1 + 10^-9,
    for zeta = 0 and zeta = 1: the energy and both potentials agree
-   to 10^-4 Hartree.
+   to 10^-4 Hartree, except the spin-down potential at zeta = 1,
+   which is allowed 3 x 10^-4 for the reason DESIGN 29.9 check 2
+   gives (corrected 2026-12-23 when the test first ran).
 3. `test_spin_symmetry` (check 3). For the points of test 1,
    reversing the sign of s exchanges the two potentials and leaves
    the energy, to 10^-14 of their size; at s = 0 the two potentials
@@ -351,9 +353,14 @@ The tests, by the check of DESIGN 29.9 that each one is:
    1 + addedPot / exchPot: both within 10^-7 of 1 at r_s = 100; both
    between -1/2 and 1 everywhere; each smaller at each higher
    density; 0.36934 and 0.20846 at r_s = 0.01, to 10^-5.
-8. `test_exchange_correction_branches_meet` (check 9). With c = 1,
-   so that beta is set directly by the density, at beta just below
-   and just above 10^-4: both factors agree to 10^-11.
+8. `test_exchange_correction_branches_meet` (check 9). With the
+   density held at 1 and the speed of light chosen as
+   (3 pi^2)^(1/3) / beta, at beta just below and just above 10^-4:
+   both factors agree to 10^-11. *Corrected 2026-12-23 while the
+   test was coded:* beta is set through the speed of light and not
+   through the density, because the density that gives 10^-4 with
+   c = 1 is 3 x 10^-14, below `smallThresh`, where the routine
+   returns zeros.
 9. `test_exchange_correction_potential_is_derivative` (check 9).
    The centred difference of rho times addedEnergy, with a step of
    10^-5 rho, against addedPot, over the r_s values of test 7, to
