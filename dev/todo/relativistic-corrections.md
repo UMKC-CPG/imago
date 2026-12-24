@@ -388,8 +388,7 @@ that follows, each needing its own design before any code.
   same equation in `atomRSCF` and `basisContract` (R49); the
   `scalar` density is not that of the NIST tables (R50); the
   relativistic uranium atom is not converged on the default
-  grid (R51). The uranium `scalar` and `dirac` runs of check
-  4 had not finished. Next is step 7 of 54.15, the comment
+  grid (R51). Next is step 7 of 54.15, the comment
   in `potentialUpdate.F90` (54.5).
 - [ ] R27. A nucleus of finite size as a second value of
   `NUCLEUS_MODEL` (DESIGN 25.5), and the question of the
@@ -658,6 +657,20 @@ that follows, each needing its own design before any code.
   without an energy inside the operator. Until it is ruled,
   `dirac` and `schroedinger` are consistent along the chain
   and `scalar` is not.
+  RULED 2026-12-24: "let's use the matrix average and then
+  solve." `atomRSCF` changes; `basisContract` does not.
+  DESIGN 28.20 is drafted and awaits his reading: the
+  equation as two radial equations (tested against
+  `basisContract` on a bare nucleus before it was written),
+  solved for l > 0 by joining two solutions from each side,
+  with the present solver kept as the first stage. Also
+  ruled 2026-12-24: "Keep Koelling-Harmon reachable as a
+  reference", as a value of `EQUATION` that writes no
+  potential file, tested against the NIST scalar tables.
+  He has not yet said that he has read 28.20. Then
+  PSEUDOCODE 54 (54.4, 54.7 to 54.9, 54.14), then code and
+  test 13's tolerances. Not coded: `scalar` is still
+  inconsistent along the chain today.
 - [ ] R50. The density of the `scalar` equation in `atomRSCF`.
   DESIGN 28.2 builds it from the large and small parts of
   each orbital; the NIST scalar tables build it from the
@@ -669,6 +682,8 @@ that follows, each needing its own design before any code.
   is made of the basis functions alone and has no small
   part, which argues for the large part alone; the Dirac
   density, which `scalar` is meant to approximate, has both.
+  RULED 2026-12-24: "use the large part alone." In DESIGN
+  28.20 with R49; `dirac` keeps both parts. Not coded.
 - [ ] R51. The grid and a heavy nucleus. With the default
   grid (80, 5, 50) the relativistic uranium atom is not
   converged to the 1e-6 Hartree of DESIGN 28.14 check 7:
