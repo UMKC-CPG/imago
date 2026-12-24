@@ -74,6 +74,43 @@
 !      times y(k+1), and the formula is solved for y(k+1) exactly, as two
 !      equations in two unknowns. No predictor is needed.
 !
+!   5. THE SECOND STAGE OF A "scalar" ORBITAL WITH l > 0 (refineScalar;
+!      PSEUDOCODE 54.20.6 and 54.20.7). The four parts above find the
+!      orbital of the Koelling-Harmon pair. The equation that "scalar"
+!      means is a set of FOUR first-order equations (atomRadialEq.f90,
+!      "THE FOUR EQUATIONS"), and its energy is close to that one but
+!      not equal to it. The change from two equations to four changes
+!      the method in one way that matters. Of the four independent
+!      solutions, TWO are acceptable at the nucleus and TWO far out;
+!      the orbital is a mixture of the first two inside the turning
+!      point and of the second two outside it. So:
+!        - two solutions are carried outward from the nucleus and two
+!          inward from far out, to the turning point, by the same
+!          formula as in part 4 (now four equations in four unknowns
+!          at each step);
+!        - an orbital exists at an energy if some mixture of the two
+!          outward solutions equals some mixture of the two inward
+!          ones there, in all four functions at once. That is four
+!          linear equations for the four mixing numbers with nothing
+!          on the right, and they have an answer other than zero only
+!          where the determinant of their 4 by 4 matrix vanishes;
+!        - the energy is found by following the SIGN of that
+!          determinant: outward from the first stage's energy in
+!          doubling steps until the sign changes, then by halving.
+!      The turning point and the practical infinity of the first stage
+!      are kept fixed throughout, so that the determinant is one smooth
+!      function of the energy.
+!
+!      Two solutions carried side by side tend to become copies of one
+!      another: whichever grows faster comes to dominate both, by
+!      rounding. Coming inward this is severe, because one of the two
+!      grows as an exponential and the other as a power. Every few
+!      points, therefore, a multiple of the first solution is taken
+!      away from the second (the subroutine separate). The equations
+!      are linear, so the second is still a solution, and the
+!      determinant, to which adding one column to another does nothing,
+!      is unchanged.
+!
 ! Every number of the method named above (how far in the start is made,
 !   where the tail is taken to have died, the tolerance) is a named
 !   parameter of atomData.f90.
@@ -113,6 +150,17 @@ module O_AtomOrbital
    real (kind=double), allocatable, dimension (:) :: inSlopeLarge
    real (kind=double), allocatable, dimension (:) :: inSlopeSecond
 
+   ! The work arrays of the second stage of a "scalar" orbital. The
+   !   three indices are: the grid point; which of the four functions
+   !   (P, F, G, U, in that order); and which of the two solutions that
+   !   are carried side by side. "out" is from the nucleus, "in" from far
+   !   out, and the slope arrays hold the derivatives with respect to the
+   !   point number, as above.
+   real (kind=double), allocatable, dimension (:,:,:) :: outFour
+   real (kind=double), allocatable, dimension (:,:,:) :: outSlopeFour
+   real (kind=double), allocatable, dimension (:,:,:) :: inFour
+   real (kind=double), allocatable, dimension (:,:,:) :: inSlopeFour
+
 contains
 
 
@@ -128,7 +176,8 @@ subroutine solveOrbital (orb, spin)
    use O_RadialGrid, only: numRadialPoints
    use O_AtomRSCFData
    use O_AtomGrid, only: gridIntegral
-   use O_AtomRadialEq, only: startsAsPower, usesKoellingHarmonPair
+   use O_AtomRadialEq, only: startsAsPower, usesKoellingHarmonPair, &
+         & isScalarEquation
 
    implicit none
 
@@ -278,6 +327,19 @@ subroutine solveOrbital (orb, spin)
    orb%practicalInfinity = infPoint
    orb%cutByGrid = (infPoint == numRadialPoints)
 
+   ! ------------------------------------------------------------------
+   ! A "scalar" orbital with l > 0 is not finished: what has been found
+   !   is the orbital of the Koelling-Harmon pair, which is close to it.
+   !   The second stage (part 5 at the head of the module) starts from
+   !   this energy, with this turning point and practical infinity, and
+   !   replaces the energy, the functions, the probability and the small
+   !   weight. For l = 0 the pair is the "scalar" equation and this is
+   !   the end.
+   ! ------------------------------------------------------------------
+   if (isScalarEquation() .and. (orb%l > 0)) then
+      call refineScalar (orb, spin, turnPoint, infPoint)
+   endif
+
 end subroutine solveOrbital
 
 
@@ -287,6 +349,7 @@ subroutine prepareArrays (orb)
 
    use O_RadialGrid, only: numRadialPoints
    use O_AtomRSCFData, only: orbital
+   use O_AtomRadialEq, only: isScalarEquation
 
    implicit none
 
@@ -308,6 +371,20 @@ subroutine prepareArrays (orb)
       allocate (inSecond(numRadialPoints))
       allocate (inSlopeLarge(numRadialPoints))
       allocate (inSlopeSecond(numRadialPoints))
+   endif
+
+   ! What only the "scalar" equation needs.
+   if (isScalarEquation()) then
+      if (.not. allocated(orb%pseudoFn)) then
+         allocate (orb%pseudoFn(numRadialPoints))
+         orb%pseudoFn(:) = 0.0_double
+      endif
+      if (.not. allocated(outFour)) then
+         allocate (outFour(numRadialPoints,4,2))
+         allocate (outSlopeFour(numRadialPoints,4,2))
+         allocate (inFour(numRadialPoints,4,2))
+         allocate (inSlopeFour(numRadialPoints,4,2))
+      endif
    endif
 
 end subroutine prepareArrays
@@ -813,6 +890,786 @@ function potentialInside (radius, spin)
          & - shellCharge / max(radius, shellRadius) + elecPart
 
 end function potentialInside
+
+
+! The second stage of a "scalar" orbital with l > 0: part 5 of the method
+!   at the head of the module.
+!
+!!   in:   orb%energy   the energy the Koelling-Harmon pair found
+!!         turnPoint    where that solution was joined
+!!         infPoint     its practical infinity
+!!   out:  orb          the energy, P (largeFn), F (pseudoFn),
+!!                      G / (2c) (secondFn), the probability P^2 and the
+!!                      small weight of the orbital of the averaged
+!!                      equation, normalized so that P^2 integrates to 1
+!
+!   secondFn holds G / (2c) so that the column of the orbitals file means
+!   one thing for every "scalar" orbital: for l = 0 the second function
+!   of the pair, Q, is that same quantity.
+subroutine refineScalar (orb, spin, turnPoint, infPoint)
+
+   use O_RadialGrid, only: numRadialPoints
+   use O_AtomRSCFData
+   use O_AtomGrid, only: gridIntegral
+   use O_AtomRadialEq, only: smallShare
+
+   implicit none
+
+   ! Define the passed parameters.
+   type (orbital), intent (inout) :: orb
+   integer, intent (in) :: spin
+   integer, intent (in) :: turnPoint
+   integer, intent (in) :: infPoint
+
+   ! Define local variables.
+   integer :: i
+   integer :: fn            ! Which of P, F, G, U.
+   integer :: direction     ! -1: look below the start. +1: above.
+   integer :: numNodes
+   integer :: wantedNodes
+   logical :: hasBracket
+   logical :: lastIsPositive ! Sign of P at the last point that counted.
+   logical :: hasLast        ! Whether there has been such a point yet.
+   real (kind=double) :: energyStart ! The first stage's energy.
+   real (kind=double) :: detStart    ! The determinant there.
+   real (kind=double) :: energyTry
+   real (kind=double) :: detTry
+   real (kind=double) :: energyLow   ! The two ends of the bracket, and
+   real (kind=double) :: energyHigh  !   the determinant at the lower.
+   real (kind=double) :: detLow
+   real (kind=double) :: energyMid
+   real (kind=double) :: searchStep
+   real (kind=double) :: energy      ! The answer.
+   real (kind=double) :: largestTerm ! Size of the pieces at the join.
+   real (kind=double) :: mismatch    ! How far they fail to meet.
+   real (kind=double) :: largestLarge ! Largest |P| on the grid.
+   real (kind=double) :: largeNorm   ! Integral of P^2.
+   real (kind=double), dimension (4,4) :: joinMatrix  ! Scaled.
+   real (kind=double), dimension (4)   :: columnScale ! What each column
+                                                      !   was divided by.
+   real (kind=double), dimension (4)   :: mixture
+   real (kind=double), dimension (4)   :: fromInside, fromOutside
+   real (kind=double), allocatable, dimension (:,:) :: joined ! (point, fn)
+   real (kind=double), allocatable, dimension (:) :: largeSquared
+
+   ! ------------------------------------------------------------------
+   ! The bracket. Step away from the first stage's energy, to both sides,
+   !   in steps that double, until the determinant has changed sign.
+   ! ------------------------------------------------------------------
+   energyStart = orb%energy
+   call joinDeterminant (orb, energyStart, spin, turnPoint, infPoint, &
+         & detStart, joinMatrix, columnScale)
+
+   searchStep = refineFirstStep * abs(energyStart)
+   hasBracket = .false.
+   do while (.not. hasBracket)
+      do direction = -1, 1, 2
+         energyTry = energyStart + real(direction,double) * searchStep
+         ! An orbital above zero is not bound; do not look there.
+         if (energyTry >= energyCeiling) cycle
+         call joinDeterminant (orb, energyTry, spin, turnPoint, infPoint, &
+               & detTry, joinMatrix, columnScale)
+         if (detTry * detStart <= 0.0_double) then
+            hasBracket = .true.
+            if (energyTry < energyStart) then
+               energyLow  = energyTry
+               energyHigh = energyStart
+               detLow     = detTry
+            else
+               energyLow  = energyStart
+               energyHigh = energyTry
+               detLow     = detStart
+            endif
+            exit
+         endif
+      enddo
+      if (hasBracket) exit
+      searchStep = 2.0_double * searchStep
+      if (searchStep > refineLimit * abs(energyStart)) then
+         call abortRun ("no energy of the scalar equation was found " // &
+               & "near that of the Koelling-Harmon equation for orbital " &
+               & // trim(orbitalLabel(orb)))
+      endif
+   enddo
+
+   ! ------------------------------------------------------------------
+   ! Halve the bracket, keeping the half across which the determinant
+   !   changes sign.
+   ! ------------------------------------------------------------------
+   do while (energyHigh - energyLow > energyTolerance &
+         & * max(1.0_double, abs(energyLow)))
+      energyMid = 0.5_double * (energyLow + energyHigh)
+      ! Two numbers this close have no number between them.
+      if ((energyMid <= energyLow) .or. (energyMid >= energyHigh)) exit
+      call joinDeterminant (orb, energyMid, spin, turnPoint, infPoint, &
+            & detTry, joinMatrix, columnScale)
+      if (detTry * detLow <= 0.0_double) then
+         energyHigh = energyMid
+      else
+         energyLow = energyMid
+         detLow    = detTry
+      endif
+   enddo
+   energy = 0.5_double * (energyLow + energyHigh)
+   call joinDeterminant (orb, energy, spin, turnPoint, infPoint, detTry, &
+         & joinMatrix, columnScale)
+
+   ! ------------------------------------------------------------------
+   ! The mixture: four numbers m, not all zero, with
+   !
+   !!   m(1) out1 + m(2) out2 = m(3) in1 + m(4) in2   at the turning point
+   !
+   !   in all four functions. They are the solution of joinMatrix m = 0;
+   !   and because each column of joinMatrix is a column of values
+   !   DIVIDED by its scale, each number found is divided by that scale
+   !   too, to belong to the values themselves.
+   ! ------------------------------------------------------------------
+   call nullVector (joinMatrix, mixture)
+   mixture(:) = mixture(:) / columnScale(:)
+
+   allocate (joined(numRadialPoints,4))
+   joined(:,:) = 0.0_double
+   do i = 2, turnPoint
+      joined(i,:) = mixture(1) * outFour(i,:,1) + mixture(2) * outFour(i,:,2)
+   enddo
+   do i = turnPoint + 1, infPoint
+      joined(i,:) = mixture(3) * inFour(i,:,1) + mixture(4) * inFour(i,:,2)
+   enddo
+
+   ! Do the two pieces meet? At the right energy they do, in all four
+   !   functions, to rounding. A mismatch means the search closed on
+   !   something other than an orbital.
+   fromInside(:)  = mixture(1) * outFour(turnPoint,:,1) &
+         & + mixture(2) * outFour(turnPoint,:,2)
+   fromOutside(:) = mixture(3) * inFour(turnPoint,:,1) &
+         & + mixture(4) * inFour(turnPoint,:,2)
+   mismatch    = 0.0_double
+   largestTerm = 0.0_double
+   do fn = 1, 4
+      mismatch = max(mismatch, abs(fromInside(fn) - fromOutside(fn)))
+      largestTerm = max(largestTerm, &
+            & abs(mixture(1) * outFour(turnPoint,fn,1)), &
+            & abs(mixture(2) * outFour(turnPoint,fn,2)), &
+            & abs(mixture(3) * inFour(turnPoint,fn,1)), &
+            & abs(mixture(4) * inFour(turnPoint,fn,2)))
+   enddo
+   if (mismatch > joinTolerance * largestTerm) then
+      call abortRun ("the two pieces of the scalar orbital " // &
+            & trim(orbitalLabel(orb)) // " do not meet at the turning " // &
+            & "point")
+   endif
+
+   ! ------------------------------------------------------------------
+   ! The guard against the wrong orbital. The search followed a sign and
+   !   never counted zero crossings; count them now. Only points at
+   !   which P is of a size that means something take part.
+   ! ------------------------------------------------------------------
+   wantedNodes  = orb%n - orb%l - 1
+   largestLarge = maxval(abs(joined(2:infPoint,1)))
+   numNodes = 0
+   hasLast  = .false.
+   lastIsPositive = .true.
+   do i = 2, infPoint
+      if (abs(joined(i,1)) <= nodeFloor * largestLarge) cycle
+      if (hasLast) then
+         if ((joined(i,1) > 0.0_double) .neqv. lastIsPositive) then
+            numNodes = numNodes + 1
+         endif
+      else
+         ! The first point that counts also fixes the overall sign,
+         !   which the equations leave free: P is to be positive close
+         !   to the nucleus.
+         if (joined(i,1) < 0.0_double) joined(:,:) = -joined(:,:)
+         hasLast = .true.
+      endif
+      lastIsPositive = (joined(i,1) > 0.0_double)
+   enddo
+   if (numNodes /= wantedNodes) then
+      write (logUnit,fmt="(a,i0,a,i0,a)") "The scalar equation's " // &
+            & "solution has ", numNodes, " zero crossings; ", &
+            & wantedNodes, " are wanted."
+      call abortRun ("the second stage of the scalar equation found " // &
+            & "the wrong orbital in place of " // trim(orbitalLabel(orb)))
+   endif
+
+   ! ------------------------------------------------------------------
+   ! Normalize so that P^2 integrates to one electron, and hand over.
+   ! ------------------------------------------------------------------
+   allocate (largeSquared(numRadialPoints))
+   largeSquared(:) = joined(:,1)**2
+   largeNorm = gridIntegral(largeSquared)
+   joined(:,:) = joined(:,:) / sqrt(largeNorm)
+
+   orb%largeFn(:)     = joined(:,1)
+   orb%pseudoFn(:)    = joined(:,2)
+   orb%secondFn(:)    = joined(:,3) / (2.0_double * lightSpeed)
+   orb%probability(:) = joined(:,1)**2
+   orb%energy         = energy
+   orb%smallWeight    = smallShare(orb)
+
+   deallocate (largeSquared)
+   deallocate (joined)
+
+end subroutine refineScalar
+
+
+! The determinant whose zero marks an energy of the "scalar" equation,
+!   for one trial energy.
+!
+!   Two solutions are carried outward from the nucleus to the turning
+!   point and two inward from the practical infinity. The 4 by 4 matrix
+!   has their values at the turning point as its columns (the two inward
+!   ones with a minus sign, so that "matrix times mixture = 0" says that
+!   the mixtures of the two sides are equal) and P, F, G, U as its rows.
+!
+!   The four columns differ in size by many powers of ten, and so do the
+!   rows. Each column and then each row is divided by its largest entry;
+!   dividing by positive numbers does not change the sign of the
+!   determinant, which is all the search uses. The scaled matrix and the
+!   column scales are returned for the caller that goes on to find the
+!   mixture.
+!
+!   On return the work arrays outFour and inFour hold the four solutions.
+subroutine joinDeterminant (orb, energy, spin, turnPoint, infPoint, &
+      & determinant, scaledMatrix, columnScale)
+
+   use O_RadialGrid, only: radialPoints
+   use O_AtomRSCFData, only: orbital, separateEvery
+   use O_AtomRadialEq, only: fourTail, totalPotential
+
+   implicit none
+
+   ! Define the passed parameters.
+   type (orbital), intent (in) :: orb
+   real (kind=double), intent (in) :: energy
+   integer, intent (in) :: spin
+   integer, intent (in) :: turnPoint
+   integer, intent (in) :: infPoint
+   real (kind=double), intent (out) :: determinant
+   real (kind=double), dimension (4,4), intent (out) :: scaledMatrix
+   real (kind=double), dimension (4), intent (out) :: columnScale
+
+   ! Define local variables.
+   integer :: i
+   integer :: k
+   integer :: which   ! Which of the two solutions of one side.
+   integer :: row
+   integer :: column
+   real (kind=double) :: rowScale
+
+   ! Outward.
+   call startFour (orb, energy, spin)
+   do k = 5, turnPoint - 1
+      call stepFourOutward (orb, energy, spin, k)
+      if (mod(k + 1, separateEvery) == 0) then
+         call separate (outFour, outSlopeFour, k + 1, 2, k + 1)
+      endif
+   enddo
+
+   ! Inward. The four outermost points are set from the known form of
+   !   the two solutions far out, with their slopes.
+   do i = infPoint, infPoint - 3, -1
+      do which = 1, 2
+         call fourTail (orb, energy, which, radialPoints(i), &
+               & radialPoints(infPoint), totalPotential(i,spin), &
+               & inFour(i,:,which))
+         call fourSlopes (orb, energy, spin, i, inFour(i,:,which), &
+               & inSlopeFour(i,:,which))
+      enddo
+   enddo
+   do k = infPoint - 3, turnPoint + 1, -1
+      call stepFourInward (orb, energy, spin, k)
+      if (mod(k - 1, separateEvery) == 0) then
+         call separate (inFour, inSlopeFour, k - 1, k - 1, infPoint)
+      endif
+   enddo
+
+   ! The matrix at the turning point, scaled.
+   scaledMatrix(:,1) =  outFour(turnPoint,:,1)
+   scaledMatrix(:,2) =  outFour(turnPoint,:,2)
+   scaledMatrix(:,3) = -inFour(turnPoint,:,1)
+   scaledMatrix(:,4) = -inFour(turnPoint,:,2)
+   do column = 1, 4
+      columnScale(column) = maxval(abs(scaledMatrix(:,column)))
+      scaledMatrix(:,column) = scaledMatrix(:,column) / columnScale(column)
+   enddo
+   do row = 1, 4
+      rowScale = maxval(abs(scaledMatrix(row,:)))
+      scaledMatrix(row,:) = scaledMatrix(row,:) / rowScale
+   enddo
+
+   determinant = determinantFour(scaledMatrix)
+
+end subroutine joinDeterminant
+
+
+! The derivatives of the four functions with respect to the POINT NUMBER
+!   at a grid point: the right-hand sides of the four equations, times
+!   dr/di.
+subroutine fourSlopes (orb, energy, spin, point, values, slopes)
+
+   use O_RadialGrid, only: radialPoints, radialPoints2
+   use O_AtomRSCFData, only: orbital
+   use O_AtomRadialEq, only: fourCoefficients, totalPotential
+
+   implicit none
+
+   ! Define the passed parameters.
+   type (orbital), intent (in) :: orb
+   real (kind=double), intent (in) :: energy
+   integer, intent (in) :: spin
+   integer, intent (in) :: point
+   real (kind=double), dimension (4), intent (in)  :: values
+   real (kind=double), dimension (4), intent (out) :: slopes
+
+   ! Define local variables.
+   real (kind=double), dimension (4,4) :: matrix
+
+   call fourCoefficients (orb, energy, radialPoints(point), &
+         & totalPotential(point,spin), matrix)
+   slopes(:) = radialPoints2(point) * matmul(matrix, values)
+
+end subroutine fourSlopes
+
+
+! The two outward solutions at grid points 2 to 5 (point 1, the nucleus,
+!   is zero). It is startAtNucleus for four equations: each solution is
+!   set at a radius far inside grid point 2 from its known behaviour at a
+!   point nucleus (fourStart of atomRadialEq.f90, one for each of the two
+!   powers of r), and carried to the four points by the fourth-order
+!   Runge-Kutta method in steps of t = ln(r), in which the equations read
+!   dy/dt = r (matrix y).
+subroutine startFour (orb, energy, spin)
+
+   use O_RadialGrid, only: radialPoints
+   use O_AtomRSCFData
+   use O_AtomRadialEq, only: fourStartExponents, fourStart
+
+   implicit none
+
+   ! Define the passed parameters.
+   type (orbital), intent (in) :: orb
+   real (kind=double), intent (in) :: energy
+   integer, intent (in) :: spin
+
+   ! Define local variables.
+   integer :: which        ! Which of the two solutions.
+   integer :: target       ! The grid point being stepped to: 2, 3, 4, 5.
+   integer :: numSteps
+   integer :: stepIndex
+   real (kind=double) :: innerRadius ! Where the solutions are set.
+   real (kind=double) :: radius      ! Where the solution now stands.
+   real (kind=double) :: logStep     ! Step in t = ln(r).
+   real (kind=double) :: logSpan     ! ln(target radius / radius).
+   real (kind=double) :: radiusStart ! r at the start of one step.
+   real (kind=double), dimension (2) :: exponents
+   real (kind=double), dimension (4) :: values
+   real (kind=double), dimension (4) :: slope1, slope2, slope3, slope4
+
+   call fourStartExponents (orb, exponents)
+   innerRadius = startShrink * min(radialPoints(2), &
+         & atomicNumber / (2.0_double * lightSpeed**2))
+
+   do which = 1, 2
+      call fourStart (orb, exponents(which), innerRadius, values)
+      radius = innerRadius
+      outFour(1,:,which)      = 0.0_double
+      outSlopeFour(1,:,which) = 0.0_double
+
+      do target = 2, 5
+         logSpan  = log(radialPoints(target) / radius)
+         numSteps = max(1, ceiling(logSpan / startLogStep))
+         logStep  = logSpan / real(numSteps,double)
+         do stepIndex = 1, numSteps
+            radiusStart = radius * exp(real(stepIndex-1,double) * logStep)
+            call logSlopesFour (radiusStart, values, slope1)
+            call logSlopesFour (radiusStart * exp(0.5_double * logStep), &
+                  & values + 0.5_double * logStep * slope1, slope2)
+            call logSlopesFour (radiusStart * exp(0.5_double * logStep), &
+                  & values + 0.5_double * logStep * slope2, slope3)
+            call logSlopesFour (radiusStart * exp(logStep), &
+                  & values + logStep * slope3, slope4)
+            values(:) = values(:) + logStep * (slope1(:) &
+                  & + 2.0_double * slope2(:) + 2.0_double * slope3(:) &
+                  & + slope4(:)) / 6.0_double
+         enddo
+         radius = radialPoints(target)
+         outFour(target,:,which) = values(:)
+         call fourSlopes (orb, energy, spin, target, values, &
+               & outSlopeFour(target,:,which))
+      enddo
+   enddo
+
+contains
+
+   ! The right-hand sides of the four equations in t = ln(r), at any
+   !   radius inside grid point 5.
+   subroutine logSlopesFour (atRadius, atValues, slopes)
+
+      use O_AtomRadialEq, only: fourCoefficients
+
+      implicit none
+
+      real (kind=double), intent (in) :: atRadius
+      real (kind=double), dimension (4), intent (in)  :: atValues
+      real (kind=double), dimension (4), intent (out) :: slopes
+
+      real (kind=double), dimension (4,4) :: matrix
+
+      call fourCoefficients (orb, energy, atRadius, &
+            & potentialInside(atRadius, spin), matrix)
+      slopes(:) = atRadius * matmul(matrix, atValues)
+
+   end subroutine logSlopesFour
+
+end subroutine startFour
+
+
+! One step of the outward integration of both solutions of the four
+!   equations, from point k to point k + 1. It is stepOutward with four
+!   unknowns: with w = (251/720) dr/di at the new point, A the matrix of
+!   the equations there and "known" the part of the Adams-Moulton formula
+!   that does not contain the new values,
+!
+!!   (identity - w A) y(k+1) = known
+!
+!   which is four linear equations for the four new values.
+subroutine stepFourOutward (orb, energy, spin, k)
+
+   use O_RadialGrid, only: radialPoints, radialPoints2
+   use O_AtomRSCFData, only: orbital
+   use O_AtomRadialEq, only: fourCoefficients, totalPotential
+
+   implicit none
+
+   ! Define the passed parameters.
+   type (orbital), intent (in) :: orb
+   real (kind=double), intent (in) :: energy
+   integer, intent (in) :: spin
+   integer, intent (in) :: k
+
+   ! Define local variables.
+   integer :: which
+   integer :: fn
+   real (kind=double) :: weight ! w above.
+   real (kind=double), dimension (4,4) :: matrix ! A above.
+   real (kind=double), dimension (4,4) :: system ! identity - w A.
+   real (kind=double), dimension (4) :: known
+
+   call fourCoefficients (orb, energy, radialPoints(k+1), &
+         & totalPotential(k+1,spin), matrix)
+   weight = amNew * radialPoints2(k+1)
+   system(:,:) = -weight * matrix(:,:)
+   do fn = 1, 4
+      system(fn,fn) = system(fn,fn) + 1.0_double
+   enddo
+
+   do which = 1, 2
+      known(:) = outFour(k,:,which) + amBack0 * outSlopeFour(k,:,which) &
+            & + amBack1 * outSlopeFour(k-1,:,which) &
+            & + amBack2 * outSlopeFour(k-2,:,which) &
+            & + amBack3 * outSlopeFour(k-3,:,which)
+      call solveFour (system, known, outFour(k+1,:,which))
+      outSlopeFour(k+1,:,which) = radialPoints2(k+1) &
+            & * matmul(matrix, outFour(k+1,:,which))
+   enddo
+
+end subroutine stepFourOutward
+
+
+! One step of the inward integration of both solutions, from point k to
+!   point k - 1: the same formula run backward, as in stepInward, so that
+!
+!!   (identity + w A) y(k-1) = known
+!
+!   with w and A at point k - 1.
+subroutine stepFourInward (orb, energy, spin, k)
+
+   use O_RadialGrid, only: radialPoints, radialPoints2
+   use O_AtomRSCFData, only: orbital
+   use O_AtomRadialEq, only: fourCoefficients, totalPotential
+
+   implicit none
+
+   ! Define the passed parameters.
+   type (orbital), intent (in) :: orb
+   real (kind=double), intent (in) :: energy
+   integer, intent (in) :: spin
+   integer, intent (in) :: k
+
+   ! Define local variables.
+   integer :: which
+   integer :: fn
+   real (kind=double) :: weight
+   real (kind=double), dimension (4,4) :: matrix
+   real (kind=double), dimension (4,4) :: system ! identity + w A.
+   real (kind=double), dimension (4) :: known
+
+   call fourCoefficients (orb, energy, radialPoints(k-1), &
+         & totalPotential(k-1,spin), matrix)
+   weight = amNew * radialPoints2(k-1)
+   system(:,:) = weight * matrix(:,:)
+   do fn = 1, 4
+      system(fn,fn) = system(fn,fn) + 1.0_double
+   enddo
+
+   do which = 1, 2
+      known(:) = inFour(k,:,which) - amBack0 * inSlopeFour(k,:,which) &
+            & - amBack1 * inSlopeFour(k+1,:,which) &
+            & - amBack2 * inSlopeFour(k+2,:,which) &
+            & - amBack3 * inSlopeFour(k+3,:,which)
+      call solveFour (system, known, inFour(k-1,:,which))
+      inSlopeFour(k-1,:,which) = radialPoints2(k-1) &
+            & * matmul(matrix, inFour(k-1,:,which))
+   enddo
+
+end subroutine stepFourInward
+
+
+! Keep two solutions that are carried side by side from growing alike.
+!
+!   The equations are linear, so if y1 and y2 are solutions, y2 - x y1 is
+!   one for any number x. x is chosen to make y2 zero, at point k, in the
+!   one of the four functions in which y1 is most dominant there; what is
+!   left of y2 is then as unlike y1 as it can be made.
+!
+!   The subtraction is applied to the stored values AND slopes at every
+!   point from first to last, the points integrated so far. The slopes
+!   must go with the values: the next step of the integration uses the
+!   slopes of the last four points, and they have to belong to the same
+!   solution as the values do.
+subroutine separate (values, slopes, k, first, last)
+
+   implicit none
+
+   ! Define the passed parameters.
+   real (kind=double), dimension (:,:,:), intent (inout) :: values
+   real (kind=double), dimension (:,:,:), intent (inout) :: slopes
+   integer, intent (in) :: k
+   integer, intent (in) :: first
+   integer, intent (in) :: last
+
+   ! Define local variables.
+   integer :: fn
+   integer :: chosenFn     ! The function in which y1 dominates most.
+   real (kind=double) :: dominance
+   real (kind=double) :: mostDominance
+   real (kind=double) :: bothSizes
+   real (kind=double) :: multiple ! x above.
+
+   chosenFn = 0
+   mostDominance = -1.0_double
+   do fn = 1, 4
+      bothSizes = abs(values(k,fn,1)) + abs(values(k,fn,2))
+      if (bothSizes == 0.0_double) cycle
+      dominance = abs(values(k,fn,1)) / bothSizes
+      if (dominance > mostDominance) then
+         mostDominance = dominance
+         chosenFn = fn
+      endif
+   enddo
+   ! Nothing to do if the first solution is zero at this point in every
+   !   function (it never is, short of an error elsewhere).
+   if (chosenFn == 0) return
+   if (values(k,chosenFn,1) == 0.0_double) return
+
+   multiple = values(k,chosenFn,2) / values(k,chosenFn,1)
+   values(first:last,:,2) = values(first:last,:,2) &
+         & - multiple * values(first:last,:,1)
+   slopes(first:last,:,2) = slopes(first:last,:,2) &
+         & - multiple * slopes(first:last,:,1)
+
+end subroutine separate
+
+
+! Solve four linear equations in four unknowns, matrix x = rightSide, by
+!   elimination. At each stage the equation with the largest entry in the
+!   column being eliminated is moved up and used ("exchange of rows"),
+!   which keeps rounding from growing.
+subroutine solveFour (matrix, rightSide, solution)
+
+   use O_AtomRSCFData, only: abortRun
+
+   implicit none
+
+   ! Define the passed parameters.
+   real (kind=double), dimension (4,4), intent (in) :: matrix
+   real (kind=double), dimension (4), intent (in)  :: rightSide
+   real (kind=double), dimension (4), intent (out) :: solution
+
+   ! Define local variables.
+   integer :: stage
+   integer :: row
+   integer :: pivotRow
+   real (kind=double) :: factor
+   real (kind=double), dimension (4,5) :: work ! The matrix with the
+                                               !   right side beside it.
+   real (kind=double), dimension (5) :: swap
+
+   work(:,1:4) = matrix(:,:)
+   work(:,5)   = rightSide(:)
+
+   do stage = 1, 4
+      pivotRow = stage
+      do row = stage + 1, 4
+         if (abs(work(row,stage)) > abs(work(pivotRow,stage))) pivotRow = row
+      enddo
+      if (work(pivotRow,stage) == 0.0_double) then
+         call abortRun ("four equations of the scalar orbital solver " // &
+               & "have no solution (a zero pivot)")
+      endif
+      if (pivotRow /= stage) then
+         swap(:) = work(stage,:)
+         work(stage,:) = work(pivotRow,:)
+         work(pivotRow,:) = swap(:)
+      endif
+      do row = stage + 1, 4
+         factor = work(row,stage) / work(stage,stage)
+         work(row,stage:5) = work(row,stage:5) - factor * work(stage,stage:5)
+      enddo
+   enddo
+
+   ! Back substitution.
+   do row = 4, 1, -1
+      solution(row) = (work(row,5) &
+            & - sum(work(row,row+1:4) * solution(row+1:4))) / work(row,row)
+   enddo
+
+end subroutine solveFour
+
+
+! The determinant of a 4 by 4 matrix, by the same elimination: it is the
+!   product of the pivots, with its sign reversed once for every exchange
+!   of rows.
+function determinantFour (matrix)
+
+   implicit none
+
+   ! Define the passed parameters and the result.
+   real (kind=double), dimension (4,4), intent (in) :: matrix
+   real (kind=double) :: determinantFour
+
+   ! Define local variables.
+   integer :: stage
+   integer :: row
+   integer :: pivotRow
+   real (kind=double) :: factor
+   real (kind=double), dimension (4,4) :: work
+   real (kind=double), dimension (4) :: swap
+
+   work(:,:) = matrix(:,:)
+   determinantFour = 1.0_double
+
+   do stage = 1, 4
+      pivotRow = stage
+      do row = stage + 1, 4
+         if (abs(work(row,stage)) > abs(work(pivotRow,stage))) pivotRow = row
+      enddo
+      if (work(pivotRow,stage) == 0.0_double) then
+         determinantFour = 0.0_double
+         return
+      endif
+      if (pivotRow /= stage) then
+         swap(:) = work(stage,:)
+         work(stage,:) = work(pivotRow,:)
+         work(pivotRow,:) = swap(:)
+         determinantFour = -determinantFour
+      endif
+      determinantFour = determinantFour * work(stage,stage)
+      do row = stage + 1, 4
+         factor = work(row,stage) / work(stage,stage)
+         work(row,stage:4) = work(row,stage:4) - factor * work(stage,stage:4)
+      enddo
+   enddo
+
+end function determinantFour
+
+
+! A vector, not zero, that a 4 by 4 matrix whose determinant is zero (to
+!   rounding) turns into zero: matrix vector = 0.
+!
+!   Elimination again, but here the largest entry of the WHOLE remaining
+!   block is used at each stage, with an exchange of rows and of columns
+!   to bring it up. After three stages the last equation has nothing
+!   left in it but rounding (that is what a zero determinant means), and
+!   so says nothing. The last unknown is therefore free: it is set to 1,
+!   the other three follow by back substitution, and the exchanges of
+!   columns, which re-ordered the unknowns, are undone.
+subroutine nullVector (matrix, vector)
+
+   use O_AtomRSCFData, only: abortRun
+
+   implicit none
+
+   ! Define the passed parameters.
+   real (kind=double), dimension (4,4), intent (in) :: matrix
+   real (kind=double), dimension (4), intent (out) :: vector
+
+   ! Define local variables.
+   integer :: stage
+   integer :: row
+   integer :: column
+   integer :: pivotRow
+   integer :: pivotColumn
+   integer :: swapIndex
+   integer, dimension (4) :: unknownAt ! Which unknown each column now
+                                       !   holds, after the exchanges.
+   real (kind=double) :: factor
+   real (kind=double), dimension (4,4) :: work
+   real (kind=double), dimension (4) :: swap
+   real (kind=double), dimension (4) :: ordered ! The answer, in the order
+                                                !   of the columns of work.
+
+   work(:,:) = matrix(:,:)
+   do column = 1, 4
+      unknownAt(column) = column
+   enddo
+
+   do stage = 1, 3
+      pivotRow = stage
+      pivotColumn = stage
+      do column = stage, 4
+         do row = stage, 4
+            if (abs(work(row,column)) &
+                  & > abs(work(pivotRow,pivotColumn))) then
+               pivotRow = row
+               pivotColumn = column
+            endif
+         enddo
+      enddo
+      if (work(pivotRow,pivotColumn) == 0.0_double) then
+         call abortRun ("the join of a scalar orbital leaves more than " // &
+               & "one mixture free; the search has failed")
+      endif
+      if (pivotRow /= stage) then
+         swap(:) = work(stage,:)
+         work(stage,:) = work(pivotRow,:)
+         work(pivotRow,:) = swap(:)
+      endif
+      if (pivotColumn /= stage) then
+         swap(:) = work(:,stage)
+         work(:,stage) = work(:,pivotColumn)
+         work(:,pivotColumn) = swap(:)
+         swapIndex = unknownAt(stage)
+         unknownAt(stage) = unknownAt(pivotColumn)
+         unknownAt(pivotColumn) = swapIndex
+      endif
+      do row = stage + 1, 4
+         factor = work(row,stage) / work(stage,stage)
+         work(row,stage:4) = work(row,stage:4) - factor * work(stage,stage:4)
+      enddo
+   enddo
+
+   ordered(4) = 1.0_double
+   do row = 3, 1, -1
+      ordered(row) = -sum(work(row,row+1:4) * ordered(row+1:4)) &
+            & / work(row,row)
+   enddo
+   do column = 1, 4
+      vector(unknownAt(column)) = ordered(column)
+   enddo
+
+end subroutine nullVector
 
 
 end module O_AtomOrbital

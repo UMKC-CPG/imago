@@ -671,12 +671,21 @@ that follows, each needing its own design before any code.
   and awaits his reading: the four first-order equations,
   the second stage of the solver, the new tests 19 to 22
   and the order of work (54.20.11). The method was tried on
-  the grid first (`jobs/claude/atom_rscf/scalar_avg/`). Not
-  coded: `scalar` is still inconsistent along the chain
-  today. Also found there, and not pursued: the fit of the
-  potential costs a `scalar` p orbital far more than any
-  other (iron 2p 1e-4 Hartree against 1e-7 for `dirac`;
-  54.20.12 item 2).
+  the grid first (`jobs/claude/atom_rscf/scalar_avg/`).
+  CODED 2026-12-24 (steps 1 to 3 of 54.20.11), not
+  committed. Tests 19 to 22 pass; test 13's 2p tolerance is
+  back to 1e-5. Basis less grid, 2p: silicon 2.7e-7 (was
+  2.9e-5), iron 2.1e-6 (was 2.0e-3); bare nucleus to 1.1e-7
+  of the energy at Z = 26 and 92 (DESIGN 28.14, results
+  after 28.20). Uranium costs 48 s where it cost 10.
+  LEFT OPEN: (a) uranium could not be taken through the
+  chain, because `gaussFit` returned a negative exponent
+  for its new potential (R37); its orbitals were checked
+  against a separate program only. (b) What 54.20.12 items
+  4 to 10 record has not been read by the programmer; item
+  7 (a zero crossing of P in the far tail of a `scalar`
+  orbital, which the measures now pass over) is the one
+  with physics in it.
 - [ ] R50. The density of the `scalar` equation in `atomRSCF`.
   DESIGN 28.2 builds it from the large and small parts of
   each orbital; the NIST scalar tables build it from the

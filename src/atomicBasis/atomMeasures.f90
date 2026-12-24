@@ -107,6 +107,9 @@ subroutine measureOrbital (orb)
    ! Define local variables.
    integer :: k
    integer :: nodeCount
+   integer :: firstPoint ! The first and the last grid point at which
+   integer :: lastPoint  !   |P| is above sizeFloor.
+   real (kind=double) :: sizeFloor
    integer :: peakPoint
    real (kind=double) :: curvature  ! Second difference at the peak.
    real (kind=double) :: peakOffset ! Peak position, in point numbers,
@@ -117,9 +120,29 @@ subroutine measureOrbital (orb)
    ! The zero crossings of P: every pair of neighbouring points at which
    !   P has opposite signs. The radius of each is where the straight
    !   line between the two points crosses zero.
+   !
+   !   Only the part of the orbital in which P is of a size that means
+   !   something is looked at: from the first point to the last at which
+   !   |P| is above nodeFloor times its largest value. Beyond that, far
+   !   out, a "scalar" orbital with l > 0 changes sign once more (the
+   !   function its small part is made from dies away as a power of r
+   !   and not as an exponential, and feeds a trace of itself into P
+   !   that outlasts P's own tail). That crossing is real, lies where
+   !   the orbital is below a ten-thousand-millionth of its peak, and
+   !   says nothing about the shape a basis function has to follow.
    ! ------------------------------------------------------------------
+   sizeFloor = nodeFloor * maxval(abs(orb%largeFn(2:orb%practicalInfinity)))
+   firstPoint = orb%practicalInfinity
+   lastPoint  = 2
+   do k = 2, orb%practicalInfinity
+      if (abs(orb%largeFn(k)) > sizeFloor) then
+         firstPoint = min(firstPoint, k)
+         lastPoint  = max(lastPoint, k)
+      endif
+   enddo
+
    nodeCount = 0
-   do k = 2, orb%practicalInfinity - 1
+   do k = firstPoint, lastPoint - 1
       if ((orb%largeFn(k) > 0.0_double) .neqv. &
             & (orb%largeFn(k+1) > 0.0_double)) nodeCount = nodeCount + 1
    enddo
@@ -127,7 +150,7 @@ subroutine measureOrbital (orb)
    if (allocated(orb%nodeRadii)) deallocate (orb%nodeRadii)
    allocate (orb%nodeRadii(nodeCount))
    nodeCount = 0
-   do k = 2, orb%practicalInfinity - 1
+   do k = firstPoint, lastPoint - 1
       if ((orb%largeFn(k) > 0.0_double) .neqv. &
             & (orb%largeFn(k+1) > 0.0_double)) then
          nodeCount = nodeCount + 1

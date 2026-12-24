@@ -1,6 +1,6 @@
 ### 54.7 The three equations as one pair (`atomRadialEq.f90`)
 
-*Amended by 54.20 (2026-12-24, not yet coded): what is called
+*Amended by 54.20 (2026-12-24, coded the same day): what is called
 `scalar` below becomes `koelling_harmon`, the probability of both
 becomes P^2, and `scalar` gains a second stage for l > 0. Read 54.20
 with this subsection and with 54.8.*

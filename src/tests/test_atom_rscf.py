@@ -42,6 +42,9 @@ grows with it.  So far it holds three groups of tests of PSEUDOCODE
     and a fit allow (test 13).  It takes about 45 seconds, nearly
     all of them in gaussFit.
 
+  - the scalar equation for p, d and f orbitals, against
+    basisContract on a bare nucleus (test 19);
+
   - the published tables of atoms: silicon and iron against the
     NIST tables, with the three equations those tables hold (test
     20); the reference equation koelling_harmon, which is offered
@@ -55,11 +58,11 @@ atomRSCF knows two scalar-relativistic equations.  "scalar" is the
 one a basis is made with: basisContract solves it under the same
 name.  "koelling_harmon" is the equation of Koelling and Harmon
 (J. Phys. C 10, 3107 (1977)), which the published tables use; the
-two agree for s orbitals and differ slightly for the others.
-PSEUDOCODE 54.20 gives "scalar" a solver of its own for those; until
-that is coded (54.20.11 step 2) both names are solved the same way
-here, and the difference between the two programs that test 13's
-2p tolerance allows for is still there.
+two agree for s orbitals and differ slightly for the others (in the
+fourth order of Z/c: 3.5e-3 Hartree for the 2p of a bare iron
+nucleus, 6.6 for uranium).  That "scalar" is one equation in both
+programs is tested on a bare nucleus, orbital by orbital (test 19),
+and in the silicon atom through the whole chain (test 13).
 
 What the comparison with atomSCF can and cannot show
 ----------------------------------------------------
@@ -146,6 +149,10 @@ from test_basis_contract import exact_dirac_energy
 from test_basis_contract import _read_record as read_contract_record
 from test_basis_contract import _write_basis_contract_input
 from test_basis_contract import silicon_input  # noqa: F401 (a fixture)
+# The list of Gaussians of basisContract's own one-electron test, which
+#   is long enough to give a bare-nucleus energy to 1e-6 of itself.
+from test_basis_contract import (
+    HYDROGENIC_MAX_ALPHA, HYDROGENIC_MIN_ALPHA, HYDROGENIC_NUM_GAUSSIANS)
 
 pytestmark = pytest.mark.unit
 
@@ -785,6 +792,79 @@ def test_scalar_equals_dirac_for_s(tmp_path, atomic_number):
     for n in (1, 2):
         assert energies["scalar"][n] == pytest.approx(
             energies["dirac"][n], rel=SCALAR_DIRAC_TOLERANCE)
+
+
+# The nuclei and the orbitals of the comparison of the scalar equation
+#   with basisContract, and the agreement required, as a fraction of the
+#   energy.  The list of Gaussians is good to about 1e-7 of the energy
+#   here (measured 2026-12-24: 1.1e-7 at worst, the 4f of Z = 26 and
+#   the 2p of Z = 92).
+SCALAR_BASIS_NUCLEI = (26, 92)
+SCALAR_BASIS_ORBITALS = ((2, 1), (3, 2), (4, 3))
+SCALAR_BASIS_TOLERANCE = 1.0e-6
+
+
+@pytest.mark.parametrize("atomic_number", SCALAR_BASIS_NUCLEI)
+def test_scalar_matches_basis_contract_on_a_bare_nucleus(
+        tmp_path, atomic_number):
+    """Test 19.  "scalar" must be ONE equation in both programs of the
+    chain.  For an s orbital it is the Dirac equation and the tests
+    above cover it.  For p, d and f orbitals atomRSCF solves four
+    first-order equations on the grid and basisContract a matrix
+    problem in Gaussians; the two were derived separately and share no
+    code, and no formula gives their energies.  So they are compared
+    with each other, where nothing else can differ: one electron and
+    a bare point nucleus.
+
+    The orbitals are the lowest of each l.  At Z = 92 the equation of
+    Koelling and Harmon, which atomRSCF solved under this name before,
+    gives a 2p energy 6.6 Hartree away."""
+    atom_directory = tmp_path / "atom"
+    atom_directory.mkdir()
+    atom_record = run_atom_for_record(
+        str(atom_directory),
+        **one_electron_settings(atomic_number, "scalar", (1, 0)))
+    on_the_grid = {(orbital["n"], orbital["l"]): orbital
+                   for orbital in atom_record["orbital"]}
+
+    # basisContract with no fitted potential and no cut-off on the
+    #   attraction of the nucleus, so that V is exactly -Z/r.  One
+    #   orbital is asked for from each of s, p, d and f.
+    contract_directory = tmp_path / "contract"
+    contract_directory.mkdir()
+    with open(contract_directory / "gauss.fit", "w",
+              encoding="ascii") as fit_file:
+        fit_file.write("0\n")
+    _write_basis_contract_input(
+        str(contract_directory), element_name="xx", equation="scalar",
+        light_speed_factor=1, core_counts=[0, 0, 0, 0],
+        vale_counts=[[1, 1, 1, 1], [0, 0, 0, 0], [0, 0, 0, 0]],
+        num_gaussians=HYDROGENIC_NUM_GAUSSIANS,
+        min_alpha=HYDROGENIC_MIN_ALPHA, max_alpha=HYDROGENIC_MAX_ALPHA,
+        atomic_number=atomic_number, nuclear_alpha=0.0,
+        gaussian_lists=[[1] * HYDROGENIC_NUM_GAUSSIANS] * 4)
+    completed = subprocess.run(
+        [_require_program(BASIS_CONTRACT_PROGRAM)], shell=False,
+        cwd=str(contract_directory), capture_output=True, text=True)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    in_the_basis = {
+        (solution["n"], solution["l"]): solution
+        for solution in read_contract_record(
+            str(contract_directory))["solution"]}
+
+    for orbital_key in SCALAR_BASIS_ORBITALS:
+        grid_orbital = on_the_grid[orbital_key]
+        assert grid_orbital["bound"]
+        # The lowest orbital of each l: no zero crossing.
+        assert grid_orbital["num_nodes"] == 0
+        assert grid_orbital["energy"] == pytest.approx(
+            in_the_basis[orbital_key]["energy"],
+            rel=SCALAR_BASIS_TOLERANCE), orbital_key
+        # The share of the orbital in its small part is the same
+        #   quantity in both records.
+        assert grid_orbital["small_weight"] == pytest.approx(
+            in_the_basis[orbital_key]["small_weight"],
+            rel=1.0e-4), orbital_key
 
 
 def test_measures(tmp_path):
@@ -1507,19 +1587,21 @@ def test_scalar_density_is_the_large_part(silicon_runs):
 ##                     which is what its density is made of, and
 ##                     basisContract from the large and small parts
 ##                     together (PSEUDOCODE 54.20.12 item 4).
-##   core 2p           energy 2.9e-5 Hartree.  NOT the fit, which
-##                     costs 6e-7 here with the other two equations.
-##                     The two programs solve scalar equations that
-##                     agree for l = 0 and differ for l > 0 (TODO
-##                     R49); this is that difference in silicon.  In
-##                     iron it is 2e-3.
+##   core 2p           energy 2.7e-7 Hartree
+##                     (jobs/claude/atom_rscf/step2).  The cost of
+##                     the fit, as with the other two equations.  This
+##                     is the number that shows the two programs solve
+##                     one scalar equation: while atomRSCF solved the
+##                     equation of Koelling and Harmon under the name
+##                     it was 2.9e-5 here, and 2e-3 in iron (TODO
+##                     R49).
 ##   valence (3s, 3p)  energy 4.6e-3 Hartree, mean radius 6.8% too
 ##                     small.  The Gaussian list: its smallest
 ##                     exponent, 0.12, cannot follow the tail of 3p.
 ##                     The same with every equation.
 CHAIN_CORE_S_ENERGY = 1.0e-3
 CHAIN_CORE_S_RADIUS = 5.0e-4
-CHAIN_CORE_P_ENERGY = 1.0e-4
+CHAIN_CORE_P_ENERGY = 1.0e-5
 CHAIN_VALENCE_ENERGY = 1.0e-2
 CHAIN_VALENCE_RADIUS = 0.10
 

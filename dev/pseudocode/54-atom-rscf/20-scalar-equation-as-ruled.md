@@ -1,9 +1,11 @@
 ### 54.20 The `scalar` equation as ruled (DESIGN 28.20)
 
 *Written 2026-12-24 for the programmer's review, after he read
-DESIGN 28.20. Nothing of it is coded. It amends 54.2, 54.3, 54.4,
-54.7, 54.8, 54.11, 54.12 and 54.14; where it and they disagree, this
-subsection governs. `schroedinger` and `dirac` do not change.*
+DESIGN 28.20, and coded the same day in the order of 54.20.11. What
+coding showed is in 54.20.12, items 4 to 10. It amends 54.2, 54.3,
+54.4, 54.7, 54.8, 54.11, 54.12 and 54.14; where it and they
+disagree, this subsection governs. `schroedinger` and `dirac` do
+not change.*
 
 **54.20.1 What changes, in one paragraph.** There are four values
 of `EQUATION`. `koelling_harmon` is what `scalar` was: the pair of
@@ -314,6 +316,12 @@ would then be amended to say.
 
 **54.20.8 Measures and output** (amends 54.11, 54.12).
 
+- `atomMeasures.f90`, the zero crossings (added 2026-12-24 after
+  the first uranium run, 54.20.12 item 7): a change of sign of P
+  is counted, for `num_nodes` and `node_radii`, only between
+  points at which |P| is above `nodeFloor` times its largest
+  value, exactly as `refineScalar` counts. For every equation; it
+  changes nothing where P does not change sign in its far tail.
 - `atomMeasures.f90`: the lines that compute `smallWeight` are
   removed; the solver sets it (54.20.7). Every other measure is
   taken from `orb.probability` as now, which for `scalar` and
@@ -499,6 +507,49 @@ the code and not read by the programmer:
    records for the silicon core orbitals to four figures (1s
    2.442e-3 in both), and test 11's comparison with the two Dirac
    2p orbitals still holds at step 1.
+
+Found in steps 2 and 3 of 54.20.11 (2026-12-24,
+`jobs/claude/atom_rscf/step2/`); written after the code and not read
+by the programmer:
+
+6. **The second stage works as specified,** the parts that the
+   prototype had not tried included (the mixture, `nullVector`,
+   the count of zero crossings, the normalization). In the
+   potential of one finished run the Fortran and the prototype,
+   which share nothing, give the same energies: iron 2p, 3p and 3d
+   to 1e-11 Hartree; uranium 3d, 4f, 5f and 6p to 1e-10, and
+   uranium 2p to 9e-7 (1e-9 of the energy; the two start the
+   solution at the nucleus with different care, and that orbital is
+   the one that feels it, TODO R51).
+7. **P of a `scalar` orbital with l > 0 changes sign once in its
+   far tail.** Uranium 3p at 1.7 Bohr, 5p at 8.9, 6p at 30.5, each
+   where |P| is below 1e-10 of its peak. It is a property of the
+   averaged equation and not rounding: far out F does not die
+   exponentially but as r^(-l) (it obeys F'' = L F / r^2 where P
+   has gone), and the term of the P equation that holds V' feeds a
+   little of that into P; where the exponential tail of P has
+   fallen below it, the sum can pass through zero. `refineScalar`
+   does not count it (`nodeFloor`), but `atomMeasures.f90` did, and
+   the record gave uranium 3p two zero crossings. Hence the
+   addition to 54.20.8. A list of Gaussians cannot show this tail
+   at all, so `basisContract` has no such crossing.
+8. **Item 2 above is wrong as a general statement.** In the
+   potentials of the new runs the fit costs the iron 2p 2.1e-6
+   Hartree and the 3p 1.7e-6 (silicon 2p 2.7e-7), not 1e-4. The
+   9.7e-5 of item 2 was measured in the potential of step 6, whose
+   density still held the small parts. Why the fit of that
+   potential cost a p orbital fifty times more has not been looked
+   into, and no longer bears on the chain.
+9. **The cost.** Silicon and iron: no change that can be seen (39
+   and 40 cycles, the atom done in seconds). Uranium: 48 seconds
+   for 48 cycles, where the pair alone took 10. The halving stays.
+10. **`gaussFit` failed on the new uranium potential:** after
+   twelve minutes it wrote a fit with a negative exponent
+   (-1.0e-10) and reported success; `basisContract` refused the
+   file. This is the defect of TODO R37, and it is why the chain
+   of check 4 could not be repeated for uranium. The uranium
+   `scalar` orbitals are therefore checked against the prototype
+   only (item 6).
 
 **54.20.13 Things a coder could get wrong.**
 

@@ -192,3 +192,42 @@ give. OPEN: the cause is not established (TODO R51). The size is
 small beside the differences above, and no basis has been made
 with it.
 
+**Results after 28.20 was coded, 2026-12-24** (PSEUDOCODE 54.20;
+runs in `jobs/claude/atom_rscf/step2/`). `scalar` is now the
+averaged equation in both programs and its density is made from
+the large parts alone; the reference equation is `koelling_harmon`.
+
+*Check 4 again, the chain with `scalar`.* The energy in the basis
+less the energy on the grid, Hartree:
+
+```
+            before 28.20     now
+silicon 2p    2.9e-5         2.7e-7
+iron    2p    2.0e-3         2.1e-6
+iron    3p                   1.7e-6
+iron    3d                   2.1e-5   (a valence orbital)
+```
+
+What is left is the cost of the fit and of the list of Gaussians,
+as it is for the other two equations. The s orbitals and the
+outermost orbitals are as they were (silicon 1s 2.5e-4, 3p 4.6e-3;
+iron 1s 3.4e-3, 4s 7.9e-3). On a bare nucleus the two programs
+agree to 1.1e-7 of the energy or better for 2p, 3d and 4f at
+Z = 26 and 2p and 3d at Z = 92, where they differed by 6.6 Hartree
+in the uranium 2p.
+
+Uranium could not be taken through the chain: `gaussFit` returned
+a negative exponent for its new potential (TODO R37). The uranium
+`scalar` orbitals were compared instead with the separate program
+of 28.20 in the same potential, and agree to 1e-9 of the energy.
+
+*Check 5 again.* `koelling_harmon` with the large-part density
+gives the tables' scalar numbers, silicon and iron, to 9e-7 in the
+total energy and 8e-7 in the orbital energies. This is now an
+automated test, with the other two equations of the tables.
+
+*The mean radius is not yet one quantity along the chain.* For a
+`scalar` orbital `atomRSCF` takes it from the large part alone and
+`basisContract` from both parts; they differ by up to 1.9e-4 of
+the radius in silicon and 8e-4 in iron (2s). OPEN, TODO R50.
+

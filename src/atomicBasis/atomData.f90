@@ -160,6 +160,26 @@ module O_AtomRSCFData
    !   not depend on this number.
    integer, parameter :: maxOrbitalAngMom = 3
 
+   ! The numbers of the second stage of a "scalar" orbital with l > 0
+   !   (refineScalar of atomOrbital.f90), which carries two solutions of
+   !   four equations along the grid from each side.
+   ! Every this many grid points the two solutions are made unlike each
+   !   other again, before rounding can turn one into a copy of the other.
+   integer, parameter :: separateEvery = 10
+   ! The search starts at the energy the first stage found and looks to
+   !   both sides of it in steps that double, the first of them this
+   !   fraction of the energy ...
+   real (kind=double), parameter :: refineFirstStep = 1.0e-6_double
+   ! ... and gives up when a step would exceed this fraction of it.
+   real (kind=double), parameter :: refineLimit = 0.05_double
+   ! The two pieces of the finished orbital must agree where they are
+   !   joined to within this fraction of their size there.
+   real (kind=double), parameter :: joinTolerance = 1.0e-6_double
+   ! A change of sign of P is counted as a zero crossing only between
+   !   points at which |P| is above this fraction of its largest value;
+   !   below it, in the far tail, P is rounding and its sign means nothing.
+   real (kind=double), parameter :: nodeFloor = 1.0e-10_double
+
    ! ------------------------------------------------------------------
    ! The orbitals. For "schroedinger" and "scalar" there is one for each
    !   input line. For "dirac" an input line with l > 0 makes two: one
@@ -180,6 +200,10 @@ module O_AtomRSCFData
                                    !   the grid ended before the orbital.
       real (kind=double), allocatable, dimension (:) :: largeFn   ! P.
       real (kind=double), allocatable, dimension (:) :: secondFn  ! Q or G.
+      real (kind=double), allocatable, dimension (:) :: pseudoFn
+            ! For "scalar" only (not allocated otherwise): F, the
+            ! function that the small part of an orbital with l > 0 is
+            ! made from (atomRadialEq.f90). Zero for l = 0.
       real (kind=double), allocatable, dimension (:) :: probability
             ! Probability per Bohr of radius of finding the electron at
             ! each point; its integral is 1.

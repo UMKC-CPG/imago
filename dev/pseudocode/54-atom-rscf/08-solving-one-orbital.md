@@ -1,6 +1,6 @@
 ### 54.8 Solving one orbital (`atomOrbital.f90`)
 
-*Amended by 54.20 (2026-12-24, not yet coded): `trial` returns two
+*Amended by 54.20 (2026-12-24, coded the same day): `trial` returns two
 norms and its turning point, and `solveOrbital` gains a second
 stage for `scalar` orbitals with l > 0 (54.20.4, 54.20.7).*
 
