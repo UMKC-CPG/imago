@@ -368,6 +368,38 @@ test program that links the module alone and are judged by a file of
    core energy of the old polarized routine differs below r_s = 1 by
    the term of defect 3.
 
+   **Result, 2026-12-23: confirmed; no difference was found that
+   29.1 does not name.** The program is in
+   `jobs/claude/r42/old_vs_new/` (`oldRoutines.f90` holds lines
+   3264 to 3397 and 3800 to 3979 of `potentialUpdate.F90` at commit
+   `2c81e18`, unchanged; `judge.py` makes the comparison). It was
+   run at 41 values of r_s from 0.01 to 100, each with a spin
+   difference of 0, 0.3, 0.7 and 1 times the density, and a core
+   density of 0.6 times the density. The comparison is against the
+   formulas of 29.3 written once more in `judge.py`, with each
+   defect of 29.1 able to be put in separately. Largest differences
+   found, each as a fraction of the size of the quantity:
+
+   | compared | largest difference |
+   |---|---|
+   | new routine, formulas of 29.3 | 2e-14 |
+   | old `ceperleyAlderXC`, formulas with defect 1 | 1.9e-7 |
+   | old `ceperleyAlderXCEnergy`, formulas with defect 1 | 1.5e-7 |
+   | old `ceperleyAlderSP`, formulas with defects 1 and 2 | 5.6e-8 |
+   | its core energy, formulas with defects 1 and 3 | 5.1e-8 |
+   | its core energy, defect 1 only, r_s below 1 | 5.5e-4 |
+
+   The differences near 1e-7 are the seventh-figure effect expected:
+   the old routines take the cube root with the exponent 0.33333333.
+   The last row is defect 3 seen directly: without it in the
+   formulas the old core energy is not reproduced below r_s = 1,
+   and above r_s = 1, where the defect is absent, the same
+   comparison agrees to 4e-8. For zero spin difference the new
+   energy less the old equals e_c / 2 to 5e-7 of e_c / 2 at r_s of 1
+   or more and to 8e-5 of it below; the second number is the same
+   seventh-figure effect on the whole energy, set against a
+   difference that is a small part of the energy at high density.
+
 9. **The correction to exchange** (29.12). At r_s = 100 both
    factors differ from 1 by less than 10^-7. At every density tested
    both lie between -1/2 and 1 and each is smaller at the higher

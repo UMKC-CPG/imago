@@ -12,8 +12,15 @@
 !   that array index = orbitalAngMom + 1.
 module O_ContractData
 
-   ! Import the necessary modules.
+   ! Import the necessary modules. O_AtomicPhysics holds the names of the
+   !   equations (equationSchroedinger, equationScalar, equationDirac,
+   !   equationDiracHighJ), the name of the nucleus model (nucleusPoint)
+   !   and the function lightSpeedOf. They are declared there, and not
+   !   here, so that atomRSCF and this program cannot disagree on them.
+   !   Because everything in this module is public, a file that uses
+   !   O_ContractData sees those names as well.
    use O_Kinds
+   use O_AtomicPhysics
 
    ! Make sure that there are not accidental variable declarations.
    implicit none
@@ -41,16 +48,13 @@ module O_ContractData
    ! The symbol of the element, such as "si".
    character (len=2) :: elementName
 
-   ! Which equation to solve. One of the four names below.
+   ! Which equation to solve. One of the four names that O_AtomicPhysics
+   !   declares: "schroedinger", "scalar", "dirac" or "dirac_high_j".
    character (len=16) :: equation
-   character (len=*), parameter :: equationSchroedinger = "schroedinger"
-   character (len=*), parameter :: equationScalar       = "scalar"
-   character (len=*), parameter :: equationDirac        = "dirac"
-   character (len=*), parameter :: equationDiracHighJ   = "dirac_high_j"
 
-   ! The model of the nucleus. Only a point nucleus exists so far.
+   ! The model of the nucleus. Only a point nucleus exists so far, under
+   !   the name that O_AtomicPhysics declares: "point".
    character (len=16) :: nucleusModel
-   character (len=*), parameter :: nucleusPoint = "point"
 
    ! A multiplier on the speed of light. It is 1 in every real use; other
    !   values exist only to test that the relativistic equations approach

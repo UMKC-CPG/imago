@@ -7,10 +7,12 @@
 - Supported compilers: gfortran, ifort
 - `src/atomicBasis/` is built after `src/imago/`, because its
   test program `radialIntegralTest` links the Gaussian integral
-  library defined there. Its two executables, `basisContract`
-  and `radialIntegralTest`, each have a module directory of
-  their own, since both compile the directory's three shared
-  source files.
+  library defined there. Its executables (`basisContract`, the
+  test programs `radialIntegralTest` and `atomXCTest`, and
+  `atomRSCF` when its sources exist) each have a module
+  directory of their own, since they compile source files in
+  common: the directory's shared files, and `src/kinds.f90`,
+  `src/constants.f90` and `src/xcFunctionals.f90`.
 
 ### 4.1 Debug instrumentation and build flavors
 

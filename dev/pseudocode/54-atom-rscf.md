@@ -291,10 +291,15 @@ Each begins:
        corrPot    = -0.0225 ln(1 + 1/x)
        corrEnergy = -0.0225 [ (1 + x^3) ln(1 + 1/x)
                               + x/2 - x^2 - 1/3 ]
-       # For x > 500 the bracket loses its digits to cancellation;
-       #   there use its expansion in 1/x, as atomSCF does:
-       #   [ ... ] = (3/4)/x - (3/10)/x^2 + (1/6)/x^3
-       #   (atomSCF writes the same three terms nested).
+       # The bracket is a difference of large numbers when x is
+       #   large, and atomSCF changes to an expansion in 1/x above
+       #   x = 500. No such branch is coded here (corrected
+       #   2026-12-23 while coding): a density of smallThresh is
+       #   r_s = 288, x = 13.7, where the bracket has lost about
+       #   four of its sixteen digits and no more. The comment of
+       #   the routine says so, and gives the expansion,
+       #   (3/4)/x - (3/10)/x^2 + (1/6)/x^3, for whoever lowers
+       #   the threshold.
 
     voskoWilkNusair:     x = sqrt(densityParam)
        the formula and constants of DESIGN 28.8, with
@@ -342,6 +347,16 @@ routine that chooses (ARCHITECTURE 18.5), which then replaces it.
 
     isReferenceOnly (functionalName)
        true for "vosko-wilk-nusair"
+
+    isKnownFunctional (functionalName)
+       true for the four names above
+
+The four names are character parameters of the module. `evaluateXC`
+keeps the rule that a functional writes no message: given a name
+that is not one of the four it returns two zeros, and it is the
+caller's business to have asked `isKnownFunctional` first, as the
+input check of 54.4 and the test program of 54.14 do (added
+2026-12-23 while coding).
 
 ### 54.6 The grid and its integrals (`atomGrid.f90`)
 
@@ -1055,8 +1070,13 @@ to a production build tree.
 1. `atomicPhysics.f90` and the change to `basisContract` (54.2);
    the existing tests of `basisContract` pass.
 2. The comments of `radialGrid.f90` (54.6); `atomSCF` and
-   `contract` build, and the silicon `atomSCF` run gives the shipped
-   potential file.
+   `contract` build, and the silicon `atomSCF` run writes the same
+   `numericalPot.dat`, byte for byte, as `atomSCF` built from the
+   source before the change. (Corrected 2026-12-23: this said "the
+   shipped potential file". The shipped file was written by another
+   compiler, which prints fewer digits, and no build made here
+   reproduces it to the byte; the numbers agree to 4e-12 in the
+   fitted potential.)
 3. `atomXC.f90`, `atomXCTest.f90` and tests 1 to 4. This step
    needs `src/xcFunctionals.f90` and `xcFunctionalTest`, which are
    step 1 of PSEUDOCODE 53.7; that step is done first. Steps 1 and

@@ -357,8 +357,21 @@ that follows, each needing its own design before any code.
   54 was then revised for the rulings of DESIGN 29.10:
   Ceperley-Alder and the correction to exchange come from
   `O_XCFunctionals`. Coding follows the order of work of
-  54.15, under `jobs/claude/atom_rscf/`; its step 3 needs
-  step 1 of PSEUDOCODE 53.7 done first.
+  54.15, under `jobs/claude/atom_rscf/`. Steps 1 to 3 of
+  54.15 are coded (2026-12-23), built and passing there, not
+  committed and not installed: `atomicPhysics.f90` (shared
+  with `basisContract`, whose 20 tests pass and whose silicon
+  basis files are unchanged), the comments of
+  `src/radialGrid.f90` (silicon `atomSCF` output unchanged),
+  `atomXC.f90`, `atomXCTest` and `test_atom_rscf.py` (15
+  tests). Next is step 4 of 54.15. Two things to settle
+  there: gfortran warns that the three functionals of
+  `atomXC.f90` do not use their spin-difference argument,
+  which is by design; and step 2 of 54.15 says the silicon
+  `atomSCF` run "gives the shipped potential file", which it
+  does not to the last digit, before the change or after
+  (the shipped file was written by another compiler; the
+  largest difference in the fitted potential is 4e-12).
 - [ ] R27. A nucleus of finite size as a second value of
   `NUCLEUS_MODEL` (DESIGN 25.5), and the question of the
   engine's own nuclear integral (ARCHITECTURE 17.10 item 3).
@@ -533,9 +546,12 @@ that follows, each needing its own design before any code.
   53.7 is coded (2026-12-23): `src/xcFunctionals.f90`,
   `xcFunctionalTest` and `test_xc_functionals.py`, built
   and passing under `jobs/claude/r42/`, not installed. The
-  engine is unchanged. Next is step 2 of 53.7, the old
-  routines against the new, before `potentialUpdate.F90`
-  is edited. Step 3 of PSEUDOCODE 54.15 can now proceed.
+  engine is unchanged. Step 2 of 53.7, the old routines
+  against the new, was run 2026-12-23 under
+  `jobs/claude/r42/old_vs_new/`: every difference is one
+  that DESIGN 29.1 names (result in DESIGN 29.9 check 8).
+  Next is step 3 of 53.7, the KNbO3 runs with the unchanged
+  engine, before `potentialUpdate.F90` is edited.
   Still his: the comparison with the paper (DESIGN 29.9
   check 5; R46).
 - [ ] R43. Divide `makeSCFPot`, one routine of about 2,160

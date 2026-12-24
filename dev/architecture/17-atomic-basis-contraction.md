@@ -545,8 +545,10 @@ the only limit on the reach of a function.
 ### 17.11 Sections That Gain an Entry When Code Arrives
 
 Sections 1, 2 and 4 (repository layout, module map, build system)
-each gain `src/atomicBasis/` and its two executables in the edit that
-creates the directory, and not before.
+each gain `src/atomicBasis/` and its executables in the edit that
+creates the directory, and not before. An executable added to the
+directory later (`atomXCTest` on 2026-12-23; `atomRSCF` when its
+sources exist) is entered in those sections in the edit that adds it.
 
 ### 17.12 Judging the Functions: the Basis-Quality Report
 

@@ -36,7 +36,6 @@ subroutine readContractInput
 
    ! Import the necessary modules.
    use O_Kinds
-   use O_Constants, only: fineStructure
    use O_ReadDataSubs
    use O_ContractData
 
@@ -254,9 +253,10 @@ subroutine readContractInput
    enddo
 
    ! The speed of light in atomic units is one over the fine-structure
-   !   constant. O_Constants stores that constant multiplied by 1000 (as
-   !   7.297...), hence the 1000 here.
-   lightSpeed = lightSpeedFactor * 1000.0_double / fineStructure
+   !   constant, multiplied by the factor from the input. The arithmetic
+   !   is in O_AtomicPhysics, which atomRSCF also compiles, so that the
+   !   two programs use the same number.
+   lightSpeed = lightSpeedOf(lightSpeedFactor)
 
    ! Say plainly in the log when the speed of light has been changed.
    if (lightSpeedFactor /= 1.0_double) then
