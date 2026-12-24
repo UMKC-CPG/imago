@@ -27,9 +27,35 @@ grows with it.  So far it holds three groups of tests of PSEUDOCODE
     12).  The input value BARE_NUCLEUS_TEST, which removes the
     repulsion between the electrons, exists for these tests;
   - the refusals: every value of the input that the program must not
-    accept (test 14).
+    accept (test 14), and the runs that must end without a
+    potential (tests 15 to 18);
+  - the self-consistent atom, on silicon: against the older program
+    atomSCF, whose results are shipped in the basis database (test
+    9); the conservation of charge (10); the division of electrons
+    between the two values of j (11); and the approach of the
+    relativistic energies to the non-relativistic ones as the speed
+    of light is raised (8).
 
-The tests of the self-consistent atom are not written yet.
+Test 13, which runs gaussFit and basisContract after atomRSCF, is not
+written yet.
+
+What the comparison with atomSCF can and cannot show
+----------------------------------------------------
+atomSCF solves the same non-relativistic atom on the same grid by a
+cruder method.  With the shipped grid (B = 50) its orbital energies
+are converged to about 5e-6 Hartree; atomRSCF's are converged to
+about 1e-7, as doubling B in both programs shows.  The comparison
+therefore proves agreement to atomSCF's accuracy and no better, and
+its tolerances are set by that.
+
+The two programs also differ on purpose in one place.  The functional
+module that atomRSCF shares with the engine returns zero where the
+density is below 1e-8 electrons per cubic Bohr; atomSCF's functional
+has no such cut.  In silicon the density falls below it near 13 Bohr,
+and from there outward atomRSCF's potential lacks an
+exchange-correlation part of about 0.004 Hartree.  The comparison of
+the potentials is made inside that radius, and the size of the step
+outside is checked against what the cut predicts (TODO R47).
 
 The functionals
 ---------------
@@ -851,3 +877,353 @@ def test_good_input_of_the_refusals_runs(tmp_path):
         str(tmp_path), equation="scalar", bare_nucleus_test=1)
     assert record["convergence"]["converged"] is True
     assert record["orbital"][0]["bound"]
+
+
+# ---------------------------------------------------------------------
+# The self-consistent atom: silicon.
+# ---------------------------------------------------------------------
+
+# Silicon as the basis database states it: 1s, 2s and 2p full and
+#   counted as core; two electrons in 3s and two in 3p.
+SILICON_ORBITALS = (
+    (1, 0, 2.0, "core"), (2, 0, 2.0, "core"), (2, 1, 6.0, "core"),
+    (3, 0, 2.0, "valence"), (3, 1, 2.0, "valence"))
+
+# The settings of $IMAGO_DATA/atomicBDB/si/atomSCF.dat, which the
+#   shipped silicon results were made with: the grid, the tolerance and
+#   the mixing are the defaults above, and the functional is Wigner's.
+SILICON_SETTINGS = dict(
+    element_name="si", atomic_number=14.0, functional=WIGNER,
+    orbitals=SILICON_ORBITALS)
+
+## Agreement required with the shipped results of atomSCF.  PSEUDOCODE
+##   54.14 first set 1e-6 Hartree for both.  The first run missed it,
+##   and the reason was found to be the reference, not the program
+##   (jobs/claude/atom_rscf/si_first, 2026-12-24): with the fineness of
+##   the grid doubled, atomRSCF's energies move by at most 6e-8 Hartree
+##   and atomSCF's by 4.8e-6, toward atomRSCF's.  Measured against the
+##   shipped files: energies within 4.6e-6, potentials within 1.2e-5.
+ATOMSCF_ENERGY_TOLERANCE = 1.0e-5
+ATOMSCF_POTENTIAL_TOLERANCE = 2.0e-5
+
+# The density below which the shared functional module returns zero
+#   (smallThresh of src/constants.f90), in electrons per cubic Bohr.
+FUNCTIONAL_DENSITY_CUT = 1.0e-8
+
+# The factors by which the speed of light is multiplied in the test of
+#   the slow-electron limit, and the range in which each doubling must
+#   divide the relativistic shift of an energy (exactly 4 in the limit).
+LIGHT_SPEED_FACTORS = (1, 2, 4, 8, 16)
+QUARTERING_RANGE = (3.9, 4.1)
+
+
+def _number_table(file_path, num_columns):
+    """The lines of a file that hold exactly the given number of
+    numbers, as an array.  The potential file has a head of labels and
+    single values before its table; this passes over it."""
+    rows = []
+    with open(file_path, encoding="ascii") as table_file:
+        for line in table_file:
+            fields = line.split()
+            if len(fields) != num_columns:
+                continue
+            try:
+                rows.append([float(field) for field in fields])
+            except ValueError:
+                continue
+    return np.array(rows)
+
+
+def _shipped_silicon_directory():
+    """The directory of the shipped silicon results, or skip."""
+    data_directory = os.environ.get("IMAGO_DATA")
+    if not data_directory:
+        pytest.skip("IMAGO_DATA is not set; the shipped silicon results "
+                    "cannot be found.")
+    silicon_directory = os.path.join(data_directory, "atomicBDB", "si")
+    for file_name in ("atomSCF.out", "numericalPot.dat"):
+        if not os.path.isfile(os.path.join(silicon_directory, file_name)):
+            pytest.skip(f"{file_name} is not in {silicon_directory}; "
+                        "unpack the basis database to run this test.")
+    return silicon_directory
+
+
+def _atomscf_energies(log_path):
+    """The orbital energies that atomSCF printed, in Hartree, by
+    orbital name ("1s", "2p").  They are in the table of its log whose
+    lines begin with the name of an orbital:
+
+        1s   0.0    2.0000     -65.14757395      91.49018411   ...
+
+    (name, spin, electrons, energy, kinetic and potential energy)."""
+    energies = {}
+    with open(log_path, encoding="ascii") as log_file:
+        for line in log_file:
+            fields = line.split()
+            if (len(fields) == 6 and len(fields[0]) == 2
+                    and fields[0][0].isdigit() and fields[0][1] in "spdf"):
+                energies[fields[0]] = float(fields[3])
+    return energies
+
+
+@pytest.fixture(scope="module")
+def silicon_runs(tmp_path_factory):
+    """Silicon, self-consistent, once with each equation.  Returns,
+    for each equation, the directory of the run and its record."""
+    runs = {}
+    for equation in ("schroedinger", "scalar", "dirac"):
+        run_directory = str(tmp_path_factory.mktemp(f"si_{equation}"))
+        record = run_atom_for_record(
+            run_directory, equation=equation, **SILICON_SETTINGS)
+        runs[equation] = (run_directory, record)
+    return runs
+
+
+def _energies_by_orbital(record):
+    """The energies of a record, by (n, l, twice j)."""
+    return {(orbital["n"], orbital["l"], orbital["two_j"]):
+            orbital["energy"] for orbital in record["orbital"]}
+
+
+def test_against_atomscf(silicon_runs):
+    """Check 1.  Silicon with the Schroedinger equation against the
+    shipped results of atomSCF: the same grid, the same orbital
+    energies and the same potential, as far as atomSCF's accuracy
+    goes (see the head of this file)."""
+    silicon_directory = _shipped_silicon_directory()
+    run_directory, record = silicon_runs["schroedinger"]
+
+    # The orbital energies.
+    shipped_energies = _atomscf_energies(
+        os.path.join(silicon_directory, "atomSCF.out"))
+    assert len(shipped_energies) == 5
+    for orbital in record["orbital"]:
+        name = f"{orbital['n']}{'spdf'[orbital['l']]}"
+        assert orbital["energy"] == pytest.approx(
+            shipped_energies[name], abs=ATOMSCF_ENERGY_TOLERANCE)
+
+    # The potential file: the same number of lines and the same radii.
+    potential = _number_table(
+        os.path.join(run_directory, "numericalPot.dat"), 3)
+    shipped = _number_table(
+        os.path.join(silicon_directory, "numericalPot.dat"), 3)
+    assert potential.shape == shipped.shape
+    assert potential[:, 0] == pytest.approx(shipped[:, 0], rel=1.0e-12)
+
+    # The two potentials, where the functional is not cut off.  The
+    #   density file holds the radial density n in its fourth column;
+    #   the density per volume is n / (4 pi r^2).
+    density = _number_table(
+        os.path.join(run_directory, "numericalRho.dat"), 4)
+    volume_density = density[:, 3] / (4.0 * math.pi * density[:, 0] ** 2)
+    inside = volume_density >= FUNCTIONAL_DENSITY_CUT
+    assert inside.sum() > 500
+    for column in (1, 2):
+        assert np.all(np.abs(potential[inside, column]
+                             - shipped[inside, column])
+                      < ATOMSCF_POTENTIAL_TOLERANCE)
+
+    # Outside, atomRSCF's potential lacks the exchange-correlation part
+    #   that the cut removes.  At the cut that part is about -0.0038
+    #   Hartree, and it shrinks outward; so the shipped potential is
+    #   the lower of the two, by no more than that.
+    difference = potential[~inside, 2] - shipped[~inside, 2]
+    assert np.all(difference > -1.0e-7)
+    assert np.all(difference < 0.005)
+    assert difference.max() > 0.003
+
+
+def test_charge_is_conserved(silicon_runs):
+    """The integral of the density must be the number of electrons.
+    The program reports the difference and never corrects it; a
+    difference beyond rounding means an orbital is not normalized or
+    the electrons were wrongly divided."""
+    for equation in silicon_runs:
+        record = silicon_runs[equation][1]
+        assert record["convergence"]["converged"] is True
+        assert abs(record["convergence"]["charge_difference"]) < 1.0e-8
+        assert record["density"]["all"]["charge"] == pytest.approx(
+            14.0, abs=1.0e-8)
+        assert record["density"]["core"]["charge"] == pytest.approx(
+            10.0, abs=1.0e-8)
+        assert record["density"]["valence"]["charge"] == pytest.approx(
+            4.0, abs=1.0e-8)
+
+
+def test_dirac_division_of_electrons(silicon_runs):
+    """With the Dirac equation the six 2p electrons go two to
+    j = 1/2 and four to j = 3/2, and the j = 1/2 orbital, which lies
+    closer to the nucleus, has the lower energy.
+
+    The second half is a check of the scalar-relativistic probability.
+    The share of an orbital outside P^2 (its "small weight") must, for
+    the scalar 2p, lie between those of the two Dirac 2p orbitals it
+    averages.  It does not if the term of the probability that comes
+    with the angular momentum is left out."""
+    dirac_record = silicon_runs["dirac"][1]
+    partners = {orbital["two_j"]: orbital
+                for orbital in dirac_record["orbital"]
+                if (orbital["n"], orbital["l"]) == (2, 1)}
+    assert sorted(partners) == [1, 3]
+    assert partners[1]["electrons"] == pytest.approx(2.0, abs=1.0e-12)
+    assert partners[3]["electrons"] == pytest.approx(4.0, abs=1.0e-12)
+    assert partners[1]["kappa"] == 1
+    assert partners[3]["kappa"] == -2
+    assert partners[1]["energy"] < partners[3]["energy"]
+
+    # 3p holds two electrons: two thirds of one and four thirds.
+    outer = {orbital["two_j"]: orbital["electrons"]
+             for orbital in dirac_record["orbital"]
+             if (orbital["n"], orbital["l"]) == (3, 1)}
+    assert outer[1] == pytest.approx(2.0 / 3.0, abs=1.0e-12)
+    assert outer[3] == pytest.approx(4.0 / 3.0, abs=1.0e-12)
+
+    scalar_record = silicon_runs["scalar"][1]
+    (scalar_2p,) = [orbital for orbital in scalar_record["orbital"]
+                    if (orbital["n"], orbital["l"]) == (2, 1)]
+    low, high = sorted((partners[1]["small_weight"],
+                        partners[3]["small_weight"]))
+    assert low < scalar_2p["small_weight"] < high
+
+
+def test_scalar_energy_lies_between_the_dirac_partners(silicon_runs):
+    """The scalar-relativistic equation averages over the direction of
+    the spin, so the energy of its 2p and of its 3p must lie between
+    the energies of the two Dirac orbitals of the same n and l."""
+    dirac_energies = _energies_by_orbital(silicon_runs["dirac"][1])
+    scalar_energies = _energies_by_orbital(silicon_runs["scalar"][1])
+    for n in (2, 3):
+        low, high = sorted((dirac_energies[(n, 1, 1)],
+                            dirac_energies[(n, 1, 3)]))
+        assert low < scalar_energies[(n, 1, 0)] < high
+
+
+@pytest.mark.parametrize("equation", ("scalar", "dirac"))
+def test_slow_light_limit(tmp_path, silicon_runs, equation):
+    """Check 3.  Relativity is the statement that the speed of light c
+    is finite; with c infinite both relativistic equations are the
+    Schroedinger equation.  The first correction to an energy is
+    proportional to 1/c^2, so every doubling of c must divide the
+    difference from the Schroedinger energy by four, the more exactly
+    the larger c is.  The whole atom is made self-consistent at each
+    c, so this is a test of the equations, the density and the cycle
+    together.  LIGHT_SPEED_FACTOR exists for it."""
+    reference = {key[:2]: energy for key, energy in
+                 _energies_by_orbital(silicon_runs["schroedinger"][1])
+                 .items()}
+    shifts = []
+    for factor in LIGHT_SPEED_FACTORS:
+        if factor == 1:
+            record = silicon_runs[equation][1]
+        else:
+            run_directory = tmp_path / f"factor{factor}"
+            run_directory.mkdir()
+            record = run_atom_for_record(
+                str(run_directory), equation=equation,
+                light_speed_factor=float(factor), **SILICON_SETTINGS)
+        shifts.append(np.array(
+            [orbital["energy"] - reference[(orbital["n"], orbital["l"])]
+             for orbital in record["orbital"]]))
+    low, high = QUARTERING_RANGE
+    for step in range(1, len(shifts)):
+        ratios = shifts[step - 1] / shifts[step]
+        assert np.all(ratios > low), (LIGHT_SPEED_FACTORS[step], ratios)
+        assert np.all(ratios < high), (LIGHT_SPEED_FACTORS[step], ratios)
+
+
+# ---------------------------------------------------------------------
+# Runs that must end without a potential.
+# ---------------------------------------------------------------------
+
+RESULT_FILES = ("numericalPot.dat", "numericalRho.dat",
+                "numericalOrbitals.dat")
+
+
+def test_unbound_orbital_stops(tmp_path):
+    """Hydrogen with a second electron in 2s.  The local-density
+    approximation does not hold that electron: no 2s orbital lies
+    below zero energy.  The program must say so, naming the orbital,
+    and stop; it must not invent an energy and carry on (which is what
+    the older program does)."""
+    completed = run_atom(
+        str(tmp_path), element_name="h", atomic_number=1.0,
+        orbitals=((1, 0, 1.0, "valence"), (2, 0, 1.0, "valence")))
+    assert completed.returncode != 0
+    with open(os.path.join(tmp_path, "atomRSCF.out"),
+              encoding="ascii") as log_file:
+        message = log_file.read().split("atomRSCF STOPPED")[-1]
+    assert "2s" in message
+    assert "not bound" in message
+    for file_name in RESULT_FILES:
+        assert not os.path.exists(os.path.join(tmp_path, file_name))
+
+
+def test_not_converged_writes_no_potential(tmp_path):
+    """Two cycles are not enough for silicon.  The run must end with a
+    return code that is not zero and a record that says it did not
+    converge, and must write nothing that could be taken for a
+    result."""
+    completed = run_atom(
+        str(tmp_path), max_iteration=2, **SILICON_SETTINGS)
+    assert completed.returncode != 0
+    with open(os.path.join(tmp_path, "atomRSCF.toml"),
+              "rb") as record_file:
+        record = tomllib.load(record_file)
+    assert record["convergence"]["converged"] is False
+    assert record["convergence"]["iterations"] == 2
+    assert record["fit"]["potential_written"] is False
+    assert "energy" not in record
+    for file_name in RESULT_FILES:
+        assert not os.path.exists(os.path.join(tmp_path, file_name))
+
+
+def test_no_overwrite(tmp_path):
+    """A second run in a directory that holds the results of a first
+    must change nothing and must end with a return code that is not
+    zero."""
+    run_atom_for_record(
+        str(tmp_path), **one_electron_settings(1, "schroedinger", (1, 0)))
+
+    def contents():
+        found = {}
+        for file_name in sorted(os.listdir(tmp_path)):
+            with open(os.path.join(tmp_path, file_name), "rb") as one_file:
+                found[file_name] = one_file.read()
+        return found
+
+    before = contents()
+    program_path = _require_program(ATOM_RSCF_PROGRAM)
+    completed = subprocess.run(
+        [program_path], shell=False, cwd=str(tmp_path),
+        capture_output=True, text=True)
+    assert completed.returncode != 0
+    assert contents() == before
+
+
+def test_test_modes_write_no_potential(tmp_path, silicon_runs):
+    """A run with a changed speed of light, or with no repulsion
+    between the electrons, is a test and not an atom: it writes its
+    record, which says so on its first line, and no potential file.
+    An ordinary run writes the potential."""
+    for name, changes in (
+            ("light", dict(equation="scalar", light_speed_factor=2.0)),
+            ("bare", dict(bare_nucleus_test=1))):
+        run_directory = tmp_path / name
+        run_directory.mkdir()
+        settings = dict(SILICON_SETTINGS)
+        settings.update(changes)
+        record = run_atom_for_record(str(run_directory), **settings)
+        assert record["convergence"]["converged"] is True
+        assert record["fit"]["potential_written"] is False
+        assert not os.path.exists(
+            os.path.join(run_directory, "numericalPot.dat"))
+        with open(os.path.join(run_directory, "atomRSCF.toml"),
+                  encoding="ascii") as record_file:
+            assert record_file.readline().startswith("# NOTE:")
+
+    run_directory, record = silicon_runs["schroedinger"]
+    assert record["fit"]["potential_written"] is True
+    assert os.path.exists(os.path.join(run_directory, "numericalPot.dat"))
+    with open(os.path.join(run_directory, "atomRSCF.toml"),
+              encoding="ascii") as record_file:
+        assert not record_file.readline().startswith("# NOTE:")
