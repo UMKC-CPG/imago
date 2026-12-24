@@ -127,7 +127,8 @@ subroutine solveOrbital (orb, spin)
 
    use O_RadialGrid, only: numRadialPoints
    use O_AtomRSCFData
-   use O_AtomRadialEq, only: startsAsPower
+   use O_AtomGrid, only: gridIntegral
+   use O_AtomRadialEq, only: startsAsPower, usesKoellingHarmonPair
 
    implicit none
 
@@ -144,8 +145,12 @@ subroutine solveOrbital (orb, spin)
    real (kind=double) :: energyLow   ! Known to be too low.
    real (kind=double) :: energyHigh  ! Known to be too high.
    real (kind=double) :: step        ! Correction a trial proposes.
-   real (kind=double) :: norm        ! Integral of the trial's probability.
+   real (kind=double) :: joinNorm    ! Integral of the weight under the
+                                     !   energy step (atomRadialEq.f90).
+   real (kind=double) :: largeNorm   ! Integral of the trial's probability.
    real (kind=double) :: energyFloor ! No search goes below this.
+   integer :: turnPoint              ! Where the last trial was joined.
+   real (kind=double), allocatable, dimension (:) :: largeSquared
 
    call prepareArrays (orb)
 
@@ -156,7 +161,8 @@ subroutine solveOrbital (orb, spin)
    !   zero: it is not bound.
    ! ------------------------------------------------------------------
    energyHigh = energyCeiling
-   call trial (orb, energyHigh, spin, status, step, norm, infPoint)
+   call trial (orb, energyHigh, spin, status, step, joinNorm, largeNorm, &
+         & turnPoint, infPoint)
    if ((status == statusTooLow) .or. &
          & ((status == statusCandidate) .and. (step > 0.0_double))) then
       orb%isBound = .false.
@@ -178,7 +184,8 @@ subroutine solveOrbital (orb, spin)
    energyLow = -(atomicNumber + abs(shellCharge))**2 &
          & / (2.0_double * real(orb%n,double)**2)
    do
-      call trial (orb, energyLow, spin, status, step, norm, infPoint)
+      call trial (orb, energyLow, spin, status, step, joinNorm, &
+            & largeNorm, turnPoint, infPoint)
       if ((status == statusTooLow) .or. &
             & ((status == statusCandidate) .and. (step > 0.0_double))) exit
       energyLow = 2.0_double * energyLow
@@ -202,7 +209,8 @@ subroutine solveOrbital (orb, spin)
 
    isConverged = .false.
    do trialCount = 1, maxOrbitalTrials
-      call trial (orb, energy, spin, status, step, norm, infPoint)
+      call trial (orb, energy, spin, status, step, joinNorm, largeNorm, &
+            & turnPoint, infPoint)
       if (status == statusTooLow) then
          energyLow = energy
          energy = 0.5_double * (energyLow + energyHigh)
@@ -238,12 +246,30 @@ subroutine solveOrbital (orb, spin)
    !   fix the overall sign (which the equation leaves free) so that P is
    !   positive close to the nucleus.
    ! ------------------------------------------------------------------
-   orb%largeFn(:)     = orb%largeFn(:) / sqrt(norm)
-   orb%secondFn(:)    = orb%secondFn(:) / sqrt(norm)
-   orb%probability(:) = orb%probability(:) / norm
+   orb%largeFn(:)     = orb%largeFn(:) / sqrt(largeNorm)
+   orb%secondFn(:)    = orb%secondFn(:) / sqrt(largeNorm)
+   orb%probability(:) = orb%probability(:) / largeNorm
    if (orb%largeFn(2) < 0.0_double) then
       orb%largeFn(:)  = -orb%largeFn(:)
       orb%secondFn(:) = -orb%secondFn(:)
+   endif
+
+   ! ------------------------------------------------------------------
+   ! The share of the electron that is in the small component. For the
+   !   Koelling-Harmon pair the whole electron is the integral of the
+   !   weight under the energy step, of which the integral of P^2 is the
+   !   large component's part. For "dirac" the probability holds both
+   !   components and is normalized, so the share is 1 less the integral
+   !   of P^2. For "schroedinger" there is no small component, and the
+   !   zero that buildOrbitalList set stays.
+   ! ------------------------------------------------------------------
+   if (usesKoellingHarmonPair()) then
+      orb%smallWeight = 1.0_double - largeNorm / joinNorm
+   elseif (startsAsPower()) then
+      allocate (largeSquared(numRadialPoints))
+      largeSquared(:) = orb%largeFn(:)**2
+      orb%smallWeight = 1.0_double - gridIntegral(largeSquared)
+      deallocate (largeSquared)
    endif
 
    orb%energy    = energy
@@ -291,12 +317,21 @@ end subroutine prepareArrays
 !
 !!   out:  status     too low, too high, or a candidate
 !!         step       for a candidate, the correction to the energy
-!!         norm       for a candidate, the integral of its probability
+!!         joinNorm   for a candidate, the integral of the weight under
+!!                    the energy step (joinWeightAt of atomRadialEq.f90)
+!!         largeNorm  for a candidate, the integral of its probability;
+!!                    the caller normalizes the orbital by it
+!!         turnPoint  the grid point at which the two pieces were joined
 !!         infPoint   for a candidate, its practical infinity
+!
+!   joinNorm and largeNorm are the same number for "schroedinger" and
+!   "dirac", and differ for the Koelling-Harmon pair, whose probability
+!   is P^2 alone.
 !
 !   For a candidate, the functions and the probability of the orbital are
 !   left in orb, NOT normalized.
-subroutine trial (orb, energy, spin, status, step, norm, infPoint)
+subroutine trial (orb, energy, spin, status, step, joinNorm, largeNorm, &
+      & turnPoint, infPoint)
 
    use O_RadialGrid, only: numRadialPoints, radialPoints
    use O_AtomRSCFData
@@ -311,13 +346,15 @@ subroutine trial (orb, energy, spin, status, step, norm, infPoint)
    integer, intent (in) :: spin
    integer, intent (out) :: status
    real (kind=double), intent (out) :: step
-   real (kind=double), intent (out) :: norm
+   real (kind=double), intent (out) :: joinNorm
+   real (kind=double), intent (out) :: largeNorm
+   integer, intent (out) :: turnPoint ! The outermost classically allowed
+                                      !   point.
    integer, intent (out) :: infPoint
 
    ! Define local variables.
    integer :: i
    integer :: k
-   integer :: turnPoint   ! The outermost classically allowed point.
    integer :: wantedNodes ! Zero crossings this orbital must have.
    integer :: numNodes    ! Zero crossings the outward piece has.
    real (kind=double) :: centrifugal ! l (l + 1) / 2.
@@ -327,7 +364,8 @@ subroutine trial (orb, energy, spin, status, step, norm, infPoint)
    real (kind=double) :: secondIn    !   the outward and the inward piece.
 
    step = 0.0_double
-   norm = 1.0_double
+   joinNorm  = 1.0_double
+   largeNorm = 1.0_double
    infPoint = numRadialPoints
    wantedNodes = orb%n - orb%l - 1
    centrifugal = 0.5_double * real(orb%l * (orb%l + 1),double)
@@ -437,14 +475,23 @@ subroutine trial (orb, energy, spin, status, step, norm, infPoint)
       orb%secondFn(i) = 0.0_double
    enddo
 
-   ! The probability at every point, its integral, and the correction.
+   ! The weight under the energy step at every point, its integral, and
+   !   the correction. (orb%probability is borrowed to hold the weight
+   !   for the length of the integral.)
    orb%probability(1) = 0.0_double
    do i = 2, numRadialPoints
-      orb%probability(i) = probabilityAt(orb, energy, radialPoints(i), &
+      orb%probability(i) = joinWeightAt(orb, energy, radialPoints(i), &
             & totalPotential(i,spin), orb%largeFn(i), orb%secondFn(i))
    enddo
-   norm = gridIntegral(orb%probability)
-   step = energyStep(orb%largeFn(turnPoint), secondOut, secondIn, norm)
+   joinNorm = gridIntegral(orb%probability)
+   step = energyStep(orb%largeFn(turnPoint), secondOut, secondIn, joinNorm)
+
+   ! The probability at every point, which is what the density is made
+   !   of, and its integral.
+   do i = 2, numRadialPoints
+      orb%probability(i) = probabilityAt(orb%largeFn(i), orb%secondFn(i))
+   enddo
+   largeNorm = gridIntegral(orb%probability)
 
 end subroutine trial
 

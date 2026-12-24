@@ -689,7 +689,16 @@ that follows, each needing its own design before any code.
   part, which argues for the large part alone; the Dirac
   density, which `scalar` is meant to approximate, has both.
   RULED 2026-12-24: "use the large part alone." In DESIGN
-  28.20 with R49; `dirac` keeps both parts. Not coded.
+  28.20 with R49; `dirac` keeps both parts. CODED 2026-12-24
+  (step 1 of PSEUDOCODE 54.20.11), with the reference
+  equation `koelling_harmon`; tests 20 to 22 of 54.20.10
+  pass, the NIST tables within 1.1e-6 Hartree for silicon
+  and iron in all three of their equations. Not committed.
+  OPEN, for his ruling: `basisContract` still reports
+  `mean_radius` from the large and small parts together,
+  so the two programs differ by up to 1.9e-4 of the radius
+  in what they call the mean radius of a `scalar` orbital
+  (54.20.12 item 4). The basis functions are not affected.
 - [ ] R51. The grid and a heavy nucleus. With the default
   grid (80, 5, 50) the relativistic uranium atom is not
   converged to the 1e-6 Hartree of DESIGN 28.14 check 7:

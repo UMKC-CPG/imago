@@ -21,13 +21,14 @@
 !!   rmsRadius             the square root of the average of r^2
 !!   radius50, 90, 99      the radius inside which that percentage of
 !!                         the probability lies
-!!   smallWeight           the share of the probability that is not in
-!!                         P^2 (zero for "schroedinger")
+!!   smallWeight           the share of the electron that is in the
+!!                         small component (zero for "schroedinger");
+!!                         computed in atomOrbital.f90, not here
 !
-!   "Probability" is the whole probability of the orbital, both
-!   components together. (basisQuality.py, which reports the same
-!   measures for basis functions, uses P^2 alone; the record says which
-!   is meant.)
+!   "Probability" is the probability from which the density of the atom
+!   is made: both components together for "dirac", and P^2 alone for the
+!   other equations. (basisQuality.py, which reports the same measures
+!   for basis functions, uses P^2 alone; the record says which is meant.)
 !
 ! FOR EACH OF THREE DENSITIES (all electrons, the core, the valence): the
 !   charge, the average radius, and the radii inside which 50, 90, 99
@@ -111,7 +112,6 @@ subroutine measureOrbital (orb)
    real (kind=double) :: peakOffset ! Peak position, in point numbers,
                                     !   measured from peakPoint.
    real (kind=double), allocatable, dimension (:) :: cumulative
-   real (kind=double), allocatable, dimension (:) :: largeSquared
 
    ! ------------------------------------------------------------------
    ! The zero crossings of P: every pair of neighbouring points at which
@@ -174,16 +174,8 @@ subroutine measureOrbital (orb)
    orb%radius99 = crossingRadius(cumulative, 0.99_double)
    deallocate (cumulative)
 
-   ! The share of the probability that is not in P^2. The probability is
-   !   normalized to 1, so this is 1 less the integral of P^2.
-   if (trim(equation) == equationSchroedinger) then
-      orb%smallWeight = 0.0_double
-   else
-      allocate (largeSquared(numRadialPoints))
-      largeSquared(:) = orb%largeFn(:)**2
-      orb%smallWeight = 1.0_double - gridIntegral(largeSquared)
-      deallocate (largeSquared)
-   endif
+   ! (orb%smallWeight, which the record lists with these measures, is set
+   !   where the orbital is solved: atomOrbital.f90.)
 
 end subroutine measureOrbital
 

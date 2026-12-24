@@ -413,6 +413,10 @@ Changed:
   quantity is no longer computed the same way for the two
   equations, and whether it still lies between them is not known
   until then.
+- Test 13, the mean radius of the core orbitals: the tolerance
+  goes from 1e-4 to 5e-4 of the radius. Found at step 1 (54.20.12
+  item 4): the two programs no longer mean the same thing by the
+  mean radius of a `scalar` orbital. Measured: 1.9e-4.
 - The refusals of test 14: the message for a wrong `EQUATION`
   names four values.
 - `DEFAULT_SETTINGS` and the tests that loop over the equations
@@ -472,6 +476,29 @@ Three things came of it.
    "in the sense of 28.8" and writes no potential; the two
    reference kinds therefore differ in this, and 54.20.3 follows
    28.20 for the equation and leaves the functional as it is.
+
+Found while coding step 1 of 54.20.11 (2026-12-24); written after
+the code and not read by the programmer:
+
+4. **The mean radius of a `scalar` orbital now means two things
+   along the chain.** `atomRSCF` takes every measure of reach from
+   the probability, which for `scalar` is now P^2 alone.
+   `basisContract` computes `mean_radius` from both parts of a
+   solution that is normalized with both (`contractResults.f90`,
+   read 2026-12-24), for every equation. For the silicon 2s the
+   two differ by 1.9e-4 of the radius, where the fit and the list
+   of Gaussians cost 3e-6. The small part lies closer to the
+   nucleus than the large part, so leaving it out moves the mean
+   outward. Test 13's tolerance is widened for it. Whether
+   `basisContract` should report the measure for the large part
+   alone when the equation is `scalar` is the programmer's to rule
+   (TODO R50): it does not touch the basis functions, which are
+   the large part already.
+5. The small weight needs no such care. The pair's own measure,
+   1 - largeNorm / joinNorm, agrees with what `basisContract`
+   records for the silicon core orbitals to four figures (1s
+   2.442e-3 in both), and test 11's comparison with the two Dirac
+   2p orbitals still holds at step 1.
 
 **54.20.13 Things a coder could get wrong.**
 

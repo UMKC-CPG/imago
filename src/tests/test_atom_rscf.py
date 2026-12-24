@@ -42,6 +42,25 @@ grows with it.  So far it holds three groups of tests of PSEUDOCODE
     and a fit allow (test 13).  It takes about 45 seconds, nearly
     all of them in gaussFit.
 
+  - the published tables of atoms: silicon and iron against the
+    NIST tables, with the three equations those tables hold (test
+    20); the reference equation koelling_harmon, which is offered
+    only for that comparison and writes no potential (21); and the
+    density of a scalar atom, which is made from the large part of
+    each orbital alone (22).
+
+The two scalar equations
+------------------------
+atomRSCF knows two scalar-relativistic equations.  "scalar" is the
+one a basis is made with: basisContract solves it under the same
+name.  "koelling_harmon" is the equation of Koelling and Harmon
+(J. Phys. C 10, 3107 (1977)), which the published tables use; the
+two agree for s orbitals and differ slightly for the others.
+PSEUDOCODE 54.20 gives "scalar" a solver of its own for those; until
+that is coded (54.20.11 step 2) both names are solved the same way
+here, and the difference between the two programs that test 13's
+2p tolerance allows for is still there.
+
 What the comparison with atomSCF can and cannot show
 ----------------------------------------------------
 atomSCF solves the same non-relativistic atom on the same grid by a
@@ -1243,6 +1262,233 @@ def test_test_modes_write_no_potential(tmp_path, silicon_runs):
 
 
 # ---------------------------------------------------------------------
+# The published tables (check 5 of DESIGN 28.14), and the reference
+#   equation that exists to be compared with them.
+# ---------------------------------------------------------------------
+
+## The tables of S. Kotochigova, Z. H. Levine, E. L. Shirley, M. D.
+##   Stiles and C. W. Clark, "Atomic Reference Data for Electronic
+##   Structure Calculations", NIST Standard Reference Database 141;
+##   Phys. Rev. A 55, 191 (1997).  Read 2026-12-24 from
+##   www.nist.gov/pml/atomic-reference-data-electronic-structure-calculations
+##   (the pages of silicon, Z = 14, and iron, Z = 26).  Hartree.
+##
+##   The tables give each atom three times, and each is one of our
+##   equations with the functional of Vosko, Wilk and Nusair:
+##
+##     LDA      schroedinger
+##     RLDA     dirac, with the relativistic correction to exchange
+##     ScRLDA   koelling_harmon, with that correction, and with the
+##              density made from the large part of each orbital alone
+##
+##   "total" is the total energy.  An orbital is keyed by (n, l,
+##   twice j) as a record of atomRSCF lists it; twice j is 0 where
+##   the equation does not divide an orbital by j.
+NIST_TABLES = {
+    ("si", "schroedinger"): {
+        "total": -288.198397,
+        (1, 0, 0): -65.184426, (2, 0, 0): -5.075056,
+        (2, 1, 0): -3.514938, (3, 0, 0): -0.398139,
+        (3, 1, 0): -0.153293},
+    ("si", "dirac"): {
+        "total": -288.696925,
+        (1, 0, 1): -65.257513, (2, 0, 1): -5.093273,
+        (2, 1, 1): -3.528149, (2, 1, 3): -3.504432,
+        (3, 0, 1): -0.399512,
+        (3, 1, 1): -0.153803, (3, 1, 3): -0.152602},
+    ("si", "koelling_harmon"): {
+        "total": -288.696551,
+        (1, 0, 0): -65.262441, (2, 0, 0): -5.093723,
+        (2, 1, 0): -3.512816, (3, 0, 0): -0.399527,
+        (3, 1, 0): -0.153009},
+    ("fe", "schroedinger"): {
+        "total": -1261.093056,
+        (1, 0, 0): -254.225505, (2, 0, 0): -29.564860,
+        (2, 1, 0): -25.551766, (3, 0, 0): -3.360621,
+        (3, 1, 0): -2.187523, (3, 2, 0): -0.295049,
+        (4, 0, 0): -0.197978},
+    ("fe", "dirac"): {
+        "total": -1269.229080,
+        (1, 0, 1): -255.897914, (2, 0, 1): -29.990901,
+        (2, 1, 1): -25.920510, (2, 1, 3): -25.464756,
+        (3, 0, 1): -3.428882,
+        (3, 1, 1): -2.238116, (3, 1, 3): -2.181222,
+        (3, 2, 3): -0.289195, (3, 2, 5): -0.283569,
+        (4, 0, 1): -0.201119},
+    ("fe", "koelling_harmon"): {
+        "total": -1269.203563,
+        (1, 0, 0): -255.954644, (2, 0, 0): -29.999533,
+        (2, 1, 0): -25.623699, (3, 0, 0): -3.429663,
+        (3, 1, 0): -2.200495, (3, 2, 0): -0.285808,
+        (4, 0, 0): -0.201138},
+}
+
+# The atoms of the tables: the name, the charge of the nucleus and the
+#   orbitals.  Silicon is the atom of the tests above.  Iron is the
+#   ground configuration of the tables, six electrons in 3d and two
+#   in 4s.
+NIST_ATOMS = {
+    "si": (14.0, SILICON_ORBITALS),
+    "fe": (26.0, (
+        (1, 0, 2.0, "core"), (2, 0, 2.0, "core"), (2, 1, 6.0, "core"),
+        (3, 0, 2.0, "core"), (3, 1, 6.0, "core"),
+        (4, 0, 2.0, "valence"), (3, 2, 6.0, "valence"))),
+}
+
+## The tables are given to 1e-6 Hartree.  With the fineness of the
+##   grid doubled from the shipped value (B = 100) the largest
+##   difference measured by hand was 1.1e-6
+##   (jobs/claude/atom_rscf/step6, 2026-12-24).
+NIST_TOLERANCE = 5.0e-6
+NIST_GRID = (80.0, 5.0, 100.0)
+
+
+@pytest.fixture(scope="module")
+def nist_runs(tmp_path_factory):
+    """Silicon and iron as the tables define them, once with each of
+    the three equations the tables hold.  Returns, for each (atom,
+    equation), the directory of the run and its record."""
+    runs = {}
+    for atom_name, equation in NIST_TABLES:
+        atomic_number, orbitals = NIST_ATOMS[atom_name]
+        run_directory = str(
+            tmp_path_factory.mktemp(f"nist_{atom_name}_{equation}"))
+        record = run_atom_for_record(
+            run_directory, element_name=atom_name,
+            atomic_number=atomic_number, orbitals=orbitals,
+            equation=equation, functional=VOSKO_WILK_NUSAIR,
+            exchange_relativistic=(
+                0 if equation == "schroedinger" else 1),
+            radial_grid=NIST_GRID)
+        runs[(atom_name, equation)] = (run_directory, record)
+    return runs
+
+
+@pytest.mark.parametrize(
+    "atom_name, equation", sorted(NIST_TABLES),
+    ids=[f"{atom_name}-{equation}"
+         for atom_name, equation in sorted(NIST_TABLES)])
+def test_against_nist(nist_runs, atom_name, equation):
+    """Test 20.  The total energy and every orbital energy of silicon
+    and of iron against the published tables, for the three equations
+    the tables hold.  It is the one test of the self-consistent atom
+    against numbers from outside this project, and for the reference
+    equation it is the reason the equation is offered at all."""
+    _, record = nist_runs[(atom_name, equation)]
+    table = NIST_TABLES[(atom_name, equation)]
+    assert record["convergence"]["converged"] is True
+    assert record["energy"]["total"] == pytest.approx(
+        table["total"], abs=NIST_TOLERANCE)
+    energies = _energies_by_orbital(record)
+    assert set(energies) == set(table) - {"total"}
+    for orbital_key, energy in energies.items():
+        assert energy == pytest.approx(
+            table[orbital_key], abs=NIST_TOLERANCE), orbital_key
+
+
+def test_reference_equation_writes_no_potential(
+        tmp_path, nist_runs, silicon_input):
+    """Test 21.  koelling_harmon is solved to be compared with the
+    tables and for nothing else.  Its run writes no potential file
+    (a potential file is the start of a basis), and its record says
+    on the first line and in two entries that it is a reference.
+    basisContract, the next program of the chain, refuses the name:
+    it solves "scalar", and a basis is made with that."""
+    run_directory, record = nist_runs[("si", "koelling_harmon")]
+    assert record["physics"]["equation"] == "koelling_harmon"
+    assert record["physics"]["reference_only"] is True
+    assert record["physics"]["reference_equation"] is True
+    assert record["fit"]["potential_written"] is False
+    assert not os.path.exists(
+        os.path.join(run_directory, "numericalPot.dat"))
+    with open(os.path.join(run_directory, "atomRSCF.toml"),
+              encoding="ascii") as record_file:
+        assert record_file.readline().startswith("# NOTE:")
+
+    # The other equations of the same atom are marked as reference
+    #   runs because of their functional, and NOT because of their
+    #   equation.
+    for equation in ("schroedinger", "dirac"):
+        other_record = nist_runs[("si", equation)][1]
+        assert other_record["physics"]["reference_only"] is True
+        assert other_record["physics"]["reference_equation"] is False
+
+    # basisContract.  Its input is written with a name the writer
+    #   accepts, and that one word is then replaced in the file, since
+    #   the writer (rightly) will not write a name it does not know.
+    #   The shipped fit of silicon is put beside it, so that the
+    #   equation is the only thing the program can object to.
+    element, silicon_directory = silicon_input
+    shutil.copy(os.path.join(silicon_directory, "gauss.fit"), tmp_path)
+    _write_basis_contract_input(
+        str(tmp_path), equation="scalar", light_speed_factor=1,
+        **element)
+    input_path = os.path.join(tmp_path, "basisContract.dat")
+    with open(input_path, encoding="ascii") as input_file:
+        input_text = input_file.read()
+    assert input_text.count("\nscalar\n") == 1
+    with open(input_path, "w", encoding="ascii") as input_file:
+        input_file.write(
+            input_text.replace("\nscalar\n", "\nkoelling_harmon\n"))
+    completed = subprocess.run(
+        [_require_program(BASIS_CONTRACT_PROGRAM)], shell=False,
+        cwd=str(tmp_path), capture_output=True, text=True)
+    assert completed.returncode != 0
+    assert "EQUATION" in completed.stderr
+
+
+def test_scalar_density_is_the_large_part(silicon_runs):
+    """Test 22.  The density of a scalar atom is made from the large
+    part of each orbital alone (DESIGN 28.20), as the basis that
+    basisContract makes from it will be.  So the record says; so the
+    first function of every orbital in the orbitals file, squared,
+    integrates to one electron; and the share of an orbital that is
+    in its small part, which is reported and not counted, is small
+    and positive."""
+    run_directory, record = silicon_runs["scalar"]
+    assert record["measures"]["probability"] == "large part alone"
+    assert (silicon_runs["schroedinger"][1]["measures"]["probability"]
+            == "large part alone")
+    assert (silicon_runs["dirac"][1]["measures"]["probability"]
+            == "large and small parts together")
+
+    for orbital in record["orbital"]:
+        assert 0.0 < orbital["small_weight"] < 1.0e-2
+
+    # The orbitals file holds one block for each orbital, every block
+    #   a line for each grid point: the radius, the large function and
+    #   the second one.  Read as one table of three columns it is the
+    #   blocks one after another, all of the same length.
+    num_orbitals = len(record["orbital"])
+    num_points = record["grid"]["num_points"]
+    table = _number_table(
+        os.path.join(run_directory, "numericalOrbitals.dat"), 3)
+    assert table.shape == (num_orbitals * num_points, 3)
+    blocks = table.reshape(num_orbitals, num_points, 3)
+
+    # The integral over the radius, as an integral over the point
+    #   number: point i is at r = a (exp((i - 1) / B) - 1) with
+    #   a = exp(-A) / Z, so dr/di = (r + a) / B.  Simpson's rule needs
+    #   an odd number of points; where the grid has an even number the
+    #   last one is left out, far outside every orbital.
+    radial_step = (
+        (blocks[0, :, 0]
+         + math.exp(-record["grid"]["inner_fineness"])
+         / record["physics"]["atomic_number"])
+        / record["grid"]["points_per_efold"])
+    num_used = num_points if num_points % 2 == 1 else num_points - 1
+    simpson = np.ones(num_used)
+    simpson[1:-1:2] = 4.0
+    simpson[2:-1:2] = 2.0
+    simpson /= 3.0
+    for index in range(num_orbitals):
+        large_squared = blocks[index, :num_used, 1] ** 2
+        norm = float(np.sum(
+            simpson * large_squared * radial_step[:num_used]))
+        assert norm == pytest.approx(1.0, abs=1.0e-8), index
+
+
+# ---------------------------------------------------------------------
 # The chain: atomRSCF, gaussFit, basisContract.
 # ---------------------------------------------------------------------
 
@@ -1251,10 +1497,16 @@ def test_test_modes_write_no_potential(tmp_path, silicon_runs):
 ##   room above it (jobs/claude/atom_rscf/step6, 2026-12-24), and each
 ##   has a different cause:
 ##
-##   core s (1s, 2s)   energy 2.5e-4 Hartree, mean radius 3e-6 of the
-##                     radius.  The cost of fitting the potential
-##                     with 30 Gaussians; the same with every
-##                     equation.
+##   core s (1s, 2s)   energy 2.5e-4 Hartree.  The cost of fitting the
+##                     potential with 30 Gaussians; the same with
+##                     every equation.
+##   core, mean radius 1.9e-4 of the radius (2s).  NOT the fit, which
+##                     costs 3e-6.  The two programs mean different
+##                     things by the mean radius of a scalar orbital:
+##                     atomRSCF takes it from the large part alone,
+##                     which is what its density is made of, and
+##                     basisContract from the large and small parts
+##                     together (PSEUDOCODE 54.20.12 item 4).
 ##   core 2p           energy 2.9e-5 Hartree.  NOT the fit, which
 ##                     costs 6e-7 here with the other two equations.
 ##                     The two programs solve scalar equations that
@@ -1266,7 +1518,7 @@ def test_test_modes_write_no_potential(tmp_path, silicon_runs):
 ##                     exponent, 0.12, cannot follow the tail of 3p.
 ##                     The same with every equation.
 CHAIN_CORE_S_ENERGY = 1.0e-3
-CHAIN_CORE_S_RADIUS = 1.0e-4
+CHAIN_CORE_S_RADIUS = 5.0e-4
 CHAIN_CORE_P_ENERGY = 1.0e-4
 CHAIN_VALENCE_ENERGY = 1.0e-2
 CHAIN_VALENCE_RADIUS = 0.10

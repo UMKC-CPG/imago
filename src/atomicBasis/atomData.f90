@@ -27,8 +27,8 @@
 !   the second is depends on the equation (atomRadialEq.f90 explains):
 !
 !!   "schroedinger"   G = dP/dr - P/r
-!!   "scalar"         Q, the second function of the scalar-relativistic
-!!                    pair
+!!   "scalar" and "koelling_harmon"
+!!                    Q, the second function of the Koelling-Harmon pair
 !!   "dirac"          Q, r times the radial part of the small component
 !
 ! THE RADIAL DENSITY. radialDensity(i) is the number of electrons per
@@ -124,7 +124,10 @@ module O_AtomRSCFData
    real (kind=double) :: lightSpeed   ! In atomic units, factor included.
    real (kind=double) :: numElectrons ! Sum of inputElectrons.
    integer, parameter :: numSpin = 1  ! The one value of this version.
-   logical :: writePotential          ! False for either kind of test run.
+   logical :: isReferenceEquation     ! True for "koelling_harmon", the
+         ! equation that is solved only to compare with published tables.
+   logical :: writePotential          ! False for either kind of test run
+         ! and for the reference equation: no basis is made from those.
 
    ! ------------------------------------------------------------------
    ! Numbers of the method. They are not physics and are not input; each
@@ -190,8 +193,9 @@ module O_AtomRSCFData
       real (kind=double) :: radius50   ! The radii inside which half, 90%
       real (kind=double) :: radius90   !   and 99% of the probability
       real (kind=double) :: radius99   !   lies.
-      real (kind=double) :: smallWeight ! Share of the probability that
-            ! is not in P^2. Zero for "schroedinger".
+      real (kind=double) :: smallWeight ! Share of the electron that is
+            ! in the small component. Zero for "schroedinger". Set by
+            ! solveOrbital (atomOrbital.f90).
    end type orbital
 
    integer :: numOrbitals

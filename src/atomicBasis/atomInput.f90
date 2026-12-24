@@ -14,7 +14,9 @@
 !
 !!   ELEMENT_NAME           one word, for the record
 !!   ATOMIC_NUMBER          Z, the charge of the nucleus
-!!   EQUATION               schroedinger, scalar or dirac
+!!   EQUATION               schroedinger, scalar or dirac; or
+!!                          koelling_harmon, a reference equation with
+!!                          which no potential file is written
 !!   NUCLEUS_MODEL          point
 !!   NUCLEAR_ALPHA          exponent of the Gaussian that stands for the
 !!                          nucleus in the potential handed to gaussFit
@@ -203,11 +205,17 @@ subroutine readAtomInput
    !   such a basis is that of a "dirac" atom.
    if ((trim(equation) /= equationSchroedinger) .and. &
          & (trim(equation) /= equationScalar) .and. &
+         & (trim(equation) /= equationKoellingHarmon) .and. &
          & (trim(equation) /= equationDirac)) then
       call abortRun ("EQUATION must be one of schroedinger, scalar, " // &
-            & "dirac; found " // trim(equation))
+            & "koelling_harmon, dirac; found " // trim(equation))
    endif
    isRelativistic = (trim(equation) /= equationSchroedinger)
+
+   ! "koelling_harmon" is solved to compare with published tables of
+   !   atoms, which use it. A basis is made with "scalar", the equation
+   !   that basisContract solves too.
+   isReferenceEquation = (trim(equation) == equationKoellingHarmon)
 
    if (trim(nucleusModel) /= nucleusPoint) then
       call abortRun ("NUCLEUS_MODEL must be point; found " // &
@@ -330,8 +338,11 @@ subroutine readAtomInput
             & "for a relativistic EQUATION")
    endif
 
+   ! A potential file is the start of a basis, so none is written by a
+   !   run whose numbers are not those of an atom that a basis may be
+   !   made for: the two kinds of test, and the reference equation.
    writePotential = ((lightSpeedFactor == 1.0_double) .and. &
-         & (bareNucleusTest == 0))
+         & (bareNucleusTest == 0) .and. (.not. isReferenceEquation))
 
    call buildOrbitalList
 

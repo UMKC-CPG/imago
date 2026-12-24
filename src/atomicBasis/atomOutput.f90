@@ -87,6 +87,7 @@ contains
 ! Say, in the log, that a run is a test, if it is one. A test run has a
 !   changed speed of light or no repulsion between the electrons; its
 !   numbers are for checking the program and are not those of an atom.
+!   A run with the reference equation is said to be one here too.
 subroutine writeTestNote
 
    use O_AtomRSCFData
@@ -100,6 +101,13 @@ subroutine writeTestNote
    if (bareNucleusTest == 1) then
       write (logUnit,fmt="(a)") "NOTE: BARE_NUCLEUS_TEST is 1. " // &
             & "This is a test result, not an atom."
+   endif
+   if (isReferenceEquation) then
+      write (logUnit,fmt="(a)") "NOTE: EQUATION koelling_harmon is a " // &
+            & "reference, for comparison with published tables. No " // &
+            & "potential file is written;"
+      write (logUnit,fmt="(a)") "      a basis is made with EQUATION " // &
+            & "scalar."
    endif
 
 end subroutine writeTestNote
@@ -302,6 +310,10 @@ subroutine writeRecordFile (haveMeasures)
       write (recordUnit,fmt="(a)") "# NOTE: bare_nucleus_test is 1. " // &
             & "This is a test result, not an atom."
    endif
+   if (isReferenceEquation) then
+      write (recordUnit,fmt="(a)") "# NOTE: equation koelling_harmon " // &
+            & "is a reference. No potential file; a basis uses scalar."
+   endif
 
    ! ------------------------------------------------------------------
    ! The physics that was asked for. basisContract and the engine are to
@@ -312,10 +324,13 @@ subroutine writeRecordFile (haveMeasures)
    call writeRealEntry ("atomic_number", atomicNumber)
    call writeWordEntry ("equation", equation)
    call writeWordEntry ("functional", functionalName)
-   ! True for a functional the engine does not offer: an atom solved with
-   !   it is for comparison with published tables, not for a basis set.
+   ! True for a functional the engine does not offer, and for the
+   !   reference equation: an atom solved with either is for comparison
+   !   with published tables, not for a basis set. reference_equation
+   !   says whether the equation is the reason.
    call writeLogicalEntry ("reference_only", &
-         & isReferenceOnly(functionalName))
+         & isReferenceOnly(functionalName) .or. isReferenceEquation)
+   call writeLogicalEntry ("reference_equation", isReferenceEquation)
    call writeIntEntry ("exchange_relativistic", exchangeRelativistic)
    call writeWordEntry ("spin_treatment", "equal")
    call writeWordEntry ("nucleus_model", nucleusModel)
@@ -381,7 +396,11 @@ subroutine writeRecordFile (haveMeasures)
    !   reports the same measures for basis functions from P^2 alone.
    write (recordUnit,fmt="(a)") ""
    write (recordUnit,fmt="(a)") "[measures]"
-   call writeWordEntry ("probability", "large and small parts together")
+   if (trim(equation) == equationDirac) then
+      call writeWordEntry ("probability", "large and small parts together")
+   else
+      call writeWordEntry ("probability", "large part alone")
+   endif
 
    ! ------------------------------------------------------------------
    ! The orbitals that were solved, one table for each. For "dirac"

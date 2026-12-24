@@ -46,23 +46,40 @@
 !   E here does not include the rest energy of the electron, so that it
 !   compares directly with a Schroedinger energy.
 !
-! "scalar": the scalar-relativistic equation of Koelling and Harmon (D. D.
-!   Koelling and B. N. Harmon, J. Phys. C 10, 3107 (1977)). It keeps the
-!   two relativistic effects that do not depend on the direction of the
-!   spin (the rise of the mass with speed, and the Darwin term) and
-!   leaves out the coupling of spin and orbit, so that an orbital is
-!   labelled by n and l as in the Schroedinger equation:
+! "koelling_harmon": the scalar-relativistic equation of Koelling and
+!   Harmon (D. D. Koelling and B. N. Harmon, J. Phys. C 10, 3107 (1977)).
+!   It keeps the two relativistic effects that do not depend on the
+!   direction of the spin (the rise of the mass with speed, and the
+!   Darwin term) and leaves out the coupling of spin and orbit, so that
+!   an orbital is labelled by n and l as in the Schroedinger equation:
 !!   P' = P/r + 2 c M Q
 !!   Q' = -Q/r + [ l(l+1) / (2 M c r^2) - (E - V)/c ] P
 !
+! "scalar": the equation that basisContract solves under the same name,
+!   the Dirac problem with its matrices averaged over the two j of each
+!   l. For l = 0 there is one j only, and the pair above (which for
+!   l = 0 IS the Dirac pair with kappa = -1) is that equation. For l > 0
+!   the two differ in the fourth order of Z/c; in this file "scalar" is
+!   then served by the Koelling-Harmon pair as well. (PSEUDOCODE 54.20
+!   gives the l > 0 orbitals of "scalar" a second stage that solves the
+!   averaged equation itself; it is not coded yet.)
+!
 ! THE PROBABILITY of finding the electron at radius r, per Bohr of radius,
-!   is P^2 for "schroedinger" and P^2 + Q^2 for "dirac". For "scalar" the
-!   small component is not Q alone: it has a second part that comes with
-!   the angular momentum, and the probability is
+!   from which the density of the atom is made, is P^2 + Q^2 for "dirac"
+!   and P^2 for the other three. For the two scalar equations that is a
+!   choice (DESIGN 28.20): the small component is left out of the
+!   density, as it is in the published scalar-relativistic tables of
+!   atoms and in the basis that basisContract makes.
+!
+! THE WEIGHT UNDER THE ENERGY STEP is a different thing for the
+!   Koelling-Harmon pair. The search for an orbital's energy
+!   (energyStep, below) divides by an integral over the trial solution,
+!   and its step is right to first order only if that integral is of
+!   the weight that belongs to the pair:
 !!   P^2 + Q^2 + l(l+1) P^2 / (2 M c r)^2.
-!   Leaving out the third term is an easy mistake; it would make the
-!   density of a scalar atom differ from that of a Dirac atom averaged
-!   over j by more than it should.
+!   (The small component of the pair is not Q alone: it has a second
+!   part that comes with the angular momentum.) For "schroedinger" and
+!   "dirac" the weight and the probability are the same function.
 !
 !****************************************************************************
 module O_AtomRadialEq
@@ -77,7 +94,10 @@ module O_AtomRadialEq
    public :: chooseEquation
    public :: totalPotential
    public :: pairCoefficients
+   public :: joinWeightAt
    public :: probabilityAt
+   public :: usesKoellingHarmonPair
+   public :: isScalarEquation
    public :: nucleusStart
    public :: decayRate
    public :: tailRatio
@@ -87,9 +107,10 @@ module O_AtomRadialEq
    ! Which equation is in use, as a whole number, so that the routines
    !   below (called millions of times) compare numbers and not words. It
    !   is set once, by chooseEquation.
-   integer, parameter :: kindSchroedinger = 1
-   integer, parameter :: kindScalar       = 2
-   integer, parameter :: kindDirac        = 3
+   integer, parameter :: kindSchroedinger   = 1
+   integer, parameter :: kindKoellingHarmon = 2
+   integer, parameter :: kindDirac          = 3
+   integer, parameter :: kindScalar         = 4
    integer :: equationKind = 0
 
 contains
@@ -107,6 +128,8 @@ subroutine chooseEquation
       equationKind = kindSchroedinger
    elseif (trim(equation) == equationScalar) then
       equationKind = kindScalar
+   elseif (trim(equation) == equationKoellingHarmon) then
+      equationKind = kindKoellingHarmon
    elseif (trim(equation) == equationDirac) then
       equationKind = kindDirac
    else
@@ -114,6 +137,34 @@ subroutine chooseEquation
    endif
 
 end subroutine chooseEquation
+
+
+! Is the pair of this module, for the equation in use, the pair of
+!   Koelling and Harmon? It is for "koelling_harmon", and for "scalar"
+!   too (see the head of the module).
+function usesKoellingHarmonPair ()
+
+   implicit none
+
+   logical :: usesKoellingHarmonPair
+
+   usesKoellingHarmonPair = ((equationKind == kindKoellingHarmon) .or. &
+         & (equationKind == kindScalar))
+
+end function usesKoellingHarmonPair
+
+
+! Is the equation in use "scalar", the averaged equation that
+!   basisContract solves too?
+function isScalarEquation ()
+
+   implicit none
+
+   logical :: isScalarEquation
+
+   isScalarEquation = (equationKind == kindScalar)
+
+end function isScalarEquation
 
 
 ! Is the equation one whose solution is started at the nucleus from the
@@ -210,8 +261,29 @@ end subroutine pairCoefficients
 
 
 ! The probability per Bohr of radius at one point, from the values of the
-!   two functions there. See "THE PROBABILITY" at the head of the module.
-function probabilityAt (orb, energy, radius, pot, largeValue, secondValue)
+!   two functions there: what the density of the atom is made of. See
+!   "THE PROBABILITY" at the head of the module.
+function probabilityAt (largeValue, secondValue)
+
+   implicit none
+
+   ! Define the passed parameters and the result.
+   real (kind=double), intent (in) :: largeValue  ! P at the point.
+   real (kind=double), intent (in) :: secondValue ! Q or G at the point.
+   real (kind=double) :: probabilityAt
+
+   if (equationKind == kindDirac) then
+      probabilityAt = largeValue**2 + secondValue**2
+   else
+      probabilityAt = largeValue**2
+   endif
+
+end function probabilityAt
+
+
+! What the integral under the energy step is taken of, at one point. See
+!   "THE WEIGHT UNDER THE ENERGY STEP" at the head of the module.
+function joinWeightAt (orb, energy, radius, pot, largeValue, secondValue)
 
    use O_AtomRSCFData, only: orbital, lightSpeed
 
@@ -224,24 +296,24 @@ function probabilityAt (orb, energy, radius, pot, largeValue, secondValue)
    real (kind=double), intent (in) :: pot
    real (kind=double), intent (in) :: largeValue  ! P at the point.
    real (kind=double), intent (in) :: secondValue ! Q or G at the point.
-   real (kind=double) :: probabilityAt
+   real (kind=double) :: joinWeightAt
 
    ! Define local variables.
    real (kind=double) :: massFactor
 
    if (equationKind == kindSchroedinger) then
-      probabilityAt = largeValue**2
+      joinWeightAt = largeValue**2
    elseif (equationKind == kindDirac) then
-      probabilityAt = largeValue**2 + secondValue**2
+      joinWeightAt = largeValue**2 + secondValue**2
    else
       massFactor = 1.0_double + (energy - pot) &
             & / (2.0_double * lightSpeed**2)
-      probabilityAt = largeValue**2 + secondValue**2 &
+      joinWeightAt = largeValue**2 + secondValue**2 &
             & + real(orb%l * (orb%l + 1),double) * largeValue**2 &
             & / (2.0_double * massFactor * lightSpeed * radius)**2
    endif
 
-end function probabilityAt
+end function joinWeightAt
 
 
 ! The ratio of the second function to P in the limit r -> 0, for the two
@@ -254,7 +326,8 @@ end function probabilityAt
 !
 !!   "dirac":   g = sqrt(kappa^2 - z^2)
 !!              q = (g + kappa) / z   and equally   q = z / (kappa - g)
-!!   "scalar":  g = sqrt(l(l+1) + 1 - z^2)
+!!   the Koelling-Harmon pair:
+!!              g = sqrt(l(l+1) + 1 - z^2)
 !!              q = (g - 1) / z       and equally   q = (l(l+1) - z^2)
 !!                                                      / (z (g + 1))
 !
@@ -290,7 +363,7 @@ function nucleusStart (orb)
       else
          nucleusStart = (kappaReal + power) / zOverC
       endif
-   elseif (equationKind == kindScalar) then
+   elseif (usesKoellingHarmonPair()) then
       power = sqrt(real(orb%l * (orb%l + 1),double) + 1.0_double &
             & - zOverC**2)
       if (orb%l > 0) then
@@ -377,9 +450,9 @@ end function tailRatio
 !
 !!   c P (Q_out - Q_in) / norm
 !
-!   The "scalar" equation has the same first equation as "dirac" in the
-!   term that matters, and the same result. norm is the integral of the
-!   probability of the (unnormalized) trial solution.
+!   The Koelling-Harmon pair has the same first equation as "dirac" in
+!   the term that matters, and the same result. norm is the integral of
+!   joinWeightAt over the (unnormalized) trial solution.
 !
 !   Adding this number to the trial energy is the classical step of
 !   atomic-structure programs (D. R. Hartree, "The Calculation of Atomic

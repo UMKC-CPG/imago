@@ -16,7 +16,8 @@
 !   anyone's care.
 !
 ! THE EQUATIONS. An atomic orbital can be found at three levels of
-!   relativity, named as the input files of both programs name them:
+!   relativity (the middle one in two forms), named as the input files
+!   of both programs name them:
 !
 !!   "schroedinger"   No relativity. One radial function for each
 !!                    orbital (n, l).
@@ -26,7 +27,18 @@
 !!                    effects that change the size and energy of an
 !!                    orbital (the mass of a fast electron, and the
 !!                    Darwin term) and drops spin-orbit coupling. Still
-!!                    one radial function for each (n, l).
+!!                    one radial function for each (n, l). In both
+!!                    programs it is the Dirac problem with its
+!!                    matrices averaged over the two j.
+!!   "koelling_harmon" The scalar-relativistic equation of Koelling and
+!!                    Harmon (J. Phys. C 10, 3107 (1977)), which makes
+!!                    the same average in another way. It agrees with
+!!                    "scalar" for l = 0 and differs from it for l > 0
+!!                    in the fourth order of Z/c. Published tables of
+!!                    atoms use it, so atomRSCF offers it as a
+!!                    REFERENCE to compare with them, and writes no
+!!                    potential with it. basisContract does not solve
+!!                    it: a basis is made with "scalar".
 !!   "dirac"          The Dirac equation. Each orbital (n, l) with l > 0
 !!                    becomes two, one for each total angular momentum
 !!                    j = l - 1/2 and j = l + 1/2, with different
@@ -63,6 +75,8 @@ module O_AtomicPhysics
    character (len=*), parameter :: equationScalar       = "scalar"
    character (len=*), parameter :: equationDirac        = "dirac"
    character (len=*), parameter :: equationDiracHighJ   = "dirac_high_j"
+   character (len=*), parameter :: equationKoellingHarmon = &
+         & "koelling_harmon"
 
    ! The name of the one model of the nucleus.
    character (len=*), parameter :: nucleusPoint = "point"
