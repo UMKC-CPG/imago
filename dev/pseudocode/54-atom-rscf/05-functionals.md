@@ -1,5 +1,12 @@
 ### 54.5 The functionals (`atomXC.f90`)
 
+*Amended by PSEUDOCODE 55 (2026-12-25, not yet coded): `wigner` and
+`hedinLundqvist` leave this module for `O_XCFunctionals`, and with
+them everything below about a second coding and about a comment in
+`potentialUpdate.F90`. What stays here is `evaluateXC` and the
+reference functional. Where this section and 55.4 differ, 55.4
+holds.*
+
 Module `O_AtomXC`. It uses `O_Kinds`; `pi` and `smallThresh` from
 `O_Constants`; and `ceperleyAlder`, `exchangeUnpol` and
 `exchangeRelCorrection` from `O_XCFunctionals` (PSEUDOCODE 53.2). It

@@ -266,6 +266,11 @@ section.
 
 ### 53.5 New file: `src/imago/auxiliary/xcFunctionalTest.f90`
 
+*Amended by PSEUDOCODE 55.5 and 55.6 (2026-12-25, not yet coded):
+the program accepts `wigner` and `hedin-lundqvist` as well, and the
+test file of 53.6 gains their tests and refuses a different word in
+its test 6.*
+
 A program that judges nothing. It reads from standard input, list
 directed:
 

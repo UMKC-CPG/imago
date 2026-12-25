@@ -388,8 +388,13 @@ that follows, each needing its own design before any code.
   same equation in `atomRSCF` and `basisContract` (R49); the
   `scalar` density is not that of the NIST tables (R50); the
   relativistic uranium atom is not converged on the default
-  grid (R51). Next is step 7 of 54.15, the comment
-  in `potentialUpdate.F90` (54.5).
+  grid (R51). (R49 and R50 have since been ruled on and
+  coded; see their entries.) Step 7 of 54.15, the comment
+  in `potentialUpdate.F90` above `wignerXC` (54.5), was
+  added 2026-12-25, which ends the steps of 54.15. Open
+  still: uranium through the chain (R37) and R51. That
+  comment is not committed and goes when PSEUDOCODE 55 is
+  coded, since the routines it stands above are deleted.
 - [ ] R27. A nucleus of finite size as a second value of
   `NUCLEUS_MODEL` (DESIGN 25.5), and the question of the
   engine's own nuclear integral (ARCHITECTURE 17.10 item 3).
@@ -510,6 +515,15 @@ that follows, each needing its own design before any code.
   codes 152 and 352, is to be retired and not moved (the
   programmer, 2026-12-23); what becomes of its two rows of
   `xc_code.dat` is decided then.
+  2026-12-25: the programmer withdrew the deferral for the
+  two functionals coded twice ("Let's not do the
+  duplication. I changed my mind."). Wigner and
+  Hedin-Lundqvist move now: ARCHITECTURE 18.8, DESIGN 30,
+  PSEUDOCODE 55, written that day. He ruled the same day for
+  the low-density cut-off and for unrounded Wigner in the
+  same step (DESIGN 30.10 items 1, 2); what is recomputed
+  afterwards (item 3) is open. Not coded; waits for his word
+  that PSEUDOCODE 55 is read.
 - [ ] R39. The `libxc` library (https://libxc.gitlab.io/) as
   the source of functionals for the engine and the atomic
   programs, with room kept for functionals of Imago's own.
@@ -529,6 +543,12 @@ that follows, each needing its own design before any code.
   engine's Ceperley-Alder and Hedin-Lundqvist routines carry
   constants and the exponent 0.33333333 in single precision
   (about seven figures); to be examined in the same step.
+  2026-12-25: carried out by DESIGN 30 and PSEUDOCODE 55
+  together with the move of R38, for Wigner and
+  Hedin-Lundqvist; measured there as 0.08% to 0.14%. The
+  engine's Wigner also has no low-density threshold (DESIGN
+  30.4). The single-precision constants of the functionals
+  that stay were not read.
 - [ ] R41. Two functionals of `atomSCF` are coded wrongly.
   Found by reading on 2026-12-23; neither is used by any
   shipped atom, all of which use code 1 (Wigner), and

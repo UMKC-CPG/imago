@@ -38,7 +38,9 @@ Each is a test the program could fail.
 6. **The functionals against the engine's coding** (28.8), over
    r_s from 0.01 to 100: Wigner and Hedin-Lundqvist, the two that
    are coded a second time. Ceperley-Alder and the correction to
-   exchange have one coding, tested by DESIGN 29.9.
+   exchange have one coding, tested by DESIGN 29.9. (Ends with
+   DESIGN 30, 2026-12-25: all three then have one coding, and the
+   last comparison with the engine's own is DESIGN 30.9 check 2.)
 7. **Independence of the grid.** Silicon and uranium with B doubled
    and with R_max raised from 80 to 120: no orbital energy is to
    move by more than 10^-6 Hartree, a first estimate that the first

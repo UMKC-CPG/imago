@@ -1,5 +1,12 @@
 ### 54.14 Tests
 
+*Amended by PSEUDOCODE 55.5 and 55.6 (2026-12-25, not yet coded):
+the first form of `atomXCTest` takes `vosko-wilk-nusair` alone; the
+tests of Wigner and Hedin-Lundqvist go to
+`test_xc_functionals.py`; and test 2 below, the comparison with a
+transcription of the engine's routines, is removed with those
+routines.*
+
 **`atomXCTest.f90`** judges nothing. It reads from standard input,
 list-directed, in one of two forms.
 

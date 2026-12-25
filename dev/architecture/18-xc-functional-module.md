@@ -202,3 +202,59 @@ moves.
 Section 1 (the file at the top of `src/`), section 2 (the module),
 section 3 (the engine and the test program depend on it) and
 section 4 (the source lists that name it).
+
+### 18.8 Wigner and Hedin-Lundqvist Move Now
+
+RULED 2026-12-25. The programmer withdrew the deferral that 17.6 and
+18.6 record: the two functionals that `atomRSCF` had coded a second
+time are moved into this module at once, so that no formula the
+engine uses exists in two places. DESIGN 30 is the design; this
+subsection says what the move is at the level of modules, and how it
+stands to the division of `makeSCFPot` (18.4; TODO R43).
+
+**What moves, and from where.** Each functional is one routine of
+the module to the contract of 18.2. Its text comes from
+`src/atomicBasis/atomXC.f90`, where it was written to that contract
+from the published form and is tested. The engine's four routines
+(`wignerXC`, `wignerXCEnergy`, `hedinLundqvistXC`,
+`hedinLundqvistXCEnergy`) are deleted, and the two branches of
+`makeSCFPot` that called them are rewritten in the form the
+Ceperley-Alder branch already has: one call at the total density,
+one at the core density. That is steps 1 to 3 of 18.5, taken for
+two functionals together because they attach to the engine at the
+same kind of place and are checked by the same runs.
+
+**It fits the division of `makeSCFPot` for the reason 18.4 gives,
+and does no more than 18.4 allows.** Only the evaluation at a point
+leaves the routine. The loop over sites and points, the arrays, the
+fit and the other functionals' calls are untouched, nothing is left
+under the old names, and no routine that chooses among functionals
+is added to the module or to the engine. When this is done, three of
+the engine's branches (Wigner, Ceperley-Alder without spin,
+Hedin-Lundqvist) differ in the name of the routine they call and in
+nothing else, which is the shape the one call of 18.5 will later
+replace.
+
+**A functional defined for equal spin populations only.** Neither
+Wigner's formula nor Hedin and Lundqvist's has a form for unequal
+spin populations (the form of von Barth and Hedin is the one that
+extends the second). Such a routine keeps the argument list of 18.2,
+so that every functional is called alike, and its comment says that
+it is valid for a spin difference of zero, does not look at the
+spin difference it is given, and returns the same potential for
+both directions. The engine reaches these two only through codes
+whose row of `xc_code.dat` has no spin polarization.
+
+**What `atomRSCF` keeps.** Its module `O_AtomXC` becomes the
+routine that chooses by name, `evaluateXC`, and the reference
+functional of Vosko, Wilk and Nusair. The chooser stays there, and
+is not moved into this module, because 18.4 puts off a chooser in
+the module until the engine's own chain of tests on `xcCode` is
+replaced; moving it now would settle that by the back door.
+
+**What changes for a user of the engine.** Results with Wigner
+(codes 100 and 300, and 100 is the default of `makeinput.py`) move
+by about one part in a thousand of the exchange-correlation energy,
+because the engine's coding had rounded constants (R40; DESIGN
+30.4). Results with Hedin-Lundqvist move by about one part in ten
+million.

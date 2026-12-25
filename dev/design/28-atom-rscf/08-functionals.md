@@ -106,6 +106,13 @@ functional is called to the contract of ARCHITECTURE 18.2, with a
 spin difference of zero. The formulas above for those two remain as
 the statement of what `atomRSCF` expects of the module.
 
+*Superseded 2026-12-25, by ruling (ARCHITECTURE 18.8): Wigner and
+Hedin-Lundqvist move into the module too, and nothing the engine
+uses is coded a second time. DESIGN 30 is the design and holds
+their formulas; the rest of this subsection, down to the note on
+Ceperley-Alder, is the record of the arrangement it replaces. The
+reference functional stays here.*
+
 **The formulas of Wigner and of Hedin-Lundqvist are coded a second
 time,** beside the engine's own routines in `potentialUpdate.F90`,
 until each is moved into that module (ruled 2026-12-23; TODO R38).

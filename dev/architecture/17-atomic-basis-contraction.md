@@ -336,6 +336,16 @@ functional that has not yet moved is coded a second time, under the
 arrangement of the paragraph above. Today those are Wigner and
 Hedin-Lundqvist.
 
+**Ended 2026-12-25: no functional of the engine is coded a second
+time.** RULED that day ("Let's not do the duplication. I changed my
+mind."). Wigner and Hedin-Lundqvist move into `O_XCFunctionals` now
+(18.8; DESIGN 30), the engine's own routines for them are deleted,
+and so are the copies in `src/atomicBasis/`. The two paragraphs
+above stand as the record of what was allowed for two days. What
+`atomRSCF` still codes for itself is the reference functional of
+Vosko, Wilk and Nusair, which the engine does not have (R45), and
+the routine that chooses a functional by its name.
+
 **The functional is evaluated behind one interface,** which is the
 contract of 18.2: the density at a point (and, later, its gradient)
 goes in; the energy for each electron and the potential come out.

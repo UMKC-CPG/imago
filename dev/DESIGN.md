@@ -45,6 +45,7 @@ governs this file and its directory is stated once, in `README.md`.
 | 27 | [The Potential the Added Functions Are Solved In][27] |
 | 28 | [`atomRSCF`: the Atom on a Radial Grid][28] |
 | 29 | [The Ceperley-Alder Functional in the Functional Module][29] |
+| 30 | [Wigner and Hedin-Lundqvist in the Functional Module][30] |
 | — | [References][references] |
 
 [1]: design/01-lat-kpoint-integration.md
@@ -76,6 +77,7 @@ governs this file and its directory is stated once, in `README.md`.
 [27]: design/27-potential-for-added-functions.md
 [28]: design/28-atom-rscf.md
 [29]: design/29-ceperley-alder-functional.md
+[30]: design/30-wigner-hedin-lundqvist-functionals.md
 [references]: design/references.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates
