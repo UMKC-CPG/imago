@@ -86,33 +86,19 @@ The functionals
 ---------------
 A functional gives, for the electron density at one point, the
 exchange-correlation energy for each electron and the potential (see
-the head of src/xcFunctionals.f90).  atomRSCF offers four, and they
-are coded in two places:
+the head of src/xcFunctionals.f90).  atomRSCF offers four, and each
+has ONE coding:
 
     ceperley-alder      in src/xcFunctionals.f90, the module the
-                        engine also compiles; tested by
-                        test_xc_functionals.py
-    wigner              in src/atomicBasis/atomXC.f90, and a second
-    hedin-lundqvist     time inside the engine
-                        (src/imago/potentialUpdate.F90)
-    vosko-wilk-nusair   in src/atomicBasis/atomXC.f90 only: a
-                        reference functional the engine does not have
+    wigner              engine also compiles, so that an atom and
+    hedin-lundqvist     the solid its basis is used in run the same
+                        lines; tested by test_xc_functionals.py
+    vosko-wilk-nusair   in src/atomicBasis/atomXC.f90: a reference
+                        functional the engine does not have
 
-The tests here are of the three that atomXC.f90 codes, and of the one
+The tests here are of the one that atomXC.f90 codes, and of the one
 routine the rest of atomRSCF calls, which chooses a functional by
 name and adds the relativistic correction to exchange when asked.
-
-How the two codings of Wigner and Hedin-Lundqvist are compared
---------------------------------------------------------------
-The engine's routines are inside a file that cannot be compiled
-without the whole engine, so they cannot be called from a test
-program.  Their formulas are therefore WRITTEN OUT AGAIN in this
-file, constant for constant, from the engine's source, and atomRSCF
-is compared with that transcription.  This is weaker than comparing
-with the compiled routines: if the engine's source is changed and
-this file is not, the test goes on passing.  The comparison becomes
-exact on the day each functional is moved into src/xcFunctionals.f90
-and both programs call one routine (TODO R38).
 
 How the programs are run
 ------------------------
@@ -176,9 +162,12 @@ WIGNER = "wigner"
 HEDIN_LUNDQVIST = "hedin-lundqvist"
 VOSKO_WILK_NUSAIR = "vosko-wilk-nusair"
 
-# The three that src/atomicBasis/atomXC.f90 codes itself, and all four.
-LOCALLY_CODED = (WIGNER, HEDIN_LUNDQVIST, VOSKO_WILK_NUSAIR)
-ALL_FUNCTIONALS = (CEPERLEY_ALDER,) + LOCALLY_CODED
+# The three that atomRSCF takes from the module the engine shares
+#   (src/xcFunctionals.f90), the one that src/atomicBasis/atomXC.f90
+#   codes itself, and all four.
+SHARED_WITH_ENGINE = (CEPERLEY_ALDER, WIGNER, HEDIN_LUNDQVIST)
+LOCALLY_CODED = (VOSKO_WILK_NUSAIR,)
+ALL_FUNCTIONALS = SHARED_WITH_ENGINE + LOCALLY_CODED
 
 # The speed of light in Hartree atomic units: 1000 divided by the
 #   fine-structure constant as src/constants.f90 stores it, which is
@@ -193,20 +182,6 @@ LIGHT_SPEED = 1000.0 / 7.2973525693
 #   loosened to make a failure pass.
 DERIVATIVE_STEP = 1.0e-5
 DERIVATIVE_TOLERANCE = 1.0e-7
-
-## The band in which the two Wigner codings must differ, as a fraction
-##   of the energy.  The engine has two constants rounded to three
-##   figures, which makes its result smaller in size by about 0.1 %;
-##   atomRSCF does not round (TODO R40).  A difference BELOW the band
-##   means the engine has been corrected and this test is to be
-##   tightened to 1e-12; a difference ABOVE it means one of the two
-##   codings has been changed by mistake.
-WIGNER_DIFFERENCE_BAND = (0.0005, 0.0015)
-
-# Agreement required of the two Hedin-Lundqvist codings, as a fraction
-#   of the size.  The engine writes one third as 0.33333333, a number
-#   of single precision, which costs it about one part in ten million.
-HEDIN_LUNDQVIST_TOLERANCE = 1.0e-6
 
 
 # ---------------------------------------------------------------------
@@ -285,9 +260,11 @@ def _functional_name(name):
 
 
 def run_local_functional(work_directory, name, total_rho):
-    """Call one of the three functionals that atomXC.f90 codes,
-    directly, with a spin difference of zero.  Returns the energy for
-    each electron and the two potentials."""
+    """Call the functional that atomXC.f90 codes, directly, with a
+    spin difference of zero.  Returns the energy for each electron and
+    the two potentials."""
+    if name not in LOCALLY_CODED:
+        raise ValueError(f"{name!r} is not coded in atomXC.f90")
     total_rho = np.atleast_1d(np.asarray(total_rho, dtype=float))
     input_lines = [_functional_name(name) + "\n",
                    f"{int(len(total_rho))}\n"]
@@ -315,12 +292,16 @@ def run_evaluate(work_directory, name, use_exchange_rel, light_speed,
     return table[:, 0], table[:, 1]
 
 
-def run_module_ceperley_alder(work_directory, total_rho):
-    """Ceperley-Alder from the shared functional module, through its
-    own test program, with a spin difference of zero.  Returns the
-    energy for each electron and the spin-up potential."""
+def run_module_functional(work_directory, name, total_rho):
+    """One of the three functionals of the module the engine shares,
+    through that module's own test program, with a spin difference of
+    zero.  Returns the energy for each electron and the spin-up
+    potential."""
+    if name not in SHARED_WITH_ENGINE:
+        raise ValueError(f"{name!r} is not in the shared module")
     total_rho = np.atleast_1d(np.asarray(total_rho, dtype=float))
-    input_lines = [CEPERLEY_ALDER + "\n", f"{int(len(total_rho))}\n"]
+    input_lines = [_functional_name(name) + "\n",
+                   f"{int(len(total_rho))}\n"]
     for rho in total_rho:
         input_lines.append(_number_line([rho, 0.0]))
     table = _table_of(_run_with_input(
@@ -365,55 +346,6 @@ def density_params(extra=()):
     return np.array(sorted(values))
 
 
-## The engine's Wigner functional, transcribed from the subroutine
-##   wignerXC of src/imago/potentialUpdate.F90.  With t = rho^(1/3):
-##
-##     potential = -t (0.984 + (0.943656 + 8.8963 t) / (1 + 12.57 t)^2)
-##     energy    = -0.738 t (1 + 0.959 / (1 + 12.57 t))
-##
-##   in Hartree.  0.738 and 0.984 are the exchange constants
-##   (3/4)(3/pi)^(1/3) = 0.738559 and (3/pi)^(1/3) = 0.984745, rounded.
-def engine_wigner(total_rho):
-    """(energy, potential) of the engine's coding of Wigner."""
-    cube_root = np.asarray(total_rho) ** (1.0 / 3.0)
-    factor = 1.0 + 12.57 * cube_root
-    potential = -cube_root * (
-        0.984 + (0.943656 + 8.8963 * cube_root) / factor ** 2)
-    energy = -0.738 * cube_root * (1.0 + 0.959 / factor)
-    return energy, potential
-
-
-## The engine's Hedin-Lundqvist functional, transcribed from the
-##   subroutine hedinLundqvistXC of src/imago/potentialUpdate.F90.  It
-##   works in Rydberg and halves the result.  With
-##   alpha = (4 / (9 pi))^(1/3), r_s the density parameter and
-##   x = r_s / 21:
-##
-##     potential = [ -2 / (pi alpha r_s) - 0.045 ln(1 + 1/x) ] / 2
-##     energy    = [ -(3/4) 2 / (pi alpha r_s)
-##                   - 0.045 ((1 + x^3) ln(1 + 1/x) + x/2 - x^2 - 1/3)
-##                 ] / 2
-##
-##   The engine writes each one third as 0.33333333 with no kind, which
-##   Fortran reads as a number of single precision.  The transcription
-##   keeps that, through numpy.float32, because it is part of what the
-##   engine computes.
-def engine_hedin_lundqvist(total_rho):
-    """(energy, potential) of the engine's coding of Hedin-Lundqvist."""
-    single_third = float(np.float32(0.33333333))
-    total_rho = np.asarray(total_rho)
-    alpha = (4.0 / (9.0 * math.pi)) ** single_third
-    density_param = (3.0 / (4.0 * math.pi * total_rho)) ** single_third
-    scaled = density_param / 21.0
-    log_term = np.log(1.0 + 1.0 / scaled)
-    potential = (-2.0 / (math.pi * alpha * density_param)
-                 - 0.045 * log_term)
-    energy = (-0.75 * 2.0 / (math.pi * alpha * density_param)
-              - 0.045 * ((1.0 + scaled ** 3) * log_term + scaled / 2.0
-                         - scaled ** 2 - single_third))
-    return 0.5 * energy, 0.5 * potential
-
-
 # ---------------------------------------------------------------------
 # The functionals (check 6 of DESIGN 28.14).
 # ---------------------------------------------------------------------
@@ -443,64 +375,21 @@ def test_potential_is_derivative_of_energy(tmp_path, name):
     assert np.array_equal(pot_up, pot_down)
 
 
-def test_wigner_against_the_engine(tmp_path):
-    """atomRSCF's Wigner against the engine's, transcribed above.  The
-    two must differ, by about 0.1 % of the energy and in the sense
-    that the engine's result is the smaller in size, because the
-    engine rounds two constants and atomRSCF does not.  See
-    WIGNER_DIFFERENCE_BAND for what a difference outside the band
-    means."""
-    rho = density_of(density_params())
-    energy, pot_up, _ = run_local_functional(str(tmp_path), WIGNER, rho)
-    engine_energy, engine_potential = engine_wigner(rho)
-
-    energy_difference = (engine_energy - energy) / np.abs(energy)
-    pot_difference = (engine_potential - pot_up) / np.abs(pot_up)
-    print(f"\nWigner, engine less atomRSCF as a fraction of the size: "
-          f"energy {energy_difference.min():.5f} to "
-          f"{energy_difference.max():.5f}; potential "
-          f"{pot_difference.min():.5f} to {pot_difference.max():.5f}")
-
-    low, high = WIGNER_DIFFERENCE_BAND
-    assert np.all(energy_difference > low)
-    assert np.all(energy_difference < high)
-
-
-def test_hedin_lundqvist_against_the_engine(tmp_path):
-    """atomRSCF's Hedin-Lundqvist against the engine's, transcribed
-    above.  The formula is the same in both; the engine carries one
-    third in single precision, so the two agree to about one part in
-    ten million and no closer."""
-    rho = density_of(density_params())
-    energy, pot_up, _ = run_local_functional(
-        str(tmp_path), HEDIN_LUNDQVIST, rho)
-    engine_energy, engine_potential = engine_hedin_lundqvist(rho)
-
-    energy_difference = np.abs(engine_energy - energy) / np.abs(energy)
-    pot_difference = np.abs(engine_potential - pot_up) / np.abs(pot_up)
-    print(f"\nHedin-Lundqvist, largest difference as a fraction of the "
-          f"size: energy {energy_difference.max():.2e}, potential "
-          f"{pot_difference.max():.2e}")
-
-    assert np.all(energy_difference < HEDIN_LUNDQVIST_TOLERANCE)
-    assert np.all(pot_difference < HEDIN_LUNDQVIST_TOLERANCE)
-
-
 @pytest.mark.parametrize("name", ALL_FUNCTIONALS)
 def test_evaluate_chooses_the_named_functional(tmp_path, name):
     """With the correction to exchange off, the routine that the rest
     of atomRSCF calls must return exactly what the named functional
-    returns: for the three coded in atomXC.f90, what a direct call
-    gives; for Ceperley-Alder, what the shared functional module
-    gives through its own test program.  A name wired to the wrong
-    functional fails here."""
+    returns: for the three that the engine shares, what the shared
+    functional module gives through its own test program; for the one
+    coded in atomXC.f90, what a direct call gives.  A name wired to
+    the wrong functional fails here."""
     rho = density_of(density_params())
     energy, potential = run_evaluate(
         str(tmp_path), name, False, LIGHT_SPEED, rho)
 
-    if name == CEPERLEY_ALDER:
-        expected_energy, expected_potential = run_module_ceperley_alder(
-            str(tmp_path), rho)
+    if name in SHARED_WITH_ENGINE:
+        expected_energy, expected_potential = run_module_functional(
+            str(tmp_path), name, rho)
     else:
         expected_energy, expected_potential, _ = run_local_functional(
             str(tmp_path), name, rho)
@@ -536,12 +425,13 @@ def test_evaluate_adds_the_exchange_correction(tmp_path, name):
 
 
 def test_spin_difference_is_refused(tmp_path):
-    """The three functionals of atomXC.f90 are coded for equal spin
-    populations.  Their test program says so, with a status that is
-    not zero, when it is given a spin difference."""
+    """The functional of atomXC.f90 is coded for equal spin
+    populations.  Its test program says so, with a status that is not
+    zero, when it is given a spin difference."""
     completed = _run_with_input(
         ATOM_XC_TEST_PROGRAM, str(tmp_path),
-        [WIGNER + "\n", "1\n", _number_line([1.0, 0.25])], check=False)
+        [VOSKO_WILK_NUSAIR + "\n", "1\n", _number_line([1.0, 0.25])],
+        check=False)
     assert completed.returncode != 0
     assert "spin difference" in completed.stderr + completed.stdout
 

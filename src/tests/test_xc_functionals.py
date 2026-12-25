@@ -2,7 +2,12 @@
 ## Copyright (c) 2026 Paul Rulis
 
 """Tests for the module of exchange-correlation functionals,
-O_XCFunctionals (DESIGN 29.9 checks 1 to 4 and 9; PSEUDOCODE 53.6).
+O_XCFunctionals (DESIGN 29.9 checks 1 to 4 and 9, and DESIGN 30.9
+check 1; PSEUDOCODE 53.6 and 55.6).
+
+The module holds three functionals: Ceperley-Alder, for any degree of
+spin polarization, and Wigner and Hedin-Lundqvist, which are defined
+for equal spin populations only.
 
 What is being tested
 --------------------
@@ -83,9 +88,22 @@ pytestmark = pytest.mark.unit
 # The one program this module is allowed to start.
 XC_TEST_PROGRAM = "xcFunctionalTest"
 
-# The two first words of input that the program accepts.
+# The first words of input that the program accepts: the names of the
+#   three functionals, as xc_code.dat writes them, and the word that
+#   selects the correction to exchange.
 CEPERLEY_ALDER = "ceperley-alder"
+WIGNER = "wigner"
+HEDIN_LUNDQVIST = "hedin-lundqvist"
+FUNCTIONAL_NAMES = (CEPERLEY_ALDER, WIGNER, HEDIN_LUNDQVIST)
 EXCHANGE_CORRECTION = "exchange-correction"
+
+# The two functionals that are defined for equal spin populations only
+#   (ARCHITECTURE 18.8): they take a spin difference like the others,
+#   take no notice of it, and return one potential for both directions.
+EQUAL_SPIN_ONLY = (WIGNER, HEDIN_LUNDQVIST)
+
+# A word that is the name of no functional, for the test of refusal.
+NO_SUCH_FUNCTIONAL = "no-such-functional"
 
 # The speed of light in Hartree atomic units: 1 / (fine-structure
 #   constant), with the constant as src/constants.f90 has it.
@@ -160,15 +178,19 @@ def _run_program(program_path, work_directory, input_lines, check=True):
             capture_output=True, text=True, check=check)
 
 
-def run_functional(program_path, work_directory, total_rho, spin_diff_rho):
-    """Evaluate the Ceperley-Alder functional at a list of points.
+def run_functional(program_path, work_directory, total_rho, spin_diff_rho,
+                   name=CEPERLEY_ALDER):
+    """Evaluate one functional of the module at a list of points.
 
-    total_rho and spin_diff_rho are arrays of the same length.  Returns
-    three arrays: the energy for each electron, the spin-up potential
-    and the spin-down potential."""
+    total_rho and spin_diff_rho are arrays of the same length.  name is
+    one of FUNCTIONAL_NAMES, and Ceperley-Alder when it is not given.
+    Returns three arrays: the energy for each electron, the spin-up
+    potential and the spin-down potential."""
+    if name not in FUNCTIONAL_NAMES:
+        raise ValueError(f"{name!r} is not a functional of the module")
     total_rho = np.atleast_1d(np.asarray(total_rho, dtype=float))
     spin_diff_rho = np.atleast_1d(np.asarray(spin_diff_rho, dtype=float))
-    input_lines = [CEPERLEY_ALDER + "\n", f"{int(len(total_rho))}\n"]
+    input_lines = [name + "\n", f"{int(len(total_rho))}\n"]
     for rho, spin_diff in zip(total_rho, spin_diff_rho):
         input_lines.append(_number_line([rho, spin_diff]))
     completed = _run_program(program_path, work_directory, input_lines)
@@ -407,25 +429,121 @@ def test_against_second_coding(xc_program, tmp_path):
                 f"zeta = {spin_fraction}, column {column}")
 
 
-def test_density_below_threshold_is_zero(xc_program, tmp_path):
-    """Where there are almost no electrons the functional returns
+@pytest.mark.parametrize("name", FUNCTIONAL_NAMES)
+def test_density_below_threshold_is_zero(xc_program, tmp_path, name):
+    """Where there are almost no electrons every functional returns
     zeros and does not attempt r_s, which would be enormous."""
     energy, pot_up, pot_down = run_functional(
-        xc_program, str(tmp_path), [0.1 * SMALL_DENSITY], [0.0])
+        xc_program, str(tmp_path), [0.1 * SMALL_DENSITY], [0.0], name)
     assert energy[0] == 0.0
     assert pot_up[0] == 0.0
     assert pot_down[0] == 0.0
 
 
 def test_unknown_functional_is_refused(xc_program, tmp_path):
-    """A functional that is not in the module is refused by name, with
-    a status that is not zero.  Wigner is a real functional of the
-    engine that has not been moved into the module."""
+    """A word that is not the name of a functional of the module is
+    refused by name, with a status that is not zero."""
     completed = _run_program(
         xc_program, str(tmp_path),
-        ["wigner\n", "1\n", _number_line([1.0, 0.0])], check=False)
+        [NO_SUCH_FUNCTIONAL + "\n", "1\n", _number_line([1.0, 0.0])],
+        check=False)
     assert completed.returncode != 0
-    assert "wigner" in completed.stderr + completed.stdout
+    assert NO_SUCH_FUNCTIONAL in completed.stderr + completed.stdout
+
+
+# ------------------------------------------------------------------ #
+#     Wigner and Hedin-Lundqvist: equal spin populations only         #
+# ------------------------------------------------------------------ #
+
+## The formulas of DESIGN 30.2, written out a second time for
+##   test_equal_spin_functionals_against_second_coding.  Hartree
+##   atomic units; r_s is the density parameter.
+##
+##   exchange, both:   e_x = -(3/4) (3/pi)^(1/3) rho^(1/3)
+##                     v_x = (4/3) e_x
+##
+##   Wigner:           e_c = -0.44 / (r_s + 7.8)
+##                     v_c = -0.44 (4 r_s / 3 + 7.8) / (r_s + 7.8)^2
+##
+##   Hedin-Lundqvist,  e_c = -0.0225 [ (1 + x^3) ln(1 + 1/x)
+##   x = r_s / 21:                     + x/2 - x^2 - 1/3 ]
+##                     v_c = -0.0225 ln(1 + 1/x)
+def second_coding_equal_spin(name, density_param):
+    """(e_xc, v) of Wigner or of Hedin-Lundqvist at one r_s, from the
+    formulas above.  The exchange is written out here too, so that this
+    does not lean on the module's own exchange."""
+    exchange = -0.75 * (3.0 / math.pi) ** (1.0 / 3.0) * (
+        density_of(density_param) ** (1.0 / 3.0))
+    if name == WIGNER:
+        corr_energy = -0.44 / (density_param + 7.8)
+        corr_pot = (-0.44 * (4.0 * density_param / 3.0 + 7.8)
+                    / (density_param + 7.8) ** 2)
+    else:
+        scaled = density_param / 21.0
+        log_term = math.log(1.0 + 1.0 / scaled)
+        corr_energy = -0.0225 * ((1.0 + scaled ** 3) * log_term
+                                 + scaled / 2.0 - scaled ** 2 - 1.0 / 3.0)
+        corr_pot = -0.0225 * log_term
+    return exchange + corr_energy, 4.0 / 3.0 * exchange + corr_pot
+
+
+@pytest.mark.parametrize("name", EQUAL_SPIN_ONLY)
+def test_equal_spin_functionals_potential_is_derivative(
+        xc_program, tmp_path, name):
+    """The potential must be the change of the energy in a unit volume,
+    rho times e_xc, when a little density is added.  The derivative is
+    a centred difference of the program's own energies, so no formula
+    is coded twice here.  It catches a potential and an energy that do
+    not belong together, which is the commonest slip in coding a
+    functional.  The two potentials are one number."""
+    rho = density_of(density_params())
+    step = DERIVATIVE_STEP * rho
+    no_spin = np.zeros_like(rho)
+
+    _, pot_up, pot_down = run_functional(
+        xc_program, str(tmp_path), rho, no_spin, name)
+    energy_above, _, _ = run_functional(
+        xc_program, str(tmp_path), rho + step, no_spin, name)
+    energy_below, _, _ = run_functional(
+        xc_program, str(tmp_path), rho - step, no_spin, name)
+    slope = ((rho + step) * energy_above
+             - (rho - step) * energy_below) / (2.0 * step)
+
+    assert np.all(np.abs(slope - pot_up)
+                  < DERIVATIVE_TOLERANCE * np.abs(pot_up))
+    assert np.array_equal(pot_up, pot_down)
+
+
+@pytest.mark.parametrize("name", EQUAL_SPIN_ONLY)
+def test_equal_spin_functionals_against_second_coding(
+        xc_program, tmp_path, name):
+    """The formulas of DESIGN 30.2, written out a second time in this
+    file, against the module.  This catches a slip of the hand in
+    either coding and nothing deeper."""
+    params = density_params(extra=(0.5, 1.0, 2.0))
+    rho = density_of(params)
+    energy, pot_up, _ = run_functional(
+        xc_program, str(tmp_path), rho, np.zeros_like(rho), name)
+    expected = np.array([second_coding_equal_spin(name, param)
+                         for param in params])
+    assert energy == pytest.approx(expected[:, 0], rel=1.0e-13)
+    assert pot_up == pytest.approx(expected[:, 1], rel=1.0e-13)
+
+
+@pytest.mark.parametrize("name", EQUAL_SPIN_ONLY)
+def test_equal_spin_functionals_ignore_the_spin_difference(
+        xc_program, tmp_path, name):
+    """These two functionals have no form for unequal spin populations.
+    Given a spin difference they return exactly what they return for
+    none, and say so in their comments; a caller with spin polarization
+    must choose another functional."""
+    rho = density_of(np.array([0.05, 0.5, 1.0, 5.0, 50.0]))
+    without = run_functional(
+        xc_program, str(tmp_path), rho, np.zeros_like(rho), name)
+    with_spin = run_functional(
+        xc_program, str(tmp_path), rho, 0.3 * rho, name)
+    for column in range(3):
+        assert np.array_equal(without[column], with_spin[column])
 
 
 # ------------------------------------------------------------------ #

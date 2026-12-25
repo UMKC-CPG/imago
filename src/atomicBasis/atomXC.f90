@@ -3,8 +3,8 @@
 
 !****************************************************************************
 !
-! The exchange-correlation functionals of atomRSCF (PSEUDOCODE 54.5;
-!   DESIGN 28.8).
+! The exchange-correlation functionals of atomRSCF (PSEUDOCODE 54.5 and
+!   55.4; DESIGN 28.8 and 30.6).
 !
 ! WHAT THIS MODULE IS FOR. atomRSCF solves an atom in the local density
 !   approximation: at each radius the electrons are given the
@@ -23,11 +23,10 @@
 !   engine's list of functionals, xc_code.dat, so that an atom and the
 !   solid its basis set is used in can be held to the same functional.
 !
-!!   "ceperley-alder"     In O_XCFunctionals (../xcFunctionals.f90), the
-!!                        module the engine also compiles. One coding
-!!                        serves both programs. Nothing is coded here.
-!!   "wigner"             Coded HERE, a second time. See below.
-!!   "hedin-lundqvist"    Coded HERE, a second time. See below.
+!!   "ceperley-alder"     All three are in O_XCFunctionals
+!!   "wigner"             (../xcFunctionals.f90), the module the engine
+!!   "hedin-lundqvist"    also compiles. One coding of each serves both
+!!                        programs. Nothing of them is coded here.
 !!   "vosko-wilk-nusair"  Coded here and nowhere else. The engine does
 !!                        not have it. It is a REFERENCE functional: it
 !!                        is the one published tables of atomic energies
@@ -39,27 +38,14 @@
 ! The relativistic correction to exchange is likewise in O_XCFunctionals
 !   and is only called from here.
 !
-! *** DUPLICATED CODE: READ THIS BEFORE CHANGING wigner OR hedinLundqvist.
-!   The engine has its own coding of these two functionals, in
-!   src/imago/potentialUpdate.F90: the subroutines wignerXC,
-!   wignerXCEnergy, hedinLundqvistXC and hedinLundqvistXCEnergy. Each pair
-!   is to become ONE subroutine of ../xcFunctionals.f90, used by both
-!   programs, and on that day the copy here is deleted. Until then:
-!     - a change to either coding must be made to the other as well;
-!     - src/tests/test_atom_rscf.py compares the two over a wide range of
-!       densities and says how far apart they are;
-!     - the two Wigner codings differ ON PURPOSE by about 0.1 %. The
-!       engine's has two constants rounded to three figures (0.738 and
-!       0.984). The one here is not rounded, and the engine is to follow.
-!
-! EQUAL SPIN POPULATIONS ONLY. The three functionals coded here take the
+! EQUAL SPIN POPULATIONS ONLY. The one functional coded here takes the
 !   same arguments as the functionals of O_XCFunctionals, including a
-!   spin difference and a potential for each spin direction, so that they
-!   can be moved into that module without a change to their arguments.
-!   But their formulas are those of the unpolarized gas: they are valid
-!   for a spin difference of zero ONLY, they do not look at the spin
-!   difference they are given, and they return the same potential for
-!   both directions. atomRSCF has no spin polarization.
+!   spin difference and a potential for each spin direction, so that it
+!   can be moved into that module without a change to its arguments.
+!   But its formula is that of the unpolarized gas: it is valid for a
+!   spin difference of zero ONLY, it does not look at the spin
+!   difference it is given, and it returns the same potential for both
+!   directions. atomRSCF has no spin polarization.
 !
 ! Everything is in Hartree atomic units.
 !
@@ -77,8 +63,6 @@ module O_AtomXC
    public :: evaluateXC
    public :: isKnownFunctional
    public :: isReferenceOnly
-   public :: wigner
-   public :: hedinLundqvist
    public :: voskoWilkNusair
    public :: nameCeperleyAlder, nameWigner, nameHedinLundqvist
    public :: nameVoskoWilkNusair
@@ -89,19 +73,6 @@ module O_AtomXC
    character (len=*), parameter :: nameWigner          = "wigner"
    character (len=*), parameter :: nameHedinLundqvist  = "hedin-lundqvist"
    character (len=*), parameter :: nameVoskoWilkNusair = "vosko-wilk-nusair"
-
-   ! THE CONSTANTS OF WIGNER'S CORRELATION (E. Wigner, Phys. Rev. 46, 1002
-   !   (1934)), in the form long used with this method:
-   !!   e_c = -0.44 / (r_s + 7.8)   Hartree
-   real (kind=double), parameter :: wignerStrength = 0.44_double
-   real (kind=double), parameter :: wignerOffset   = 7.8_double
-
-   ! THE CONSTANTS OF HEDIN AND LUNDQVIST'S CORRELATION (L. Hedin and B. I.
-   !   Lundqvist, J. Phys. C 4, 2064 (1971)). The strength is 0.045
-   !   Rydberg, which is 0.0225 Hartree; the density parameter is measured
-   !   in units of 21 Bohr.
-   real (kind=double), parameter :: hedinLundqvistStrength = 0.0225_double
-   real (kind=double), parameter :: hedinLundqvistRadius   = 21.0_double
 
    ! THE CONSTANTS OF VOSKO, WILK AND NUSAIR'S CORRELATION (S. H. Vosko, L.
    !   Wilk and M. Nusair, Can. J. Phys. 58, 1200 (1980)), for the
@@ -150,13 +121,15 @@ module O_AtomXC
 !   name from a file asks isKnownFunctional first and stops with its own
 !   message.
 !
-! The choice by name lives here only until O_XCFunctionals holds more
-!   than one functional and gains a subroutine that chooses.
+! The choice by name lives here, and not in O_XCFunctionals, until the
+!   engine's own choice among functionals (by code number, in makeSCFPot)
+!   is replaced by one subroutine of that module that both programs call.
 subroutine evaluateXC (functionalName, useExchangeRel, lightSpeed, &
       & totalRho, exchCorrEnergy, exchCorrPot)
 
-   ! Import the functional and the correction that have one coding.
-   use O_XCFunctionals, only: ceperleyAlder, exchangeRelCorrection
+   ! Import the functionals and the correction that the engine shares.
+   use O_XCFunctionals, only: ceperleyAlder, wigner, hedinLundqvist, &
+         & exchangeRelCorrection
 
    ! Make sure that no funny variables are defined.
    implicit none
@@ -242,149 +215,6 @@ function isReferenceOnly (functionalName)
    isReferenceOnly = (trim(functionalName) == nameVoskoWilkNusair)
 
 end function isReferenceOnly
-
-
-! Wigner's functional: the exchange of the uniform electron gas plus
-!   Wigner's interpolation formula for its correlation energy. With r_s
-!   the density parameter, (3 / (4 pi rho))^(1/3), in Bohr:
-!
-!!   e_c = -0.44 / (r_s + 7.8)
-!!   v_c = -0.44 (4 r_s / 3 + 7.8) / (r_s + 7.8)^2
-!
-!   in Hartree. The potential follows from the energy as it does for any
-!   functional: v_c is the derivative of rho * e_c with respect to rho,
-!   which in terms of r_s is e_c - (r_s / 3) d(e_c)/d(r_s).
-!
-! THE ENGINE HAS ITS OWN CODING OF THIS FUNCTIONAL (wignerXC and
-!   wignerXCEnergy in src/imago/potentialUpdate.F90). See the head of the
-!   module before changing anything here.
-!
-! Valid for a spin difference of zero only: spinDiffRho is not used, and
-!   potUp and potDown are returned equal.
-subroutine wigner (totalRho, spinDiffRho, exchCorrEnergy, potUp, potDown)
-
-   ! Import the constants and the shared exchange.
-   use O_Constants, only: pi, smallThresh
-   use O_XCFunctionals, only: exchangeUnpol
-
-   ! Make sure that no funny variables are defined.
-   implicit none
-
-   ! Define the dummy variables passed to this subroutine.
-   real (kind=double), intent (in)  :: totalRho    ! Density of all electrons.
-   real (kind=double), intent (in)  :: spinDiffRho ! Not used; see above.
-   real (kind=double), intent (out) :: exchCorrEnergy ! For each electron.
-   real (kind=double), intent (out) :: potUp       ! Potential, spin up.
-   real (kind=double), intent (out) :: potDown     ! Potential, spin down.
-
-   ! Define the local variables.
-   real (kind=double) :: densityParam ! r_s.
-   real (kind=double) :: exchEnergy   ! Exchange energy for each electron.
-   real (kind=double) :: exchPot      ! Exchange potential.
-   real (kind=double) :: corrEnergy   ! Correlation energy for each electron.
-   real (kind=double) :: corrPot      ! Correlation potential.
-
-   ! Where there are (almost) no electrons there is nothing to compute.
-   if (totalRho < smallThresh) then
-      exchCorrEnergy = 0.0_double
-      potUp          = 0.0_double
-      potDown        = 0.0_double
-      return
-   endif
-
-   call exchangeUnpol (totalRho, exchEnergy, exchPot)
-   densityParam = (3.0_double / (4.0_double * pi * totalRho)) &
-         & **(1.0_double / 3.0_double)
-
-   corrEnergy = -wignerStrength / (densityParam + wignerOffset)
-   corrPot    = -wignerStrength &
-         & * (4.0_double * densityParam / 3.0_double + wignerOffset) &
-         & / (densityParam + wignerOffset)**2
-
-   exchCorrEnergy = exchEnergy + corrEnergy
-   potUp          = exchPot + corrPot
-   potDown        = potUp
-
-end subroutine wigner
-
-
-! The functional of Hedin and Lundqvist: the exchange of the uniform
-!   electron gas plus their formula for its correlation. With r_s the
-!   density parameter and x = r_s / 21:
-!
-!!   e_c = -0.0225 [ (1 + x^3) ln(1 + 1/x) + x/2 - x^2 - 1/3 ]
-!!   v_c = -0.0225 ln(1 + 1/x)
-!
-!   in Hartree, with v_c the derivative of rho * e_c with respect to rho.
-!
-! A NOTE ON PRECISION. For large x (a very low density) the bracket of
-!   e_c is a small difference of large numbers: its value approaches
-!   (3/4)/x while its terms grow as x^2. No special care is taken here,
-!   because the lowest density this subroutine works at, smallThresh,
-!   is r_s = 288 and x = 13.7, where the bracket has lost about four of
-!   its sixteen digits and no more. Whoever lowers that threshold by many
-!   orders of magnitude should change over, above x of a few hundred, to
-!   the expansion
-!
-!!   [ ... ] = (3/4)/x - (3/10)/x^2 + (1/6)/x^3
-!
-! THE ENGINE HAS ITS OWN CODING OF THIS FUNCTIONAL (hedinLundqvistXC and
-!   hedinLundqvistXCEnergy in src/imago/potentialUpdate.F90). See the
-!   head of the module before changing anything here.
-!
-! Valid for a spin difference of zero only: spinDiffRho is not used, and
-!   potUp and potDown are returned equal.
-subroutine hedinLundqvist (totalRho, spinDiffRho, exchCorrEnergy, potUp, &
-      & potDown)
-
-   ! Import the constants and the shared exchange.
-   use O_Constants, only: pi, smallThresh
-   use O_XCFunctionals, only: exchangeUnpol
-
-   ! Make sure that no funny variables are defined.
-   implicit none
-
-   ! Define the dummy variables passed to this subroutine.
-   real (kind=double), intent (in)  :: totalRho    ! Density of all electrons.
-   real (kind=double), intent (in)  :: spinDiffRho ! Not used; see above.
-   real (kind=double), intent (out) :: exchCorrEnergy ! For each electron.
-   real (kind=double), intent (out) :: potUp       ! Potential, spin up.
-   real (kind=double), intent (out) :: potDown     ! Potential, spin down.
-
-   ! Define the local variables.
-   real (kind=double) :: densityParam ! r_s.
-   real (kind=double) :: scaledParam  ! x = r_s / 21.
-   real (kind=double) :: logTerm      ! ln(1 + 1/x).
-   real (kind=double) :: exchEnergy   ! Exchange energy for each electron.
-   real (kind=double) :: exchPot      ! Exchange potential.
-   real (kind=double) :: corrEnergy   ! Correlation energy for each electron.
-   real (kind=double) :: corrPot      ! Correlation potential.
-
-   ! Where there are (almost) no electrons there is nothing to compute.
-   if (totalRho < smallThresh) then
-      exchCorrEnergy = 0.0_double
-      potUp          = 0.0_double
-      potDown        = 0.0_double
-      return
-   endif
-
-   call exchangeUnpol (totalRho, exchEnergy, exchPot)
-   densityParam = (3.0_double / (4.0_double * pi * totalRho)) &
-         & **(1.0_double / 3.0_double)
-   scaledParam  = densityParam / hedinLundqvistRadius
-   logTerm      = log(1.0_double + 1.0_double / scaledParam)
-
-   corrPot    = -hedinLundqvistStrength * logTerm
-   corrEnergy = -hedinLundqvistStrength &
-         & * ((1.0_double + scaledParam**3) * logTerm &
-         & + scaledParam / 2.0_double - scaledParam**2 &
-         & - 1.0_double / 3.0_double)
-
-   exchCorrEnergy = exchEnergy + corrEnergy
-   potUp          = exchPot + corrPot
-   potDown        = potUp
-
-end subroutine hedinLundqvist
 
 
 ! The functional of Vosko, Wilk and Nusair: the exchange of the uniform

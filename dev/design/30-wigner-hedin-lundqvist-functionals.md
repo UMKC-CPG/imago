@@ -2,9 +2,9 @@
 
 *Drafted 2026-12-25 for the programmer's review, on his ruling of
 that day that no functional is to be coded twice (ARCHITECTURE
-18.8). Nothing here is coded. Parent: ARCHITECTURE 18. Carries out
-TODO R38 for two functionals and TODO R40. The code is gated on
-PSEUDOCODE 55.*
+18.8). Coded the same day by PSEUDOCODE 55; the results of the
+checks are written into 30.9. Not installed. Parent: ARCHITECTURE
+18. Carries out TODO R38 for two functionals and TODO R40.*
 
 ### 30.1 The Problem
 
@@ -97,9 +97,10 @@ Two public routines of `O_XCFunctionals`, `wigner` and
 ### 30.4 The Size of the Change in the Engine
 
 New less old, as a fraction of the size of the old, and in Hartree
-for Wigner (`jobs/claude/r38/` will hold the same table made from
-the compiled routines, check 2 of 30.8; this one is from the
-formulas):
+for Wigner. The table was first made from the formulas; check 2 of
+30.9 then made it from the compiled routines
+(`jobs/claude/r38/old_vs_new/`, 2026-12-25), and every figure below
+came out the same:
 
 | r_s | Wigner energy | Wigner potential | Wigner energy, Hartree |
 | --- | --- | --- | --- |
@@ -265,6 +266,17 @@ judged by files of `src/tests/`; checks 3 and 4 are runs under
    two-result routines exactly. A difference this section does not
    predict stops the work until it is understood. The table of 30.4
    is replaced by the one this check prints.
+   *Run 2026-12-25, `jobs/claude/r38/old_vs_new/`, with copies of
+   the four routines compiled beside the module. Over 400 values of
+   r_s from 0.01 to 100: Wigner energy -0.076% to -0.141%, Wigner
+   potential -0.076% to -0.140% (new less old, so the new is the
+   larger in size); Hedin-Lundqvist energy -1.5e-7 to +1.6e-7,
+   potential -1.2e-7 to +1.6e-7. Each core-density routine returns
+   the energy of its two-result routine exactly. Below the
+   threshold the old Wigner returns a potential of -4.1e-3, -1.9e-3
+   and -8.9e-4 Hartree at the three densities, and the new returns
+   zero; both codings of Hedin-Lundqvist return zero. All as
+   predicted.*
 3. **The engine before and after,** on one small crystal with codes
    100 and 102, run with the installed engine and then with the
    overlay. For 102 the total energy is to move by less than one
@@ -272,14 +284,44 @@ judged by files of `src/tests/`; checks 3 and 4 are runs under
    the exchange-correlation energy is to grow in size by 0.07% to
    0.15%, and the run is to converge in about as many cycles as
    before.
+   *Run 2026-12-25, cubic KNbO3 (5 atoms, `-kpd 200`, 8 seconds a
+   run), `jobs/claude/r38/knbo3_before/` and `knbo3_after/`, both
+   engines built serially in `jobs/claude/r38/cmake_build` from the
+   source before and after the change. In Hartree:*
+
+   | code | | exchange-correlation | total | cycles |
+   | --- | --- | --- | --- | --- |
+   | 100 | before | -23.23633 | -103.49884107 | 14 |
+   | 100 | after | -23.25745 | -103.51851635 | 14 |
+   | 102 | before | -23.83396 | -104.04384720 | 14 |
+   | 102 | after | -23.83396 | -104.04384647 | 14 |
+
+   *For Wigner the exchange-correlation energy grew in size by
+   0.091% and the total fell by 0.0197 Hartree. For
+   Hedin-Lundqvist the total moved by 7.3e-7 Hartree, 3e-8 of the
+   exchange-correlation energy. Both as required. The effect of
+   the low-density cut-off on Wigner is inside the first figure and
+   was not separated from that of the constants; this dense crystal
+   has few points, if any, below the cut-off, so it says little
+   about a cell with empty space in it.*
 4. **`atomRSCF` is unchanged.** Silicon with `wigner` and with
    `hedin-lundqvist`, before and after: the record's energies agree
    to the last figure written, or the difference is explained.
+   *Run 2026-12-25, `jobs/claude/r38/atom_before/` and
+   `atom_after/`, with each of the three equations: the record and
+   the potential file of all six runs are the same byte for byte.*
 5. **The full test suite,** with the two tests that compare with a
    transcription of the engine's routines removed (their job ends
    with the routines; check 2 is their last run), and any stored
    number that was computed with code 100 found and reported and
    not quietly replaced.
+   *Run 2026-12-25 against the overlay `jobs/claude/r38/bin`: 2021
+   passed, 1 expected failure, 1 failed. The failure is
+   `test_element_data.py::TestLJPairCoeffs::test_silicon_coeffs`
+   (a Lennard-Jones coefficient, 0.402 where 0.03 is expected); it
+   fails the same way with the installed programs and touches
+   nothing of this section. No test held a stored number computed
+   with code 100: none changed its result.*
 
 ### 30.10 For the Programmer's Ruling
 

@@ -58,15 +58,17 @@ imago.F90 (top-level dispatcher)
   |                 energy DIFFERENCE: LAT only)
   +-- O_PotentialUpdate (potentialUpdate.F90: makeSCFPot)
         +-- O_XCFunctionals (src/xcFunctionals.f90:
-              ceperleyAlder, for codes 101, 301, 150
-              and 350; section 18)
+              wigner, ceperleyAlder, hedinLundqvist,
+              for codes 100, 101, 102, 150 and 300,
+              301, 302, 350; section 18)
 
 xcFunctionalTest (src/imago/auxiliary; test program)
   +-- O_XCFunctionals (and nothing of the engine)
 
 atomRSCF (src/atomicBasis)
   +-- O_AtomXC (atomXC.f90: chooses the functional)
-        +-- O_XCFunctionals (ceperleyAlder, exchangeUnpol,
+        +-- O_XCFunctionals (ceperleyAlder, wigner,
+              hedinLundqvist, exchangeUnpol,
               exchangeRelCorrection)
 ```
 

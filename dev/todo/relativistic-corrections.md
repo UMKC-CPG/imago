@@ -393,8 +393,8 @@ that follows, each needing its own design before any code.
   in `potentialUpdate.F90` above `wignerXC` (54.5), was
   added 2026-12-25, which ends the steps of 54.15. Open
   still: uranium through the chain (R37) and R51. That
-  comment is not committed and goes when PSEUDOCODE 55 is
-  coded, since the routines it stands above are deleted.
+  comment was never committed: PSEUDOCODE 55, coded the
+  same day, deleted the routines it stood above.
 - [ ] R27. A nucleus of finite size as a second value of
   `NUCLEUS_MODEL` (DESIGN 25.5), and the question of the
   engine's own nuclear integral (ARCHITECTURE 17.10 item 3).
@@ -522,8 +522,18 @@ that follows, each needing its own design before any code.
   PSEUDOCODE 55, written that day. He ruled the same day for
   the low-density cut-off and for unrounded Wigner in the
   same step (DESIGN 30.10 items 1, 2); what is recomputed
-  afterwards (item 3) is open. Not coded; waits for his word
-  that PSEUDOCODE 55 is read.
+  afterwards (item 3) is open.
+  CODED 2026-12-25, steps 1 to 8 of PSEUDOCODE 55.7, not
+  committed and not installed. The engine's four routines
+  and the two copies in `atomXC.f90` are gone; both programs
+  call `wigner` and `hedinLundqvist` of `O_XCFunctionals`.
+  Checks in DESIGN 30.9: old against new as predicted;
+  cubic KNbO3 total energy -0.0197 Hartree with Wigner and
+  7e-7 with Hedin-Lundqvist; silicon in `atomRSCF` the same
+  byte for byte. Left of R38: von Barth-Hedin, `pbe` (after
+  R44), the retiring of `oldEXCORR`. Not done: an engine run
+  on a cell with empty space, to see what the low-density
+  cut-off does to Wigner there; a run of the MPI build.
 - [ ] R39. The `libxc` library (https://libxc.gitlab.io/) as
   the source of functionals for the engine and the atomic
   programs, with room kept for functionals of Imago's own.
@@ -626,6 +636,12 @@ that follows, each needing its own design before any code.
   functional module is kept clear of it: the module takes the
   evaluation at a point and leaves the loop, the arrays and
   the fit as they are. Enters at ARCHITECTURE.
+  2026-12-25: planning begun at his request. ARCHITECTURE 19
+  is a first draft: the ten parts of the routine, a proposed
+  division into modules with mixing and the convergence
+  measure taken out first, an order of work that starts with
+  reference runs, and seven questions for him (19.9). Nothing
+  is decided; no DESIGN is written until he rules.
 - [ ] R44. Two things noticed in the `pbe` part of
   `makeSCFPot` while reading for R42, neither examined
   (PSEUDOCODE 53.8). The call of `pbe96` for the core density

@@ -4,7 +4,7 @@
 !****************************************************************************
 !
 ! Exercise the exchange-correlation functionals of atomRSCF, the module
-!   O_AtomXC (PSEUDOCODE 54.14; DESIGN 28.14 check 6).
+!   O_AtomXC (PSEUDOCODE 54.14 and 55.5; DESIGN 28.14 check 6).
 !
 ! Inside atomRSCF a functional is evaluated at every point of the radial
 !   grid, in every iteration, from a density that exists only there. The
@@ -20,9 +20,11 @@
 ! INPUT, read list-directed from standard input, in one of two forms. The
 !   first word says which.
 !
-! Form 1, one of the three functionals coded in O_AtomXC, called directly.
-!   The first word is its name: "wigner", "hedin-lundqvist" or
-!   "vosko-wilk-nusair".
+! Form 1, the one functional coded in O_AtomXC, called directly. The first
+!   word is its name, "vosko-wilk-nusair". (The other three functionals
+!   that atomRSCF offers are in the module the engine shares; they are
+!   called directly by that module's own test program, named below, and
+!   reached from here through form 2.)
 !
 !!   functionalName
 !!   numPoints
@@ -34,11 +36,11 @@
 !
 !   This is exactly the first form of ../imago/auxiliary/
 !   xcFunctionalTest.f90, the test program of the functional module that
-!   the engine shares. It is the same on purpose: on the day one of these
-!   functionals is moved into that module, its tests go with it
-!   unchanged. One difference: the three functionals here are coded for
-!   equal spin populations only, so a spin difference that is not zero
-!   stops the program with a message.
+!   the engine shares. It is the same on purpose: on the day this
+!   functional is moved into that module, its tests go with it
+!   unchanged. One difference: the functional here is coded for equal
+!   spin populations only, so a spin difference that is not zero stops
+!   the program with a message.
 !
 ! Form 2, the one subroutine the rest of atomRSCF calls, evaluateXC, which
 !   chooses the functional by name and adds the relativistic correction
@@ -114,11 +116,9 @@ program atomXCTest
          write (6,fmt="(2es26.16e3)") exchCorrEnergy, exchCorrPot
       enddo
 
-   elseif ((trim(firstWord) == nameWigner) .or. &
-         & (trim(firstWord) == nameHedinLundqvist) .or. &
-         & (trim(firstWord) == nameVoskoWilkNusair)) then
+   elseif (trim(firstWord) == nameVoskoWilkNusair) then
 
-      ! Form 1: one functional of this module, called directly.
+      ! Form 1: the functional of this module, called directly.
       read (5,*) numPoints
       do point = 1, numPoints
          read (5,*) totalRho, spinDiffRho
@@ -127,23 +127,15 @@ program atomXCTest
                   & "' is coded for a spin difference of zero only."
             stop 1
          endif
-         if (trim(firstWord) == nameWigner) then
-            call wigner (totalRho, spinDiffRho, exchCorrEnergy, potUp, &
-                  & potDown)
-         elseif (trim(firstWord) == nameHedinLundqvist) then
-            call hedinLundqvist (totalRho, spinDiffRho, exchCorrEnergy, &
-                  & potUp, potDown)
-         else
-            call voskoWilkNusair (totalRho, spinDiffRho, exchCorrEnergy, &
-                  & potUp, potDown)
-         endif
+         call voskoWilkNusair (totalRho, spinDiffRho, exchCorrEnergy, &
+               & potUp, potDown)
          write (6,fmt="(3es26.16e3)") exchCorrEnergy, potUp, potDown
       enddo
 
    else
 
       write (0,fmt="(3a)") "atomXCTest: '", trim(firstWord), &
-            & "' is neither a functional coded in O_AtomXC nor the " &
+            & "' is neither the functional coded in O_AtomXC nor the " &
             & // "word evaluate."
       stop 1
 

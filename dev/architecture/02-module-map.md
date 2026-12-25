@@ -235,14 +235,17 @@ Modules directly affected by the current development:
   exchange-correlation functionals that the engine and the
   atomic program `atomRSCF` both compile, so that the atom
   that makes a basis and the solid that uses it are held to
-  one coding (section 18). It holds `ceperleyAlder`, and for
-  the atom `exchangeUnpol` and `exchangeRelCorrection`. Each
+  one coding (section 18). It holds `ceperleyAlder`, `wigner`
+  and `hedinLundqvist` (the last two for equal spin
+  populations only, 18.8), and for the atom `exchangeUnpol`
+  and `exchangeRelCorrection`. Each
   routine takes the density and the spin difference at one
   point and returns an energy and the potentials of the two
   spin directions, in Hartree; it keeps no state and uses
   only `O_Kinds` and `O_Constants`. In the engine its one
   caller is `makeSCFPot` of `potentialUpdate.F90`, for codes
-  101, 301, 150 and 350; the other functionals are still
+  100, 101, 102, 150 and their relativistic counterparts
+  300, 301, 302, 350; von Barth-Hedin and `pbe` are still
   coded inside that file until each is moved (section 18.5).
   The test program `xcFunctionalTest`
   (`src/imago/auxiliary/`) links it alone.

@@ -4,7 +4,8 @@
 !****************************************************************************
 !
 ! Exercise the module of exchange-correlation functionals, O_XCFunctionals
-!   (PSEUDOCODE 53.5; DESIGN 29.9 checks 1 to 4 and 9).
+!   (PSEUDOCODE 53.5 and 55.5; DESIGN 29.9 checks 1 to 4 and 9; DESIGN
+!   30.9 check 1).
 !
 ! Inside the engine a functional is evaluated in the middle of the
 !   self-consistent cycle, at the points of a mesh, from densities that
@@ -23,9 +24,10 @@
 !   first word says which.
 !
 ! Form 1, a functional. The first word is the functional's name as
-!   xc_code.dat writes it. Only "ceperley-alder" is in the module so far;
-!   the name is in the input so that the form does not have to change
-!   when a second functional arrives.
+!   xc_code.dat writes it: "ceperley-alder", "wigner" or
+!   "hedin-lundqvist". The last two are defined for equal spin
+!   populations only; they are given whatever spin difference the input
+!   holds, so that a test can see that they take no notice of it.
 !
 !!   functionalName
 !!   numPoints
@@ -97,13 +99,24 @@ program xcFunctionalTest
 
    read (5,*) firstWord
 
-   if (trim(firstWord) == "ceperley-alder") then
+   if ((trim(firstWord) == "ceperley-alder") .or. &
+         & (trim(firstWord) == "wigner") .or. &
+         & (trim(firstWord) == "hedin-lundqvist")) then
 
       read (5,*) numPoints
       do point = 1, numPoints
          read (5,*) totalRho, spinDiffRho
-         call ceperleyAlder (totalRho, spinDiffRho, exchCorrEnergy, &
-               & potUp, potDown)
+         select case (trim(firstWord))
+         case ("ceperley-alder")
+            call ceperleyAlder (totalRho, spinDiffRho, exchCorrEnergy, &
+                  & potUp, potDown)
+         case ("wigner")
+            call wigner (totalRho, spinDiffRho, exchCorrEnergy, potUp, &
+                  & potDown)
+         case default
+            call hedinLundqvist (totalRho, spinDiffRho, exchCorrEnergy, &
+                  & potUp, potDown)
+         end select
          write (6,fmt="(3es26.16e3)") exchCorrEnergy, potUp, potDown
       enddo
 

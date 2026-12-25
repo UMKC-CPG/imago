@@ -1,10 +1,10 @@
 ## 55. Wigner and Hedin-Lundqvist in the Functional Module
 ## (DESIGN 30; ARCHITECTURE 18.8; TODO R38, R40)
 
-*Drafted 2026-12-25 for the programmer's review. Nothing here is
-coded, and no file under `src/` is edited until it is agreed. It
-is written on the proposals of DESIGN 30.10, items 1 and 2, which
-he ruled for that day.*
+*Drafted 2026-12-25 for the programmer's review, on the proposals
+of DESIGN 30.10, items 1 and 2, which he ruled for that day. Coded
+the same day on his word, steps 1 to 8 of 55.7; the results of the
+checks are in DESIGN 30.9. Step 9, installing, waits for him.*
 
 ### 55.1 What this codes
 
@@ -229,7 +229,12 @@ beside it, never to a production build tree.
    of DESIGN 30.9 checks 3 and 4, in `jobs/claude/r38/`. The engine
    runs use the installed engine and a small crystal whose cost is
    looked at first; the `atomRSCF` runs are silicon with `wigner`
-   and with `hedin-lundqvist`.
+   and with `hedin-lundqvist`. (Changed 2026-12-25 before the
+   step was begun: the "before" engine is built in the separate
+   tree from the source as it stands, with the compiler the
+   "after" engine will be built with, and not taken from the
+   installation. The two runs then differ in the functional and in
+   nothing else.)
 2. `xcFunctionals.f90` (55.2), `xcFunctionalTest.f90` (55.5) and
    `test_xc_functionals.py` (55.6). At this step the two functionals
    exist in the module and in `atomXC.f90` at once, which the build
@@ -243,7 +248,10 @@ beside it, never to a production build tree.
    `test_atom_rscf.py` (55.6). The tests of `atomRSCF` and of
    `basisContract`; the "after" half of check 4.
 5. `potentialUpdate.F90` (55.3). The engine is built in the
-   separate tree, serial and with MPI.
+   separate tree, serial and with MPI. (Done: serial in
+   `jobs/claude/r38/cmake_build`, with MPI and ELPA in
+   `jobs/claude/r38/cmake_build_mpi`. The MPI engine was built and
+   not run; the runs of step 7 are serial.)
 6. The full test suite (check 5). Any test that holds a stored
    number computed with code 100 is reported before it is touched.
 7. The "after" half of check 3 with the overlay `bin`; the results

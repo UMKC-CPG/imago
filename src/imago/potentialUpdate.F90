@@ -88,9 +88,9 @@ subroutine makeSCFPot (totalEnergy)
    use O_Darwin, only: darwinNuclearPart, darwinCoulombPart, &
          & darwinExchCorrPart, evaluateGaussianSum
    use O_Verboseness, only: isVerbose, VERB_DETAIL, VERB_TRACE
-   ! The Ceperley-Alder functional, in the module of functionals that the
-   !   atomic program atomRSCF also compiles (../xcFunctionals.f90).
-   use O_XCFunctionals, only: ceperleyAlder
+   ! The functionals, in the module of functionals that the atomic program
+   !   atomRSCF also compiles (../xcFunctionals.f90).
+   use O_XCFunctionals, only: ceperleyAlder, wigner, hedinLundqvist
 
    ! Make sure that no funny variables are defined.
    implicit none
@@ -1111,12 +1111,22 @@ subroutine makeSCFPot (totalEnergy)
       ! 400 = Scalar relativistic PBE96 GGA
 
       if ((xcCode == 100) .or. (xcCode == 300)) then
+            ! Wigner Exchange-Correlation (LDA). This functional is
+            !   defined for equal spin populations only, so it is called
+            !   with a spin difference of zero and the potential of a
+            !   spin-up electron (which equals that of a spin-down one)
+            !   is THE potential. The results go where the three
+            !   accumulations below expect them: (1) the potential and (2)
+            !   the energy for each electron at the total density, (3)
+            !   the energy for each electron at the core density.
             do j = 1, numRayPoints
-               ! These functions have been converted to subroutines because the
-               !   return value of the second array index value was 0.0 on the
-               !   ia64 HP-UX machine sirius.  This seems to work.
-               call wignerXC(exchCorrRho(1,j),currentExchCorrPot(1:2))
-               call wignerXCEnergy(exchCorrRhoCore(1,j),currentExchCorrPot(3))
+               call wigner (exchCorrRho(1,j), 0.0_double, &
+                     & currentExchCorrPot(2), currentExchCorrPot(1), &
+                     & unusedPotDown)
+               ! The core density is given a spin difference of zero
+               !   because the core electrons are taken to have none.
+               call wigner (exchCorrRhoCore(1,j), 0.0_double, &
+                     & currentExchCorrPot(3), unusedPotUp, unusedPotDown)
                do k = 1,3
                   exchCorrPot(:,k) = exchCorrPot(:,k) + &
                         & radialWeight(j) * currentExchCorrPot(k) * &
@@ -1147,11 +1157,19 @@ subroutine makeSCFPot (totalEnergy)
                enddo
             enddo
       elseif ((xcCode == 102) .or. (xcCode == 302)) then
+            ! Hedin and Lundqvist Exchange-Correlation (LDA). Defined for
+            !   equal spin populations only, and called as the Wigner
+            !   functional is above: (1) the potential and (2) the energy
+            !   for each electron at the total density, (3) the energy
+            !   for each electron at the core density.
             do j = 1, numRayPoints
-               call hedinLundqvistXC(exchCorrRho(1,j),&
-                     & currentExchCorrPot(1:2))
-               call hedinLundqvistXCEnergy(exchCorrRhoCore(1,j),&
-                     & currentExchCorrPot(3))
+               call hedinLundqvist (exchCorrRho(1,j), 0.0_double, &
+                     & currentExchCorrPot(2), currentExchCorrPot(1), &
+                     & unusedPotDown)
+               ! The core density is given a spin difference of zero
+               !   because the core electrons are taken to have none.
+               call hedinLundqvist (exchCorrRhoCore(1,j), 0.0_double, &
+                     & currentExchCorrPot(3), unusedPotUp, unusedPotDown)
                do k = 1,3
                   exchCorrPot(:,k) = exchCorrPot(:,k) + &
                         & radialWeight(j) * currentExchCorrPot(k) * &
@@ -3230,161 +3248,6 @@ end subroutine blendJointPotentials
 #endif
 
 
-
-subroutine wignerXC (rho,answer)
-
-   ! Include kind definitions
-   use O_Kinds
-
-   implicit none
-
-   ! Define dummy variable passed to this function and the return value.
-   real (kind=double) :: rho
-   real (kind=double), dimension (2) :: answer
-
-   ! Define local variables used in this function
-   real (kind=double) :: rho13
-   real (kind=double) :: rho13Factor
-
-! 0.738 = 3/4 * 2/(pi*alpha*rs) * 0.5  (Hartree).
-! 0.984 = 2/(pi*alpha*rs) * 0.5  (Hartree).
-
-   ! Assign the local variables used in this routine
-!   rho13 = rho**Wtemp(3) ! rho^(1/3)
-   rho13 = rho**0.3333333333333333333_double ! rho^(1/3)
-   rho13Factor = (1.0_double + 12.57_double * rho13)
-
-   ! Determine the XC potential(1) and energy(2) via the Wigner method.
-   answer(1) = -rho13 * (0.984_double + &
-         & (0.943656_double + 8.8963_double * rho13) / (rho13Factor)**2)
-   answer(2) = -0.738_double * rho13 * (1.0_double + 0.959_double / rho13Factor)
-
-!   answer(1) = -rho13 * (Wtemp(1) + &
-!         & (0.943656_double + 8.8963_double * rho13) / (rho13Factor)**2)
-!   answer(2) = Wtemp(2) * rho13 * (1.0_double + 0.959_double / rho13Factor)
-
-end subroutine wignerXC
-
-subroutine wignerXCEnergy (rho,answer)
-
-   ! Include kind definitions
-   use O_Kinds
-
-   implicit none
-
-   ! Define dummy variable passed to this function and the return value.
-   real (kind=double) :: rho ! Core rho.
-   real (kind=double) :: answer
-
-   ! Define local variables used in this function
-   real (kind=double) :: rho13 ! rho^(1/3)
-
-! 0.738 = 3/4 * 2/(pi*alpha*rs) * 0.5  (Hartree).
-
-   ! Determine the XC energy via the Wigner method.
-   rho13 = rho**0.3333333333333333333_double ! rho^(1/3)
-   answer = -0.738_double * rho13 * (1.0_double + 0.959_double / &
-         & (1.0_double + 12.57_double * rho13))
-
-!   rho13 = rho**Wtemp(3)
-!   answer = Wtemp(2) * rho13 * (1.0_double + 0.959_double / &
-!         & (1.0_double + 12.57_double * rho13))
-
-end subroutine wignerXCEnergy
-
-
-
-subroutine hedinLundqvistXC (rho,answer)
-
-   ! Include kind definitions and the HL constants.
-   use O_Kinds
-   use O_Constants, only: pi, smallThresh
-
-   implicit none
-
-   ! Define dummy variable passed to this function and the return value.
-   real (kind=double) :: rho ! Charge density at a specific point.
-   real (kind=double), dimension (2) :: answer
-
-   ! Define local variables used in this function
-!   real (kind=double) :: invRho13 ! (1/rho)^(1/3)
-
-   real (kind=double) :: alpha
-   real (kind=double) :: rs
-   real (kind=double) :: x
-
-   if (rho < smallThresh) then
-      answer(:) = 0.0_double
-      return
-   endif
-
-   alpha = (4.0_double/(9.0_double*pi))**0.33333333
-   rs = (3.0_double/(4.0_double*pi*rho))**0.33333333
-   x = rs/21.0_double
-
-   answer(1) = (-2.0_double/(pi * alpha * rs) - 0.045_double * &
-         & log(1.0_double + 1.0_double/x))
-
-   answer(2) = (-0.75_double * 2.0_double / (pi * alpha * rs) - &
-         & 0.045_double * ((1+x**3.0_double) * log(1.0_double+1.0_double/x) + &
-         & x/2.0_double - x**2.0_double - 0.33333333))
-
-   answer(:) = answer(:) * 0.5
-
-!   invRho13 = (1.0_double/rho)**(1.0_double/3.0_double)
-
-   ! answer(1) = ux + uc.
-!   answer(1) = (HLtemp(6)/invRho13 - 0.045_double*log(1+HLtemp(2)/invRho13))* &
-!         & 0.5_double ! Hartree
-
-   ! answer(2) = ex + ec.
-!   answer(2) = (-0.045_double * ((1+HLtemp(1)/rho)*log(1+HLtemp(2)/invRho13) + &
-!         & HLtemp(3)*invRho13 - HLtemp(4)*invRho13*invRho13 - &
-!         & 1.0_double/3.0_double) - HLtemp(5)/invRho13) * 0.5_double ! Hartree
-
-end subroutine hedinLundqvistXC
-
-subroutine hedinLundqvistXCEnergy (rho,answer)
-
-   ! Include kind definitions and the HL constants.
-   use O_Kinds
-   use O_Constants, only: pi, smallThresh
-
-   implicit none
-
-   ! Define dummy variable passed to this function and the return value.
-   real (kind=double) :: rho ! Charge density at a specific core point.
-   real (kind=double) :: answer
-
-   ! Define local variables used in this function
-!   real (kind=double) :: invRho13 ! (1/rho)^(1/3)
-
-   real (kind=double) :: alpha
-   real (kind=double) :: rs
-   real (kind=double) :: x
-
-   if (rho < smallThresh) then
-      answer = 0.0_double
-      return
-   endif
-
-   alpha = (4.0_double/(9.0_double*pi))**0.33333333
-   rs = (3.0_double/(4.0_double*pi*rho))**0.33333333
-   x = rs/21.0_double
-
-   answer = (-0.75_double * 2.0_double / (pi * alpha * rs) - &
-         & 0.045_double * ((1+x**3.0_double) * log(1.0_double+1.0_double/x) + &
-         & x/2.0_double - x**2.0_double - 0.33333333))
-
-   answer = answer * 0.5
-
-!   invRho13 = (1.0_double/rho)**(1.0_double/3.0_double)
-
-!   answer = (-0.045_double * ((1+HLtemp(1)/rho) * log(1+HLtemp(2)/invRho13) + &
-!         & HLtemp(3)*invRho13 - HLtemp(4)*invRho13*invRho13 - &
-!         & 1.0_double/3.0_double) - HLtemp(5)/invRho13) * 0.5_double ! Hartree
-
-end subroutine hedinLundqvistXCEnergy
 
 subroutine vonBarthHedin (totalRho,spinDiffRho,coreRho,answer)
 
