@@ -4,7 +4,15 @@
 grid:
 
 - its energy, and whether it is bound;
-- the number of nodes of P and their radii;
+- the number of nodes of P and their radii. (Amended 2026-12-25, by
+  ruling.) A node is counted only in the stretch of the orbital in
+  which |P| exceeds 2e-10 of its largest value. A change of sign
+  outside that stretch is recorded separately, as a crossing of the
+  tail, with its radius: a `scalar` orbital with l > 0 has one, far
+  out, which belongs to the equation and not to the shape of the
+  orbital (PSEUDOCODE 54.20.12 item 7). Where it has been seen, in
+  the uranium atom, P beyond it never exceeds 5e-12 of its largest
+  value, a factor of 40 below the limit;
 - the peak radius: where p is largest;
 - the mean radius: the integral of r p;
 - r50, r90 and r99: the radii inside which 50%, 90% and 99% of the

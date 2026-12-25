@@ -131,6 +131,14 @@ subroutine finishSolution (orbitalAngMom, kappaLabel, orbitalIndex, energy, &
          & dot_product(smallSigned, matmul(smallRadius, smallSigned)) / &
          & (4.0_double * lightSpeedSquared)
 
+   ! The mean radius of the large component alone. largeNorm is the
+   !   large component's share of the one electron, and dividing by it
+   !   makes this the mean of r over a distribution of one electron,
+   !   which is what a mean radius is.
+   solution%meanRadiusLarge = &
+         & dot_product(largeSigned, matmul(largeRadius, largeSigned)) / &
+         & largeNorm
+
    ! ------------------------------------------------------------------
    ! Coefficients for the output files. Each is spread onto the positions
    !   of the full exponent list, with a zero wherever this l does not use

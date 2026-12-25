@@ -426,6 +426,13 @@ subroutine writeRecordFile (haveMeasures)
       call writeIntEntry ("num_nodes", orbitals(orbitalIndex)%numNodes)
       call writeRealArray ("node_radii", orbitals(orbitalIndex)%numNodes, &
             & orbitals(orbitalIndex)%nodeRadii)
+      ! Changes of sign of P where it is too small to be part of the
+      !   orbital's shape (atomMeasures.f90).
+      call writeIntEntry ("num_tail_nodes", &
+            & orbitals(orbitalIndex)%numTailNodes)
+      call writeRealArray ("tail_node_radii", &
+            & orbitals(orbitalIndex)%numTailNodes, &
+            & orbitals(orbitalIndex)%tailNodeRadii)
       call writeRealEntry ("peak_radius", &
             & orbitals(orbitalIndex)%peakRadius)
       call writeRealEntry ("mean_radius", &

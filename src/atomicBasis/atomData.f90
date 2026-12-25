@@ -175,10 +175,13 @@ module O_AtomRSCFData
    ! The two pieces of the finished orbital must agree where they are
    !   joined to within this fraction of their size there.
    real (kind=double), parameter :: joinTolerance = 1.0e-6_double
-   ! A change of sign of P is counted as a zero crossing only between
-   !   points at which |P| is above this fraction of its largest value;
-   !   below it, in the far tail, P is rounding and its sign means nothing.
-   real (kind=double), parameter :: nodeFloor = 1.0e-10_double
+   ! A change of sign of P is counted as a zero crossing of the orbital
+   !   only between points at which |P| is above this fraction of its
+   !   largest value. A change of sign below it, in the far tail, is
+   !   recorded apart, as a crossing of the tail (atomMeasures.f90). Where
+   !   such a crossing has been seen (uranium, "scalar"), P beyond it
+   !   reaches 5e-12 of its largest value at most, 40 times below this.
+   real (kind=double), parameter :: nodeFloor = 2.0e-10_double
 
    ! ------------------------------------------------------------------
    ! The orbitals. For "schroedinger" and "scalar" there is one for each
@@ -211,6 +214,9 @@ module O_AtomRSCFData
       ! The measures of reach (atomMeasures.f90).
       integer :: numNodes
       real (kind=double), allocatable, dimension (:) :: nodeRadii
+      integer :: numTailNodes ! Changes of sign of P where it is too
+            ! small to be part of the orbital's shape, and their radii.
+      real (kind=double), allocatable, dimension (:) :: tailNodeRadii
       real (kind=double) :: peakRadius ! Where the probability is largest.
       real (kind=double) :: meanRadius ! Average of r.
       real (kind=double) :: rmsRadius  ! Root of the average of r^2.

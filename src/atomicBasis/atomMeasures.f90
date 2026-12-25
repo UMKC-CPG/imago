@@ -16,6 +16,10 @@
 ! FOR EACH BOUND ORBITAL:
 !
 !!   numNodes, nodeRadii   the zero crossings of P
+!!   numTailNodes, tailNodeRadii
+!!                         changes of sign of P where it is below
+!!                         2e-10 of its largest value: not part of the
+!!                         orbital's shape, and kept apart
 !!   peakRadius            where the probability is largest
 !!   meanRadius            the average of r
 !!   rmsRadius             the square root of the average of r^2
@@ -107,6 +111,8 @@ subroutine measureOrbital (orb)
    ! Define local variables.
    integer :: k
    integer :: nodeCount
+   integer :: tailCount  ! Changes of sign outside the stretch below.
+   real (kind=double) :: crossingAt ! Radius of one change of sign.
    integer :: firstPoint ! The first and the last grid point at which
    integer :: lastPoint  !   |P| is above sizeFloor.
    real (kind=double) :: sizeFloor
@@ -128,8 +134,10 @@ subroutine measureOrbital (orb)
    !   function its small part is made from dies away as a power of r
    !   and not as an exponential, and feeds a trace of itself into P
    !   that outlasts P's own tail). That crossing is real, lies where
-   !   the orbital is below a ten-thousand-millionth of its peak, and
-   !   says nothing about the shape a basis function has to follow.
+   !   the orbital is far below a thousand-millionth of its peak, and
+   !   says nothing about the shape a basis function has to follow. It
+   !   is not thrown away: every change of sign outside the stretch is
+   !   kept apart, as a crossing of the tail, with its radius.
    ! ------------------------------------------------------------------
    sizeFloor = nodeFloor * maxval(abs(orb%largeFn(2:orb%practicalInfinity)))
    firstPoint = orb%practicalInfinity
@@ -141,22 +149,44 @@ subroutine measureOrbital (orb)
       endif
    enddo
 
+   ! Count first, so that the two lists can be given their lengths. A
+   !   pair of points (k, k+1) belongs to the orbital proper if both lie
+   !   in the stretch, and to the tail otherwise.
    nodeCount = 0
-   do k = firstPoint, lastPoint - 1
-      if ((orb%largeFn(k) > 0.0_double) .neqv. &
-            & (orb%largeFn(k+1) > 0.0_double)) nodeCount = nodeCount + 1
-   enddo
-   orb%numNodes = nodeCount
-   if (allocated(orb%nodeRadii)) deallocate (orb%nodeRadii)
-   allocate (orb%nodeRadii(nodeCount))
-   nodeCount = 0
-   do k = firstPoint, lastPoint - 1
+   tailCount = 0
+   do k = 2, orb%practicalInfinity - 1
       if ((orb%largeFn(k) > 0.0_double) .neqv. &
             & (orb%largeFn(k+1) > 0.0_double)) then
-         nodeCount = nodeCount + 1
-         orb%nodeRadii(nodeCount) = radialPoints(k) &
+         if ((k >= firstPoint) .and. (k < lastPoint)) then
+            nodeCount = nodeCount + 1
+         else
+            tailCount = tailCount + 1
+         endif
+      endif
+   enddo
+   orb%numNodes     = nodeCount
+   orb%numTailNodes = tailCount
+   if (allocated(orb%nodeRadii)) deallocate (orb%nodeRadii)
+   if (allocated(orb%tailNodeRadii)) deallocate (orb%tailNodeRadii)
+   allocate (orb%nodeRadii(nodeCount))
+   allocate (orb%tailNodeRadii(tailCount))
+
+   ! Then the radii.
+   nodeCount = 0
+   tailCount = 0
+   do k = 2, orb%practicalInfinity - 1
+      if ((orb%largeFn(k) > 0.0_double) .neqv. &
+            & (orb%largeFn(k+1) > 0.0_double)) then
+         crossingAt = radialPoints(k) &
                & + (radialPoints(k+1) - radialPoints(k)) * orb%largeFn(k) &
                & / (orb%largeFn(k) - orb%largeFn(k+1))
+         if ((k >= firstPoint) .and. (k < lastPoint)) then
+            nodeCount = nodeCount + 1
+            orb%nodeRadii(nodeCount) = crossingAt
+         else
+            tailCount = tailCount + 1
+            orb%tailNodeRadii(tailCount) = crossingAt
+         endif
       endif
    enddo
 

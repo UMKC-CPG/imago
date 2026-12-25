@@ -248,8 +248,12 @@ subroutine writeRecordFile
       write (recordUnit,fmt="(a,i0)") "two_j = ",twoJ
       write (recordUnit,fmt="(a)") 'role = "' // trim(roleName) // '"'
       call writeRealEntry ("energy", solutions(solutionIndex)%energy)
+      ! The mean radius twice: of the large and small components
+      !   together, and of the large component alone.
       call writeRealEntry ("mean_radius", &
             & solutions(solutionIndex)%meanRadius)
+      call writeRealEntry ("mean_radius_large", &
+            & solutions(solutionIndex)%meanRadiusLarge)
       call writeRealEntry ("small_weight", &
             & solutions(solutionIndex)%smallWeight)
 

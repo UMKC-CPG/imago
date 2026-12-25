@@ -42,7 +42,8 @@ check lists the four names it accepts (`contractInput.f90`, read
        refineFirstStep   = 1e-6     # 54.20.7, a fraction of |E|
        refineLimit       = 0.05     # 54.20.7, a fraction of |E|
        joinTolerance     = 1e-6     # 54.20.7
-       nodeFloor         = 1e-10    # 54.20.7
+       nodeFloor         = 2e-10    # 54.20.7; raised from 1e-10
+                                    #   by ruling, 2026-12-25
 
     readAtomInput:
        EQUATION is one of schroedinger, scalar, koelling_harmon,
@@ -322,6 +323,22 @@ would then be amended to say.
   points at which |P| is above `nodeFloor` times its largest
   value, exactly as `refineScalar` counts. For every equation; it
   changes nothing where P does not change sign in its far tail.
+- The crossings that are passed over are kept (ruled 2026-12-25).
+  With firstPoint and lastPoint the first and last grid points at
+  which |P| is above the limit:
+
+      numNodes, nodeRadii:          sign changes of P between
+                                    firstPoint and lastPoint
+      numTailNodes, tailNodeRadii:  sign changes of P between point
+                                    2 and firstPoint, and between
+                                    lastPoint and practicalInfinity
+
+  Both new fields are in `type orbital`. The record gains
+  `num_tail_nodes` and `tail_node_radii` after `node_radii` in each
+  `[[orbital]]`. The limit was raised to 2e-10 in the same ruling,
+  so that no crossing of the tail is taken for a node: in uranium P
+  beyond such a crossing reaches 5e-12 of its peak at most (3p),
+  and the limit is 40 times that.
 - `atomMeasures.f90`: the lines that compute `smallWeight` are
   removed; the solver sets it (54.20.7). Every other measure is
   taken from `orb.probability` as now, which for `scalar` and
@@ -425,6 +442,20 @@ Changed:
   goes from 1e-4 to 5e-4 of the radius. Found at step 1 (54.20.12
   item 4): the two programs no longer mean the same thing by the
   mean radius of a `scalar` orbital. Measured: 1.9e-4.
+  SUPERSEDED 2026-12-25: `basisContract` now records the mean
+  radius of the large part as well (PSEUDOCODE 51.9). Test 13
+  compares `atomRSCF`'s mean radius with that entry, and the
+  tolerance returns to 1e-4.
+- Test 22 gains: every `scalar` orbital of silicon has
+  `num_tail_nodes` equal to 0 or 1 and `num_nodes` equal to
+  n - l - 1; the `schroedinger` and `dirac` orbitals have no
+  crossing of the tail.
+- A test of `basisContract` (in its own file): `mean_radius_large`
+  equals `mean_radius` for `schroedinger` to rounding; for `scalar`
+  and `dirac` the two differ by less than 1e-3 of the radius, and
+  in the core and the minimal basis it is the larger of the two.
+  (Not in every function: silicon's unoccupied 3d of j = 5/2 goes
+  the other way by 5e-7, found when the test was first run.)
 - The refusals of test 14: the message for a wrong `EQUATION`
   names four values.
 - `DEFAULT_SETTINGS` and the tests that loop over the equations
@@ -501,7 +532,9 @@ the code and not read by the programmer:
    `basisContract` should report the measure for the large part
    alone when the equation is `scalar` is the programmer's to rule
    (TODO R50): it does not touch the basis functions, which are
-   the large part already.
+   the large part already. RULED 2026-12-25: `basisContract`
+   reports both numbers, and the one of the large part alone is
+   used for decisions for the time being (DESIGN 25.8).
 5. The small weight needs no such care. The pair's own measure,
    1 - largeNorm / joinNorm, agrees with what `basisContract`
    records for the silicon core orbitals to four figures (1s

@@ -426,6 +426,17 @@ it is core or belongs to the minimal, full or extended basis. For
 solution. It is TOML so that the test scripts read it with `tomllib`
 and nothing in it can be executed (ARCHITECTURE 13).
 
+*The mean radius is recorded twice* (ruled 2026-12-25). The one
+entry is the mean of r over the whole solution, large and small
+parts together, which is 1 electron. The other is the mean of r
+over the large part alone, divided by the large part's share so
+that it too is the mean of a distribution of 1. They are the same
+number for `schroedinger`. The second is the one decisions are made
+with for the time being, and the one to compare with `atomRSCF` for
+`scalar`: the basis file holds the large part alone, the density of
+a `scalar` atom is made from it alone (DESIGN 28.20), and
+`basisQuality.py` measures it alone (DESIGN 26.4).
+
 **`basisContract.out`**: what the program did, for a person to read.
 
 The program refuses to overwrite any of the three, as `contract`

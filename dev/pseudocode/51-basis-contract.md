@@ -167,6 +167,7 @@ same, so that the two programs can be read side by side.
                            #   (basisID of the valence orbital)
        energy
        meanRadius
+       meanRadiusLarge
        smallWeight
        largeCoeffs(maxNumBasisGaussians)   # A, see 51.9
        smallCoeffs(maxNumBasisGaussians)   # B, zero if none
@@ -377,6 +378,11 @@ For each stored solution, with the matrices of its block:
     largeNorm   = A^T S A                  # 1 for "schroedinger"
     smallWeight = B^T T B / (2 c2)         # 0 for "schroedinger"
     meanRadius  = A^T RL A  +  B^T RS B / (4 c2)
+    meanRadiusLarge = A^T RL A / largeNorm
+    #   (Added 2026-12-25, DESIGN 25.8's record: the mean of r over
+    #   the large part alone. largeNorm is the large part's share of
+    #   the one electron, so the division makes it the mean of a
+    #   distribution of 1. Equal to meanRadius for "schroedinger".)
 
     # Fix the sign: positive next to the nucleus (DESIGN 25.8).
     originValue = sum over m of A(m) * norm(m)
@@ -463,7 +469,8 @@ sixteen digits, text values in double quotes.
                              #   ("schroedinger" and "scalar")
     role = "core"            # or "minimal", "full", "extended"
     energy = ...
-    mean_radius = ...
+    mean_radius = ...        # large and small parts together
+    mean_radius_large = ...  # the large part alone
     small_weight = ...
     large_coeffs = [ ... ]   # dirac only
     small_coeffs = [ ... ]   # dirac only

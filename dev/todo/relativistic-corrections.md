@@ -685,7 +685,15 @@ that follows, each needing its own design before any code.
   4 to 10 record has not been read by the programmer; item
   7 (a zero crossing of P in the far tail of a `scalar`
   orbital, which the measures now pass over) is the one
-  with physics in it.
+  with physics in it. Committed `de5e066`.
+  RULED 2026-12-25 on item 7: keep the crossing out of the
+  count of nodes, record it separately, and raise the limit
+  below which a crossing belongs to the tail to 2e-10 of
+  the peak. Done: `num_tail_nodes` and `tail_node_radii` in
+  the record (DESIGN 28.11, PSEUDOCODE 54.20.8); uranium
+  3p, 5p and 6p each show one, at 1.68, 8.85 and 30.5
+  Bohr. Coded, not committed. That the crossing belongs to
+  the equation is reasoned from it and not proved.
 - [ ] R50. The density of the `scalar` equation in `atomRSCF`.
   DESIGN 28.2 builds it from the large and small parts of
   each orbital; the NIST scalar tables build it from the
@@ -702,12 +710,19 @@ that follows, each needing its own design before any code.
   (step 1 of PSEUDOCODE 54.20.11), with the reference
   equation `koelling_harmon`; tests 20 to 22 of 54.20.10
   pass, the NIST tables within 1.1e-6 Hartree for silicon
-  and iron in all three of their equations. Not committed.
-  OPEN, for his ruling: `basisContract` still reports
-  `mean_radius` from the large and small parts together,
-  so the two programs differ by up to 1.9e-4 of the radius
-  in what they call the mean radius of a `scalar` orbital
-  (54.20.12 item 4). The basis functions are not affected.
+  and iron in all three of their equations. Committed
+  `3530388`.
+  RULED 2026-12-25, on the mean radius, which the two
+  programs took from different things for `scalar`
+  (54.20.12 item 4): "I'd like to report both numbers ...
+  we will use the radius obtained from the large part alone
+  to make decisions (for the time being)." `basisContract`
+  now records `mean_radius_large` beside `mean_radius`
+  (DESIGN 25.8, PSEUDOCODE 51.9); test 13 compares with it
+  and its tolerance is back to 1e-4. Coded, not committed.
+  NOT DONE, and not asked: `atomRSCF` reports one mean
+  radius only, of both parts for `dirac` and of the large
+  part for the others.
 - [ ] R51. The grid and a heavy nucleus. With the default
   grid (80, 5, 50) the relativistic uranium atom is not
   converged to the 1e-6 Hartree of DESIGN 28.14 check 7:

@@ -144,8 +144,16 @@ module O_ContractData
       ! Energy in Hartree, measured from the rest energy of the electron.
       real (kind=double) :: energy
 
-      ! The mean value of r, in Bohr.
+      ! The mean value of r, in Bohr, over the whole solution: its large
+      !   and its small component together.
       real (kind=double) :: meanRadius
+
+      ! The mean value of r, in Bohr, over the large component alone
+      !   (scaled so that it is the mean of a distribution of one
+      !   electron). The basis file holds the large component only, so
+      !   this is the radius of the function that the engine will use.
+      !   The same number as meanRadius for the Schroedinger equation.
+      real (kind=double) :: meanRadiusLarge
 
       ! The share of the electron held by the small component. Zero for
       !   the Schroedinger equation.

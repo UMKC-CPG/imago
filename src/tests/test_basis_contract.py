@@ -671,6 +671,39 @@ def test_lower_j_is_more_tightly_bound(silicon_runs):
         assert 0.0 < low_j["small_weight"] < 1.0e-2
 
 
+def test_the_two_mean_radii(silicon_runs):
+    """The record gives the mean radius of a solution twice: over its
+    large and small parts together (mean_radius), and over its large
+    part alone (mean_radius_large).  The second is the radius of the
+    function that goes into the basis file, and the one to compare
+    with atomRSCF's scalar atom, whose density is made from the large
+    part alone.
+
+    With the Schroedinger equation there is no small part and the two
+    are one number.  With the relativistic equations they differ, by
+    little, since the small part holds less than 1% of a silicon
+    orbital (measured: 2.2e-4 of the radius at most, the 2p of
+    j = 1/2).  In the orbitals that hold the electrons of the atom
+    (the core and the minimal basis) the small part lies closer to
+    the nucleus than the large part, so leaving it out moves the mean
+    outward.  That is not so for every function: the unoccupied 3d of
+    j = 5/2 goes the other way, by 5e-7."""
+    for solution in _read_record(
+            silicon_runs[("schroedinger", 1)])["solution"]:
+        assert solution["mean_radius_large"] == pytest.approx(
+            solution["mean_radius"], rel=1.0e-12)
+    for equation in ("scalar", "dirac"):
+        for solution in _read_record(
+                silicon_runs[(equation, 1)])["solution"]:
+            ratio = solution["mean_radius_large"] / solution["mean_radius"]
+            which = (equation, solution["n"], solution["l"],
+                     solution["two_j"])
+            assert ratio != 1.0, which
+            assert abs(ratio - 1.0) < 1.0e-3, which
+            if solution["role"] in ("core", "minimal"):
+                assert ratio > 1.0, which
+
+
 # ---------------------------------------------------------------------
 # Check D: the limit of slow electrons.
 # ---------------------------------------------------------------------

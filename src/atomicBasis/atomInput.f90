@@ -445,6 +445,7 @@ subroutine startOrbital (orb, line, kappa, twoJ, electrons)
    orb%practicalInfinity = 0
    orb%cutByGrid   = .false.
    orb%numNodes    = 0
+   orb%numTailNodes = 0
    orb%peakRadius  = 0.0_double
    orb%meanRadius  = 0.0_double
    orb%rmsRadius   = 0.0_double

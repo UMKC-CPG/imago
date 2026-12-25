@@ -1535,6 +1535,23 @@ def test_scalar_density_is_the_large_part(silicon_runs):
     for orbital in record["orbital"]:
         assert 0.0 < orbital["small_weight"] < 1.0e-2
 
+    # The zero crossings.  Those of the orbital proper are n - l - 1.
+    #   A scalar orbital with l > 0 may change sign once more, far
+    #   out, where it is below 2e-10 of its peak; that crossing is
+    #   recorded apart and never counted with the others.  The other
+    #   two equations have no such crossing.
+    for orbital in record["orbital"]:
+        assert orbital["num_nodes"] == orbital["n"] - orbital["l"] - 1
+        assert orbital["num_tail_nodes"] in (0, 1)
+        assert len(orbital["tail_node_radii"]) == orbital["num_tail_nodes"]
+        if orbital["l"] == 0:
+            assert orbital["num_tail_nodes"] == 0
+    for equation in ("schroedinger", "dirac"):
+        for orbital in silicon_runs[equation][1]["orbital"]:
+            assert orbital["num_nodes"] == (
+                orbital["n"] - orbital["l"] - 1)
+            assert orbital["num_tail_nodes"] == 0
+
     # The orbitals file holds one block for each orbital, every block
     #   a line for each grid point: the radius, the large function and
     #   the second one.  Read as one table of three columns it is the
@@ -1580,13 +1597,14 @@ def test_scalar_density_is_the_large_part(silicon_runs):
 ##   core s (1s, 2s)   energy 2.5e-4 Hartree.  The cost of fitting the
 ##                     potential with 30 Gaussians; the same with
 ##                     every equation.
-##   core, mean radius 1.9e-4 of the radius (2s).  NOT the fit, which
-##                     costs 3e-6.  The two programs mean different
-##                     things by the mean radius of a scalar orbital:
-##                     atomRSCF takes it from the large part alone,
-##                     which is what its density is made of, and
-##                     basisContract from the large and small parts
-##                     together (PSEUDOCODE 54.20.12 item 4).
+##   core, mean radius the cost of the fit and of the list.  The
+##                     radius compared is that of the LARGE part of
+##                     the orbital in both programs: atomRSCF's
+##                     scalar measures are of the large part alone,
+##                     and basisContract records that radius as
+##                     mean_radius_large beside the radius of both
+##                     parts together, which is 1.9e-4 smaller for
+##                     the 2s (PSEUDOCODE 54.20.12 item 4).
 ##   core 2p           energy 2.7e-7 Hartree
 ##                     (jobs/claude/atom_rscf/step2).  The cost of
 ##                     the fit, as with the other two equations.  This
@@ -1600,7 +1618,7 @@ def test_scalar_density_is_the_large_part(silicon_runs):
 ##                     exponent, 0.12, cannot follow the tail of 3p.
 ##                     The same with every equation.
 CHAIN_CORE_S_ENERGY = 1.0e-3
-CHAIN_CORE_S_RADIUS = 5.0e-4
+CHAIN_CORE_S_RADIUS = 1.0e-4
 CHAIN_CORE_P_ENERGY = 1.0e-5
 CHAIN_VALENCE_ENERGY = 1.0e-2
 CHAIN_VALENCE_RADIUS = 0.10
@@ -1648,8 +1666,10 @@ def test_basis_contract_in_the_same_potential(
     for orbital in atom_record["orbital"]:
         solution = in_the_basis[(orbital["n"], orbital["l"])]
         energy_difference = solution["energy"] - orbital["energy"]
+        # The mean radius of the LARGE part of the basis solution:
+        #   atomRSCF's scalar measures are of the large part alone.
         radius_difference = (
-            solution["mean_radius"] / orbital["mean_radius"] - 1.0)
+            solution["mean_radius_large"] / orbital["mean_radius"] - 1.0)
         if orbital["kind"] == "valence":
             assert abs(energy_difference) < CHAIN_VALENCE_ENERGY
             assert -CHAIN_VALENCE_RADIUS < radius_difference < 0.0

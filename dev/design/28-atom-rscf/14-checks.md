@@ -230,4 +230,8 @@ automated test, with the other two equations of the tables.
 `scalar` orbital `atomRSCF` takes it from the large part alone and
 `basisContract` from both parts; they differ by up to 1.9e-4 of
 the radius in silicon and 8e-4 in iron (2s). OPEN, TODO R50.
+RULED 2026-12-25: `basisContract` records both (DESIGN 25.8), and
+the radius of the large part alone is the one compared with
+`atomRSCF`. With it the silicon core agrees to better than 1e-4 of
+the radius, which the automated test of the chain requires.
 
