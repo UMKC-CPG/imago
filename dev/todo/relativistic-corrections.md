@@ -673,9 +673,13 @@ that follows, each needing its own design before any code.
   DESIGN 35.9; `jobs/claude/makescfpot_step4b/`). Not
   installed; when it is, the engine and the scripts must go
   together, and decks made before need `makeinput` run
-  again. Steps 1 to 4 of 19.6 are now done. NEXT: the
-  programmer's decision on the later steps (19.6 items 5 to
-  7), which 19.6 left open until these were finished.
+  again. Step 5 (named arrays for the numbered columns)
+  coded and checked 2026-12-26 in three commits (DESIGN 36
+  with six rulings in 36.9 and the results in 36.10;
+  PSEUDOCODE 62; `jobs/claude/makescfpot_step5/`). Not
+  installed. Steps 1 to 5 of 19.6 are now done. NEXT: step
+  6, the remaining steps to their own modules, beginning
+  with its DESIGN.
 - [ ] R44. Two things noticed in the `pbe` part of
   `makeSCFPot` while reading for R42, neither examined
   (PSEUDOCODE 53.8). The call of `pbe96` for the core density

@@ -2,8 +2,8 @@
 ## Numbered Columns (DESIGN 36; ARCHITECTURE 19.4, 19.6; R43)
 
 *Written 2026-12-26 on the programmer's rulings of that day
-(DESIGN 36.9). Nothing here is coded, and no file under `src/`
-is edited until he says so. The step gives a name to every
+(DESIGN 36.9). Coded and checked the same day; the results are
+in DESIGN 36.10. The step gives a name to every
 column of `generalRho`, `elecStatPot` and `exchCorrPot`. It
 changes no arithmetic and nothing a run writes.*
 

@@ -1,8 +1,8 @@
 ## 36. Dividing `makeSCFPot`, Step 5: Named Arrays for the
 ## Numbered Columns
 
-*Drafted and ruled on 2026-12-26 (36.9). Nothing here is coded;
-the level below is PSEUDOCODE 62. Parent: ARCHITECTURE
+*Drafted and ruled on 2026-12-26 (36.9), and coded the same day
+under PSEUDOCODE 62 (results in 36.10). Parent: ARCHITECTURE
 19, of which this is step 5 of 19.6; 19.4 says what the step is
 for. Line numbers are those of `src/imago/potentialUpdate.F90` at
 commit `2a4e947`. 36.9 lists what the programmer is asked to rule
@@ -336,3 +336,67 @@ own; the members are allocatable arrays.*
    standard (`associate` in `elpaSolve.F90`). The alternative
    within Fortran 90 is pointer members, which are easier to
    misuse. Proposed: allocatable members.
+
+### 36.10 Results
+
+*Coded and checked 2026-12-26 under PSEUDOCODE 62, in three
+commits (5a the charges, 5b the electrostatic potential, 5c
+exchange and correlation); `jobs/claude/makescfpot_step5/`. The
+baseline is the engine of step 4
+(`jobs/claude/makescfpot_step4b`). The reference set was 23
+runs: nickel oxide is not run (TODO R56).*
+
+1. *Builds,* after each of the three: serial and MPI,
+   incremental in the trees of step 3, a quarter of a minute
+   each, without a warning.
+2. *The old names.* `generalRho` and `exchCorrPot` appear
+   nowhere in the compiled text of `src/imago`. `elecStatPot`
+   appears only in the inactive statements of `scfMixing.F90`,
+   which are kept as they were, with a note beside them saying
+   what the name corresponds to.
+3. *Reference runs,* after each of the three: in all 23 (20
+   serial, 3 MPI) the iteration file, the energy file and the
+   potential file are byte-identical to the baseline's.
+4. *The SCF HDF5 file* compared whole with the baseline's
+   (`h5diff`): no difference, in four runs after 5a (silicon,
+   KNbO3, two of iron with spin) and in two after 5b and after
+   5c (KNbO3, iron with spin). The only objects the tool could
+   not compare are datasets that are empty in both files.
+5. *Spoiled copies,* each run on silicon and on iron with spin
+   (scalar relativistic Ceperley-Alder). Every one changes a
+   file:
+   - the total charge read where the neutral charge is meant:
+     iron's iteration and potential files change. Silicon's do
+     not, which is right: with one potential type the residual
+     charge is zero and the two charges are the same;
+   - the two exchange-correlation energies exchanged: the
+     iteration and energy files of both change;
+   - the fitted residual part left out of the output potential:
+     iron's iteration and potential files change; silicon's
+     iteration file changes only in the columns of the newer
+     measures, for the same reason as above;
+   - the unconstrained fit used where the correction vector is
+     meant: all three files of both change;
+   - the two energies exchanged in the adding of one spin
+     branch: iron's iteration and energy files change; silicon
+     does not enter that branch.
+   The copies were compiled to objects of their own and linked
+   to engines of their own; the kept tree was not touched.
+6. *The suite.* 2088 passed, 1 xfailed, 1 failed (the
+   Lennard-Jones test of `test_element_data.py`, as before).
+7. *Stage time,* "Make SCF Potential", KNbO3, five alternating
+   runs: step 4 engine 1.23, 1.22, 1.22, 1.22, 1.22 s; step 5
+   engine 1.21, 1.22, 1.22, 1.22, 1.22 s. No difference.
+8. *Where the work departs from what was first written.* The
+   work arrays are declared in the host and not in the routine
+   that uses them, by the rule of step 1 that a step declares
+   only its loop indices; PSEUDOCODE 62 was corrected before
+   the code was written. The loop index `k` of
+   `evaluateFunctionalOnMesh` is gone with the loops it ran.
+9. *What the reference set reaches.* Every branch of the
+   adding in `evaluateFunctionalOnMesh` is entered by some run:
+   the three functionals without spin, the three with spin
+   (iron), and the gradient functional. What it does not hold
+   is a run with a +U term (ARCHITECTURE 19.14); the lines
+   that write the +U terms to the potential file were not
+   changed by this step.

@@ -78,7 +78,7 @@ module O_PotentialUpdate
 !   declarations were its own. Fortran calls this host association. It is
 !   the reason that none of these steps has an argument list: the arrays that
 !   one step fills and a later step reads (the fitted charges in charges,
-!   the potentials in elecStat and exchCorrPot, the energies) are all
+!   the potentials in elecStat and exchCorr, the energies) are all
 !   declared once, just below, and every step sees them.
 !
 ! Because the calls do not show what each step reads and what it sets, the
@@ -138,10 +138,11 @@ subroutine makeSCFPot (totalEnergy)
    use O_SCFConvergence, only: convergenceRecord, convergenceLimits, &
          & startMeasure, addSiteToMeasure, finishMeasure, isConverged, &
          & notMeasured
-   ! The types that give a name to each of the charges, and to each piece of
-   !   the electrostatic potential, that the steps hand to each other. The
-   !   head comment of the module says what every member holds.
-   use O_SCFData, only: scfCharges, scfElecStatPot
+   ! The types that give a name to each of the charges, to each piece of the
+   !   electrostatic potential, and to the exchange-correlation potential
+   !   and energies, that the steps hand to each other. The head comment of
+   !   the module says what every member holds.
+   use O_SCFData, only: scfCharges, scfElecStatPot, scfExchCorrPot
 
    ! Make sure that no funny variables are defined.
    implicit none
@@ -230,10 +231,10 @@ subroutine makeSCFPot (totalEnergy)
    ! Work space of the fits. A linear solver takes its right-hand sides side
    !   by side as the columns of one matrix and returns its solutions in the
    !   same columns; fitWork is that matrix. Each step that fits something
-   !   (fitValenceCharge, fitElecStatPot) allocates it with the number of
-   !   columns it needs and releases it again. The three arrays after it
-   !   are the solutions of fitValenceCharge, each under the name of what
-   !   it is.
+   !   (fitValenceCharge, fitElecStatPot, makeExchCorrPot) allocates it with
+   !   the number of columns it needs and releases it again. The three
+   !   arrays after it are the solutions of fitValenceCharge, each under the
+   !   name of what it is.
    real (kind=double), allocatable, dimension (:,:) :: fitWork
    real (kind=double), allocatable, dimension (:) :: unconstrainedValence
          ! Fit of the valence charge, before it is corrected to hold exactly
@@ -246,7 +247,15 @@ subroutine makeSCFPot (totalEnergy)
          ! Fit of the spin difference (up - down) of the valence charge,
          ! before it is corrected. Spin polarized calculations only.
    real (kind=double), allocatable, dimension (:,:) :: tempOverlap
-   real (kind=double), allocatable, dimension (:,:) :: exchCorrPot
+   ! Exchange and correlation: the potential that an electron feels and the
+   !   energy for each electron at the total and at the core density (see
+   !   O_SCFData). The same three functions are held in two forms.
+   type (scfExchCorrPot) :: exchCorrIntegrals ! Each function integrated
+         ! against every potential Gaussian: running sums over the mesh
+         ! points of all the sites, added to by evaluateFunctionalOnMesh.
+   type (scfExchCorrPot) :: exchCorr ! Each function as fitted coefficients
+         ! of the potential's Gaussians, which is what the steps after
+         ! makeExchCorrPot read.
    real (kind=double), allocatable, dimension (:,:) :: exchCorrRho
    real (kind=double), allocatable, dimension (:,:) :: exchCorrRhoCore
    real (kind=double), allocatable, dimension (:,:) :: exchCorrRhoSpin
@@ -1306,21 +1315,25 @@ end subroutine fitElecStatPot
 !!    charges%core            Core charge.
 !!    charges%spinDifference  Spin difference (spin polarized only).
 !!    xcCode, GGA, rel, spin   What kind of calculation this is.
-!! Sets, for a calculation that is not spin polarized:
-!!    exchCorrPot(:,1)    The exchange-correlation potential.
-!!    exchCorrPot(:,2)    Energy for each electron, at the total density.
-!!    exchCorrPot(:,3)    Energy for each electron, at the core density.
-!! Sets, for a spin polarized calculation:
-!!    exchCorrPot(:,1)    The potential of a spin up electron.
-!!    exchCorrPot(:,2)    The potential of a spin down electron.
-!!    exchCorrPot(:,3)    Energy for each electron, at the total density.
-!!    exchCorrPot(:,4)    Energy for each electron, at the core density.
+!! Sets:
+!!    exchCorr%potential    The exchange-correlation potential. In a
+!!                          calculation that is not spin polarized it has
+!!                          one column. In a spin polarized one, column 1
+!!                          is the potential of a spin up electron and
+!!                          column 2 that of a spin down electron.
+!!    exchCorr%energyTotal  Energy for each electron, at the total density.
+!!    exchCorr%energyCore   Energy for each electron, at the core density.
+!! Work space (allocated and released here):
+!!    exchCorrIntegrals   The same three, integrated against each potential
+!!                        Gaussian over the meshes; what is fitted.
+!!    fitWork             The right-hand sides given to the linear solver
+!!                        and, on return, its solutions.
 !! Allocates:
 !!    exchCorrRho, exchCorrRhoCore, exchCorrRhoSpin   Densities on a mesh
 !!                        (released by sumTotalEnergy).
 !!    radialWeight, exchRhoOp   One site's mesh (released by
 !!                        measureConvergence, which reads the meshes again).
-!!    exchCorrPot         (released by formOutputPot).
+!!    The members of exchCorr (released by formOutputPot).
 !!    exchCorrOverlap     (released by sumTotalEnergy).
 !!    The arrays of the Darwin correction, when rel == 1 (released by
 !!                        formOutputPot and releaseUpdateArrays). They are
@@ -1356,7 +1369,9 @@ subroutine makeExchCorrPot
    allocate (exchCorrRhoCore (numOpValues,maxNumRayPoints))
    allocate (radialWeight    (maxNumRayPoints))
    allocate (exchRhoOp       (potDim,maxNumRayPoints,numOpValues))
-   allocate (exchCorrPot     (potDim,2+spin))
+   allocate (exchCorrIntegrals%potential   (potDim,spin))
+   allocate (exchCorrIntegrals%energyTotal (potDim))
+   allocate (exchCorrIntegrals%energyCore  (potDim))
    if (rel == 1) then
       allocate (darwinNucPot  (potDim))
       allocate (darwinCorePot (potDim))
@@ -1382,7 +1397,9 @@ subroutine makeExchCorrPot
 
 
    ! Initialize the exchange-correlation potential accumulator
-   exchCorrPot(:,:) = 0.0_double
+   exchCorrIntegrals%potential(:,:) = 0.0_double
+   exchCorrIntegrals%energyTotal(:) = 0.0_double
+   exchCorrIntegrals%energyCore(:)  = 0.0_double
 
    do i = 1, numPotSites
       currentType = potSites(i)%potTypeAssn
@@ -1407,7 +1424,7 @@ subroutine makeExchCorrPot
       call formMeshDensities
 
       ! Evaluate the functional at those points and add this site's share
-      !   to the running integrals in exchCorrPot.
+      !   to the running integrals in exchCorrIntegrals.
       call evaluateFunctionalOnMesh
 
    enddo ! i = 1, numPotSites
@@ -1420,15 +1437,40 @@ subroutine makeExchCorrPot
          & exchCorrOverlap(:,:),potPot,hdferr)
    if (hdferr /= 0) stop 'Failed to read exch corr overlap'
 
+   ! Put the running integrals side by side in the solver's work matrix, as
+   !   its right-hand sides: first the potential of each spin direction,
+   !   then the energy for each electron at the total density, then that at
+   !   the core density. The integrals themselves are then finished with.
+   allocate (fitWork (potDim,2+spin))
+   do i = 1, spin
+      fitWork(:,i) = exchCorrIntegrals%potential(:,i)
+   enddo
+   fitWork(:,1+spin) = exchCorrIntegrals%energyTotal(:)
+   fitWork(:,2+spin) = exchCorrIntegrals%energyCore(:)
+   deallocate (exchCorrIntegrals%potential)
+   deallocate (exchCorrIntegrals%energyTotal)
+   deallocate (exchCorrIntegrals%energyCore)
 
    ! Solve the linear set of equations with LAPACK
    call solveDPOSVX (potDim,2+spin,exchCorrOverlap,potDim,&
-         & exchCorrPot(:,:2+spin),info)
+         & fitWork(:,:2+spin),info)
 
    if (info /= 0) then
       write (20, *) 'Exchange-correlation dposvx failed. INFO= ', info
       stop
    endif
+
+   ! Take the solutions out of the work matrix under the names of what they
+   !   are: lists of coefficients of the potential's Gaussians.
+   allocate (exchCorr%potential   (potDim,spin))
+   allocate (exchCorr%energyTotal (potDim))
+   allocate (exchCorr%energyCore  (potDim))
+   do i = 1, spin
+      exchCorr%potential(:,i) = fitWork(:,i)
+   enddo
+   exchCorr%energyTotal(:) = fitWork(:,1+spin)
+   exchCorr%energyCore(:)  = fitWork(:,2+spin)
+   deallocate (fitWork)
 
 end subroutine makeExchCorrPot
 
@@ -1617,11 +1659,21 @@ end subroutine formMeshDensities
 !   for the energy of each electron at the core density alone; the answers
 !   are put in currentExchCorrPot. Then it adds each answer, multiplied by
 !   the weight of the point and by the value of every potential Gaussian at
-!   the point, to the matching column of exchCorrPot. Summed over all points
-!   of all sites, a column of exchCorrPot becomes the integral of that
-!   quantity against each Gaussian, which is what the fit that closes
-!   makeExchCorrPot needs. What the columns hold is listed at the head of
-!   makeExchCorrPot.
+!   the point, to the matching member of exchCorrIntegrals. Summed over all
+!   points of all sites, a member of exchCorrIntegrals becomes the integral
+!   of that quantity against each Gaussian, which is what the fit that
+!   closes makeExchCorrPot needs. What the members hold is listed at the
+!   head of the module O_SCFData.
+!
+! Which place of currentExchCorrPot holds which answer depends on whether
+!   the functional is one for a spin polarized calculation. Without spin
+!   polarization: (1) the potential, (2) the energy at the total density,
+!   (3) the energy at the core density. With it: (1) the potential of a
+!   spin up electron, (2) that of a spin down electron, (3) and (4) the two
+!   energies. The spin of a calculation is fixed by its functional (both
+!   are taken from one row of the table of functionals, in O_Potential),
+!   so a branch without spin always finds exchCorrIntegrals%potential with
+!   one column and a branch with spin always finds it with two.
 !
 !! Reads:
 !!    exchCorrRho, exchCorrRhoCore, exchCorrRhoSpin   The densities at the
@@ -1630,7 +1682,7 @@ end subroutine formMeshDensities
 !!    exchRhoOp(:,j,1)    Value of every potential Gaussian at point j.
 !!    xcCode              Which functional to use.
 !! Sets:
-!!    exchCorrPot         Running integrals (added to, never reset here).
+!!    exchCorrIntegrals   Running integrals (added to, never reset here).
 !!    currentExchCorrPot  Work space: the functional's answers at one point.
 subroutine evaluateFunctionalOnMesh
 
@@ -1638,7 +1690,7 @@ subroutine evaluateFunctionalOnMesh
    implicit none
 
    ! Define the loop index variables of this routine.
-   integer :: j, k
+   integer :: j
 
    ! Define the exchange correlation functions
    ! 100 = Wigner LDA
@@ -1673,11 +1725,18 @@ subroutine evaluateFunctionalOnMesh
             !   because the core electrons are taken to have none.
             call wigner (exchCorrRhoCore(1,j), 0.0_double, &
                   & currentExchCorrPot(3), unusedPotUp, unusedPotDown)
-            do k = 1,3
-               exchCorrPot(:,k) = exchCorrPot(:,k) + &
-                     & radialWeight(j) * currentExchCorrPot(k) * &
-                     & exchRhoOp(:potDim,j,1)
-            enddo
+            exchCorrIntegrals%potential(:,1) = &
+                  & exchCorrIntegrals%potential(:,1) + &
+                  & radialWeight(j) * currentExchCorrPot(1) * &
+                  & exchRhoOp(:potDim,j,1)
+            exchCorrIntegrals%energyTotal(:) = &
+                  & exchCorrIntegrals%energyTotal(:) + &
+                  & radialWeight(j) * currentExchCorrPot(2) * &
+                  & exchRhoOp(:potDim,j,1)
+            exchCorrIntegrals%energyCore(:) = &
+                  & exchCorrIntegrals%energyCore(:) + &
+                  & radialWeight(j) * currentExchCorrPot(3) * &
+                  & exchRhoOp(:potDim,j,1)
          enddo
    elseif ((xcCode == 101) .or. (xcCode == 301)) then
          ! Ceperley and Alder Exchange-Correlation (LDA). The density
@@ -1696,11 +1755,18 @@ subroutine evaluateFunctionalOnMesh
             !   because the core electrons are taken to have none.
             call ceperleyAlder (exchCorrRhoCore(1,j), 0.0_double, &
                   & currentExchCorrPot(3), unusedPotUp, unusedPotDown)
-            do k = 1,3
-               exchCorrPot(:,k) = exchCorrPot(:,k) + &
-                     & radialWeight(j) * currentExchCorrPot(k) * &
-                     & exchRhoOp(:potDim,j,1)
-            enddo
+            exchCorrIntegrals%potential(:,1) = &
+                  & exchCorrIntegrals%potential(:,1) + &
+                  & radialWeight(j) * currentExchCorrPot(1) * &
+                  & exchRhoOp(:potDim,j,1)
+            exchCorrIntegrals%energyTotal(:) = &
+                  & exchCorrIntegrals%energyTotal(:) + &
+                  & radialWeight(j) * currentExchCorrPot(2) * &
+                  & exchRhoOp(:potDim,j,1)
+            exchCorrIntegrals%energyCore(:) = &
+                  & exchCorrIntegrals%energyCore(:) + &
+                  & radialWeight(j) * currentExchCorrPot(3) * &
+                  & exchRhoOp(:potDim,j,1)
          enddo
    elseif ((xcCode == 102) .or. (xcCode == 302)) then
          ! Hedin and Lundqvist Exchange-Correlation (LDA). Defined for
@@ -1716,11 +1782,18 @@ subroutine evaluateFunctionalOnMesh
             !   because the core electrons are taken to have none.
             call hedinLundqvist (exchCorrRhoCore(1,j), 0.0_double, &
                   & currentExchCorrPot(3), unusedPotUp, unusedPotDown)
-            do k = 1,3
-               exchCorrPot(:,k) = exchCorrPot(:,k) + &
-                     & radialWeight(j) * currentExchCorrPot(k) * &
-                     & exchRhoOp(:potDim,j,1)
-            enddo
+            exchCorrIntegrals%potential(:,1) = &
+                  & exchCorrIntegrals%potential(:,1) + &
+                  & radialWeight(j) * currentExchCorrPot(1) * &
+                  & exchRhoOp(:potDim,j,1)
+            exchCorrIntegrals%energyTotal(:) = &
+                  & exchCorrIntegrals%energyTotal(:) + &
+                  & radialWeight(j) * currentExchCorrPot(2) * &
+                  & exchRhoOp(:potDim,j,1)
+            exchCorrIntegrals%energyCore(:) = &
+                  & exchCorrIntegrals%energyCore(:) + &
+                  & radialWeight(j) * currentExchCorrPot(3) * &
+                  & exchRhoOp(:potDim,j,1)
          enddo
    elseif ((xcCode == 150) .or. (xcCode == 350)) then
          ! Ceperley and Alder Exchange-Correlation (LSDA). The results
@@ -1737,11 +1810,22 @@ subroutine evaluateFunctionalOnMesh
             !   because the core electrons are taken to have none.
             call ceperleyAlder (exchCorrRhoCore(1,j), 0.0_double, &
                   & currentExchCorrPot(4), unusedPotUp, unusedPotDown)
-            do k = 1,4
-               exchCorrPot(:,k) = exchCorrPot(:,k) + &
-                     & radialWeight(j) * currentExchCorrPot(k) * &
-                     & exchRhoOp(:,j,1)
-            enddo
+            exchCorrIntegrals%potential(:,1) = &
+                  & exchCorrIntegrals%potential(:,1) + &
+                  & radialWeight(j) * currentExchCorrPot(1) * &
+                  & exchRhoOp(:,j,1)
+            exchCorrIntegrals%potential(:,2) = &
+                  & exchCorrIntegrals%potential(:,2) + &
+                  & radialWeight(j) * currentExchCorrPot(2) * &
+                  & exchRhoOp(:,j,1)
+            exchCorrIntegrals%energyTotal(:) = &
+                  & exchCorrIntegrals%energyTotal(:) + &
+                  & radialWeight(j) * currentExchCorrPot(3) * &
+                  & exchRhoOp(:,j,1)
+            exchCorrIntegrals%energyCore(:) = &
+                  & exchCorrIntegrals%energyCore(:) + &
+                  & radialWeight(j) * currentExchCorrPot(4) * &
+                  & exchRhoOp(:,j,1)
          enddo
 
    elseif ((xcCode == 151) .or. (xcCode == 351)) then
@@ -1749,11 +1833,22 @@ subroutine evaluateFunctionalOnMesh
          do j = 1, numRayPoints
             call vonBarthHedin(exchCorrRho(1,j),exchCorrRhoSpin(1,j),&
                   & exchCorrRhoCore(1,j),currentExchCorrPot(:))
-            do k = 1,4
-               exchCorrPot(:,k) = exchCorrPot(:,k) + &
-                     & radialWeight(j) * currentExchCorrPot(k) * &
-                     & exchRhoOp(:potDim,j,1)
-            enddo
+            exchCorrIntegrals%potential(:,1) = &
+                  & exchCorrIntegrals%potential(:,1) + &
+                  & radialWeight(j) * currentExchCorrPot(1) * &
+                  & exchRhoOp(:potDim,j,1)
+            exchCorrIntegrals%potential(:,2) = &
+                  & exchCorrIntegrals%potential(:,2) + &
+                  & radialWeight(j) * currentExchCorrPot(2) * &
+                  & exchRhoOp(:potDim,j,1)
+            exchCorrIntegrals%energyTotal(:) = &
+                  & exchCorrIntegrals%energyTotal(:) + &
+                  & radialWeight(j) * currentExchCorrPot(3) * &
+                  & exchRhoOp(:potDim,j,1)
+            exchCorrIntegrals%energyCore(:) = &
+                  & exchCorrIntegrals%energyCore(:) + &
+                  & radialWeight(j) * currentExchCorrPot(4) * &
+                  & exchRhoOp(:potDim,j,1)
          enddo
    elseif ((xcCode == 152) .or. (xcCode == 352)) then
          ! Old SPmain.for Exchange Correlation (LSDA) (Should be like the
@@ -1761,11 +1856,22 @@ subroutine evaluateFunctionalOnMesh
          do j = 1, numRayPoints
             call oldEXCORR(exchCorrRho(1,j),exchCorrRhoSpin(1,j),&
                   & exchCorrRhoCore(1,j),currentExchCorrPot(:))
-            do k = 1,4
-               exchCorrPot(:,k) = exchCorrPot(:,k) + &
-                     & radialWeight(j) * currentExchCorrPot(k) * &
-                     & exchRhoOp(:potDim,j,1)
-            enddo
+            exchCorrIntegrals%potential(:,1) = &
+                  & exchCorrIntegrals%potential(:,1) + &
+                  & radialWeight(j) * currentExchCorrPot(1) * &
+                  & exchRhoOp(:potDim,j,1)
+            exchCorrIntegrals%potential(:,2) = &
+                  & exchCorrIntegrals%potential(:,2) + &
+                  & radialWeight(j) * currentExchCorrPot(2) * &
+                  & exchRhoOp(:potDim,j,1)
+            exchCorrIntegrals%energyTotal(:) = &
+                  & exchCorrIntegrals%energyTotal(:) + &
+                  & radialWeight(j) * currentExchCorrPot(3) * &
+                  & exchRhoOp(:potDim,j,1)
+            exchCorrIntegrals%energyCore(:) = &
+                  & exchCorrIntegrals%energyCore(:) + &
+                  & radialWeight(j) * currentExchCorrPot(4) * &
+                  & exchRhoOp(:potDim,j,1)
          enddo
    elseif ((xcCode == 200) .or. (xcCode == 400)) then
          ! PBE96 (Perdew, Burke, and Enzerhof), should be like
@@ -1783,13 +1889,16 @@ subroutine evaluateFunctionalOnMesh
                & exchCorrRhoCore(7,j),exchCorrRhoCore(8,j), &
                & exchCorrRhoCore(9,j),exchCorrRho(10,j), &
                & currentExchCorrPot(3:4))
-            exchCorrPot(:,1) = exchCorrPot(:,1) + &
+            exchCorrIntegrals%potential(:,1) = &
+               & exchCorrIntegrals%potential(:,1) + &
                & radialWeight(j) * currentExchCorrPot(1) * &
                & exchRhoOp(:potDim,j,1)
-            exchCorrPot(:,2) = exchCorrPot(:,2) + &
+            exchCorrIntegrals%energyTotal(:) = &
+               & exchCorrIntegrals%energyTotal(:) + &
                & radialWeight(j) * currentExchCorrPot(2) * &
                & exchRhoOp(:potDim,j,1)
-            exchCorrPot(:,3) = exchCorrPot(:,3) + &
+            exchCorrIntegrals%energyCore(:) = &
+               & exchCorrIntegrals%energyCore(:) + &
                & radialWeight(j) * currentExchCorrPot(4) * &
                & exchRhoOp(:potDim,j,1)
          enddo
@@ -1811,7 +1920,7 @@ end subroutine evaluateFunctionalOnMesh
 !! Reads:
 !!    charges%valence     Valence charge.
 !!    charges%core        Core charge.
-!!    exchCorrPot(:,1), (:,2)   Fitted exchange-correlation potential of
+!!    exchCorr%potential  Fitted exchange-correlation potential of
 !!                        each spin direction.
 !!    potAlphas, potTypes Exponents of the Gaussians; the nuclear charge and
 !!                        the range of potential terms of each type.
@@ -1863,7 +1972,8 @@ subroutine makeDarwinPot
    !       (charges%spinDifference) is not used.
    !   (3) Only the exchange-correlation part differs between the two spin
    !       directions, and each is computed from its own potential:
-   !       exchCorrPot(:,1) for spin up and exchCorrPot(:,2) for spin down.
+   !       exchCorr%potential(:,1) for spin up and exchCorr%potential(:,2)
+   !       for spin down.
    if (rel == 1) then
       do i = 1, numPotTypes
 
@@ -1892,7 +2002,7 @@ subroutine makeDarwinPot
          do j = 1, spin
             call darwinExchCorrPart (numTypeTerms, &
                   & potAlphas(firstTerm:lastTerm), &
-                  & exchCorrPot(firstTerm:lastTerm,j), &
+                  & exchCorr%potential(firstTerm:lastTerm,j), &
                   & darwinExchPot(firstTerm:lastTerm,j), &
                   & projectionMismatch(i,j), info)
 
@@ -1974,7 +2084,7 @@ subroutine makeDarwinPot
                         & potAlphas(firstTerm:lastTerm), &
                         & elecStat%fittedRealSpace(firstTerm:lastTerm) &
                         & + elecStat%fittedResidual(firstTerm:lastTerm) &
-                        & + exchCorrPot(firstTerm:lastTerm,j), &
+                        & + exchCorr%potential(firstTerm:lastTerm,j), &
                         & traceRadii(radiusIndex), traceValues(7))
                   write (20,fmt="(e12.4,6e15.6)") traceValues(:)
                enddo
@@ -2000,7 +2110,8 @@ end subroutine makeDarwinPot
 !   between the two spin directions.
 !
 !! Reads:
-!!    exchCorrPot         The two "energy for each electron" columns.
+!!    exchCorr%energyTotal, energyCore   Fitted energy for each electron,
+!!                        at the total and at the core density.
 !!    potAlphaOverlap     Overlap matrix of the potential's Gaussians.
 !!    charges%total, core, spinDifference   Total, core and spin difference
 !!                        charges.
@@ -2036,9 +2147,9 @@ subroutine sumTotalEnergy
    exchCorrEnergy = 0.0_double
    do i = 1, potDim
       exchCorrEnergy = exchCorrEnergy + &
-         & sum(potAlphaOverlap(:,i)*exchCorrPot(:,1+spin)) * &
+         & sum(potAlphaOverlap(:,i)*exchCorr%energyTotal(:)) * &
          & charges%total(i) - &
-         & sum(potAlphaOverlap(:,i)*exchCorrPot(:,2+spin)) * charges%core(i)
+         & sum(potAlphaOverlap(:,i)*exchCorr%energyCore(:)) * charges%core(i)
    enddo
 
    ! Compute the spin dependent exchange correlation energy. Note that because
@@ -2049,7 +2160,7 @@ subroutine sumTotalEnergy
       exchCorrEnergyDiff = 0.0_double
       do i = 1, potDim
          exchCorrEnergyDiff = exchCorrEnergyDiff &
-            & + sum(potAlphaOverlap(:,i)*exchCorrPot(:,1+spin)) * &
+            & + sum(potAlphaOverlap(:,i)*exchCorr%energyTotal(:)) * &
             & charges%spinDifference(i)
       enddo
 
@@ -2224,7 +2335,7 @@ end subroutine sumTotalEnergy
 !!    potCoeffs           The potential used in this iteration.
 !!    elecStat%fittedRealSpace, fittedResidual   Fitted electrostatic
 !!                        potential.
-!!    exchCorrPot(:,1), (:,2)   Fitted exchange-correlation potential.
+!!    exchCorr%potential  Fitted exchange-correlation potential.
 !!    darwinPot           The Darwin correction (rel == 1 only).
 !! Sets:
 !!    usedPot             The used potential, for each spin.
@@ -2234,7 +2345,7 @@ end subroutine sumTotalEnergy
 !!    usedPot, outputPot (released by releaseUpdateArrays) and potChange
 !!    (released by measureConvergence).
 !! Releases:
-!!    the two fitted members of elecStat, exchCorrPot, and all the arrays of
+!!    the two fitted members of elecStat, exchCorr, and all the arrays of
 !!    the Darwin correction
 !!    except projectionMismatch, which writeIterationRecords still prints.
 subroutine formOutputPot
@@ -2254,7 +2365,7 @@ subroutine formOutputPot
    do i = 1, spin
       usedPot(:,i)   = potCoeffs(:,i)
       outputPot(:,i) = elecStat%fittedRealSpace(:) + &
-            & elecStat%fittedResidual(:) + exchCorrPot(:,i)
+            & elecStat%fittedResidual(:) + exchCorr%potential(:,i)
       ! If we are doing a scalar relativistic calculation, then we include the
       !   darwin correction by modifying the next potential function guess.
       !   The output potential must be complete, Darwin correction included,
@@ -2275,7 +2386,9 @@ subroutine formOutputPot
    ! Deallocate matrices that have been copied to temporary arrays.
    deallocate (elecStat%fittedRealSpace)
    deallocate (elecStat%fittedResidual)
-   deallocate (exchCorrPot)
+   deallocate (exchCorr%potential)
+   deallocate (exchCorr%energyTotal)
+   deallocate (exchCorr%energyCore)
    if (rel == 1) then
       deallocate (darwinNucPot)
       deallocate (darwinCorePot)

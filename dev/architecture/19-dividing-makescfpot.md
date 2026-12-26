@@ -214,6 +214,13 @@ Each step leaves a working engine, and is small enough to review.
    this is refused; `makeinput` must be run again.*
 5. **The named type replaces the numbered columns,** one array at
    a time.
+   *Done 2026-12-26 (DESIGN 36, PSEUDOCODE 62): three types in
+   the module `O_SCFData` (`scfData.F90`) name the charges, the
+   pieces of the electrostatic potential, and the
+   exchange-correlation potential and energies, the last of
+   which 19.4 had not listed. Each fit has a work matrix of its
+   own, so that no named array holds anything but what its name
+   says. Every reference run reproduced byte for byte.*
 6. **The remaining parts leave** for their modules, each with its
    arguments written out, in the order output, energies, Darwin
    assembly, electrostatics, charge fitting, exchange and
