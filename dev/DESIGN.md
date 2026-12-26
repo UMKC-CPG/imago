@@ -51,6 +51,7 @@ governs this file and its directory is stated once, in `README.md`.
 | 33 | [Dividing `makeSCFPot`, Step 2: the Inactive Text][33] |
 | 34 | [Dividing `makeSCFPot`, Step 3: the Mixing Module][34] |
 | 35 | [Dividing `makeSCFPot`, Step 4: the Convergence Module][35] |
+| 36 | [Dividing `makeSCFPot`, Step 5: Named Arrays][36] |
 | — | [References][references] |
 
 [1]: design/01-lat-kpoint-integration.md
@@ -88,6 +89,7 @@ governs this file and its directory is stated once, in `README.md`.
 [33]: design/33-makescfpot-inactive-text.md
 [34]: design/34-scf-mixing-module.md
 [35]: design/35-scf-convergence-module.md
+[36]: design/36-makescfpot-named-arrays.md
 [references]: design/references.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates
