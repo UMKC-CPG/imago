@@ -660,10 +660,16 @@ that follows, each needing its own design before any code.
   mixing to its own module `O_SCFMixing`, coded and checked
   2026-12-26 (DESIGN 34 with six rulings in 34.10 and the
   results in 34.9; PSEUDOCODE 59;
-  `jobs/claude/makescfpot_step3/`). Not installed. NEXT:
-  step 4 of 19.6, the convergence measure to its own module
-  `O_SCFConvergence`, with the four measures and the input
-  setting of 19.13; it needs its own DESIGN and PSEUDOCODE.
+  `jobs/claude/makescfpot_step3/`). Not installed. Step 4,
+  stage A, the measure and the decision moved to
+  `O_SCFConvergence` with nothing a run produces changed,
+  coded and checked 2026-12-26 (DESIGN 35 with eight rulings
+  in 35.10 and the results in 35.9; PSEUDOCODE 60;
+  `jobs/claude/makescfpot_step4/`; 23 reference runs, nickel
+  oxide left out by R56). Not installed. NEXT: stage B of
+  step 4 (DESIGN 35.1): the measures of energy, density and
+  spin, their limits in `imago.dat`, the new columns of the
+  iteration file; it needs its own PSEUDOCODE (61).
 - [ ] R44. Two things noticed in the `pbe` part of
   `makeSCFPot` while reading for R42, neither examined
   (PSEUDOCODE 53.8). The call of `pbe96` for the core density
@@ -974,6 +980,18 @@ Open questions that are not increments:
   nickel oxide 41 times in 50 iterations, counted over both
   spins). Also seen: two successive iterations with exactly
   the same residual would give 0/0 for the first share.
+- [ ] R56. Spin-polarized nickel oxide does not converge. The
+  reference run `14c_nio_151_split`
+  (`jobs/claude/scf_reference/runs/`) goes all 50 iterations,
+  about six minutes on one core, and ends at the iteration
+  limit; the programmer expects it to converge quickly.
+  RULED 2026-12-26: the run is not used again, as a reference
+  or otherwise, until the cause is found; the reference set
+  of the `makeSCFPot` division is 23 runs meanwhile. What is
+  known: the mixing takes its fall-back 41 times in that run
+  (R54). To do: find out why, with the measures of DESIGN 35
+  stage B as instruments once they exist. Belongs with R54.
+  Enters at DESIGN.
 - [ ] R55. The records kept of a run know one convergence
   limit. `imago.py` passes the single number `scf_threshold`
   (the potential's limit) to the guidance database, the

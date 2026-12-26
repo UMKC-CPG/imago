@@ -1,8 +1,8 @@
 ## 35. Dividing `makeSCFPot`, Step 4: the Convergence Module
 
-*Drafted and ruled on 2026-12-26. Nothing here is coded.
-PSEUDOCODE 60 is the level below for stage A; stage B's is
-written when stage A is done. Parent: ARCHITECTURE
+*Drafted and ruled on 2026-12-26. Stage A is coded and checked
+(PSEUDOCODE 60; results in 35.9). Stage B is not coded and
+its PSEUDOCODE is not yet written. Parent: ARCHITECTURE
 19, of which this is step 4 of 19.6; 19.12 gives the names and
 19.13 the ruling that four measures are reported and that a
 setting of the input says which must pass. Line numbers are those
@@ -308,6 +308,48 @@ first as the baseline; no new tree is configured.
 builds without new warnings naming the two files; all
 twenty-four reference runs byte-identical in the three files;
 the suite; the stage time.
+
+*Stage A, results (2026-12-26;
+`jobs/claude/makescfpot_step4/`).*
+
+1. *Tests.* `test_scf_convergence.py`: 10 of 10 pass. Seven
+   spoiled copies of the module each make at least one fail:
+   the weights left out of the sum of squares (9 fail); no
+   square root (9); the last site kept and not the largest
+   (3); all points held counted in the sum of weights (1);
+   `<` made `<=` (1); `startMeasure` doing nothing (1); the
+   first channel only (2).
+2. *Builds.* Serial and MPI, incremental in the trees of step
+   3. Serial: 128 warnings as in step 3, none naming
+   `potentialUpdate.F90` or `scfConvergence.F90`. MPI: only
+   the two files recompiled, no warning.
+3. *Reference runs.* Twenty serial and three MPI runs are
+   byte-identical to the reference in the iteration, energy
+   and potential files. **The twenty-fourth, spin-polarized
+   nickel oxide, was not repeated:** the programmer had it
+   stopped and ruled that it is not used again until its
+   failure to converge is understood (TODO R56). Stage A is
+   therefore not checked on a run with separate spin channels
+   that takes all 50 iterations; the four iron runs are
+   spin-polarized and do agree.
+4. *The suite.* 2056 passed, 1 xfailed, 1 failed (the
+   Lennard-Jones test of `test_element_data.py`, as before).
+5. *Stage time,* "Make SCF Potential", KNbO3, five alternating
+   runs: step 3 engine 1.15, 1.14, 1.14, 1.15, 1.14 s; step 4
+   engine 1.16, 1.15, 1.15, 1.14, 1.15 s. No difference that
+   the measurement can see.
+6. *A mistake in the checking, kept here because it will
+   recur.* The first serial build gave seven runs that
+   differed from the reference in the last digit. The cause
+   was not the code: the top `CMakeLists.txt` takes the
+   compiler from the environment's `FC` each time a tree is
+   reconfigured, an edit to any `CMakeLists.txt` causes a
+   reconfigure, and `FC` was the MPI compiler, so the whole
+   serial engine had been recompiled with the other
+   toolchain. With `FC` set to the tree's own compiler the
+   runs agree. Those runs are kept in `runs_wrong_compiler/`.
+   It shows that the two toolchains do not give the same last
+   digit, which is why MPI runs are compared only with MPI.
 
 *Stage B:* all tests of 35.8; builds; for all twenty-four
 reference runs with default limits, the energy and potential

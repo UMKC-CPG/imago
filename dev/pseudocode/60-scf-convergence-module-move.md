@@ -2,11 +2,10 @@
 ## Measure Moved (DESIGN 35; ARCHITECTURE 19.6 step 4; TODO R43)
 
 *Written 2026-12-26 on the programmer's rulings of that day
-(DESIGN 35.10). Nothing here is coded, and no file under `src/`
-is edited until he says so. This is stage A of DESIGN 35.1: a
-move, with nothing a run produces changed. Stage B (the new
-measures, columns and limits) gets its own section when this
-one is done.*
+(DESIGN 35.10). Coded and checked the same day; the results
+are in DESIGN 35.9. This is stage A of DESIGN 35.1: a move,
+with nothing a run produces changed. Stage B (the new
+measures, columns and limits) gets its own section.*
 
 ### 60.1 What This Codes
 

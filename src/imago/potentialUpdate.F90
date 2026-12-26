@@ -42,7 +42,9 @@ module O_PotentialUpdate
 ! The work is done by sixteen steps, each a subroutine, called in this
 !   order. All but one are found below. Step 11, the mixing, is a routine of
 !   its own module, O_SCFMixing (scfMixing.F90), because it needs to know
-!   nothing about potentials: it blends lists of numbers.
+!   nothing about potentials: it blends lists of numbers. Steps 10 and 15
+!   are found below, but hand their arithmetic to the module
+!   O_SCFConvergence (scfConvergence.F90) for the same reason.
 !
 !!    1  fitValenceCharge       Fit the valence charge to the Gaussians.
 !!    2  divideCharge           Split it: neutral, residual, nuclear.
@@ -123,6 +125,11 @@ subroutine makeSCFPot (totalEnergy)
    ! The mixing of potentials (step 11), and the names by which this caller
    !   says which method of mixing and which treatment of spin it wants.
    use O_SCFMixing, only: mixPotential, mixingAnderson, spinSeparate
+   ! The measure of convergence (step 10) and the decision made from it
+   !   (step 15): the record of what was measured, the limits it is held
+   !   against, and the routines that do the arithmetic.
+   use O_SCFConvergence, only: convergenceRecord, convergenceLimits, &
+         & startMeasure, addSiteToMeasure, finishMeasure, isConverged
 
    ! Make sure that no funny variables are defined.
    implicit none
@@ -142,7 +149,6 @@ subroutine makeSCFPot (totalEnergy)
    integer :: currentCumulAlphaSum
    integer :: potTypeInitIndex
    integer :: potTypeFinIndex
-   integer :: siteIndex
    integer :: potTermCount
    real (kind=double) :: fittedCharge
    real (kind=double) :: fittedSpinDiffCharge
@@ -182,8 +188,10 @@ subroutine makeSCFPot (totalEnergy)
    real (kind=double) :: SZS
 
    real (kind=double) :: testableDelta
-   real (kind=double) :: radialWeightSum
-   real (kind=double) :: weightedPotDiff
+   type (convergenceRecord) :: convergence ! What measureConvergence found
+         ! in this iteration (see O_SCFConvergence).
+   type (convergenceLimits) :: limits ! The limits from the input that
+         ! decideConvergence holds the record against.
    real (kind=double) :: totalMagneticMoment
    real (kind=double), dimension (4) :: currentExchCorrPot
    ! A functional of O_XCFunctionals returns an energy and the potentials
@@ -260,9 +268,6 @@ subroutine makeSCFPot (totalEnergy)
          & 1.0e-2_double, 3.0e-2_double, 0.1_double, 0.3_double, &
          & 1.0_double, 2.0_double, 4.0_double /) ! Distances from a site (in
          ! Bohr) at which the "trace" output evaluates the correction.
-   real (kind=double), allocatable, dimension (:,:) :: realSpacePotDiff
-   real (kind=double), allocatable, dimension (:)   :: averageDelta
-   real (kind=double), allocatable, dimension (:)   :: maxDelta
    real (kind=double), allocatable, dimension (:)   :: typesMagneticMoment
 
    ! Log the date and time we start.
@@ -2138,13 +2143,28 @@ end subroutine formOutputPot
 !   directions is the number that decideConvergence compares with the
 !   convergence limit.
 !
+! The work is shared with the module O_SCFConvergence. What needs to know
+!   what a potential site is and where its mesh is kept stays here: going
+!   through the sites, passing over those that have no mesh, and reading
+!   each mesh from the setup file. The arithmetic on a mesh, and the
+!   keeping of the largest value, is addSiteToMeasure of the module, which
+!   is handed plain arrays and so can be tested with no calculation around
+!   it. The head of scfConvergence.F90 gives the formula.
+!
+! Why the meshes are read a second time, when makeExchCorrPot has already
+!   read every one of them: the difference of potentials cannot be formed
+!   until the exchange-correlation potential has been fitted, and that fit
+!   is one solve over all sites, made after makeExchCorrPot has finished
+!   with the last mesh. Keeping every site's mesh in memory until then
+!   would cost as much memory as the file holds.
+!
 !! Reads:
 !!    potChange           Output potential minus used potential, each spin.
 !!    radialWeight, exchRhoOp   Each site's mesh, read here from the file.
 !! Sets:
-!!    testableDelta       The measure of convergence of this iteration.
-!! Allocates and releases:
-!!    realSpacePotDiff, averageDelta, maxDelta (work space).
+!!    convergence         The record of what was measured.
+!!    testableDelta       The measure of convergence of this iteration (the
+!!                        record's potentialChange).
 !! Releases:
 !!    exchRhoOp, radialWeight (allocated by makeExchCorrPot) and potChange
 !!    (allocated by formOutputPot).
@@ -2154,25 +2174,12 @@ subroutine measureConvergence
    implicit none
 
    ! Define the loop index variables of this routine.
-   integer :: i, j, k
+   integer :: i
 
    ! Begin real-space self consistancy analysis
 
-
-   ! Initialize a site index number to track the number of sites that are
-   !   included.  Unless there are any sites that have a very small covalent
-   !   radius this will track the same values as the loop index i.
-   siteIndex = 0
-
-   ! Initialize the value of the convergence delta that will be tested to see
-   !   if the potentials have converged.
-   testableDelta = 0.0_double
-
-   ! Allocate matrices to obtain the testable delta
-   allocate (realSpacePotDiff (maxNumRayPoints,spin))
-   allocate (averageDelta     (numPotSites))
-   allocate (maxDelta         (numPotSites))
-
+   ! Begin the measurement: nothing has been seen yet.
+   call startMeasure
 
    do i = 1, numPotSites
       currentType = potSites(i)%potTypeAssn
@@ -2180,8 +2187,6 @@ subroutine measureConvergence
       ! Cycle if the covalent radius for the potential type of this potential
       !   site is sufficiently small.
       if (potTypes(currentType)%covalentRadius < smallThresh) cycle
-
-      siteIndex = siteIndex + 1
 
       ! Read the mesh information for the current potential site.
       call h5dread_f (numPoints_did(i),H5T_NATIVE_INTEGER,&
@@ -2195,27 +2200,21 @@ subroutine measureConvergence
       if (hdferr /= 0) stop 'Failed to read exch rho operator #2'
 
 
-      ! Calculate the exchange-correlation rho matrix operator times the
-      !   potential vector difference to get the difference in real space.
-      do j = 1, spin
-         do k = 1, numRayPoints
-            realSpacePotDiff(k,j) = sum(exchRhoOp(:,k,1) * potChange(:,j))
-         enddo
-
-         ! Determine the delta to be tested.
-         maxDelta(siteIndex)     = maxval(realSpacePotDiff(:numRayPoints,j))
-         radialWeightSum         = sum (radialWeight(:numRayPoints))
-         weightedPotDiff         = sum (radialWeight(:numRayPoints) * &
-               & realSpacePotDiff(:numRayPoints,j)**2)
-         averageDelta(siteIndex) = sqrt(weightedPotDiff / radialWeightSum)
-         testableDelta           = max (averageDelta(siteIndex),testableDelta)
-      enddo
+      ! Take this site into the measurement. Of the values that the file
+      !   holds at each mesh point, the first (index 1 of the last
+      !   dimension) is the value of each Gaussian there, which is the mesh
+      !   operator that the measure needs; the others are derivatives, which
+      !   it does not.
+      call addSiteToMeasure (exchRhoOp(:,:,1), radialWeight, numRayPoints, &
+            & potChange)
    enddo
 
+   ! End the measurement and keep the number that the iteration file
+   !   prints and that decideConvergence tests.
+   call finishMeasure (convergence)
+   testableDelta = convergence%potentialChange
+
    ! Deallocate arrays to obtain the testableDelta
-   deallocate (realSpacePotDiff)
-   deallocate (averageDelta)
-   deallocate (maxDelta)
    deallocate (exchRhoOp)
    deallocate (radialWeight)
    deallocate (potChange)
@@ -2524,10 +2523,13 @@ end subroutine writeIterationRecords
 !   main program goes round again (unless the counter has passed the last
 !   iteration that the input allows).
 !
+! The comparison itself is isConverged of the module O_SCFConvergence.
+!
 !! Reads:
-!!    testableDelta       From measureConvergence.
+!!    convergence         The record from measureConvergence.
 !!    convgTest           The convergence limit of the input.
 !! Sets:
+!!    limits              The limits, as the module wants them.
 !!    converged           To 1 when the calculation is self-consistent.
 !!    currIteration       Increased by one when it is not.
 subroutine decideConvergence
@@ -2538,7 +2540,8 @@ subroutine decideConvergence
    ! At this point we can check for the convergence of the system.  If it has
    !   converged, then we mark it so, otherwise we simply increment the
    !   iteration counter.
-   if (testableDelta < convgTest) then
+   limits%potential = convgTest
+   if (isConverged (convergence, limits)) then
       converged = 1
    else
       currIteration = currIteration + 1

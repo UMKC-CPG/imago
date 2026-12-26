@@ -201,6 +201,12 @@ Each step leaves a working engine, and is small enough to review.
 4. **The convergence measure leaves,** and the second read of the
    meshes in part 8 is looked at: whether the measure can be taken
    inside the loop of part 5 is a question for DESIGN.
+   *Stage A done 2026-12-26 (DESIGN 35, PSEUDOCODE 60): the
+   arithmetic of the measure and the decision are in
+   `O_SCFConvergence` in `scfConvergence.F90`, with a test
+   program; nothing a run produces changed. The second read
+   stays, for the reason in DESIGN 35.4. Stage B, the measures
+   of energy, density and spin and their limits, is next.*
 5. **The named type replaces the numbered columns,** one array at
    a time.
 6. **The remaining parts leave** for their modules, each with its

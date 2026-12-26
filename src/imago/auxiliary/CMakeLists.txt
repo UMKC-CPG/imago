@@ -67,6 +67,13 @@ add_executable(xcFunctionalTest ../../kinds.f90 ../../constants.f90
 add_executable(scfMixingTest ../../kinds.f90 ../scfMixing.F90
    scfMixingTest.f90)
 
+# The convergence test drives O_SCFConvergence (../scfConvergence.F90), the
+#   module that measures how far the self-consistent cycle is from its end,
+#   with no engine around it. Like the mixing module it needs only the
+#   precision kinds (src/tests/test_scf_convergence.py judges the output).
+add_executable(scfConvergenceTest ../../kinds.f90 ../scfConvergence.F90
+   scfConvergenceTest.f90)
+
 # Give each program that compiles the shared sources its own directory for
 #   Fortran module files. The programs above that list kinds.f90 (and most
 #   of them constants.f90) among their sources each compile those files and
@@ -85,7 +92,7 @@ add_executable(scfMixingTest ../../kinds.f90 ../scfMixing.F90
 #   are left out because each compiles only its own source file and
 #   defines no module.
 foreach(auxiliary_program imagoKKc imagoRhoV gaussIntgTest darwinTest
-      overlapRcondTest xcFunctionalTest scfMixingTest)
+      overlapRcondTest xcFunctionalTest scfMixingTest scfConvergenceTest)
    set_target_properties(${auxiliary_program} PROPERTIES
       Fortran_MODULE_DIRECTORY
       ${CMAKE_CURRENT_BINARY_DIR}/${auxiliary_program}_modules)
@@ -93,4 +100,4 @@ endforeach()
 
 install(TARGETS imagoKKc imagoRhoV gaussIntgTest massVelKernelTest
    boysKernelTest darwinTest overlapRcondTest xcFunctionalTest
-   scfMixingTest DESTINATION bin)
+   scfMixingTest scfConvergenceTest DESTINATION bin)
