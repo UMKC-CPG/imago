@@ -29,7 +29,7 @@ add_executable(imagoG ../../kinds.f90 ../../constants.f90
    ../populate.F90 ../intgSaving.F90 ../integrals.F90 ../integrals3Terms.F90
    ../coreCharge.f90 ../forces.F90 ../valeCharge.F90 ../darwin.f90
    ../scfMixing.F90 ../scfConvergence.F90 ../scfData.F90 ../scfRecords.F90
-   ../scfEnergy.F90
+   ../scfEnergy.F90 ../scfDarwinPot.F90
    ../potentialUpdate.F90
    ../stateProjection.F90
    ../dos.F90 ../bond.F90 ../bond3C.F90 ../optc.F90 ../optcSpectra.F90

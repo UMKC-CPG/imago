@@ -45,7 +45,8 @@ module O_PotentialUpdate
 !   nothing about potentials: it blends lists of numbers. Step 11 is found
 !   below, but hands its arithmetic to the module O_SCFConvergence
 !   (scfConvergence.F90) for the same reason. Steps 4 and 8, the energies,
-!   are routines of the module O_SCFEnergy (scfEnergy.F90). Steps 13 and
+!   are routines of the module O_SCFEnergy (scfEnergy.F90). Step 7, the
+!   Darwin correction, is in O_SCFDarwinPot (scfDarwinPot.F90). Steps 13 and
 !   14, which only write files, are routines of the module O_SCFRecords
 !   (scfRecords.F90).
 !
@@ -57,6 +58,7 @@ module O_PotentialUpdate
 !!    5  fitElecStatPot         The electrostatic potential, fitted.
 !!    6  makeExchCorrPot        Exchange-correlation potential, fitted.
 !!    7  makeDarwinPot          Darwin correction (scalar relativistic).
+!!                              (In O_SCFDarwinPot; called with arguments.)
 !!    8  sumTotalEnergy         All the energies and the total energy.
 !!                              (In O_SCFEnergy; called with arguments.)
 !!    9  formOutputPot          The potential that this iteration produced.
@@ -128,9 +130,6 @@ subroutine makeSCFPot (totalEnergy)
          & kineticEnergyTrace, massVelocityTrace
    use O_SCFPotRhoHDF5, only: potCoeffs_did, totalRhoCoeffs_did, &
          & valeRhoCoeffs_did, spinDiffRhoCoeffs_did, alphas_did, terms
-   use O_Darwin, only: darwinNuclearPart, darwinCoulombPart, &
-         & darwinExchCorrPart, evaluateGaussianSum
-   use O_Verboseness, only: isVerbose, VERB_TRACE
    ! The functionals, in the module of functionals that the atomic program
    !   atomRSCF also compiles (../xcFunctionals.f90).
    use O_XCFunctionals, only: ceperleyAlder, wigner, hedinLundqvist
@@ -142,6 +141,8 @@ subroutine makeSCFPot (totalEnergy)
    !   the routines that do the arithmetic.
    use O_SCFConvergence, only: convergenceRecord, convergenceLimits, &
          & startMeasure, addSiteToMeasure, finishMeasure, isConverged
+   ! The Darwin correction of a scalar relativistic calculation (step 7).
+   use O_SCFDarwinPot, only: makeDarwinPot
    ! The electrostatic energy and the total energy (steps 4 and 8).
    use O_SCFEnergy, only: sumElecStatEnergy, sumTotalEnergy
    ! The writing of the potential file and of this iteration's records
@@ -273,26 +274,11 @@ subroutine makeSCFPot (totalEnergy)
    !   of the same Gaussians the potential itself uses, so that the integrals
    !   the SCF cycle already holds carry it into the Hamiltonian. It is kept
    !   as four separate parts because the total energy counts them differently
-   !   (see where energies%darwin is formed below). All of these are used
-   !   only when rel == 1.
+   !   (see where energies%darwin is formed, in sumTotalEnergy). Its
+   !   members are allocated and used only when rel == 1.
    type (scfDarwinPot) :: darwin ! The four parts of the correction, their
          ! sum for each spin direction, and the built-in check on the
          ! exchange-correlation part (see O_SCFData for each member).
-   real (kind=double) :: largestMismatch ! The largest value found in
-         ! darwin%projectionMismatch.
-   integer :: mismatchType ! The potential type it was found in.
-   integer :: mismatchSpin ! The spin direction it was found in.
-   integer :: firstTerm ! First potential term of the current type.
-   integer :: lastTerm  ! Last potential term of the current type.
-   integer :: numTypeTerms ! Number of potential terms of the current type.
-   integer :: radiusIndex ! Loop index over traceRadii.
-   real (kind=double), dimension (7) :: traceValues ! One row of the table
-         ! that the "trace" output prints for each potential type.
-   real (kind=double), dimension (11), parameter :: traceRadii = (/ &
-         & 0.0_double, 1.0e-4_double, 1.0e-3_double, 3.0e-3_double, &
-         & 1.0e-2_double, 3.0e-2_double, 0.1_double, 0.3_double, &
-         & 1.0_double, 2.0_double, 4.0_double /) ! Distances from a site (in
-         ! Bohr) at which the "trace" output evaluates the correction.
    real (kind=double), allocatable, dimension (:)   :: typesMagneticMoment
    real (kind=double), allocatable, dimension (:)   :: typeCharges ! The
          ! valence charge of one site of each potential type, in electrons.
@@ -327,8 +313,9 @@ subroutine makeSCFPot (totalEnergy)
    call makeExchCorrPot
 
    ! In a scalar relativistic calculation, compute the Darwin correction to
-   !   the potential. (Does nothing otherwise.)
-   call makeDarwinPot
+   !   the potential. (Does nothing otherwise.) This step is a routine of
+   !   the module O_SCFDarwinPot; the correction comes back in darwin.
+   call makeDarwinPot (charges, elecStat, exchCorr, darwin)
 
    ! Compute the remaining energies and add everything up to the total
    !   energy of this iteration. The fitted exchange-correlation energies
@@ -1178,9 +1165,6 @@ end subroutine fitElecStatPot
 !!    radialWeight, exchRhoOp   One site's mesh (released by
 !!                        measureConvergence, which reads the meshes again).
 !!    The members of exchCorr (released by formOutputPot).
-!!    The arrays of the Darwin correction, when rel == 1 (released by
-!!                        formOutputPot and releaseUpdateArrays). They are
-!!                        allocated here and used first by makeDarwinPot.
 subroutine makeExchCorrPot
 
    ! Make sure that no funny variables are defined.
@@ -1215,21 +1199,6 @@ subroutine makeExchCorrPot
    allocate (exchCorrIntegrals%potential   (potDim,spin))
    allocate (exchCorrIntegrals%energyTotal (potDim))
    allocate (exchCorrIntegrals%energyCore  (potDim))
-   if (rel == 1) then
-      allocate (darwin%nuclear  (potDim))
-      allocate (darwin%core     (potDim))
-      allocate (darwin%valence  (potDim))
-      allocate (darwin%exchCorr (potDim,spin))
-      allocate (darwin%total    (potDim,spin))
-      allocate (darwin%projectionMismatch (numPotTypes,spin))
-      darwin%nuclear(:)    = 0.0_double
-      darwin%core(:)       = 0.0_double
-      darwin%valence(:)    = 0.0_double
-      darwin%exchCorr(:,:) = 0.0_double
-      darwin%total(:,:)    = 0.0_double
-      darwin%projectionMismatch(:,:) = 0.0_double
-   endif
-
    if (spin == 1) then
       allocate (exchCorrRhoSpin (1,maxNumRayPoints))
    else
@@ -1757,193 +1726,12 @@ subroutine evaluateFunctionalOnMesh
 end subroutine evaluateFunctionalOnMesh
 
 
-! STEP 7. Compute the Darwin correction to the potential. This is one of the
-!   two corrections of a scalar relativistic calculation (the other, the
-!   mass-velocity correction, is a correction to the kinetic energy and is
-!   made elsewhere). The whole body is skipped unless rel == 1.
-!
-! The comment at the start of the body gives the formula and explains the
-!   four parts of the correction. Each part is a list of coefficients of the
-!   potential's Gaussians, so that the correction can simply be added to the
-!   potential (which formOutputPot does).
-!
-!! Reads:
-!!    charges%valence     Valence charge.
-!!    charges%core        Core charge.
-!!    exchCorr%potential  Fitted exchange-correlation potential of
-!!                        each spin direction.
-!!    potAlphas, potTypes Exponents of the Gaussians; the nuclear charge and
-!!                        the range of potential terms of each type.
-!!    elecStat%fittedRealSpace, fittedResidual   Only for the "trace" output,
-!!                        which prints
-!!                        the potential that is being corrected.
-!! Sets:
-!!    darwin%nuclear      The part from the nuclei.
-!!    darwin%core         The part from the core electrons.
-!!    darwin%valence      The part from the valence electrons.
-!!    darwin%exchCorr     The part from exchange-correlation, each spin.
-!!    darwin%total        The sum of the four, each spin.
-!!    darwin%projectionMismatch   A built-in check on the exchange-
-!!                        correlation part, for each type and spin.
-subroutine makeDarwinPot
-
-   ! Make sure that no funny variables are defined.
-   implicit none
-
-   ! Define the loop index variables of this routine.
-   integer :: i, j
-
-   ! At this point, the exchange correlation potential is known and if
-   !   necessary, we can compute the Darwin correction associated with it.
-   ! At the same time, we already know the fitted charge density and (of
-   !   course) the Z number of each atom. Therefore, we have all the
-   !   ingredients needed to compute the Darwin correction at this time.
-   !
-   ! The Darwin term of the scalar relativistic Hamiltonian is
-   !
-   !!   +(alpha^2/8) * Laplacian of (the potential energy of an electron)
-   !
-   !   and the potential energy has three sources: the nuclei, the
-   !   electrostatic repulsion of all the electrons, and exchange-correlation.
-   !   The O_Darwin module does the arithmetic for ONE potential type at a
-   !   time and explains each part; here we only hand it each type's own
-   !   stretch of the potential terms and collect what it returns.
-   !
-   ! Three things to notice (DESIGN 16.5 and 16.6):
-   !   (1) The electrostatic part is built in two pieces, one from the core
-   !       density (charges%core) and one from the valence density
-   !       (charges%valence), only because the total energy below counts the
-   !       two differently. The potential receives both in full.
-   !   (2) Both of those densities are the densities of BOTH spin directions
-   !       together, in a spin polarized calculation too. The electrostatic
-   !       potential that an electron feels does not depend on its own spin,
-   !       so each spin direction gets the whole nuclear part and the whole
-   !       electrostatic part. Nothing is halved, and the spin difference
-   !       (charges%spinDifference) is not used.
-   !   (3) Only the exchange-correlation part differs between the two spin
-   !       directions, and each is computed from its own potential:
-   !       exchCorr%potential(:,1) for spin up and exchCorr%potential(:,2)
-   !       for spin down.
-   if (rel == 1) then
-      do i = 1, numPotTypes
-
-         ! Locate the stretch of potential terms that belongs to this type.
-         firstTerm    = potTypes(i)%cumulAlphaSum + 1
-         lastTerm     = potTypes(i)%cumulAlphaSum + potTypes(i)%numAlphas
-         numTypeTerms = potTypes(i)%numAlphas
-
-         ! The nuclear part. The charge passed is that of ONE nucleus of this
-         !   type, because the coefficients describe one site.
-         call darwinNuclearPart (numTypeTerms, &
-               & potAlphas(firstTerm:lastTerm), potTypes(i)%nucCharge, &
-               & darwin%nuclear(firstTerm:lastTerm))
-
-         ! The electrostatic part from the core electrons.
-         call darwinCoulombPart (numTypeTerms, &
-               & charges%core(firstTerm:lastTerm), &
-               & darwin%core(firstTerm:lastTerm))
-
-         ! The electrostatic part from the valence electrons.
-         call darwinCoulombPart (numTypeTerms, &
-               & charges%valence(firstTerm:lastTerm), &
-               & darwin%valence(firstTerm:lastTerm))
-
-         ! The exchange-correlation part of each spin direction.
-         do j = 1, spin
-            call darwinExchCorrPart (numTypeTerms, &
-                  & potAlphas(firstTerm:lastTerm), &
-                  & exchCorr%potential(firstTerm:lastTerm,j), &
-                  & darwin%exchCorr(firstTerm:lastTerm,j), &
-                  & darwin%projectionMismatch(i,j), info)
-
-            if (info /= 0) then
-               write (20,*) 'Darwin exchange-correlation dposvx failed.'
-               write (20,*) 'Potential type = ', i, ' Spin = ', j
-               write (20,*) 'Iteration = ', currIteration, ' INFO = ', info
-               stop
-            endif
-         enddo
-      enddo
-
-      ! Add the four parts to make the complete correction for each spin.
-      do j = 1, spin
-         darwin%total(:,j) = darwin%nuclear(:) + darwin%core(:) &
-               & + darwin%valence(:) + darwin%exchCorr(:,j)
-      enddo
-
-      ! Report the built-in check on the exchange-correlation part: the
-      !   largest value over every potential type and spin direction, and
-      !   where it occurred. This number is reported and not acted on. If a
-      !   relativistic result is ever in doubt it is the first thing to look
-      !   at (the head of darwinExchCorrPart in O_Darwin says how to read it).
-      largestMismatch = -1.0_double
-      mismatchType = 0
-      mismatchSpin = 0
-      do i = 1, numPotTypes
-         do j = 1, spin
-            if (darwin%projectionMismatch(i,j) > largestMismatch) then
-               largestMismatch = darwin%projectionMismatch(i,j)
-               mismatchType = i
-               mismatchSpin = j
-            endif
-         enddo
-      enddo
-      write (20,fmt="(a38,e12.4,a7,i5,a7,i2,a1)") &
-            & 'Darwin exch-corr projection mismatch: ', largestMismatch, &
-            & '  (type', mismatchType, ', spin ', mismatchSpin, ')'
-
-      ! On request ("trace"), tabulate for every potential type each part of
-      !   the correction, their sum, and the potential that is being
-      !   corrected, at a short list of distances from a site of that type.
-      !   This is the view to use when an element is run for the first time:
-      !   the correction should look like a small addition to the potential
-      !   everywhere except right at the nucleus.
-      if (isVerbose(VERB_TRACE)) then
-         do i = 1, numPotTypes
-            firstTerm    = potTypes(i)%cumulAlphaSum + 1
-            lastTerm     = potTypes(i)%cumulAlphaSum + potTypes(i)%numAlphas
-            numTypeTerms = potTypes(i)%numAlphas
-            do j = 1, spin
-               write (20,fmt="(a37,i5,a11,a3,a8,i2)") &
-                     & 'Darwin correction for potential type ', i, &
-                     & '  element: ', potTypes(i)%elementName, &
-                     & '  spin: ', j
-               write (20,fmt="(a12,6a15)") 'Radius(Bohr)', 'Nuclear', &
-                     & 'CoreCoulomb', 'ValeCoulomb', 'ExchCorr', 'Sum', &
-                     & 'Potential'
-               do radiusIndex = 1, size(traceRadii)
-                  traceValues(1) = traceRadii(radiusIndex)
-                  call evaluateGaussianSum (numTypeTerms, &
-                        & potAlphas(firstTerm:lastTerm), &
-                        & darwin%nuclear(firstTerm:lastTerm), &
-                        & traceRadii(radiusIndex), traceValues(2))
-                  call evaluateGaussianSum (numTypeTerms, &
-                        & potAlphas(firstTerm:lastTerm), &
-                        & darwin%core(firstTerm:lastTerm), &
-                        & traceRadii(radiusIndex), traceValues(3))
-                  call evaluateGaussianSum (numTypeTerms, &
-                        & potAlphas(firstTerm:lastTerm), &
-                        & darwin%valence(firstTerm:lastTerm), &
-                        & traceRadii(radiusIndex), traceValues(4))
-                  call evaluateGaussianSum (numTypeTerms, &
-                        & potAlphas(firstTerm:lastTerm), &
-                        & darwin%exchCorr(firstTerm:lastTerm,j), &
-                        & traceRadii(radiusIndex), traceValues(5))
-                  traceValues(6) = sum(traceValues(2:5))
-                  call evaluateGaussianSum (numTypeTerms, &
-                        & potAlphas(firstTerm:lastTerm), &
-                        & elecStat%fittedRealSpace(firstTerm:lastTerm) &
-                        & + elecStat%fittedResidual(firstTerm:lastTerm) &
-                        & + exchCorr%potential(firstTerm:lastTerm,j), &
-                        & traceRadii(radiusIndex), traceValues(7))
-                  write (20,fmt="(e12.4,6e15.6)") traceValues(:)
-               enddo
-            enddo
-         enddo
-      endif
-   endif
-
-end subroutine makeDarwinPot
+! STEP 7, computing the Darwin correction to the potential, is not here. It
+!   is the subroutine makeDarwinPot of the module O_SCFDarwinPot
+!   (scfDarwinPot.F90), called from the list of calls above with the
+!   charges and the fitted potentials. It allocates and fills the members
+!   of darwin in a scalar relativistic calculation and does nothing in any
+!   other.
 
 
 ! STEP 8, computing the remaining energies and the total energy, is not
@@ -2312,7 +2100,7 @@ end subroutine decideConvergence
 !!    typesMagneticMoment, typeCharges, the members of charges, tempOverlap,
 !!    potAlphaOverlap     (allocated by fitValenceCharge).
 !!    usedPot, outputPot  (allocated by formOutputPot).
-!!    darwin%projectionMismatch  (allocated by makeExchCorrPot; rel == 1 only).
+!!    darwin%projectionMismatch  (allocated by makeDarwinPot; rel == 1 only).
 !!    potRho, chargeDensityTrace, nucPotTrace, kineticEnergyTrace and
 !!    massVelocityTrace   (allocated by makeValenceRho).
 subroutine releaseUpdateArrays
