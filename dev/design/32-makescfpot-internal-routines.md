@@ -1,11 +1,11 @@
 ## 32. Dividing `makeSCFPot`, Step 1: Internal Routines
 
-*Drafted 2026-12-26 for the programmer's review. Nothing here is
-coded and there is no PSEUDOCODE for it yet. Parent: ARCHITECTURE
-19, of which this is step 1 of 19.6. It rests on a reading of the
+*Ruled on and coded 2026-12-25; PSEUDOCODE 57 is the level below,
+and 32.8 holds the result of each check. Parent: ARCHITECTURE 19,
+of which this is step 1 of 19.6. It rests on a reading of the
 whole of `makeSCFPot` (lines 56 to 2269 of
-`src/imago/potentialUpdate.F90` at commit `49868df`), every line.
-32.9 lists what the programmer is asked to rule on.*
+`src/imago/potentialUpdate.F90` at commit `49868df`), every line;
+line numbers throughout are those of that commit.*
 
 ### 32.1 What This Step Does
 
@@ -323,9 +323,49 @@ Check 3 cannot see the +U block of `writePotentialFile`, nor
 whether the gradient functional's energy is right (ARCHITECTURE
 19.14). Those lines are covered by check 1 and by being read.
 
+**Results, 2026-12-25.** Everything is under
+`jobs/claude/makescfpot_step1/`.
+
+1. *The text.* `same_text.py` compares 1,787 lines of the old
+   body with 1,787 of the new and reports them the same. Before
+   it was trusted it was given three spoiled copies of the new
+   file (one statement deleted; two adjacent statements
+   exchanged; one old comment deleted) and reported each.
+2. *The builds.* Serial and MPI, in `cmake_build` and
+   `cmake_build_mpi`, without error. The serial build of the
+   reference gave 14 warnings naming this file, 13 of them that
+   a variable "may be used uninitialized"; the new builds give
+   none naming it. Nothing was repaired: with the statements in
+   internal routines the compiler no longer follows those
+   variables from the place they are set to the place they are
+   used, so it no longer makes the remark. The log of the
+   reference's MPI build was overwritten by mistake during this
+   work (a command run from the wrong directory), so for MPI the
+   statement is only that the new log has no warning naming this
+   file.
+3. *The reference runs.* Twenty-four runs repeated with the new
+   engines (`runs/`; all those of 19.14 that ran to an end,
+   `14c` for nickel oxide), each from a copy of the files that
+   `makeinput` wrote for its reference, so that the engine is
+   the one thing changed. In all twenty-four the iteration file,
+   the energy file and the output potential are the same byte
+   for byte, the three MPI runs against their own references.
+   The main output differs only in lines that carry a date or a
+   measured time (the stamps and the timing reports), which is
+   how two runs of one engine differ (`07` and `07r`).
+4. *The suite.* 2022 passed, 1 expected failure, 1 failure
+   (`test_element_data.py`, the Lennard-Jones coefficients of
+   silicon): the result of the engine before the change.
+5. *Time.* KNbO3 (run `07`) five times with each engine, turn
+   and turn about (`timing/`): the "Make SCF Potential" stage
+   took 1.29, 1.29, 1.29, 1.30, 1.30 s with the old engine and
+   1.29, 1.30, 1.30, 1.32, 1.31 s with the new. The means differ
+   by 0.01 s, which is the scatter. The nickel oxide run was made
+   while the suite was running and its times mean nothing.
+
 ### 32.9 For the Programmer's Ruling
 
-*All four RULED 2026-12-26 as proposed. On item 1: the names
+*All four RULED 2026-12-25 as proposed. On item 1: the names
 stand, and the routines are to be documented as 32.7 says. On
 item 3: agreed, with a rough measure wanted of what this routine
 costs beside the secular equation and the valence charge; it is

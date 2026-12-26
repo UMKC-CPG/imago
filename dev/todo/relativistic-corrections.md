@@ -649,8 +649,13 @@ that follows, each needing its own design before any code.
   with nothing revived yet. The reference runs were made
   the same day on his approval (19.14;
   `jobs/claude/scf_reference/`); three things they could
-  not reach are R44, R52, R53. NEXT: DESIGN and PSEUDOCODE
-  for step 1 of 19.6, the cutting into internal routines.
+  not reach are R44, R52, R53. Step 1 of 19.6, the cutting
+  into internal routines, designed, ruled on, coded and
+  checked 2026-12-25 (DESIGN 32 with the results in 32.8;
+  PSEUDOCODE 57; `jobs/claude/makescfpot_step1/`). Not
+  installed. NEXT: step 2 of 19.6, the sorting of the
+  inactive text as 19.11 lists it, which needs its own
+  DESIGN and PSEUDOCODE.
 - [ ] R44. Two things noticed in the `pbe` part of
   `makeSCFPot` while reading for R42, neither examined
   (PSEUDOCODE 53.8). The call of `pbe96` for the core density
@@ -668,7 +673,7 @@ that follows, each needing its own design before any code.
   and a cycle that converges
   (`jobs/claude/scf_reference/runs/04_silicon_200`,
   `15b_knbo3_400`; ARCHITECTURE 19.14).
-  2026-12-26, a fifth, by reading only (DESIGN 32.10):
+  2026-12-25, a fifth, by reading only (DESIGN 32.10):
   where `makeSCFPot` forms the second derivatives of the
   density for this functional, `SXY`, `SXZ` and `SYZ` are
   sums of the mesh operator alone with no density in them,

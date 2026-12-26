@@ -183,6 +183,8 @@ Each step leaves a working engine, and is small enough to review.
    shared variables still shared (Fortran's `contains` inside
    `makeSCFPot`). Nothing but the cutting. This alone gives the
    two-screen list of 19.3.
+   *Done 2026-12-25 (DESIGN 32, PSEUDOCODE 57): sixteen steps,
+   every reference run reproduced byte for byte.*
 2. **The dead text is sorted,** with the programmer: each
    commented-out block is either moved with its part, moved to the
    mixing module's inactive section, or removed on his word.

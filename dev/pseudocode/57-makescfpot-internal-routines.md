@@ -1,9 +1,9 @@
 ## 57. Dividing `makeSCFPot`, Step 1: Internal Routines
 ## (DESIGN 32; ARCHITECTURE 19.6 step 1; TODO R43)
 
-*Drafted 2026-12-26 for the programmer's review, on his rulings
-of that day (DESIGN 32.9). Nothing here is coded, and no file
-under `src/` is edited until it is agreed.*
+*Written 2026-12-25 on the programmer's rulings of that day
+(DESIGN 32.9) and coded the same day on his word. The results of
+the checks are in DESIGN 32.8.*
 
 ### 57.1 What This Codes
 
@@ -192,9 +192,12 @@ the like) stay.
    with those of the build of `49868df` in
    `jobs/claude/scf_reference/` (check 2).
 5. The reference runs, each in a new directory of
-   `jobs/claude/makescfpot_step1/runs/`, issued by the driver of
-   the reference with the overlay of this build; the comparison
-   of check 3; the stage times of check 5.
+   `jobs/claude/makescfpot_step1/runs/`, with the overlay of
+   this build. Each starts from a copy of the files that
+   `makeinput` wrote for its reference run (`rerun_one.sh`), not
+   from a second call of `makeinput`, so that the engine is the
+   one thing that differs. Then the comparison of check 3 and
+   the stage times of check 5.
 6. The suite (check 4).
 7. Results into DESIGN 32.8; ARCHITECTURE 19.6; TODO R43.
 8. Installing waits for the programmer's word.
