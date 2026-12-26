@@ -668,6 +668,14 @@ that follows, each needing its own design before any code.
   and a cycle that converges
   (`jobs/claude/scf_reference/runs/04_silicon_200`,
   `15b_knbo3_400`; ARCHITECTURE 19.14).
+  2026-12-26, a fifth, by reading only (DESIGN 32.10):
+  where `makeSCFPot` forms the second derivatives of the
+  density for this functional, `SXY`, `SXZ` and `SYZ` are
+  sums of the mesh operator alone with no density in them,
+  and in `SXX`, `SYY`, `SZZ` the density multiplies only the
+  second of two terms. The same for the core. Possibly the
+  source of the NaN. Not to be repaired during the division
+  of `makeSCFPot` (his ruling, ARCHITECTURE 19.14).
 - [ ] R45. The functional of Vosko, Wilk and Nusair in the
   engine. The programmer's intention, stated 2026-12-23.
   `atomRSCF` codes it as a reference functional that no

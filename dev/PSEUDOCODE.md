@@ -90,6 +90,7 @@ section.
 | 54 | [`atomRSCF`: the Atom on a Radial Grid][54] | 28 |
 | 55 | [Wigner and Hedin-Lundqvist in the Functional Module][55] | 30 |
 | 56 | [Full Precision in the Output of `applySpaceGroup`][56] | 31 |
+| 57 | [Dividing `makeSCFPot`, Step 1: Internal Routines][57] | 32 |
 
 [1]: pseudocode/01-generate-tetrahedra.md
 [2]: pseudocode/02-lat-tdos.md
@@ -156,6 +157,7 @@ section.
 [54]: pseudocode/54-atom-rscf.md
 [55]: pseudocode/55-wigner-hedin-lundqvist-functionals.md
 [56]: pseudocode/56-space-group-output-precision.md
+[57]: pseudocode/57-makescfpot-internal-routines.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates
      the file. Numbers are never reused. -->

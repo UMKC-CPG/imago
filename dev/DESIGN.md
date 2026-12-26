@@ -47,6 +47,7 @@ governs this file and its directory is stated once, in `README.md`.
 | 29 | [The Ceperley-Alder Functional in the Functional Module][29] |
 | 30 | [Wigner and Hedin-Lundqvist in the Functional Module][30] |
 | 31 | [Full Precision in the Output of `applySpaceGroup`][31] |
+| 32 | [Dividing `makeSCFPot`, Step 1: Internal Routines][32] |
 | — | [References][references] |
 
 [1]: design/01-lat-kpoint-integration.md
@@ -80,6 +81,7 @@ governs this file and its directory is stated once, in `README.md`.
 [29]: design/29-ceperley-alder-functional.md
 [30]: design/30-wigner-hedin-lundqvist-functionals.md
 [31]: design/31-space-group-output-precision.md
+[32]: design/32-makescfpot-internal-routines.md
 [references]: design/references.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates
