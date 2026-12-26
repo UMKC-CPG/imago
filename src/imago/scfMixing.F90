@@ -1184,6 +1184,13 @@ end subroutine blendJointPotentials
 !   iteration's potentials. Done once, in the first SCF iteration, at the
 !   place where the live code makes usedHistory and outputHistory (in
 !   mixPotential above).
+! In (b) and (d), "elecStatPot(:,1) + elecStatPot(:,2)" is the fitted
+!   electrostatic potential, which makeSCFPot holds as
+!   elecStat%fittedRealSpace + elecStat%fittedResidual, and
+!   "exchCorrPot(:,i)" is the fitted exchange-correlation potential of
+!   spin direction i. The sum of the three is the output potential that
+!   formOutputPot of makeSCFPot forms (outputPot), which is what a revived
+!   form of these statements would be handed.
    ! Note importantly, that the indices for usedPotCoeffs and guessedPotCoeffs
    !   in the second array index are one higher than the numbers expressed in
    !   the Anderson paper. That is, index 1 is for x^l+0 and index 2 is for
