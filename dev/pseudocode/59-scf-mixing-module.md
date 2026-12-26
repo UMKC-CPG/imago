@@ -2,8 +2,9 @@
 ## (DESIGN 34; ARCHITECTURE 19.4, 19.6 step 3, 19.12; TODO R43)
 
 *Written 2026-12-26 on the programmer's rulings of that day
-(DESIGN 34.10). Nothing here is coded, and no file under `src/`
-is edited until he says so.*
+(DESIGN 34.10), and coded the same day; the results are in
+DESIGN 34.9. Two amendments made before or while coding are
+marked where they stand (59.2 and 59.6).*
 
 ### 59.1 What This Codes
 
@@ -60,9 +61,21 @@ is empirical and that the cause of the failures it guards
 against is not understood.
 
 The head of the file, before the `module` line, is the
-explanation of Anderson's paper (lines 2769-2927), unchanged,
-under a short paragraph saying what the module is for and that
-`mixChannelAnderson` is the method at a depth of at most two.
+explanation of Anderson's paper (lines 2769-2927), under an
+account of what the module is for, of the words it uses and of
+the method as `mixChannelAnderson` codes it (the equations of
+DESIGN 34.2). *(Amended 2026-12-26 while coding.)* The
+explanation is unchanged but for two places where it says where
+something is, which the move would make untrue:
+
+- its last paragraph (lines 2921-2927, "This subroutine will
+  take a parameter called the feedbackLevel ...") describes the
+  arguments of `blendPotentialsSCF`, which it stood directly
+  above. It stays directly above that routine, in the inactive
+  section, and does not go to the head of the file;
+- "the testableDelta variable that appears earlier in the
+  potential update subroutine" becomes "the testableDelta
+  variable of the potential update subroutine, makeSCFPot".
 
 **`mixPotential`**
 
@@ -296,12 +309,35 @@ programs that get their own module directory and to the
 
 ### 59.6 The Test Program and Its Tests
 
-`scfMixingTest` takes the name of a case as its one argument,
-builds the case's vectors itself from formulas written in its
-comments (no random numbers: the same input every time), calls
-the module, and prints every vector it gets back with seventeen
-figures, one labelled line for each. It writes nothing else and
-judges nothing. Unit 20, which `mixPotential` writes to before
+`scfMixingTest` reads its instructions from standard input, as
+`xcFunctionalTest` does, so that the numbers of a case are
+written once, in the Python that judges them. *(Amended
+2026-12-26 before coding: the first draft had the program build
+each case's vectors itself, which would have put every case in
+two places.)* The input is a number of blocks, each of one of
+three kinds:
+
+```
+sequence   vectorLength numChannels numCalls
+           mixingMethod spinTreatment feedbackLevel relaxFactor
+           the metric, row by row
+           for each call:  iteration
+                           for each channel: usedPot, then outputPot
+linear     vectorLength numIterations
+           mixingMethod spinTreatment feedbackLevel relaxFactor
+           the metric; the matrix A; the vector b; the starting x
+cleanup
+```
+
+A `sequence` block calls `mixPotential` once for each call with
+exactly the vectors given and prints what came back. A `linear`
+block closes the loop inside the program: `y = A x + b`, mix,
+take the result as the next `x`, for the number of iterations
+asked, printing each `x` (one channel). A `cleanup` block calls
+`cleanUpSCFMixing`. After each of the first two kinds the
+program prints `numFallBacks`. Every vector is printed with
+seventeen figures on one labelled line. The program judges
+nothing. Unit 20, which `mixPotential` writes to before
 stopping, is opened on a scratch file by the test program.
 
 `test_scf_mixing.py` runs it as `test_xc_functionals.py` runs

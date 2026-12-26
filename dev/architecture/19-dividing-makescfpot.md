@@ -194,6 +194,10 @@ Each step leaves a working engine, and is small enough to review.
 3. **Mixing leaves first,** to its own module with the interface
    of 19.4 and a test program. It is the part with the cleanest
    boundary and the one wanted for the work on convergence.
+   *Done 2026-12-26 (DESIGN 34, PSEUDOCODE 59): the module is
+   `O_SCFMixing` in `scfMixing.F90`, with the inactive general
+   forms of the method and a test program; `potentialUpdate.F90`
+   is 1,033 lines shorter.*
 4. **The convergence measure leaves,** and the second read of the
    meshes in part 8 is looked at: whether the measure can be taken
    inside the loop of part 5 is a question for DESIGN.

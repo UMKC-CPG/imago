@@ -656,11 +656,14 @@ that follows, each needing its own design before any code.
   installed. Step 2, the sorting of the inactive text,
   likewise the same day (DESIGN 33 with six further
   rulings in 33.8 and the results in 33.9; PSEUDOCODE 58;
-  `jobs/claude/makescfpot_step2/`). Not installed. NEXT:
-  step 3 of 19.6, mixing to its own module `O_SCFMixing`
-  with an interface that allows other methods and other
-  treatments of spin, and a test program; it needs its own
-  DESIGN and PSEUDOCODE.
+  `jobs/claude/makescfpot_step2/`). Not installed. Step 3,
+  mixing to its own module `O_SCFMixing`, coded and checked
+  2026-12-26 (DESIGN 34 with six rulings in 34.10 and the
+  results in 34.9; PSEUDOCODE 59;
+  `jobs/claude/makescfpot_step3/`). Not installed. NEXT:
+  step 4 of 19.6, the convergence measure to its own module
+  `O_SCFConvergence`, with the four measures and the input
+  setting of 19.13; it needs its own DESIGN and PSEUDOCODE.
 - [ ] R44. Two things noticed in the `pbe` part of
   `makeSCFPot` while reading for R42, neither examined
   (PSEUDOCODE 53.8). The call of `pbe96` for the core density
@@ -964,3 +967,10 @@ Open questions that are not increments:
   reason, and say in the output when a depth is reduced.
   Belongs with the work on Broyden's and Pulay's methods
   (ARCHITECTURE 19.9 item 4). Enters at DESIGN.
+  FIRST MEASUREMENT, 2026-12-26 (DESIGN 34.9 item 3): every
+  reference run at a depth of two takes the fall-back, once
+  or twice in the runs that converge quickly, and most in
+  the runs that never converge (iron 26 to 36 times and
+  nickel oxide 41 times in 50 iterations, counted over both
+  spins). Also seen: two successive iterations with exactly
+  the same residual would give 0/0 for the first share.

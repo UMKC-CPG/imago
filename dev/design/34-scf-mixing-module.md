@@ -1,7 +1,7 @@
 ## 34. Dividing `makeSCFPot`, Step 3: the Mixing Module
 
-*Drafted and ruled on 2026-12-26. Nothing here is coded;
-PSEUDOCODE 59 is the level below. Parent: ARCHITECTURE
+*Drafted, ruled on, coded and checked 2026-12-26 (results in
+34.9); PSEUDOCODE 59 is the level below. Parent: ARCHITECTURE
 19, of which this is step 3 of 19.6; 19.4 gives the interface in
 outline, 19.9 item 4 the methods it must leave room for, 19.12
 the names. Line numbers are those of
@@ -346,6 +346,73 @@ the Python judges them. Cases:
 4. The suite.
 5. The time of the "Make SCF Potential" stage, KNbO3, five runs
    each, as in DESIGN 32.8.
+
+**Results, 2026-12-26** (`jobs/claude/makescfpot_step3/`; the
+engine compared against is that of step 2,
+`jobs/claude/makescfpot_step2/bin` and `bin_mpi`). All five
+pass.
+
+1. *The test program.* `test_scf_mixing.py`, 24 tests, all
+   pass. Eleven spoiled copies of the module were built
+   (`spoil.sh`, under `spoiled/`), and each is caught by at
+   least one test: the second share forced to zero (5 tests
+   fail); the metric replaced by the unit matrix (9); the
+   history not moved along (9); the fall-back removed (2); the
+   second channel given the first one's history (1); the check
+   of the method removed (1); the check of the spin treatment
+   removed (1); the clean-up made to do nothing (1); the count
+   not kept (2); depth 1 allowed at the first iteration (6); the
+   first filling of the history removed (1). Two tests as first
+   written were wrong and were corrected before any of this:
+   one asked a factor of ten between depths at six iterations,
+   which was a guess (the measured factors at twelve iterations
+   are about 50 and 200, and ten is asked there); the other was
+   a control for the clean-up that could not fail, since a
+   sequence that begins again at iteration 1 refills the
+   history within two calls whether or not it was discarded.
+   The control now makes a call numbered 3 directly after one
+   numbered 1, where the answer does depend on it.
+2. *Builds.* Serial and MPI, 128 warnings each, as in step 2;
+   none names `potentialUpdate.F90` or `scfMixing.F90`.
+3. *Reference runs.* All twenty-four the same byte for byte in
+   the three files (`rerun.log`). The moved inactive text was
+   compared with the original line for line: it differs in the
+   five notes that say where a piece belongs, which 59.2
+   changes, and in trailing blanks lost from two comment lines.
+   *The fall-back* (`count.log`, from `count_src`, a copy of
+   the source tree with one print added): every run at depth 2
+   takes it. Counted over both spin channels where there are
+   two:
+
+   | Runs | Fall-backs | Iteration-file lines |
+   | --- | --- | --- |
+   | silicon (4 runs) | 1 to 2 | 4 to 6 |
+   | KNbO3, depth 2 (3 runs) | 1 to 2 | 15 to 17 |
+   | gold | 1 | 18 |
+   | quartz (2 runs) | 2 | 11 |
+   | water (2 runs) | 1, 2 | 16 |
+   | iron, converged (`13`) | 16 | 33 |
+   | iron, not converged (3 runs) | 26, 36, 36 | 51 |
+   | nickel oxide, not converged | 41 | 51 |
+
+   The runs that stop at the iteration limit are the ones that
+   fall back most: nickel oxide in 41 of at most 96 chances. That
+   is where the work of R54 starts.
+4. *The suite.* 2046 passed, 1 xfailed, 1 failed
+   (`test_element_data.py::TestLJPairCoeffs::test_silicon_coeffs`,
+   as before and unrelated): the 2022 of step 2 and the 24 new.
+5. *Stage time,* KNbO3, five alternating runs: step 2 engine
+   1.11, 1.12, 1.11, 1.12, 1.12 s; step 3 engine 1.12, 1.11,
+   1.11, 1.11, 1.11 s. No difference. (The session had one
+   processor core, and the end of the counting build may have
+   overlapped these runs; both engines would have met it
+   alike.)
+
+Not done: nothing is installed. One thing seen and left alone
+because the step moves the method without changing it: if two
+successive iterations have exactly the same residual, `s11` is
+zero and `theta1 = t1/s11` is 0/0. No real run does this; it
+belongs to R54.
 
 ### 34.10 For the Programmer's Ruling
 

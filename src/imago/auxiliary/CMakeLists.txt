@@ -58,11 +58,20 @@ add_executable(overlapRcondTest ../../kinds.f90 ../mpi.F90
 add_executable(xcFunctionalTest ../../kinds.f90 ../../constants.f90
    ../../xcFunctionals.f90 xcFunctionalTest.f90)
 
+# The mixing test drives O_SCFMixing (../scfMixing.F90), the module that
+#   blends the potentials of successive iterations of the self-consistent
+#   cycle, with no engine around it. That module needs only the precision
+#   kinds; that this program builds from these three files alone is the
+#   check that the module depends on no physics
+#   (src/tests/test_scf_mixing.py judges the output).
+add_executable(scfMixingTest ../../kinds.f90 ../scfMixing.F90
+   scfMixingTest.f90)
+
 # Give each program that compiles the shared sources its own directory for
-#   Fortran module files. Five programs above list kinds.f90 and
-#   constants.f90 among their sources, so each of them compiles those two
-#   files and each writes o_kinds.mod and o_constants.mod. Left alone, all
-#   five write them into this one build directory. Nothing orders the five
+#   Fortran module files. The programs above that list kinds.f90 (and most
+#   of them constants.f90) among their sources each compile those files and
+#   each write o_kinds.mod and o_constants.mod. Left alone, all of them
+#   write them into this one build directory. Nothing orders these
 #   programs with respect to one another, so a parallel build (make -j)
 #   compiles them at the same moment, and two compilers then try to rename
 #   their temporary file onto the same o_constants.mod; one of them fails
@@ -76,7 +85,7 @@ add_executable(xcFunctionalTest ../../kinds.f90 ../../constants.f90
 #   are left out because each compiles only its own source file and
 #   defines no module.
 foreach(auxiliary_program imagoKKc imagoRhoV gaussIntgTest darwinTest
-      overlapRcondTest xcFunctionalTest)
+      overlapRcondTest xcFunctionalTest scfMixingTest)
    set_target_properties(${auxiliary_program} PROPERTIES
       Fortran_MODULE_DIRECTORY
       ${CMAKE_CURRENT_BINARY_DIR}/${auxiliary_program}_modules)
@@ -84,4 +93,4 @@ endforeach()
 
 install(TARGETS imagoKKc imagoRhoV gaussIntgTest massVelKernelTest
    boysKernelTest darwinTest overlapRcondTest xcFunctionalTest
-   DESTINATION bin)
+   scfMixingTest DESTINATION bin)

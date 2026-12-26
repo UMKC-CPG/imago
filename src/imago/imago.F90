@@ -1697,6 +1697,7 @@ subroutine cleanUpSCF
    use O_SecularEquation, only: cleanUpSecularEqn
    use O_KPoints, only: cleanUpKPoints
    use O_ExchangeCorrelation, only: cleanUpExchCorr
+   use O_SCFMixing, only: cleanUpSCFMixing
 
    implicit none
 
@@ -1717,6 +1718,9 @@ subroutine cleanUpSCF
    call cleanUpKPoints
    call cleanUpExchCorr
    call cleanUpPotential
+   ! Release the potentials of earlier SCF iterations that the mixing kept.
+   !   (Does nothing if no iteration was ever mixed.)
+   call cleanUpSCFMixing
    call cleanUpLattice
 
    ! Because we already deallocated in makeValence Rho we only deallocate
