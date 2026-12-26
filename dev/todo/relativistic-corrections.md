@@ -677,9 +677,11 @@ that follows, each needing its own design before any code.
   coded and checked 2026-12-26 in three commits (DESIGN 36
   with six rulings in 36.9 and the results in 36.10;
   PSEUDOCODE 62; `jobs/claude/makescfpot_step5/`). Not
-  installed. Steps 1 to 5 of 19.6 are now done. NEXT: step
-  6, the remaining steps to their own modules, beginning
-  with its DESIGN.
+  installed. Steps 1 to 5 of 19.6 are now done. Step 6 (the
+  remaining steps to their own modules) designed and ruled
+  on 2026-12-26 (DESIGN 37, seven rulings in 37.10;
+  PSEUDOCODE 63). NEXT: code it, sub-steps 6a to 6f of
+  PSEUDOCODE 63.13, one commit each.
 - [ ] R44. Two things noticed in the `pbe` part of
   `makeSCFPot` while reading for R42, neither examined
   (PSEUDOCODE 53.8). The call of `pbe96` for the core density

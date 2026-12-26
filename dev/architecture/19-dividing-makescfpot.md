@@ -109,7 +109,9 @@ modules by kind, not all left in one file:
   potentials, the electrostatic energy, the fit.
 - *Exchange and correlation on the mesh* (part 5): the loop over
   sites and points, the call of the functional, the fit.
-- `O_Darwin` (exists; part 6): gains the assembly that is now
+- *The Darwin assembly* (part 6), in a module of its own beside
+  `O_Darwin` (amended 2026-12-26; 19.12 says why). As first
+  written: `O_Darwin` gains the assembly that is now
   inside `makeSCFPot`.
 - *Total energy* (part 7): the sums.
 - *Convergence* (part 8): the measure, and the decision.
@@ -241,7 +243,8 @@ stop there if the rest proves not worth its risk.
   arrays, and it is not moved.
 - **The scalar relativistic work** (ARCHITECTURE 15; DESIGN 16)
   put parts of the Darwin correction in `O_Darwin` and left their
-  assembly here. Part 6 completes that move.
+  assembly here. Part 6 takes the assembly out of `makeSCFPot`
+  into a module of its own beside `O_Darwin` (19.12).
 - **BUG-008** is the record of the mixing work that did not reach
   working form. Step 3 is where it would be resumed.
 - **The memory rule of this project** that no fix in
@@ -397,11 +400,26 @@ that the engine does not already use (`Pot`, `Rho`, `ElecStat`,
   stay in the host's step, which keeps the name
   `measureConvergence`; the module does the arithmetic.)*
 - `scfChargeFit.F90`, `O_SCFChargeFit`: `fitValenceCharge`,
-  `divideCharge`.
-- `scfElecStatPot.F90`, `O_SCFElecStatPot`: `makeElecStatPot`.
-- `scfExchCorrPot.F90`, `O_SCFExchCorrPot`: `makeExchCorrPot`.
-- `scfEnergy.F90`, `O_SCFEnergy`: `sumTotalEnergy`.
-- `scfRecords.F90`, `O_SCFRecords`: `writeSCFRecords`.
+  `divideCharge`, `sumMagneticMoments`.
+- `scfElecStatPot.F90`, `O_SCFElecStatPot`: `makeElecStatPot`,
+  `fitElecStatPot`.
+- `scfExchCorrPot.F90`, `O_SCFExchCorrPot`: `makeExchCorrPot`,
+  and the functionals not yet in `O_XCFunctionals`.
+- `scfDarwinPot.F90`, `O_SCFDarwinPot`: `makeDarwinPot`.
+- `scfEnergy.F90`, `O_SCFEnergy`: `sumElecStatEnergy`,
+  `sumTotalEnergy`.
+- `scfRecords.F90`, `O_SCFRecords`: `writePotentialFile`,
+  `writeIterationRecords`.
+- `scfData.F90`, `O_SCFData`: the types of what the steps hand
+  to each other (DESIGN 36, 37.5).
+
+*(The last seven lines amended 2026-12-26 on the rulings of
+DESIGN 37.10. The Darwin assembly has a module of its own and
+does not go into `O_Darwin`, as 19.4 and 19.7 first had it:
+`O_Darwin` is tested by a program that holds no part of the
+engine, and the assembly reads the engine's description of the
+calculation. The records keep their two routines in place of
+one `writeSCFRecords`.)*
 
 Only the first two are made by steps 1 to 4 of 19.6. `SCF` in the
 names of the HDF5 modules (`O_SCFElecStatHDF5`) has the same
