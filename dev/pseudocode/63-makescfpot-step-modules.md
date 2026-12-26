@@ -408,6 +408,7 @@ contains
 end subroutine
 
 subroutine vonBarthHedin, oldEXCORR, pbe96, GCOR2
+function g1, g2   (called by oldEXCORR)
    moved as they stand, with their comments (lines 3044 to 3702)
 ```
 
