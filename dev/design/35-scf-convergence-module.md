@@ -1,8 +1,8 @@
 ## 35. Dividing `makeSCFPot`, Step 4: the Convergence Module
 
 *Drafted and ruled on 2026-12-26. Stage A is coded and checked
-(PSEUDOCODE 60; results in 35.9). Stage B is not coded and
-its PSEUDOCODE is not yet written. Parent: ARCHITECTURE
+(PSEUDOCODE 60; results in 35.9). Stage B is not coded; its
+level below is PSEUDOCODE 61. Parent: ARCHITECTURE
 19, of which this is step 4 of 19.6; 19.12 gives the names and
 19.13 the ruling that four measures are reported and that a
 setting of the input says which must pass. Line numbers are those
@@ -112,19 +112,29 @@ module O_SCFConvergence        (uses O_Kinds only)
    type convergenceLimits
       potential, energy, density, spin        (reals)
 
-   startMeasure ()
+   startMeasure (valenceRho)
    addSiteToMeasure (meshOperator, meshWeights, numMeshPoints,
                      potChange)
-   finishMeasure (totalEnergy, typeCharges, typeMoments,
-                  multiplicities, record)
+   finishMeasure (totalEnergy, typeCharges, record,
+                  typeMoments, cellMoment)
    isConverged (record, limits)  ->  logical
    cleanUpSCFConvergence ()
 ```
 
+*Amended 2026-12-26 with PSEUDOCODE 61.3.* `startMeasure` takes
+the coefficients of the valence charge, which the mesh measure
+of the density (ruling 2) needs. `finishMeasure` is handed the
+cell's moment, where the first sketch had it formed again from
+the types' moments and their multiplicities: the host already
+has that number, and a second sum of it could differ from the
+printed one in the last digit. The two arguments of spin are
+given only in a spin-polarized run. In stage A `startMeasure`
+has no argument and `finishMeasure` only the record.
+
 Like the mixing module it knows no physics and reads no file,
 so it can be tested by a program that hands it numbers. It
 keeps, as module data, the previous iteration's total energy,
-type charges and type moments.
+valence coefficients, type charges and moments.
 
 **Why the host keeps the loop over sites.** The potential
 measure needs each site's mesh, and the mesh is read from the
