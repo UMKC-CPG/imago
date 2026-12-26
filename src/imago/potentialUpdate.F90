@@ -77,7 +77,7 @@ module O_PotentialUpdate
 !   from other modules with its "use" statements, exactly as if those
 !   declarations were its own. Fortran calls this host association. It is
 !   the reason that none of these steps has an argument list: the arrays that
-!   one step fills and a later step reads (the fitted charges in generalRho,
+!   one step fills and a later step reads (the fitted charges in charges,
 !   the potentials in elecStatPot and exchCorrPot, the energies) are all
 !   declared once, just below, and every step sees them.
 !
@@ -138,6 +138,9 @@ subroutine makeSCFPot (totalEnergy)
    use O_SCFConvergence, only: convergenceRecord, convergenceLimits, &
          & startMeasure, addSiteToMeasure, finishMeasure, isConverged, &
          & notMeasured
+   ! The type that gives a name to each of the charges that the steps hand
+   !   to each other. Its head comment says what every member holds.
+   use O_SCFData, only: scfCharges
 
    ! Make sure that no funny variables are defined.
    implicit none
@@ -217,7 +220,24 @@ subroutine makeSCFPot (totalEnergy)
    real (kind=double), dimension (2) :: kineticEnergySpin
    real (kind=double), dimension (2) :: massVelEnergySpin
    real (kind=double), dimension (2) :: exchCorrEnergySpin
-   real (kind=double), allocatable, dimension (:,:) :: generalRho
+   type (scfCharges) :: charges ! The fitted charges of the cell: total,
+         ! valence, core, neutral, residual, nuclear and spin difference
+         ! (see O_SCFData for what each member holds).
+   ! Work space of fitValenceCharge. A linear solver takes its right-hand
+   !   sides side by side as the columns of one matrix and returns its
+   !   solutions in the same columns; fitWork is that matrix. The three
+   !   arrays after it are the solutions, each under the name of what it is.
+   real (kind=double), allocatable, dimension (:,:) :: fitWork
+   real (kind=double), allocatable, dimension (:) :: unconstrainedValence
+         ! Fit of the valence charge, before it is corrected to hold exactly
+         ! the number of valence electrons.
+   real (kind=double), allocatable, dimension (:) :: correctionVector
+         ! Fit of the integrals of the Gaussians. Adding a multiple of it to
+         ! a fitted charge changes the number of electrons that charge holds
+         ! while disturbing the fit as little as possible.
+   real (kind=double), allocatable, dimension (:) :: unconstrainedSpinDiff
+         ! Fit of the spin difference (up - down) of the valence charge,
+         ! before it is corrected. Spin polarized calculations only.
    real (kind=double), allocatable, dimension (:,:) :: tempOverlap
    real (kind=double), allocatable, dimension (:,:) :: elecStatPot
    real (kind=double), allocatable, dimension (:,:) :: exchCorrPot
@@ -389,15 +409,22 @@ contains
 !!    spinSplitFactor     Size of the first-iteration spin kick, per term.
 !!    potCoeffs           The potential used in this iteration (stored).
 !! Sets:
-!!    generalRho(:,1)     Total electronic charge (core + valence).
-!!    generalRho(:,2)     Valence charge.
-!!    generalRho(:,3)     Core charge.
-!!    generalRho(:,8)     Spin difference (up - down); spin polarized only.
+!!    charges%total           Total electronic charge (core + valence).
+!!    charges%valence         Valence charge.
+!!    charges%core            Core charge.
+!!    charges%spinDifference  Spin difference (up - down); spin polarized
+!!                            only.
 !!    electronDiff        Electrons the unconstrained fit failed to hold.
 !! Allocates:
-!!    tempOverlap, generalRho, typesMagneticMoment, typeCharges, and
-!!    potAlphaOverlap (which it also reads from the setup file). All five
-!!    are needed by later steps and are released by releaseUpdateArrays.
+!!    tempOverlap, every member of charges (those that divideCharge sets
+!!    included), typesMagneticMoment, typeCharges, and potAlphaOverlap
+!!    (which it also reads from the setup file). All five are needed by
+!!    later steps and are released by releaseUpdateArrays.
+!! Work space (allocated and released here):
+!!    fitWork             The right-hand sides given to the linear solver
+!!                        and, on return, its solutions.
+!!    unconstrainedValence, correctionVector, unconstrainedSpinDiff
+!!                        The solutions, under names that say what each is.
 !
 ! This step also stores in the SCF HDF5 file the potential coefficients that
 !   this iteration used and the charge coefficients it found.
@@ -413,8 +440,31 @@ subroutine fitValenceCharge
    !   of the various overlap matrices.
    allocate (tempOverlap    (potDim,potDim))
 
-   ! Allocate space for local matrix that store various charge density values.
-   allocate (generalRho     (potDim,6+spin))
+   ! Allocate space for the charges of the cell, one coefficient for each
+   !   potential term. The residual charge listed by type is the exception:
+   !   it has one number for each potential type. The spin difference exists
+   !   only in a spin polarized calculation.
+   allocate (charges%total          (potDim))
+   allocate (charges%valence        (potDim))
+   allocate (charges%core           (potDim))
+   allocate (charges%neutral        (potDim))
+   allocate (charges%residualByTerm (potDim))
+   allocate (charges%residualByType (numPotTypes))
+   allocate (charges%nuclear        (potDim))
+   if (spin == 2) then
+      allocate (charges%spinDifference (potDim))
+   endif
+
+   ! Allocate the work space of the fit: one column of right-hand sides for
+   !   the valence charge, one for the integrals of the Gaussians and, in a
+   !   spin polarized calculation, one for the spin difference. Then space
+   !   for each solution under its own name.
+   allocate (fitWork              (potDim,spin+1))
+   allocate (unconstrainedValence (potDim))
+   allocate (correctionVector     (potDim))
+   if (spin == 2) then
+      allocate (unconstrainedSpinDiff (potDim))
+   endif
 
    ! Allocate space for the magnetic moments for each potential type.
    allocate (typesMagneticMoment (numPotTypes))
@@ -422,17 +472,19 @@ subroutine fitValenceCharge
    ! Allocate space for the valence charge of one site of each type.
    allocate (typeCharges (numPotTypes))
 
-   ! Copy the electrostatic potential constants of integration and the 
-   !   valence charge density potential (potRho) into a data structure.
-   generalRho(:,1)     = potRho(:,1)  ! (Spin up + Spin down) or total
-   generalRho(:,2)     = intgConsts(:)
+   ! Copy the electrostatic potential constants of integration and the
+   !   valence charge density potential (potRho) into the columns of the
+   !   solver's work matrix: these are the right-hand sides of the fit.
+   fitWork(:,1)     = potRho(:,1)  ! (Spin up + Spin down) or total
+   fitWork(:,2)     = intgConsts(:)
    if (spin == 2) then
-      generalRho(:,3)  = potRho(:,2)  !  Spin up - Spin down
+      fitWork(:,3)  = potRho(:,2)  !  Spin up - Spin down
    endif
 
    ! The potRho array is NOT released here, although the copy just made is
-   !   all that the density fit below needs. That copy is about to be
-   !   overwritten by the fit's solution, and potRho is then the only place
+   !   all that the density fit below needs. That copy is in the solver's
+   !   work matrix, where the solver puts its solutions and which is
+   !   released at the end of this step, so potRho is the only lasting place
    !   that holds the valence density integrated against each potential
    !   Gaussian. The Darwin energy of a scalar relativistic calculation needs
    !   exactly that quantity (see where darwinEnergy is formed). The array is
@@ -456,7 +508,7 @@ subroutine fitValenceCharge
    ! Solve the linear set of equations with LAPACK to get the coefficients for
    !   total valence charge and (for spin polarized calcs.) the spin difference
    !   of the valence charge.
-   call solveDPOSVX (potDim,spin+1,tempOverlap,potDim,generalRho(:,:spin+1),&
+   call solveDPOSVX (potDim,spin+1,tempOverlap,potDim,fitWork(:,:spin+1),&
          & info)
 
    if (info /= 0) then
@@ -464,26 +516,37 @@ subroutine fitValenceCharge
       stop
    endif
 
+   ! Take each solution out of the work matrix under the name of what it is.
+   !   None of the three is yet a charge that later steps may use: the two
+   !   fits must first be corrected, which is what the rest of this step
+   !   does with the help of the correction vector.
+   unconstrainedValence(:) = fitWork(:,1)
+   correctionVector(:)     = fitWork(:,2)
+   if (spin == 2) then
+      unconstrainedSpinDiff(:) = fitWork(:,3)
+   endif
+
    ! Now we need to make sure that the spin difference is scaled in the same
    !   way as the total charge was.
    if (spin == 2) then
       ! Compute the fitted valence charge difference.  (Up - Down)
       fittedSpinDiffCharge = dot_product(intgConsts(:potDim),&
-            & generalRho(:potDim,3))
+            & unconstrainedSpinDiff(:potDim))
 
       ! Compare the fitted charge difference to the charge difference computed
       !   from the charge density matrix (in valeCharge.f90). We will treat the
       !   earlier charge spin difference as the "real one".
       spinDiffDifference = chargeDensityTrace(2) - fittedSpinDiffCharge
 
-      ! Preserve the spin (UP-DOWN) charge density coefficients in 
-      !   generalRho(:,8).
-      generalRho(:potDim,8) = generalRho(:potDim,3)
+      ! Start the spin (UP-DOWN) charge density coefficients from the
+      !   unconstrained fit.
+      charges%spinDifference(:potDim) = unconstrainedSpinDiff(:potDim)
 
       ! Scale the spin difference to match that computed by the charge density
       !   trace.
-      generalRho(:potDim,8) = generalRho(:potDim,8) + generalRho(:potDim,2) * &
-            & spinDiffDifference/sum(intgConsts(:potDim)*generalRho(:potDim,2))
+      charges%spinDifference(:potDim) = charges%spinDifference(:potDim) + &
+            & correctionVector(:potDim) * spinDiffDifference / &
+            & sum(intgConsts(:potDim)*correctionVector(:potDim))
 
       ! Show that the newly scaled fitted spin difference is consistent with the
       !   charge density trace.
@@ -492,11 +555,12 @@ subroutine fitValenceCharge
 
       ! Demonstrate that the constrained fit will produce an exact spin diff.
       write (20,fmt="(a33,e16.8)") "Constrained spin difference e- = ", &
-            & dot_product(intgConsts(:potDim),generalRho(:potDim,8))
+            & dot_product(intgConsts(:potDim),charges%spinDifference(:potDim))
    endif
-   
+
    ! Compute the fitted valence charge.  (Up + Down for spin polarized calcs.)
-   fittedCharge = dot_product(intgConsts(:potDim),generalRho(:potDim,1))
+   fittedCharge = dot_product(intgConsts(:potDim),&
+         & unconstrainedValence(:potDim))
 
    ! Calculate the difference between the electron number and the fitted charge
    !   determined above.  This represents the difficulty of the Gaussians to
@@ -509,22 +573,24 @@ subroutine fitValenceCharge
          & electronDiff, ' Out Of ',numElectrons
    call flush (20)
 
-   ! Correct and store the valence charge coefficients in generalRho(:,2).
-   !   This would overwrite the spin difference for spin polarized
-   !   calculations, but that was already saved in generalRho(:,8).
+   ! Correct and store the valence charge coefficients: the unconstrained
+   !   fit, plus the multiple of the correction vector that makes the result
+   !   hold exactly the number of valence electrons.
    ! The commented-out line that follows is another way of making the fit
    !   hold the right number of electrons: it multiplies every coefficient
    !   by the same factor. It is not used; the live statement below it adds
    !   a correction built from the fit of the integration constants.
-!generalRho(:potDim,2) = generalRho(:potDim,1)*numElectrons/fittedCharge
-   generalRho(:potDim,2) = generalRho(:potDim,1) + generalRho(:potDim,2) * &
-         & electronDiff / sum(intgConsts(:potDim)*generalRho(:potDim,2))
+!charges%valence(:potDim) = unconstrainedValence(:potDim) * &
+!      & numElectrons / fittedCharge
+   charges%valence(:potDim) = unconstrainedValence(:potDim) + &
+         & correctionVector(:potDim) * electronDiff / &
+         & sum(intgConsts(:potDim)*correctionVector(:potDim))
 
    ! Similarly scale and store the spin difference.
 
    ! Demonstrate that the constrained fit will produce an exact valence charge.
    write (20,*) "Constrained fit num e- = ",dot_product(intgConsts(:potDim), &
-         & generalRho(:potDim,2))
+         & charges%valence(:potDim))
 
    ! At this point we will apply a kick to each of the coefficients for the
    !   fitted charge for each potential type.  This is done only on the first
@@ -536,25 +602,26 @@ subroutine fitValenceCharge
       do i = 1, numPotTypes
          do j = potTypes(i)%cumulAlphaSum+1, &
               & potTypes(i)%cumulAlphaSum+potTypes(i)%numAlphas
-            generalRho(j,8) = generalRho(j,2) * spinSplitFactor(j)
+            charges%spinDifference(j) = charges%valence(j) * &
+                  & spinSplitFactor(j)
          enddo
       enddo
    endif
 
-   ! Read the core charge density into generalRho 3.
+   ! Read the core charge density into charges%core.
    if (coreDim /= 0) then
       call h5dread_f (coreChargeDensity_did,H5T_NATIVE_DOUBLE,&
-            & generalRho(:,3),pot,hdferr)
+            & charges%core(:),pot,hdferr)
       if (hdferr /= 0) stop 'Failed to read core charge density'
    else
-      generalRho(:,3) = 0.0_double
+      charges%core(:) = 0.0_double
    endif
 
-   ! At present generalRho(:,2) holds the valence coefficients of the up+down
+   ! At present charges%valence holds the valence coefficients of the up+down
    !   charge for both the spin polarized and non spin polarized case.  The
-   !   generalRho(:,3) holds the core charge coefficients.  We will now compute
-   !   the total (up+down, core+valence) and store it in generalRho(:,1).
-   generalRho(:,1) = generalRho(:,2) + generalRho(:,3)
+   !   charges%core holds the core charge coefficients.  We will now compute
+   !   the total (up+down, core+valence) and store it in charges%total.
+   charges%total(:) = charges%valence(:) + charges%core(:)
 
    ! Now that all of the important charge coefficients have been computed, we
    !   can store them for this iteration.
@@ -572,18 +639,18 @@ subroutine fitValenceCharge
 
    ! Store the total (valence+core (up+down)) charge density coefficients.
    call h5dwrite_f (totalRhoCoeffs_did(currIteration),H5T_NATIVE_DOUBLE,&
-         & generalRho(:,1),terms,hdferr)
+         & charges%total(:),terms,hdferr)
    if (hdferr /= 0) stop 'Cannot write total Rho coefficients.'
 
    ! Store the valence (up+down) charge density coefficients.
    call h5dwrite_f (valeRhoCoeffs_did(currIteration),H5T_NATIVE_DOUBLE,&
-         & generalRho(:,2),terms,hdferr)
+         & charges%valence(:),terms,hdferr)
    if (hdferr /= 0) stop 'Cannot write vale Rho coefficients.'
 
    ! Store the spin difference charge density coefficients if necessary.
    if (spin == 2) then
       call h5dwrite_f (spinDiffRhoCoeffs_did(currIteration),H5T_NATIVE_DOUBLE,&
-            & generalRho(:,8),terms,hdferr)
+            & charges%spinDifference(:),terms,hdferr)
       if (hdferr /= 0) stop 'Cannot write spin difference Rho coefficients.'
    endif
 
@@ -593,6 +660,15 @@ subroutine fitValenceCharge
       call h5dwrite_f (alphas_did,H5T_NATIVE_DOUBLE,potAlphas(:),&
             & terms,hdferr)
       if (hdferr /= 0) stop 'Cannot write Gaussian exponential alpahs.'
+   endif
+
+   ! Give back the work space of the fit. Everything that later steps need
+   !   from it is in the members of charges.
+   deallocate (fitWork)
+   deallocate (unconstrainedValence)
+   deallocate (correctionVector)
+   if (spin == 2) then
+      deallocate (unconstrainedSpinDiff)
    endif
 
 end subroutine fitValenceCharge
@@ -612,16 +688,17 @@ end subroutine fitValenceCharge
 !   The nuclear charge of each type is represented by its sharpest Gaussian.
 !
 !! Reads:
-!!    generalRho(:,1)     Total electronic charge.
+!!    charges%total       Total electronic charge.
 !!    intgConsts          Integral of each Gaussian over all space.
 !!    potTypes            Nuclear charge, multiplicity and the range of
 !!                        potential terms of each type.
 !! Sets:
-!!    generalRho(:,4)     Neutral charge.
-!!    generalRho(:,5)     Residual charge, in the first term of each type.
-!!    generalRho(:,6)     The same residuals, listed one per type in the
-!!                        first numPotTypes places.
-!!    generalRho(:,7)     Nuclear charge, in the last term of each type.
+!!    charges%neutral         Neutral charge.
+!!    charges%residualByTerm  Residual charge, in the first term of each
+!!                            type.
+!!    charges%residualByType  The same residuals, listed one for each type
+!!                            (numPotTypes values).
+!!    charges%nuclear         Nuclear charge, in the last term of each type.
 subroutine divideCharge
 
    ! Make sure that no funny variables are defined.
@@ -636,19 +713,19 @@ subroutine divideCharge
    !   density (3) with the adjusted valence charge density (2) and store the
    !   result in (1).  In the case of spin polarized calculations, (2) is also
    !   the total valence charge density, and is considered to be the up+down.
-   !   generalRho(:,1) = TOTAL      CHARGE (CORE + VALENCE) and (UP + DOWN)
-   !   generalRho(:,2) = VALENCE    CHARGE
-   !   generalRho(:,3) = CORE       CHARGE
-   !   generalRho(:,4) = NEUTRAL    CHARGE
-   !   generalRho(:,5) = RESIDUAL   CHARGE (Held in first index of each type.)
-   !   generalRho(:,6) = RESIDUAL   CHARGE (Held in first numPotTypes indices.)
-   !   generalRho(:,7) = NUCLEAR    CHARGE (Held in last index of each type.)
-   !   generalRho(:,8) = DIFFERENCE CHARGE (SPIN DIFFERENCE or ABSENT)
+   !!  charges%total          = TOTAL    CHARGE (CORE+VALENCE) and (UP+DOWN)
+   !!  charges%valence        = VALENCE  CHARGE
+   !!  charges%core           = CORE     CHARGE
+   !!  charges%neutral        = NEUTRAL  CHARGE
+   !!  charges%residualByTerm = RESIDUAL CHARGE (In first index of each type.)
+   !!  charges%residualByType = RESIDUAL CHARGE (One for each type, in order.)
+   !!  charges%nuclear        = NUCLEAR  CHARGE (In last index of each type.)
+   !!  charges%spinDifference = DIFFERENCE CHARGE (SPIN DIFFERENCE or ABSENT)
    ! As a (possibly obvious) note: All charges are from e- except for NUCLEAR.
-   generalRho(:,4) = generalRho(:,1)
-   generalRho(:,5) = 0.0_double
-   generalRho(:,6) = 0.0_double
-   generalRho(:,7) = 0.0_double
+   charges%neutral(:)        = charges%total(:)
+   charges%residualByTerm(:) = 0.0_double
+   charges%residualByType(:) = 0.0_double
+   charges%nuclear(:)        = 0.0_double
 
    ! This part is not well documented.  But later it is mentioned that the
    !   goal is to simulate the nuclear charges by affecting the shortest
@@ -674,47 +751,48 @@ subroutine divideCharge
       !   potential type. This does not include the multiplicity of all
       !   contributions from all sites of this type. This is just one "generic"
       !   site of this current type. Note also that this is pulled from
-      !   generalRho(:,1) which is up+down and core+valence.
+      !   charges%total which is up+down and core+valence.
       sumIntegratedCharge = sum(intgConsts(potTypeInitIndex:potTypeFinIndex) * &
-            & generalRho(potTypeInitIndex:potTypeFinIndex,1))
+            & charges%total(potTypeInitIndex:potTypeFinIndex))
 
-      ! Assign values to generalRho (:,4:7)
+      ! Assign values to the neutral, the two residual and the nuclear charge.
 
       ! Store the difference between the fitted charge for this type and the
       !   nuclear charge associated with sites of this type. Note that all
-      !   other terms in generalRho(:,5) except the initial index number for
+      !   other terms in charges%residualByTerm except the initial index for
       !   each type are held at zero. By dividing by the integration constant
       !   for the associated term we recover a proper coefficient (like the
       !   other coefficients for the fitted charge density) that will be used
       !   subsequently.
-      generalRho(potTypeInitIndex,5) = (sumIntegratedCharge-currentNucCharge) &
+      charges%residualByTerm(potTypeInitIndex) = &
+            & (sumIntegratedCharge-currentNucCharge) &
             & / intgConsts(potTypeInitIndex)
 
-      ! Recall that generalRho(:,4) holds a copy of the total (up+down,
+      ! Recall that charges%neutral holds a copy of the total (up+down,
       !   core+valence) fitted charge density. Now, we modify the first
       !   coefficient of the current type (which is also the smallest
       !   coefficient of the current type and therefore also the broadest
-      !   gaussian). The idea is that generalRho(:,4) will hold the total
+      !   gaussian). The idea is that charges%neutral will hold the total
       !   electronic charge at the site associated with this type with a slight
       !   perturbation that represents the degree to which the charge deviates
       !   from neutral thus producing a "neutral" charge. (Recall that there is
       !   no rigid connection implying that the fitted charge at this site
       !   "belongs" to the atom at the current site.) Another way to think of
-      !   it is that the generalRho(:,4) charge starts out describing whatever
+      !   it is that the charges%neutral charge starts out describing whatever
       !   charge happens to be at a site and then the difference between that
       !   and the neutral charge is subtracted off, producing a net neutral
-      !   charge. 
-      generalRho(potTypeInitIndex,4) = generalRho(potTypeInitIndex,1) - &
-            & generalRho(potTypeInitIndex,5)
+      !   charge.
+      charges%neutral(potTypeInitIndex) = charges%total(potTypeInitIndex) - &
+            & charges%residualByTerm(potTypeInitIndex)
 
       ! This is a bit awkward, but it is somewhat useful later on. Here, we
       !   keep track of the same deviation values as computed above and stored
-      !   in generalRho(:,5) [first index of each type] and instead put the
-      !   quantities all together in a row starting with index #1 and going up
-      !   to index #numPotTypes. (That is, for generalRho six in particular,
-      !   the indices do not align with the other indices of the other
-      !   generalRho values, the intgConsts, or the alphas.)
-      generalRho(i,6) = generalRho(potTypeInitIndex,5)
+      !   in charges%residualByTerm [first index of each type] and instead put
+      !   the quantities all together in a row starting with index #1 and
+      !   going up to index #numPotTypes. (That is, for charges%residualByType
+      !   in particular, the indices do not align with the indices of the
+      !   other members of charges, the intgConsts, or the alphas.)
+      charges%residualByType(i) = charges%residualByTerm(potTypeInitIndex)
 
       ! Compute a proper coefficient to describe the nuclear charge using the
       !   sharpest Gaussian of the fitted electronic charge for the current
@@ -726,7 +804,7 @@ subroutine divideCharge
       !   while the sharpest Gaussian for the charge density is on the order of
       !   1e5 to 1e9. Thus, there may be some important difference that is not
       !   being accounted for.
-      generalRho(potTypeFinIndex,7) = -currentNucCharge / &
+      charges%nuclear(potTypeFinIndex) = -currentNucCharge / &
             & intgConsts(potTypeFinIndex)
    enddo
 
@@ -746,11 +824,11 @@ end subroutine divideCharge
 !   body explains why the pieces are kept apart.
 !
 !! Reads:
-!!    generalRho(:,2)     Valence charge.
-!!    generalRho(:,3)     Core charge.
-!!    generalRho(:,4)     Neutral charge.
-!!    generalRho(:,5)     Residual charge (by term).
-!!    generalRho(:,6)     Residual charge (by type).
+!!    charges%valence         Valence charge.
+!!    charges%core            Core charge.
+!!    charges%neutral         Neutral charge.
+!!    charges%residualByTerm  Residual charge (by term).
+!!    charges%residualByType  Residual charge (by type).
 !! Sets:
 !!    elecStatPot(:,1)    From the neutral total charge of other sites.
 !!    elecStatPot(:,2)    From the neutral valence charge of the same site.
@@ -833,10 +911,10 @@ subroutine makeElecStatPot
    !   potential due to the electronic (Q) influence of all other sites (hence
    !   "nonLocal") with residual components that cause deviations from neutral
    !   removed (hence "NeutQ") that will ultimately be "felt" by other fitted
-   !   charge terms of some kind <rho|. (Side note, recall that generalRho(:,4)
+   !   charge terms of some kind <rho|. (Side note, recall that charges%neutral
    !   holds the neutral total charge (core+valence and up+down).)
    do i = 1,potDim
-      elecStatPot(i,1) = sum (nonLocalNeutQPot(:,i) * generalRho(:,4))
+      elecStatPot(i,1) = sum (nonLocalNeutQPot(:,i) * charges%neutral(:))
    enddo
 
    deallocate (nonLocalNeutQPot)
@@ -852,27 +930,27 @@ subroutine makeElecStatPot
 
 
    ! Operate on the (valence - residual) and core charges seperately. Recall
-   !   that generalRho(:,5) is all zeros except for the first term of each
-   !   type. That first term is used to represent the deviation from neutral
-   !   charge at a given site. Also recall that generalRho(:,2) is the up+down
-   !   fitted valence charge (which is not typically neutral with its nucleus
-   !   at a given site). Finally, recall that generalRho(:,3) is the core
+   !   that charges%residualByTerm is all zeros except for the first term of
+   !   each type. That first term is used to represent the deviation from
+   !   neutral charge at a given site. Also recall that charges%valence is the
+   !   up+down fitted valence charge (which is not typically neutral with its
+   !   nucleus at a given site). Finally, recall that charges%core is the core
    !   fitted charge without any residual component removed, (obviously it is
    !   also up+down).
    ! When complete, elecStatPot(:,2) will hold terms describing the potential
    !   due to the electrostatic influence of neutral valence electronic charge
    !   *at the same site* (hence "local") as a given other charge term (to be
-   !   identified later). Note that the difference (generalRho(:,2) -
-   !   generalRho(:,5)) will produce a neutral fitted valence charge as the
-   !   source of the electronic charge generating the potential.
+   !   identified later). Note that the difference (charges%valence -
+   !   charges%residualByTerm) will produce a neutral fitted valence charge as
+   !   the source of the electronic charge generating the potential.
    ! Also, when complete, elecStatPot(:,3) will hold terms describing the
    !   potential due to the electrostatic influence of core electronic charge
    !   *at the same site* (hence "local") as a given other charge term (to be
    !   identified later).
    do i = 1, potDim
       elecStatPot(i,2) = sum(localNeutQPot(:,i) * &
-            & (generalRho(:,2) - generalRho(:,5)))
-      elecStatPot(i,3) = sum(localNeutQPot(:,i) * generalRho(:,3))
+            & (charges%valence(:) - charges%residualByTerm(:)))
+      elecStatPot(i,3) = sum(localNeutQPot(:,i) * charges%core(:))
    enddo
 
    deallocate (localNeutQPot)
@@ -916,7 +994,7 @@ subroutine makeElecStatPot
    !   charge located on other sites.
    do i = 1,potDim
       elecStatPot(i,6) = sum(nonLocalResidualQ(:numPotTypes,i) * &
-            & generalRho(:numPotTypes,6))
+            & charges%residualByType(:numPotTypes))
    enddo
 
    ! Deallocate space for the reciprocal-space potential operator.
@@ -936,8 +1014,8 @@ end subroutine makeElecStatPot
 !   former is the more accurate of the two.
 !
 !! Reads:
-!!    generalRho(:,1), (:,2), (:,5), (:,7)   Total, valence, residual and
-!!                        nuclear charges.
+!!    charges%total, valence, residualByTerm, nuclear   Total, valence,
+!!                        residual and nuclear charges.
 !!    elecStatPot(:,1) to (:,6)   The six potentials of makeElecStatPot.
 !!    nucPotTrace         Valence electron - nucleus energy from the wave
 !!                        functions.
@@ -992,11 +1070,12 @@ subroutine sumElecStatEnergy
    !   + <NEUT_V|local_neut|CORE> # Neut core e- --> local site neut-ized vale
    !   + <NEUT_V|local_nuc|NUC> # Nuclei p --> local site neutralized vale
    elecStatEnergy = sum( &
-         & 0.5_double * (generalRho(:,1) + generalRho(:,7)) * & ! TOTAL+NUC
+         & 0.5_double * (charges%total(:) + charges%nuclear(:)) * & ! TOT+NUC
          & (elecStatPot(:,1) + elecStatPot(:,6)) & ! NEUT_T + RES (non-local)
-         & + 0.5_double * generalRho(:,2) * & ! VALE, next: NEUT_V, CORE, NUC
+         & + 0.5_double * charges%valence(:) * & ! VALE, next: NEUT_V, CORE, NUC
          & (elecStatPot(:,2) + elecStatPot(:,3) + elecStatPot(:,5)) & ! local
-         & + 0.5_double * (generalRho(:,2) - generalRho(:,5)) * & ! NEUT_V
+         & + 0.5_double * &
+         & (charges%valence(:) - charges%residualByTerm(:)) * & ! NEUT_V
          & (elecStatPot(:,3) + elecStatPot(:,5))) ! CORE + NUC
 
    ! Interpretation follows: The electrostatic energy is a sum of different
@@ -1066,7 +1145,8 @@ subroutine sumElecStatEnergy
    !   integrated against the gaussian screened nucleus.
 
    elecStatEnergyDiff = elecStatEnergy
-   elecStatEnergy = elecStatEnergy - sum(generalRho(:,2) * elecStatPot(:,4)) + &
+   elecStatEnergy = elecStatEnergy - &
+         & sum(charges%valence(:) * elecStatPot(:,4)) + &
          & nucPotTrace(1) ! UP+DOWN or Total
    elecStatEnergyDiff = elecStatEnergyDiff - elecStatEnergy
 
@@ -1173,9 +1253,9 @@ end subroutine fitElecStatPot
 !   coefficients by solving with an overlap matrix, as in fitElecStatPot.
 !
 !! Reads:
-!!    generalRho(:,1)     Total electronic charge.
-!!    generalRho(:,3)     Core charge.
-!!    generalRho(:,8)     Spin difference (spin polarized only).
+!!    charges%total           Total electronic charge.
+!!    charges%core            Core charge.
+!!    charges%spinDifference  Spin difference (spin polarized only).
 !!    xcCode, GGA, rel, spin   What kind of calculation this is.
 !! Sets, for a calculation that is not spin polarized:
 !!    exchCorrPot(:,1)    The exchange-correlation potential.
@@ -1325,7 +1405,7 @@ end subroutine makeExchCorrPot
 !!    exchRhoOp           Every Gaussian (and its derivatives) at each point
 !!                        of the current site's mesh.
 !!    numRayPoints        Number of points in the current site's mesh.
-!!    generalRho(:,1), (:,3), (:,8)   Total, core and spin difference
+!!    charges%total, core, spinDifference   Total, core and spin difference
 !!                        charges.
 !! Sets, for each point j of the mesh:
 !!    exchCorrRho(1,j)        Total density.
@@ -1343,8 +1423,8 @@ subroutine formMeshDensities
    ! The exchange correlation matrix times the charge vector produces the
    !   the real space charge
    do j = 1, numRayPoints
-      coreSum  = sum(exchRhoOp(:potDim,j,1) * generalRho(:potDim,3))
-      totalSum = sum(exchRhoOp(:potDim,j,1) * generalRho(:potDim,1))
+      coreSum  = sum(exchRhoOp(:potDim,j,1) * charges%core(:potDim))
+      totalSum = sum(exchRhoOp(:potDim,j,1) * charges%total(:potDim))
 
       if (coreSum < 0.0_double) then
          coreSum = 0.0_double
@@ -1357,7 +1437,8 @@ subroutine formMeshDensities
       exchCorrRho (1,j) = totalSum
 
       if (spin == 2) then
-         spinDiffSum = sum(exchRhoOp(:potDim,j,1) * generalRho(:potDim,8))
+         spinDiffSum = sum(exchRhoOp(:potDim,j,1) * &
+               & charges%spinDifference(:potDim))
          if (abs(spinDiffSum) > totalSum) then
             spinDiffSum = sign(totalSum,spinDiffSum)/10.0_double
          endif
@@ -1368,51 +1449,51 @@ subroutine formMeshDensities
 
       if (GGA == 1) then
          SX = -1.0_double * sum(2.0_double * exchRhoOp(:potDim,j,2) * &
-               & generalRho(:potDim,1))
+               & charges%total(:potDim))
          SY = -1.0_double * sum(2.0_double * exchRhoOp(:potDim,j,3) * &
-               & generalRho(:potDim,1))
+               & charges%total(:potDim))
          SZ = -1.0_double * sum(2.0_double * exchRhoOp(:potDim,j,4) * &
-               & generalRho(:potDim,1))
+               & charges%total(:potDim))
          SXX = sum(4.0_double * exchRhoOp(:potDim,j,5) &
                & - 2.0_double * exchRhoOp(:potDim,j,1) * &
-               & generalRho(:potDim,1))
+               & charges%total(:potDim))
          SXY = sum(4.0_double * exchRhoOp(:potDim,j,6))
          SXZ = sum(4.0_double * exchRhoOp(:potDim,j,7))
          SYY = sum(4.0_double * exchRhoOp(:potDim,j,8) &
                &- 2.0_double * exchRhoOp(:potDim,j,1) * &
-               & generalRho(:potDim,1))
+               & charges%total(:potDim))
          SYZ = sum(4.0_double * exchRhoOp(:potDim,j,9))
          SZZ = sum(4.0_double * exchRhoOp(:potDim,j,10) &
                &- 2.0_double * exchRhoOp(:potDim,j,1) * &
-               & generalRho(:potDim,1))
+               & charges%total(:potDim))
 
 
          SXC = -1.0_double * sum(2.0_double * exchRhoOp(:potDim,j,2) * &
-               & generalRho(:potDim,3))
+               & charges%core(:potDim))
          SYC = -1.0_double * sum(2.0_double * exchRhoOp(:potDim,j,3) * &
-               & generalRho(:potDim,3))
+               & charges%core(:potDim))
          SZC = -1.0_double * sum(2.0_double * exchRhoOp(:potDim,j,4) * &
-               & generalRho(:potDim,3))
+               & charges%core(:potDim))
          SXXC = sum(4.0_double * exchRhoOp(:potDim,j,5) &
                & - 2.0_double * exchRhoOp(:potDim,j,1) * &
-               & generalRho(:potDim,3))
+               & charges%core(:potDim))
          SXYC = sum(4.0_double * exchRhoOp(:potDim,j,6))
          SXZC = sum(4.0_double * exchRhoOp(:potDim,j,7))
          SYYC = sum(4.0_double * exchRhoOp(:potDim,j,8) &
                &- 2.0_double * exchRhoOp(:potDim,j,1) * &
-               & generalRho(:potDim,3))
+               & charges%core(:potDim))
          SYZC = sum(4.0_double * exchRhoOp(:potDim,j,9))
          SZZC = sum(4.0_double * exchRhoOp(:potDim,j,10) &
                &- 2.0_double * exchRhoOp(:potDim,j,1) * &
-               & generalRho(:potDim,3))
+               & charges%core(:potDim))
 
          if (spin == 2) then
             SXS = -1.0_double * sum(2.0_double * exchRhoOp(:potDim,j,2) * &
-                  & generalRho(:potDim,8))
+                  & charges%spinDifference(:potDim))
             SYS = -1.0_double * sum(2.0_double * exchRhoOp(:potDim,j,3) * &
-                  & generalRho(:potDim,8))
+                  & charges%spinDifference(:potDim))
             SZS = -1.0_double * sum(2.0_double * exchRhoOp(:potDim,j,4) * &
-                  & generalRho(:potDim,8))
+                  & charges%spinDifference(:potDim))
          endif
       endif
 
@@ -1679,8 +1760,8 @@ end subroutine evaluateFunctionalOnMesh
 !   potential (which formOutputPot does).
 !
 !! Reads:
-!!    generalRho(:,2)     Valence charge.
-!!    generalRho(:,3)     Core charge.
+!!    charges%valence     Valence charge.
+!!    charges%core        Core charge.
 !!    exchCorrPot(:,1), (:,2)   Fitted exchange-correlation potential of
 !!                        each spin direction.
 !!    potAlphas, potTypes Exponents of the Gaussians; the nuclear charge and
@@ -1721,15 +1802,15 @@ subroutine makeDarwinPot
    !
    ! Three things to notice (DESIGN 16.5 and 16.6):
    !   (1) The electrostatic part is built in two pieces, one from the core
-   !       density (generalRho(:,3)) and one from the valence density
-   !       (generalRho(:,2)), only because the total energy below counts the
+   !       density (charges%core) and one from the valence density
+   !       (charges%valence), only because the total energy below counts the
    !       two differently. The potential receives both in full.
    !   (2) Both of those densities are the densities of BOTH spin directions
    !       together, in a spin polarized calculation too. The electrostatic
    !       potential that an electron feels does not depend on its own spin,
    !       so each spin direction gets the whole nuclear part and the whole
    !       electrostatic part. Nothing is halved, and the spin difference
-   !       (generalRho(:,8)) is not used.
+   !       (charges%spinDifference) is not used.
    !   (3) Only the exchange-correlation part differs between the two spin
    !       directions, and each is computed from its own potential:
    !       exchCorrPot(:,1) for spin up and exchCorrPot(:,2) for spin down.
@@ -1749,12 +1830,12 @@ subroutine makeDarwinPot
 
          ! The electrostatic part from the core electrons.
          call darwinCoulombPart (numTypeTerms, &
-               & generalRho(firstTerm:lastTerm,3), &
+               & charges%core(firstTerm:lastTerm), &
                & darwinCorePot(firstTerm:lastTerm))
 
          ! The electrostatic part from the valence electrons.
          call darwinCoulombPart (numTypeTerms, &
-               & generalRho(firstTerm:lastTerm,2), &
+               & charges%valence(firstTerm:lastTerm), &
                & darwinValePot(firstTerm:lastTerm))
 
          ! The exchange-correlation part of each spin direction.
@@ -1871,7 +1952,7 @@ end subroutine makeDarwinPot
 !! Reads:
 !!    exchCorrPot         The two "energy for each electron" columns.
 !!    potAlphaOverlap     Overlap matrix of the potential's Gaussians.
-!!    generalRho(:,1), (:,3), (:,8)   Total, core and spin difference
+!!    charges%total, core, spinDifference   Total, core and spin difference
 !!                        charges.
 !!    kineticEnergyTrace, massVelocityTrace   From the wave functions.
 !!    potRho              Valence charge integrated against each Gaussian
@@ -1905,18 +1986,21 @@ subroutine sumTotalEnergy
    exchCorrEnergy = 0.0_double
    do i = 1, potDim
       exchCorrEnergy = exchCorrEnergy + &
-         & sum(potAlphaOverlap(:,i)*exchCorrPot(:,1+spin)) * generalRho(i,1) - &
-         & sum(potAlphaOverlap(:,i)*exchCorrPot(:,2+spin)) * generalRho(i,3)
+         & sum(potAlphaOverlap(:,i)*exchCorrPot(:,1+spin)) * &
+         & charges%total(i) - &
+         & sum(potAlphaOverlap(:,i)*exchCorrPot(:,2+spin)) * charges%core(i)
    enddo
 
    ! Compute the spin dependent exchange correlation energy. Note that because
-   !   generalRho(:,8) holds a charge spin difference the contribution from the
-   !   core is identically zero. Therefore, nothing needs to be subtracted off.
+   !   charges%spinDifference is a charge spin difference the contribution of
+   !   the core is identically zero. Therefore, nothing needs to be subtracted
+   !   off.
    if (spin == 2) then
       exchCorrEnergyDiff = 0.0_double
       do i = 1, potDim
          exchCorrEnergyDiff = exchCorrEnergyDiff &
-            & + sum(potAlphaOverlap(:,i)*exchCorrPot(:,1+spin))*generalRho(i,8)
+            & + sum(potAlphaOverlap(:,i)*exchCorrPot(:,1+spin)) * &
+            & charges%spinDifference(i)
       enddo
 
       ! Compute the up and then down contributions to the total exchange
@@ -1955,7 +2039,7 @@ subroutine sumTotalEnergy
    !   the Darwin energy: the valence electron density integrated against
    !   the Darwin correction to the potential (DESIGN 16.7).
    !
-   ! The density used is potRho, NOT the fitted density in generalRho.
+   ! The density used is potRho, NOT the fitted density in charges.
    !   potRho(j,1) is the valence density (the one built from the wave
    !   functions) integrated against potential Gaussian j, and potRho(j,2)
    !   is the same for the spin difference (up - down). The Hamiltonian
@@ -2165,7 +2249,7 @@ end subroutine formOutputPot
 !   the previous iteration.
 !
 !! Reads:
-!!    generalRho(:,8)     Spin difference charge.
+!!    charges%spinDifference   Spin difference charge.
 !!    intgConsts          Integral of each Gaussian over all space.
 !!    potTypes            Multiplicity and range of terms of each type.
 !! Sets:
@@ -2201,7 +2285,7 @@ subroutine sumMagneticMoments
          potTypeFinIndex  = currentCumulAlphaSum + currentNumAlphas
 
          typesMagneticMoment(i) = &
-               & sum(generalRho(potTypeInitIndex:potTypeFinIndex,8) &
+               & sum(charges%spinDifference(potTypeInitIndex:potTypeFinIndex) &
                & * intgConsts(potTypeInitIndex:potTypeFinIndex))
 
          totalMagneticMoment = totalMagneticMoment + typesMagneticMoment(i) * &
@@ -2271,7 +2355,7 @@ end subroutine sumMagneticMoments
 !! Reads:
 !!    potChange           Output potential minus used potential, each spin.
 !!    radialWeight, exchRhoOp   Each site's mesh, read here from the file.
-!!    generalRho(:,2)     Valence charge.
+!!    charges%valence     Valence charge.
 !!    intgConsts          Integral of each Gaussian over all space.
 !!    totalEnergy         From sumTotalEnergy.
 !!    typesMagneticMoment, totalMagneticMoment   From sumMagneticMoments
@@ -2305,14 +2389,14 @@ subroutine measureConvergence
       potTypeInitIndex = potTypes(i)%cumulAlphaSum + 1
       potTypeFinIndex  = potTypes(i)%cumulAlphaSum + potTypes(i)%numAlphas
 
-      typeCharges(i) = sum(generalRho(potTypeInitIndex:potTypeFinIndex,2) &
+      typeCharges(i) = sum(charges%valence(potTypeInitIndex:potTypeFinIndex) &
             & * intgConsts(potTypeInitIndex:potTypeFinIndex))
    enddo
 
    ! Begin the measurement: no site has been seen yet. The module is given
    !   the valence charge so that it can form its change since the previous
    !   iteration, which every site's mesh will need.
-   call startMeasure (generalRho(:,2))
+   call startMeasure (charges%valence(:))
 
    do i = 1, numPotSites
       currentType = potSites(i)%potTypeAssn
@@ -2392,7 +2476,7 @@ end subroutine measureConvergence
 !! Reads:
 !!    potCoeffs           The potential for the next iteration.
 !!    potAlphas           Exponents of the potential's Gaussians.
-!!    generalRho(:,1), (:,2), (:,8)   Total, valence and spin difference
+!!    charges%total, valence, spinDifference   Total, valence and spin
 !!                        charges.
 !!    numPlusUJAtoms, plusUJAtomID, plusUJ   The plus U terms.
 !! Sets:
@@ -2451,13 +2535,15 @@ subroutine writePotentialFile
             if (spin == 1) then
                write (8,fmt="(2(1x,e17.10),3(1x,e13.6))") &
                      & potCoeffs(potTermCount,1),potAlphas(potTermCount),&
-                     & generalRho(potTermCount,1),generalRho(potTermCount,2),&
+                     & charges%total(potTermCount),&
+                     & charges%valence(potTermCount),&
                      & 0.0_double
             else
                write (8,fmt="(2(1x,e17.10),3(1x,e13.6))") &
                      & potCoeffs(potTermCount,i),potAlphas(potTermCount),&
-                     & generalRho(potTermCount,1),generalRho(potTermCount,2),&
-                     & generalRho(potTermCount,8)
+                     & charges%total(potTermCount),&
+                     & charges%valence(potTermCount),&
+                     & charges%spinDifference(potTermCount)
             endif
          enddo
       enddo
@@ -2742,7 +2828,7 @@ end subroutine decideConvergence
 !   this subroutine to release them once their values have been used.
 !
 !! Releases:
-!!    typesMagneticMoment, typeCharges, generalRho, tempOverlap,
+!!    typesMagneticMoment, typeCharges, the members of charges, tempOverlap,
 !!    potAlphaOverlap     (allocated by fitValenceCharge).
 !!    usedPot, outputPot  (allocated by formOutputPot).
 !!    projectionMismatch  (allocated by makeExchCorrPot; rel == 1 only).
@@ -2756,7 +2842,16 @@ subroutine releaseUpdateArrays
    ! Deallocate arrays and matrices that are not needed now.
    deallocate (typesMagneticMoment)
    deallocate (typeCharges)
-   deallocate (generalRho)
+   deallocate (charges%total)
+   deallocate (charges%valence)
+   deallocate (charges%core)
+   deallocate (charges%neutral)
+   deallocate (charges%residualByTerm)
+   deallocate (charges%residualByType)
+   deallocate (charges%nuclear)
+   if (spin == 2) then
+      deallocate (charges%spinDifference)
+   endif
    deallocate (chargeDensityTrace)
    deallocate (nucPotTrace)
    deallocate (kineticEnergyTrace)
@@ -2767,7 +2862,7 @@ subroutine releaseUpdateArrays
 
    ! Release the valence density integrated against each potential Gaussian.
    !   It was kept through the whole of this subroutine because the Darwin
-   !   energy needs it (see the note where it is copied into generalRho). It
+   !   energy needs it (see the note where it is copied into fitWork). It
    !   is allocated afresh by makeValenceRho in the next SCF iteration.
    deallocate (potRho)
    deallocate (tempOverlap)

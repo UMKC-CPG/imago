@@ -129,9 +129,13 @@ removed.
 `type (scfCharges) :: charges` comes. `use O_SCFData` joins
 the host's `use` statements.
 
-**`fitValenceCharge`.** Three local arrays and one local matrix
-are added, declared in this routine and released before it
-returns:
+**`fitValenceCharge`.** Three work arrays and one work matrix
+are added. They are declared in the host, because the rule of
+step 1 (DESIGN 32; the head comment of `makeSCFPot`) is that a
+step declares nothing but its loop indices. They are allocated
+at the start of this routine and released before it returns.
+`fitWork` is one host variable that the three fitting steps
+each allocate at their own size and release (62.5, 62.6):
 
 ```
 fitWork (potDim, spin+1)         the solver's right-hand sides
@@ -283,7 +287,8 @@ setup file (885, 898) by the legend.
 
 **`sumElecStatEnergy`** (996-1000, 1069) by the legend.
 
-**`fitElecStatPot`.** A local matrix `fitWork (potDim, 2)`.
+**`fitElecStatPot`.** The host's `fitWork`, allocated here as
+`(potDim, 2)`.
 
 ```
 lines 1132-1134
@@ -330,8 +335,8 @@ becomes the release of the two fitted members.
 (potDim)`, `energyCore (potDim)`. Line 1256 sets all three to
 zero.
 
-At the solve (line 1296), with a local matrix `fitWork (potDim,
-2+spin)`:
+At the solve (line 1296), with the host's `fitWork` allocated
+as `(potDim, 2+spin)`:
 
 ```
    do s = 1, spin
@@ -419,10 +424,10 @@ becomes the release of the members of `exchCorr`.
 DESIGN 36.5 holds it: for each member, who allocates, sets,
 reads and releases. Three things are added by this section.
 
-- *The new local arrays* (`fitWork` in three routines; the
-  three named fits in `fitValenceCharge`) are allocated and
-  released inside the routine that uses them. None outlives its
-  step.
+- *The new work arrays* (`fitWork` in three routines; the
+  three named fits in `fitValenceCharge`) are declared in the
+  host and allocated and released inside the routine that uses
+  them. None outlives its step.
 - *Memory at its highest.* During the loop over sites in
   `makeExchCorrPot`, the large arrays are those of the meshes;
   the new type adds nothing there (the integrals take the place

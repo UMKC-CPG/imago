@@ -1,0 +1,147 @@
+!! SPDX-License-Identifier: ECL-2.0
+!! Copyright (c) 2026 Paul Rulis
+
+! WHAT THE STEPS OF THE SELF-CONSISTENT CYCLE HAND TO EACH OTHER.
+!
+! One iteration of the self-consistent (SCF) cycle turns the electrons that
+!   the wave functions describe into the potential that those electrons
+!   produce (makeSCFPot in potentialUpdate.F90). Along the way three
+!   families of quantity are formed by one step and read by later ones: the
+!   CHARGES of the cell, the pieces of its ELECTROSTATIC POTENTIAL, and its
+!   EXCHANGE-CORRELATION potential and energies. This module gives each
+!   family a derived type, and each quantity in a family a name, so that a
+!   statement which uses one says in words which it uses.
+!
+! The module holds the three types and nothing else: no subroutine and no
+!   data of its own. The variables of these types belong to makeSCFPot.
+!
+! WHAT EVERY MEMBER HAS IN COMMON. Each quantity is represented the way
+!   this program represents every function of position that has the
+!   symmetry of the crystal: as a sum of Gaussian functions centred on the
+!   potential sites, the same Gaussians that the potential itself is made
+!   of. A member is therefore a list of numbers, one for each of those
+!   Gaussians ("potential terms"; there are potDim of them). The terms are
+!   listed type by type: all the terms of the first potential type, from
+!   its broadest Gaussian (smallest exponent) to its sharpest (largest
+!   exponent), then those of the second type, and so on. The one exception
+!   is residualByType, which has one number for each type.
+!
+! WHY THE MEMBERS ARE ALLOCATABLE. Each member is an allocatable array
+!   inside a type (a feature of Fortran 2003). A member is allocated by the
+!   step that first gives it a value and released by the step after which
+!   nothing reads it; the comments below name both. A member that has not
+!   been allocated cannot be read by mistake, and the memory of one that is
+!   finished with is given back.
+module O_SCFData
+
+   ! Import the precision of a real number.
+   use O_Kinds
+
+   ! Make sure that no funny variables are defined.
+   implicit none
+
+   ! Everything here is for the use of other modules.
+   public
+
+   ! THE CHARGES OF THE CELL. Each member holds the coefficients of a charge
+   !   density: the density is the sum over terms of (coefficient) times
+   !   (Gaussian). All of the charges are electronic except "nuclear". All
+   !   are allocated by fitValenceCharge (step 1 of makeSCFPot) and released
+   !   by releaseUpdateArrays (step 16).
+   !
+   !!  total            Charge of all the electrons, core and valence, spin
+   !!                   up and spin down together. Set by fitValenceCharge.
+   !!  valence          Charge of the valence electrons (spin up + down),
+   !!                   corrected to hold exactly the number of valence
+   !!                   electrons in the cell. Set by fitValenceCharge.
+   !!  core             Charge of the core electrons, read from the setup
+   !!                   file (all zeros when no orbital is treated as core).
+   !!                   Set by fitValenceCharge.
+   !!  neutral          The total charge with the coefficient of the
+   !!                   broadest Gaussian of each type changed until the
+   !!                   electrons at a site of that type balance its
+   !!                   nucleus. Set by divideCharge (step 2).
+   !!  residualByTerm   What that change removed: the residual charge. For
+   !!                   each type it is held in the FIRST term of the type
+   !!                   (its broadest Gaussian); every other place is zero.
+   !!                   Set by divideCharge.
+   !!  residualByType   The same residuals, gathered one for each potential
+   !!                   type in the order of the types (numPotTypes values).
+   !!                   Its places do NOT line up with the terms of the
+   !!                   other members. Set by divideCharge.
+   !!  nuclear          Charge of the nuclei. For each type it is held in
+   !!                   the LAST term of the type (its sharpest Gaussian);
+   !!                   every other place is zero. Set by divideCharge.
+   !!  spinDifference   Charge of the spin up valence electrons less that
+   !!                   of the spin down ones, corrected to hold exactly
+   !!                   the difference in their numbers. It exists (is
+   !!                   allocated) only in a spin polarized calculation.
+   !!                   Set by fitValenceCharge.
+   type scfCharges
+      real (kind=double), allocatable, dimension (:) :: total
+      real (kind=double), allocatable, dimension (:) :: valence
+      real (kind=double), allocatable, dimension (:) :: core
+      real (kind=double), allocatable, dimension (:) :: neutral
+      real (kind=double), allocatable, dimension (:) :: residualByTerm
+      real (kind=double), allocatable, dimension (:) :: residualByType
+      real (kind=double), allocatable, dimension (:) :: nuclear
+      real (kind=double), allocatable, dimension (:) :: spinDifference
+   end type scfCharges
+
+   ! THE ELECTROSTATIC POTENTIAL. It is first formed as six pieces, by where
+   !   the charge that causes each piece sits (at the same site as the
+   !   Gaussian the piece is integrated against, or at other sites) and by
+   !   which charge it is. A piece is not yet a list of coefficients: each
+   !   of its numbers is the piece's potential integrated against one
+   !   potential Gaussian. A fit then turns the six into the two lists of
+   !   coefficients at the end, whose sum is the electrostatic potential
+   !   that an electron feels.
+   !
+   !!  neutralOtherSites   From the neutral total charge of other sites.
+   !!  valenceSameSite     From the neutral valence charge of the same site.
+   !!  coreSameSite        From the core charge of the same site.
+   !!  nucleiOtherSites    From the nuclei of other sites.
+   !!  nucleusSameSite     From the nucleus of the same site.
+   !!  residual            From the residual charge (summed in reciprocal
+   !!                      space).
+   !!  fittedRealSpace     Fitted coefficients of the five real-space pieces
+   !!                      together.
+   !!  fittedResidual      Fitted coefficients of the residual piece.
+   type scfElecStatPot
+      real (kind=double), allocatable, dimension (:) :: neutralOtherSites
+      real (kind=double), allocatable, dimension (:) :: valenceSameSite
+      real (kind=double), allocatable, dimension (:) :: coreSameSite
+      real (kind=double), allocatable, dimension (:) :: nucleiOtherSites
+      real (kind=double), allocatable, dimension (:) :: nucleusSameSite
+      real (kind=double), allocatable, dimension (:) :: residual
+      real (kind=double), allocatable, dimension (:) :: fittedRealSpace
+      real (kind=double), allocatable, dimension (:) :: fittedResidual
+   end type scfElecStatPot
+
+   ! EXCHANGE AND CORRELATION. Three functions of position come from the
+   !   functional: the potential that an electron feels, and the energy for
+   !   each electron evaluated at two densities.
+   !
+   !!  potential     The exchange-correlation potential. One column for
+   !!                each spin direction: column 1 alone in a calculation
+   !!                without spin polarization; column 1 for a spin up
+   !!                electron and column 2 for a spin down electron in one
+   !!                with it.
+   !!  energyTotal   Energy for each electron, at the total density.
+   !!  energyCore    Energy for each electron, at the density of the core
+   !!                electrons alone. (The total energy needs the valence
+   !!                part, which is the first less the second.)
+   !
+   ! makeSCFPot has two variables of this type, because the same three
+   !   functions exist in two forms. In the first, each number is the
+   !   function integrated against one potential Gaussian, summed up point
+   !   by point over the meshes of all the sites. In the second, each number
+   !   is the coefficient of one Gaussian in the fit of the function, which
+   !   is the form every later step reads.
+   type scfExchCorrPot
+      real (kind=double), allocatable, dimension (:,:) :: potential
+      real (kind=double), allocatable, dimension (:)   :: energyTotal
+      real (kind=double), allocatable, dimension (:)   :: energyCore
+   end type scfExchCorrPot
+
+end module O_SCFData
