@@ -3,8 +3,9 @@
 
 *Written 2026-12-26 on the programmer's rulings of that day
 (DESIGN 35.10), after stage A (PSEUDOCODE 60) was coded and
-checked. Nothing here is coded, and no file under `src/` is
-edited until he says so. Stage A moved the one measure that
+checked. Coded and checked the same day; the results, and the
+two small places where the code departs from this section, are
+in DESIGN 35.9. Stage A moved the one measure that
 exists; this stage adds the others, the limits that say which
 must pass, and the columns and lines that report them. It
 changes files a run writes and one file a run reads.*

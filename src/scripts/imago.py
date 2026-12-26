@@ -3026,7 +3026,10 @@ def _harvest_result(run_dir, temp, settings, seconds, reused):
         #   form the iteration writer emits, DESIGN 6.1):
         #     1 iter      4 convergence   7 gap (Hartree)
         #     5 total_E   6 mag. moment   8 gap_kind code
-        #   Columns 6-8 are length-gated so an older/shorter
+        #     9-13 changes since the previous iteration (energy,
+        #          density, site charge, cell and type moments)
+        #     14 the engine's verdict: 1 converged, 0 not
+        #   Columns 6-8 and 14 are length-gated so an older/shorter
         #   iteration file (before the gap columns landed, or a
         #   property pass) still parses cleanly.
         row = _last_data_row(outputs["iteration"])
@@ -3038,13 +3041,24 @@ def _harvest_result(run_dir, temp, settings, seconds, reused):
         #   metric_threshold without re-reading imago.dat -- the
         #   per-run record is self-contained (DESIGN 7.8, Model 1).
         scf_threshold = threshold
-        # Column 4 is the SCF convergence metric: converged iff
-        #   it is below the imago.dat criterion. Column 5 is the
-        #   last iteration's total energy. Column 1 is a per-run
-        #   cycle counter that resets each SCF invocation, so it
-        #   is THIS run's iteration count even though reruns
-        #   append further rows.
-        converged = float(row[3]) < threshold
+        # Whether the run converged. The engine alone runs and ends
+        #   the SCF cycle; this only labels the finished run. Column
+        #   14 is the engine's own verdict on its last iteration and
+        #   is taken when the row has it: the engine may have been
+        #   asked to meet a limit on the energy, the density or the
+        #   magnetic moments as well as on the potential, and then
+        #   column 4 alone does not say whether the run met what was
+        #   asked of it. A file written before that column existed
+        #   is judged as it always was: column 4, the change of the
+        #   potential, is below the imago.dat criterion.
+        # Column 5 is the last iteration's total energy. Column 1
+        #   is a per-run cycle counter that resets each SCF
+        #   invocation, so it is THIS run's iteration count even
+        #   though reruns append further rows.
+        if len(row) >= 14:
+            converged = int(float(row[13])) == 1
+        else:
+            converged = float(row[3]) < threshold
         total_energy = float(row[4])
         iterations = int(float(row[0]))
         if len(row) >= 6:

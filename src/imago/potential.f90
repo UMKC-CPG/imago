@@ -95,7 +95,19 @@ module O_Potential
    integer :: xcCode
    integer :: converged
    real (kind=double) :: relaxFactor
-   real (kind=double) :: convgTest
+   ! The limits that the measures of convergence of an SCF iteration are
+   !   held against (the module O_SCFConvergence defines the measures). A
+   !   measure passes when it is below its limit. A limit of zero means that
+   !   its measure is reported but that nothing is required of it. At least
+   !   one limit is above zero (setPotControlParameters checks).
+   real (kind=double) :: convgTest ! For the change of the potential, in
+         ! Hartree.
+   real (kind=double) :: convgTestEnergy ! For the change of the total
+         ! energy since the previous iteration, in Hartree.
+   real (kind=double) :: convgTestDensity ! For the change of the valence
+         ! density since the previous iteration, in electrons per cubic Bohr.
+   real (kind=double) :: convgTestSpin ! For the change since the previous
+         ! iteration of the magnetic moment of the cell and of each type.
 
    integer :: spin
    integer :: rel
@@ -345,6 +357,7 @@ subroutine initPotStructures
 end subroutine initPotStructures
 
 subroutine setPotControlParameters (fbL,lastIt,corrCode,rlxFact,cTest,&
+      & cTestEnergy,cTestDensity,cTestSpin,&
       & plusUJFormTemp,numPlusUJItemsTemp,plusUJItemIDTemp,&
       & plusUJItemValueTemp,typeSpinSplitTemp)
 
@@ -362,7 +375,10 @@ subroutine setPotControlParameters (fbL,lastIt,corrCode,rlxFact,cTest,&
    integer :: numPlusUJItemsTemp
    integer, dimension(:) :: plusUJItemIDTemp
    real (kind=double) :: rlxFact
-   real (kind=double) :: cTest
+   real (kind=double) :: cTest        ! Convergence limit of the potential,
+   real (kind=double) :: cTestEnergy  !   of the total energy,
+   real (kind=double) :: cTestDensity !   of the valence density,
+   real (kind=double) :: cTestSpin    !   and of the magnetic moments.
    real (kind=double), dimension(:,:) :: plusUJItemValueTemp
    real (kind=double), dimension(:) :: typeSpinSplitTemp
 
@@ -385,7 +401,23 @@ subroutine setPotControlParameters (fbL,lastIt,corrCode,rlxFact,cTest,&
    xcCode          = corrCode
    relaxFactor     = rlxFact
    convgTest       = cTest
+   convgTestEnergy  = cTestEnergy
+   convgTestDensity = cTestDensity
+   convgTestSpin    = cTestSpin
    plusUJForm      = plusUJFormTemp
+
+   ! Refuse limits that cannot be meant. A negative limit has no meaning.
+   !   And with every limit at zero nothing would be required of the SCF
+   !   cycle, which would then stop after its first iteration and call the
+   !   result converged.
+   if (min (convgTest,convgTestEnergy,convgTestDensity,convgTestSpin) < &
+         & 0.0_double) then
+      stop 'A convergence limit of imago.dat is negative.'
+   endif
+   if (max (convgTest,convgTestEnergy,convgTestDensity,convgTestSpin) <= &
+         & 0.0_double) then
+      stop 'Every convergence limit of imago.dat is zero: set one above 0.'
+   endif
    numPlusUJItems  = numPlusUJItemsTemp
 
    ! At this stage we merely need to transfer the temporary data about the

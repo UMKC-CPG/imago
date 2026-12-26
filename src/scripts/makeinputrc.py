@@ -104,6 +104,20 @@ def parameters_and_defaults():
         # ---- MAIN (SCF) defaults ----
         "num_iter_main":    50,
         "converg_main":     0.0001,
+        #   converg_main is the limit on the change of the potential
+        #   within one SCF iteration (Hartree).  The three below are
+        #   limits on what else is watched as the cycle settles: the
+        #   change, since the previous iteration, of the total energy
+        #   (Hartree), of the valence density on the real-space meshes
+        #   (electrons per cubic Bohr), and of the magnetic moments of
+        #   the cell and of each type.  Every one of these measures is
+        #   printed for every iteration.  A limit of 0.0 means "report
+        #   it, but require nothing of it"; a limit above zero must be
+        #   met, together with every other limit above zero, before
+        #   the cycle is called converged.
+        "converg_energy_main":  0.0,
+        "converg_density_main": 0.0,
+        "converg_spin_main":    0.0,
         "spin_main":        0.01,
         "therm_smear_main": 0.0,
 

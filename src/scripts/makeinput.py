@@ -434,6 +434,15 @@ class ScriptSettings:
         # MAIN (SCF).
         self.num_iter_main = rc["num_iter_main"]
         self.converg_main = rc["converg_main"]
+        #   The limits on the change of the total energy, the valence
+        #   density and the magnetic moments between SCF iterations
+        #   (see makeinputrc.py).  Read with a fallback of 0.0, which
+        #   means "reported, not required", so that an rc file written
+        #   before these limits existed still works and gives the
+        #   behaviour it always gave.
+        self.converg_energy_main = rc.get("converg_energy_main", 0.0)
+        self.converg_density_main = rc.get("converg_density_main", 0.0)
+        self.converg_spin_main = rc.get("converg_spin_main", 0.0)
         self.spin_main = rc["spin_main"]
         self.therm_smear_main = rc["therm_smear_main"]
 
@@ -742,6 +751,24 @@ OPTIONS EXPLANATIONS
 
 -converg    Set the SCF convergence limit for this run, overriding the
             value otherwise sourced from the rc file (converg_main).
+            This is the limit on the change of the potential within
+            one SCF iteration, in Hartree.
+
+-convergenergy   Set a limit on the change of the total energy from
+            one SCF iteration to the next, in Hartree.
+-convergdensity  Set a limit on the change of the valence density from
+            one SCF iteration to the next, measured on the real-space
+            meshes around the atoms, in electrons per cubic Bohr.
+-convergspin     Set a limit on the change of the magnetic moments (of
+            the cell and of each type) from one SCF iteration to the
+            next.
+            Each of these three measures is printed for every SCF
+            iteration whatever its limit.  A limit of 0.0, the default
+            (rc file: converg_energy_main, converg_density_main,
+            converg_spin_main), means that the measure is reported but
+            nothing is required of it.  A limit above zero must be met,
+            together with every other limit above zero, before the SCF
+            cycle is called converged.
 
 -xccode     Set the exchange correlation code.  A code names one row of
             the table $IMAGO_DATA/xc_code.dat, and each row is one
@@ -891,6 +918,10 @@ DEFAULTS
                    Default radius=3.50 A.  Atoms chosen 1 from each species.
   -converg:      SCF convergence limit taken from the rc file
                    (converg_main) unless overridden.
+  -convergenergy, -convergdensity, -convergspin:
+                 0.0 (reported, not required) unless the rc file
+                   (converg_energy_main, converg_density_main,
+                   converg_spin_main) or the option says otherwise.
   -xccode:       100 (Wigner interpolation method, not spin polarized,
                    not relativistic).
   -xcmesh:       numvect=100, weights=0.5/0.5, in_samp=0.1, out_samp=3.5,
@@ -1222,6 +1253,36 @@ Defaults are given in ./makeinputrc.py or $IMAGO_RC/makeinputrc.py.
             "-converg", dest="converg", type=float, default=None,
             help="SCF convergence limit for this run.  Overrides the "
                  "rc converg_main default when supplied.")
+        # Three further limits, each on how much something changes
+        # from one SCF iteration to the next: the total energy, the
+        # valence density, and the magnetic moments.  The engine
+        # prints all three measures for every iteration regardless.
+        # A limit of zero means the measure is reported and nothing
+        # is required of it; a limit above zero joins the potential's
+        # limit in deciding when the cycle has converged.  Each
+        # threads exactly like -converg: None means "use the rc
+        # value", and the rc value defaults to 0.0.
+        parser.add_argument(
+            "-convergenergy", dest="converg_energy", type=float,
+            default=None,
+            help="Limit on the change of the total energy between "
+                 "SCF iterations (Hartree).  Default: the rc "
+                 "converg_energy_main value, which is 0.0 "
+                 "(reported, not required).")
+        parser.add_argument(
+            "-convergdensity", dest="converg_density", type=float,
+            default=None,
+            help="Limit on the change of the valence density "
+                 "between SCF iterations (electrons per cubic "
+                 "Bohr).  Default: the rc converg_density_main "
+                 "value, which is 0.0 (reported, not required).")
+        parser.add_argument(
+            "-convergspin", dest="converg_spin", type=float,
+            default=None,
+            help="Limit on the change of the magnetic moments of "
+                 "the cell and of each type between SCF "
+                 "iterations.  Default: the rc converg_spin_main "
+                 "value, which is 0.0 (reported, not required).")
         # The -thermsmear option pins the thermal (electronic)
         # smearing sigma for this build.  makeinput normally sources
         # the sigma from the rc file's therm_smear_main; supplying
@@ -1639,6 +1700,14 @@ Defaults are given in ./makeinputrc.py or $IMAGO_RC/makeinputrc.py.
         # in place (DESIGN 6.2.10, decision 3).
         if args.converg is not None:
             self.converg_main = args.converg
+        # The three further convergence limits follow the same
+        # contract: a supplied option overrides the rc-sourced value.
+        if args.converg_energy is not None:
+            self.converg_energy_main = args.converg_energy
+        if args.converg_density is not None:
+            self.converg_density_main = args.converg_density
+        if args.converg_spin is not None:
+            self.converg_spin_main = args.converg_spin
 
         # A supplied -thermsmear pins the thermal smearing sigma for
         # this run, overriding the rc-sourced therm_smear_main
@@ -6019,6 +6088,18 @@ def _print_imago_input(settings, sc, file_set,
     imago_fh.write(f"{settings.num_iter_main}\n")
     imago_fh.write("CONVERGENCE_TEST\n")
     imago_fh.write(f"{settings.converg_main}\n")
+    # The limits on the change of the total energy, the valence
+    #   density and the magnetic moments between SCF iterations.  The
+    #   engine reads these three entries in this order directly after
+    #   CONVERGENCE_TEST.  Zero means "reported, not required".  Each
+    #   number is rebuilt from a float so that only a number can be
+    #   written, whatever the rc file or the option supplied.
+    imago_fh.write("CONVERGENCE_TEST__ENERGY\n")
+    imago_fh.write(f"{float(settings.converg_energy_main)!r}\n")
+    imago_fh.write("CONVERGENCE_TEST__DENSITY\n")
+    imago_fh.write(f"{float(settings.converg_density_main)!r}\n")
+    imago_fh.write("CONVERGENCE_TEST__SPIN\n")
+    imago_fh.write(f"{float(settings.converg_spin_main)!r}\n")
     imago_fh.write("XC_CODE\n")
     imago_fh.write(f"{settings.xc_code}\n")
     imago_fh.write("FEEDBACK_LEVEL\n")
@@ -7803,6 +7884,15 @@ def print_summary(settings, sc):
 
         # Execution parameters.
         f.write(f"Convergence Limit       =  {settings.converg_main}\n")
+        f.write(
+            f"Energy Change Limit     =  "
+            f"{settings.converg_energy_main}\n")
+        f.write(
+            f"Density Change Limit    =  "
+            f"{settings.converg_density_main}\n")
+        f.write(
+            f"Spin Change Limit       =  "
+            f"{settings.converg_spin_main}\n")
         f.write(f"Thermal Sigma           =  {settings.therm_smear_main}\n")
         f.write(f"DOS  Sigma              =  {settings.sigma_dos}\n")
         f.write(f"OPTC Sigma              =  {settings.sigma_optc}\n")

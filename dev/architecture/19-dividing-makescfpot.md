@@ -205,8 +205,13 @@ Each step leaves a working engine, and is small enough to review.
    arithmetic of the measure and the decision are in
    `O_SCFConvergence` in `scfConvergence.F90`, with a test
    program; nothing a run produces changed. The second read
-   stays, for the reason in DESIGN 35.4. Stage B, the measures
-   of energy, density and spin and their limits, is next.*
+   stays, for the reason in DESIGN 35.4. Stage B done the same
+   day (PSEUDOCODE 61): five more measures are reported in
+   every iteration, `imago.dat` has a limit for the energy, the
+   density and the spin beside the potential's (zero meaning
+   reported, not required), and the iteration file ends with
+   the engine's own verdict. An `imago.dat` written before
+   this is refused; `makeinput` must be run again.*
 5. **The named type replaces the numbered columns,** one array at
    a time.
 6. **The remaining parts leave** for their modules, each with its

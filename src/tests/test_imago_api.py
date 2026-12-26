@@ -324,6 +324,65 @@ def test_harvest_reads_gap_and_magnetization(tmp_path):
     assert r.gap_kind == "direct"
 
 
+def _write_fourteen_column_run(tmp_path, potential_change, verdict):
+    """Build a run directory whose iteration file has the fourteen
+    columns the engine writes: the eight older ones, the five changes
+    since the previous iteration (energy, density, site charge, cell
+    moment, type moment), and the engine's own verdict last.  The
+    limit of the potential in imago.dat is 1.0e-4, followed by the
+    three newer limits as makeinput writes them."""
+    (tmp_path / "imago.dat").write_text(
+        "CONVERGENCE_TEST\n  1.0e-4\n"
+        "CONVERGENCE_TEST__ENERGY\n1e-08\n"
+        "CONVERGENCE_TEST__DENSITY\n0.0\n"
+        "CONVERGENCE_TEST__SPIN\n0.0\n")
+    (tmp_path / "gs_iter-fb.dat").write_text(
+        "# iter c2 c3 conv energy mag gap_ha gap_code dE dRho dQ dM "
+        "dMt conv\n"
+        "1 0.0 0.0 0.01 -10.0 0.0 0.10 1 "
+        "-1.0E+00 -1.0E+00 -1.0E+00 0.0E+00 0.0E+00 0\n"
+        f"2 0.0 0.0 {potential_change} -10.5 0.0 0.10 1 "
+        f"2.0E-06 3.0E-05 4.0E-04 0.0E+00 0.0E+00 {verdict}\n")
+
+
+def test_harvest_takes_the_engines_verdict_not_converged(tmp_path):
+    """The change of the potential (column 4) is below its limit,
+    but the engine was also held to a limit on the energy and says
+    the run did NOT converge (column 14 is 0).  The engine's word
+    is taken: judging by column 4 alone would call this converged."""
+    _write_fourteen_column_run(tmp_path, potential_change=0.00005,
+                               verdict=0)
+    r = imago._harvest_result(str(tmp_path), "/tmp/x",
+                              _settings(), 1.0, reused=False)
+    assert r.converged is False
+    assert r.status is RunStatus.NOT_CONVERGED
+    assert r.scf_threshold == pytest.approx(1.0e-4)
+    assert r.total_energy == pytest.approx(-10.5)
+
+
+def test_harvest_takes_the_engines_verdict_converged(tmp_path):
+    """The other way round: column 14 says converged while column 4
+    is above the potential's limit (as when the potential's limit
+    is not the one required).  The engine's word is taken."""
+    _write_fourteen_column_run(tmp_path, potential_change=0.01,
+                               verdict=1)
+    r = imago._harvest_result(str(tmp_path), "/tmp/x",
+                              _settings(), 1.0, reused=False)
+    assert r.converged is True
+    assert r.status is RunStatus.CONVERGED
+
+
+def test_read_scf_threshold_with_the_newer_limits(tmp_path):
+    """The three newer entries carry the text CONVERGENCE_TEST in
+    their labels.  They come after the potential's entry, and the
+    reader takes the first match, so it still returns the
+    potential's limit and not one of theirs."""
+    _write_fourteen_column_run(tmp_path, potential_change=0.01,
+                               verdict=0)
+    assert imago._read_scf_threshold(
+        str(tmp_path / "imago.dat")) == pytest.approx(1.0e-4)
+
+
 def test_harvest_gap_kind_metal_code_zero(tmp_path):
     """gap_kind code 0 maps to 'none' (a metal); a 0.0-Hartree
     gap converts to 0.0 eV."""

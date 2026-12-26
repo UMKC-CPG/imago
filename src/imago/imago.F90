@@ -657,9 +657,16 @@ subroutine mainSCF
 
    ! Note the columns that record statistics for each iteration.  The first is
    !   the iteration
+   !   number; writeIterationRecords in potentialUpdate.F90 lists them all.
+   !   The six after Gap_Kind are the changes since the previous iteration
+   !   of the total energy, the valence density on the meshes, the valence
+   !   charge of a site, the magnetic moment of the cell and of a site, and
+   !   last the verdict (1: this iteration met the convergence limits).
    write (7,*) "Iter.  Occ._Energy     El._Error   ", &
          & "Convergence    Total_Energy(au)      Mag._Mom.          ", &
-         & "Gap(au)  Gap_Kind"
+         & "Gap(au)  Gap_Kind", &
+         & "        dE(au)    dRho(mesh) dCharge(site) dMoment(cell)", &
+         & " dMoment(type) Conv"
    call flush (7)
 
    ! Note the columns that record energy statistics for each iteration.
@@ -1698,6 +1705,7 @@ subroutine cleanUpSCF
    use O_KPoints, only: cleanUpKPoints
    use O_ExchangeCorrelation, only: cleanUpExchCorr
    use O_SCFMixing, only: cleanUpSCFMixing
+   use O_SCFConvergence, only: cleanUpSCFConvergence
 
    implicit none
 
@@ -1721,6 +1729,9 @@ subroutine cleanUpSCF
    ! Release the potentials of earlier SCF iterations that the mixing kept.
    !   (Does nothing if no iteration was ever mixed.)
    call cleanUpSCFMixing
+   ! Release what the measures of convergence remembered of the last SCF
+   !   iteration. (Does nothing if no iteration was ever measured.)
+   call cleanUpSCFConvergence
    call cleanUpLattice
 
    ! Because we already deallocated in makeValence Rho we only deallocate

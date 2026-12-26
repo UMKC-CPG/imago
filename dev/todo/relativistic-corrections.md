@@ -666,10 +666,16 @@ that follows, each needing its own design before any code.
   coded and checked 2026-12-26 (DESIGN 35 with eight rulings
   in 35.10 and the results in 35.9; PSEUDOCODE 60;
   `jobs/claude/makescfpot_step4/`; 23 reference runs, nickel
-  oxide left out by R56). Not installed. NEXT: stage B of
-  step 4 (DESIGN 35.1): the measures of energy, density and
-  spin, their limits in `imago.dat`, the new columns of the
-  iteration file; it needs its own PSEUDOCODE (61).
+  oxide left out by R56). Not installed. Stage B, the
+  measures of energy, density and spin with their limits in
+  `imago.dat` and the new columns of the iteration file,
+  coded and checked the same day (PSEUDOCODE 61; results in
+  DESIGN 35.9; `jobs/claude/makescfpot_step4b/`). Not
+  installed; when it is, the engine and the scripts must go
+  together, and decks made before need `makeinput` run
+  again. Steps 1 to 4 of 19.6 are now done. NEXT: the
+  programmer's decision on the later steps (19.6 items 5 to
+  7), which 19.6 left open until these were finished.
 - [ ] R44. Two things noticed in the `pbe` part of
   `makeSCFPot` while reading for R42, neither examined
   (PSEUDOCODE 53.8). The call of `pbe96` for the core density

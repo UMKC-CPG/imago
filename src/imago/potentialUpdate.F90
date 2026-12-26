@@ -40,11 +40,11 @@ module O_PotentialUpdate
 !   of those coefficients (potCoeffs).
 !
 ! The work is done by sixteen steps, each a subroutine, called in this
-!   order. All but one are found below. Step 11, the mixing, is a routine of
+!   order. All but one are found below. Step 12, the mixing, is a routine of
 !   its own module, O_SCFMixing (scfMixing.F90), because it needs to know
-!   nothing about potentials: it blends lists of numbers. Steps 10 and 15
-!   are found below, but hand their arithmetic to the module
-!   O_SCFConvergence (scfConvergence.F90) for the same reason.
+!   nothing about potentials: it blends lists of numbers. Step 11 is found
+!   below, but hands its arithmetic to the module O_SCFConvergence
+!   (scfConvergence.F90) for the same reason.
 !
 !!    1  fitValenceCharge       Fit the valence charge to the Gaussians.
 !!    2  divideCharge           Split it: neutral, residual, nuclear.
@@ -55,11 +55,16 @@ module O_PotentialUpdate
 !!    7  makeDarwinPot          Darwin correction (scalar relativistic).
 !!    8  sumTotalEnergy         All the energies and the total energy.
 !!    9  formOutputPot          The potential that this iteration produced.
-!!   10  measureConvergence     How far it is from the one that was used.
-!!   11  mixPotential           Blend them: the next iteration's potential.
+!!   10  sumMagneticMoments     Magnetic moments (spin polarized only).
+!!   11  measureConvergence     How far the output potential is from the
+!!                              one that was used; how much the energy, the
+!!                              density and the moments changed since the
+!!                              previous iteration; and whether that meets
+!!                              the limits of the input.
+!!   12  mixPotential           Blend the two potentials: the next
+!!                              iteration's potential.
 !!                              (In O_SCFMixing; called with arguments.)
-!!   12  writePotentialFile     Write that potential to its file.
-!!   13  sumMagneticMoments     Magnetic moments (spin polarized only).
+!!   13  writePotentialFile     Write that potential to its file.
 !!   14  writeIterationRecords  One line for this iteration; the energies.
 !!   15  decideConvergence      Converged, or go on to the next iteration.
 !!   16  releaseUpdateArrays    Give back the memory still held.
@@ -107,7 +112,8 @@ subroutine makeSCFPot (totalEnergy)
          & exchRhoOp_did, exchCorrOverlap_did, numPoints, points, potPoints
    use O_Potential, only: rel, spin, potDim, intgConsts, spinSplitFactor, &
          & potAlphas, potCoeffs, currIteration, feedbackLevel, &
-         & relaxFactor, xcCode, converged, convgTest, GGA, numPlusUJAtoms, &
+         & relaxFactor, xcCode, converged, convgTest, convgTestEnergy, &
+         & convgTestDensity, convgTestSpin, GGA, numPlusUJAtoms, &
          & plusUJAtomID, plusUJ
    use O_SCFElecStatHDF5, only: potAlphaOverlap_did, coreChargeDensity_did, &
          & nonLocalNeutQPot_did, localNeutQPot_did, localNucQPot_did, &
@@ -122,14 +128,16 @@ subroutine makeSCFPot (totalEnergy)
    ! The functionals, in the module of functionals that the atomic program
    !   atomRSCF also compiles (../xcFunctionals.f90).
    use O_XCFunctionals, only: ceperleyAlder, wigner, hedinLundqvist
-   ! The mixing of potentials (step 11), and the names by which this caller
+   ! The mixing of potentials (step 12), and the names by which this caller
    !   says which method of mixing and which treatment of spin it wants.
    use O_SCFMixing, only: mixPotential, mixingAnderson, spinSeparate
-   ! The measure of convergence (step 10) and the decision made from it
-   !   (step 15): the record of what was measured, the limits it is held
-   !   against, and the routines that do the arithmetic.
+   ! The measures of convergence and the verdict made from them (step 11):
+   !   the record of what was measured, the limits it is held against, the
+   !   routines that do the arithmetic, and the value that marks a measure
+   !   which could not be made in the first iteration.
    use O_SCFConvergence, only: convergenceRecord, convergenceLimits, &
-         & startMeasure, addSiteToMeasure, finishMeasure, isConverged
+         & startMeasure, addSiteToMeasure, finishMeasure, isConverged, &
+         & notMeasured
 
    ! Make sure that no funny variables are defined.
    implicit none
@@ -191,7 +199,10 @@ subroutine makeSCFPot (totalEnergy)
    type (convergenceRecord) :: convergence ! What measureConvergence found
          ! in this iteration (see O_SCFConvergence).
    type (convergenceLimits) :: limits ! The limits from the input that
-         ! decideConvergence holds the record against.
+         ! measureConvergence holds the record against.
+   logical :: iterationConverged ! The verdict of this iteration: true when
+         ! the record meets the limits. Formed by measureConvergence;
+         ! printed by writeIterationRecords; acted on by decideConvergence.
    real (kind=double) :: totalMagneticMoment
    real (kind=double), dimension (4) :: currentExchCorrPot
    ! A functional of O_XCFunctionals returns an energy and the potentials
@@ -269,6 +280,8 @@ subroutine makeSCFPot (totalEnergy)
          & 1.0_double, 2.0_double, 4.0_double /) ! Distances from a site (in
          ! Bohr) at which the "trace" output evaluates the correction.
    real (kind=double), allocatable, dimension (:)   :: typesMagneticMoment
+   real (kind=double), allocatable, dimension (:)   :: typeCharges ! The
+         ! valence charge of one site of each potential type, in electrons.
 
    ! Log the date and time we start.
    call timeStampStart (18)
@@ -309,8 +322,14 @@ subroutine makeSCFPot (totalEnergy)
    !   "output" potential) beside the one this iteration used.
    call formOutputPot
 
+   ! In a spin polarized calculation, compute the magnetic moments. (Does
+   !   nothing otherwise.) They are needed by the next step.
+   call sumMagneticMoments
+
    ! Measure in real space how much the output potential differs from the
-   !   used one. That difference is the measure of self-consistency.
+   !   used one, and how much the total energy, the valence density and the
+   !   magnetic moments have changed since the previous iteration. Then
+   !   hold those measures against the limits of the input: the verdict.
    call measureConvergence
 
    ! Blend the used and the output potentials of this and of earlier
@@ -327,10 +346,6 @@ subroutine makeSCFPot (totalEnergy)
 
    ! Write the potential for the next iteration to the potential file.
    call writePotentialFile
-
-   ! In a spin polarized calculation, compute the magnetic moments. (Does
-   !   nothing otherwise.)
-   call sumMagneticMoments
 
    ! Write this iteration's line to the iteration file, and the energies to
    !   the main output and to the energy file.
@@ -380,9 +395,9 @@ contains
 !!    generalRho(:,8)     Spin difference (up - down); spin polarized only.
 !!    electronDiff        Electrons the unconstrained fit failed to hold.
 !! Allocates:
-!!    tempOverlap, generalRho, typesMagneticMoment, and potAlphaOverlap
-!!    (which it also reads from the setup file). All four are needed by
-!!    later steps and are released by releaseUpdateArrays.
+!!    tempOverlap, generalRho, typesMagneticMoment, typeCharges, and
+!!    potAlphaOverlap (which it also reads from the setup file). All five
+!!    are needed by later steps and are released by releaseUpdateArrays.
 !
 ! This step also stores in the SCF HDF5 file the potential coefficients that
 !   this iteration used and the charge coefficients it found.
@@ -402,7 +417,10 @@ subroutine fitValenceCharge
    allocate (generalRho     (potDim,6+spin))
 
    ! Allocate space for the magnetic moments for each potential type.
-   allocate (typesMagneticMoment (numPotTypes)) 
+   allocate (typesMagneticMoment (numPotTypes))
+
+   ! Allocate space for the valence charge of one site of each type.
+   allocate (typeCharges (numPotTypes))
 
    ! Copy the electrostatic potential constants of integration and the 
    !   valence charge density potential (potRho) into a data structure.
@@ -2132,16 +2150,108 @@ subroutine formOutputPot
 end subroutine formOutputPot
 
 
-! STEP 10. Measure how far the calculation is from self-consistency.
+! STEP 10. Compute the magnetic moments. The whole body is skipped unless
+!   the calculation is spin polarized (spin == 2).
 !
-! The measure is the difference between the output potential and the used
-!   potential (potChange, from formOutputPot), looked at in real space. For
-!   each potential site the difference is evaluated at every point of the
-!   site's mesh (the same meshes that makeExchCorrPot used, read from the
-!   setup file a second time), and its weighted root-mean-square value over
-!   the mesh is taken. The largest such value over all sites and both spin
-!   directions is the number that decideConvergence compares with the
-!   convergence limit.
+! The magnetic moment is the number of spin up electrons less the number of
+!   spin down electrons. With the spin difference of the charge expressed in
+!   the potential's Gaussians it is the sum of (coefficient) times (integral
+!   of the Gaussian), taken over the terms of one potential type for the
+!   moment of a site of that type, and over all types times the number of
+!   sites of each for the moment of the whole cell.
+!
+! The step stands here, before the measures of convergence are taken,
+!   because two of those measures are the changes of these moments since
+!   the previous iteration.
+!
+!! Reads:
+!!    generalRho(:,8)     Spin difference charge.
+!!    intgConsts          Integral of each Gaussian over all space.
+!!    potTypes            Multiplicity and range of terms of each type.
+!! Sets:
+!!    typesMagneticMoment The moment of one site of each type; also written
+!!                        to its own file (Fortran unit 13).
+!!    totalMagneticMoment The moment of the cell; writeIterationRecords
+!!                        prints it.
+subroutine sumMagneticMoments
+
+   ! Make sure that no funny variables are defined.
+   implicit none
+
+   ! Define the loop index variables of this routine.
+   integer :: i
+
+   ! Compute the total magnetic moment of the system and of individual
+   !   potential types.  (Only done for spin polarized calculations.)
+   if (spin == 2) then
+
+      ! Initialize the accumlators for the total system magnetic moment and the
+      !    individual type's magnetic moment.
+      totalMagneticMoment = 0.0_double
+      typesMagneticMoment(:) = 0.0_double
+
+      do i = 1, numPotTypes
+
+         ! Initialize variables for the current potential type
+         currentNumAlphas = potTypes(i)%numAlphas
+         currentCumulAlphaSum = potTypes(i)%cumulAlphaSum
+
+         ! Identify the indices of the summations.
+         potTypeInitIndex = currentCumulAlphaSum + 1
+         potTypeFinIndex  = currentCumulAlphaSum + currentNumAlphas
+
+         typesMagneticMoment(i) = &
+               & sum(generalRho(potTypeInitIndex:potTypeFinIndex,8) &
+               & * intgConsts(potTypeInitIndex:potTypeFinIndex))
+
+         totalMagneticMoment = totalMagneticMoment + typesMagneticMoment(i) * &
+               & potTypes(i)%multiplicity
+      enddo
+
+      ! Record the total magnetic moment for this iteration.
+      write (20,*) "Total magnetic moment (au) = ",totalMagneticMoment
+
+      ! Record the magnetic moments for each individual type.
+      rewind (13)
+      do i = 1, numPotTypes
+         write (13,*) i,typesMagneticMoment(i),atomTypes(i)%elementName,&
+               & atomTypes(i)%speciesID,atomTypes(i)%typeID
+      enddo
+   endif
+
+end subroutine sumMagneticMoments
+
+
+! STEP 11. Measure how far the calculation is from self-consistency, and
+!   say whether that is near enough.
+!
+! The first measure is the difference between the output potential and the
+!   used potential (potChange, from formOutputPot), looked at in real space.
+!   For each potential site the difference is evaluated at every point of
+!   the site's mesh (the same meshes that makeExchCorrPot used, read from
+!   the setup file a second time), and its weighted root-mean-square value
+!   over the mesh is taken. The largest such value over all sites and both
+!   spin directions is the measure.
+!
+! Five further measures say how much this iteration differs from the
+!   previous one: the change of the total energy; the change of the valence
+!   density, looked at on the same meshes in the same way; the largest
+!   change of the valence charge of a site; and, in a spin polarized
+!   calculation, the changes of the magnetic moment of the cell and of a
+!   site. In the first iteration there is nothing to compare with and they
+!   are marked as not measured. The head of scfConvergence.F90 defines each
+!   one and gives its unit.
+!
+! The valence charge of one site of a type is the sum, over the terms of
+!   the type, of (coefficient of the valence charge) times (integral of the
+!   Gaussian): the same sum that sumMagneticMoments forms with the spin
+!   difference.
+!
+! Last, the measures are held against the limits of the input, giving the
+!   verdict of this iteration. Only measures whose limit is above zero are
+!   required to pass. The verdict is formed here, and not in
+!   decideConvergence, because writeIterationRecords prints it and must run
+!   before decideConvergence does.
 !
 ! The work is shared with the module O_SCFConvergence. What needs to know
 !   what a potential site is and where its mesh is kept stays here: going
@@ -2161,10 +2271,20 @@ end subroutine formOutputPot
 !! Reads:
 !!    potChange           Output potential minus used potential, each spin.
 !!    radialWeight, exchRhoOp   Each site's mesh, read here from the file.
+!!    generalRho(:,2)     Valence charge.
+!!    intgConsts          Integral of each Gaussian over all space.
+!!    totalEnergy         From sumTotalEnergy.
+!!    typesMagneticMoment, totalMagneticMoment   From sumMagneticMoments
+!!                        (spin polarized only).
+!!    convgTest, convgTestEnergy, convgTestDensity, convgTestSpin
+!!                        The limits of the input.
 !! Sets:
+!!    typeCharges         The valence charge of one site of each type.
 !!    convergence         The record of what was measured.
-!!    testableDelta       The measure of convergence of this iteration (the
-!!                        record's potentialChange).
+!!    testableDelta       The measure of the potential (the record's
+!!                        potentialChange).
+!!    limits              The limits, as the module wants them.
+!!    iterationConverged  The verdict of this iteration.
 !! Releases:
 !!    exchRhoOp, radialWeight (allocated by makeExchCorrPot) and potChange
 !!    (allocated by formOutputPot).
@@ -2178,8 +2298,21 @@ subroutine measureConvergence
 
    ! Begin real-space self consistancy analysis
 
-   ! Begin the measurement: nothing has been seen yet.
-   call startMeasure
+   ! Compute the valence charge of one site of each potential type.
+   do i = 1, numPotTypes
+
+      ! Identify the indices of the summation: the terms of this type.
+      potTypeInitIndex = potTypes(i)%cumulAlphaSum + 1
+      potTypeFinIndex  = potTypes(i)%cumulAlphaSum + potTypes(i)%numAlphas
+
+      typeCharges(i) = sum(generalRho(potTypeInitIndex:potTypeFinIndex,2) &
+            & * intgConsts(potTypeInitIndex:potTypeFinIndex))
+   enddo
+
+   ! Begin the measurement: no site has been seen yet. The module is given
+   !   the valence charge so that it can form its change since the previous
+   !   iteration, which every site's mesh will need.
+   call startMeasure (generalRho(:,2))
 
    do i = 1, numPotSites
       currentType = potSites(i)%potTypeAssn
@@ -2209,10 +2342,25 @@ subroutine measureConvergence
             & potChange)
    enddo
 
-   ! End the measurement and keep the number that the iteration file
-   !   prints and that decideConvergence tests.
-   call finishMeasure (convergence)
+   ! End the measurement. The moments are handed over only in a spin
+   !   polarized calculation; without them the module reports no change of
+   !   moment.
+   if (spin == 2) then
+      call finishMeasure (totalEnergy, typeCharges, convergence, &
+            & typesMagneticMoment, totalMagneticMoment)
+   else
+      call finishMeasure (totalEnergy, typeCharges, convergence)
+   endif
+
+   ! Keep the number that the fourth column of the iteration file prints.
    testableDelta = convergence%potentialChange
+
+   ! Hold the measures against the limits of the input.
+   limits%potential = convgTest
+   limits%energy    = convgTestEnergy
+   limits%density   = convgTestDensity
+   limits%spin      = convgTestSpin
+   iterationConverged = isConverged (convergence, limits)
 
    ! Deallocate arrays to obtain the testableDelta
    deallocate (exchRhoOp)
@@ -2222,7 +2370,7 @@ subroutine measureConvergence
 end subroutine measureConvergence
 
 
-! STEP 11, producing the potential for the next iteration, is not here. It
+! STEP 12, producing the potential for the next iteration, is not here. It
 !   is the subroutine mixPotential of the module O_SCFMixing (scfMixing.F90),
 !   called from the list of calls above with usedPot and outputPot. The head
 !   of that file explains why potentials are mixed and how. From its return
@@ -2230,7 +2378,7 @@ end subroutine measureConvergence
 !   one that this iteration used.
 
 
-! STEP 12. Write the potential file.
+! STEP 13. Write the potential file.
 !
 ! The file (Fortran unit 8) is rewritten from its beginning in every
 !   iteration. It holds, for each potential type and each term of the type,
@@ -2352,89 +2500,41 @@ subroutine writePotentialFile
 end subroutine writePotentialFile
 
 
-! STEP 13. Compute the magnetic moments. The whole body is skipped unless
-!   the calculation is spin polarized (spin == 2).
-!
-! The magnetic moment is the number of spin up electrons less the number of
-!   spin down electrons. With the spin difference of the charge expressed in
-!   the potential's Gaussians it is the sum of (coefficient) times (integral
-!   of the Gaussian), taken over the terms of one potential type for the
-!   moment of a site of that type, and over all types times the number of
-!   sites of each for the moment of the whole cell.
-!
-!! Reads:
-!!    generalRho(:,8)     Spin difference charge.
-!!    intgConsts          Integral of each Gaussian over all space.
-!!    potTypes            Multiplicity and range of terms of each type.
-!! Sets:
-!!    typesMagneticMoment The moment of one site of each type; also written
-!!                        to its own file (Fortran unit 13).
-!!    totalMagneticMoment The moment of the cell; writeIterationRecords
-!!                        prints it.
-subroutine sumMagneticMoments
-
-   ! Make sure that no funny variables are defined.
-   implicit none
-
-   ! Define the loop index variables of this routine.
-   integer :: i
-
-   ! Compute the total magnetic moment of the system and of individual
-   !   potential types.  (Only done for spin polarized calculations.)
-   if (spin == 2) then
-
-      ! Initialize the accumlators for the total system magnetic moment and the
-      !    individual type's magnetic moment.
-      totalMagneticMoment = 0.0_double
-      typesMagneticMoment(:) = 0.0_double
-
-      do i = 1, numPotTypes
-
-         ! Initialize variables for the current potential type
-         currentNumAlphas = potTypes(i)%numAlphas
-         currentCumulAlphaSum = potTypes(i)%cumulAlphaSum
-
-         ! Identify the indices of the summations.
-         potTypeInitIndex = currentCumulAlphaSum + 1
-         potTypeFinIndex  = currentCumulAlphaSum + currentNumAlphas
-
-         typesMagneticMoment(i) = &
-               & sum(generalRho(potTypeInitIndex:potTypeFinIndex,8) &
-               & * intgConsts(potTypeInitIndex:potTypeFinIndex))
-
-         totalMagneticMoment = totalMagneticMoment + typesMagneticMoment(i) * &
-               & potTypes(i)%multiplicity
-      enddo
-
-      ! Record the total magnetic moment for this iteration.
-      write (20,*) "Total magnetic moment (au) = ",totalMagneticMoment
-
-      ! Record the magnetic moments for each individual type.
-      rewind (13)
-      do i = 1, numPotTypes
-         write (13,*) i,typesMagneticMoment(i),atomTypes(i)%elementName,&
-               & atomTypes(i)%speciesID,atomTypes(i)%typeID
-      enddo
-   endif
-
-end subroutine sumMagneticMoments
-
-
 ! STEP 14. Write the records of this iteration.
 !
 ! Three places receive them. The iteration file (Fortran unit 7) gets one
-!   line: the iteration number, the energy of the highest occupied state,
-!   the error of the charge fit, the measure of convergence, the total
-!   energy, the magnetic moment, and the band gap. The main output (unit 20)
-!   gets each energy on a labelled line. The energy file (unit 14) gets the
-!   same energies on one line. All of them carry the number of the iteration
-!   that has just been done, which is why this step comes before
-!   decideConvergence.
+!   line of fourteen columns:
+!
+!!    1  the iteration number
+!!    2  the energy of the highest occupied state
+!!    3  the error of the charge fit
+!!    4  the change of the potential (the first measure of convergence)
+!!    5  the total energy
+!!    6  the magnetic moment of the cell
+!!    7  the band gap                 8  the kind of gap (a code)
+!!    9  the change of the total energy since the previous iteration
+!!   10  the change of the valence density on the meshes
+!!   11  the largest change of the valence charge of a site
+!!   12  the change of the magnetic moment of the cell
+!!   13  the largest change of the magnetic moment of a site
+!!   14  the verdict: 1 if this iteration met the limits, 0 if not
+!
+!   Columns 9 to 13 are -1 in the first iteration, which has no previous
+!   one (12 and 13 are 0 in a calculation that is not spin polarized).
+!   Columns are only ever added at the end: imago.py reads this file by
+!   column number.
+!
+!   The main output (unit 20) gets each measure of convergence on a
+!   labelled line with its limit, and then each energy on a labelled line.
+!   The energy file (unit 14) gets the same energies on one line. All of
+!   them carry the number of the iteration that has just been done, which
+!   is why this step comes before decideConvergence.
 !
 !! Reads:
 !!    currIteration, occupiedEnergy, bandGap, gapKindCode
 !!    electronDiff        From fitValenceCharge.
-!!    testableDelta       From measureConvergence.
+!!    testableDelta, convergence, limits, iterationConverged
+!!                        From measureConvergence.
 !!    totalMagneticMoment From sumMagneticMoments.
 !!    kineticEnergy, massVelEnergy, darwinEnergy and its four parts,
 !!    elecStatEnergy, exchCorrEnergy, totalEnergy
@@ -2447,22 +2547,55 @@ subroutine writeIterationRecords
    ! Define the loop index variables of this routine.
    integer :: i, j
 
+   ! Define the other local variables of this routine.
+   integer :: verdictCode ! The verdict as a digit: 1 converged, 0 not.
+   real (kind=double) :: shownMoment ! The cell's magnetic moment as it is
+         ! printed: zero in a calculation that is not spin polarized.
+
    ! Record the key iteration information to a seperate file.  Each
    !   field is preceded by an explicit "1x" blank so that adjacent
    !   numbers can never abut even when a value fills its entire field
    !   width (e.g. a very large total energy filling all of f17.8).
    !   This guarantees the whitespace-delimited columns that the
    !   downstream imago.py iteration-file parser relies on.
-   if (spin == 1) then
-      write (7,fmt="(i5,3(1x,f13.8),3(1x,f17.8),1x,i3)") currIteration, &
-            & occupiedEnergy, electronDiff, testableDelta, &
-            & totalEnergy, 0.0d0, bandGap, gapKindCode
+   !   The first eight fields and their widths are fixed. The five measures
+   !   that follow are written with an exponent because they become very
+   !   small, and the verdict is a single digit.
+   if (iterationConverged) then
+      verdictCode = 1
    else
-      write (7,fmt="(i5,3(1x,f13.8),3(1x,f17.8),1x,i3)") currIteration, &
-            & occupiedEnergy, electronDiff, testableDelta, &
-            & totalEnergy, totalMagneticMoment, bandGap, gapKindCode
+      verdictCode = 0
    endif
+   if (spin == 1) then
+      shownMoment = 0.0_double
+   else
+      shownMoment = totalMagneticMoment
+   endif
+   write (7,fmt="(i5,3(1x,f13.8),3(1x,f17.8),1x,i3,5(1x,es13.5),1x,i1)") &
+         & currIteration, occupiedEnergy, electronDiff, testableDelta, &
+         & totalEnergy, shownMoment, bandGap, gapKindCode, &
+         & convergence%energyChange, convergence%densityChange, &
+         & convergence%siteChargeChange, convergence%momentChange, &
+         & convergence%typeMomentChange, verdictCode
    call flush (7)
+
+   ! Record each measure of convergence, with its limit, in the main output.
+   !   These lines come before the energies because the TOTAL ENERGY line
+   !   must stay the last of this iteration's block (see below).
+   call writeMeasureLine ('potential (Hartree):      ', &
+         & convergence%potentialChange, limits%potential, .true.)
+   call writeMeasureLine ('total energy (Hartree):   ', &
+         & convergence%energyChange, limits%energy, .true.)
+   call writeMeasureLine ('density (el/Bohr^3):      ', &
+         & convergence%densityChange, limits%density, .true.)
+   call writeMeasureLine ('site charge (electrons):  ', &
+         & convergence%siteChargeChange, 0.0_double, .false.)
+   if (spin == 2) then
+      call writeMeasureLine ('cell moment:              ', &
+            & convergence%momentChange, limits%spin, .true.)
+      call writeMeasureLine ('type moment:              ', &
+            & convergence%typeMomentChange, limits%spin, .true.)
+   endif
 
 
    ! Record the key iteration information to the main output file and a
@@ -2514,22 +2647,74 @@ subroutine writeIterationRecords
 end subroutine writeIterationRecords
 
 
+! Part of STEP 14, called once for each measure of convergence: write one
+!   line of the main output (unit 20) that gives the measure, its limit,
+!   and whether the limit is required of the calculation or the measure is
+!   only reported. For example:
+!
+!!  CONVERGENCE, potential (Hartree):        1.2345E-04  limit  1.0000E-04
+!!       required
+!
+!   (on one line). A measure that could not be made, because this is the
+!   first iteration, is shown by the words "first iteration" in place of
+!   the number.
+!
+!! Arguments (in):
+!!    measureName         What the measure is, with its unit (26 characters).
+!!    measure             Its value in this iteration.
+!!    limit               Its limit from the input. Zero: nothing required.
+!!    hasLimit            False for a measure that has no limit at all (the
+!!                        site charge); nothing is then said about a limit.
+subroutine writeMeasureLine (measureName, measure, limit, hasLimit)
+
+   ! Make sure that no funny variables are defined.
+   implicit none
+
+   ! Define the dummy variables that are passed to this subroutine.
+   character (len=26), intent (in) :: measureName
+   real (kind=double), intent (in) :: measure
+   real (kind=double), intent (in) :: limit
+   logical, intent (in) :: hasLimit
+
+   ! Define the local variables of this routine.
+   character (len=15) :: shownMeasure ! The number, or words in its place.
+   character (len=8)  :: requirement  ! "required" or "reported".
+
+   if (measure == notMeasured) then
+      shownMeasure = 'first iteration'
+   else
+      write (shownMeasure,fmt="(es15.4)") measure
+   endif
+
+   if (limit > 0.0_double) then
+      requirement = 'required'
+   else
+      requirement = 'reported'
+   endif
+
+   if (hasLimit) then
+      write (20,fmt="(1x,a13,a26,a15,a8,es11.4,2x,a8)") 'CONVERGENCE, ', &
+            & measureName, shownMeasure, '  limit ', limit, requirement
+   else
+      write (20,fmt="(1x,a13,a26,a15,21x,a8)") 'CONVERGENCE, ', &
+            & measureName, shownMeasure, requirement
+   endif
+
+end subroutine writeMeasureLine
+
+
 ! STEP 15. Decide whether the SCF cycle is finished.
 !
-! The calculation is converged when the measure from measureConvergence is
-!   below the limit given in the input (convgTest). The main program reads
-!   the flag "converged" after makeSCFPot returns and leaves the SCF cycle
-!   when it is set. Otherwise the iteration counter is moved on, and the
-!   main program goes round again (unless the counter has passed the last
-!   iteration that the input allows).
-!
-! The comparison itself is isConverged of the module O_SCFConvergence.
+! The calculation is converged when the verdict of measureConvergence says
+!   so: every measure of which the input requires something is below its
+!   limit. The main program reads the flag "converged" after makeSCFPot
+!   returns and leaves the SCF cycle when it is set. Otherwise the iteration
+!   counter is moved on, and the main program goes round again (unless the
+!   counter has passed the last iteration that the input allows).
 !
 !! Reads:
-!!    convergence         The record from measureConvergence.
-!!    convgTest           The convergence limit of the input.
+!!    iterationConverged  The verdict from measureConvergence.
 !! Sets:
-!!    limits              The limits, as the module wants them.
 !!    converged           To 1 when the calculation is self-consistent.
 !!    currIteration       Increased by one when it is not.
 subroutine decideConvergence
@@ -2540,8 +2725,7 @@ subroutine decideConvergence
    ! At this point we can check for the convergence of the system.  If it has
    !   converged, then we mark it so, otherwise we simply increment the
    !   iteration counter.
-   limits%potential = convgTest
-   if (isConverged (convergence, limits)) then
+   if (iterationConverged) then
       converged = 1
    else
       currIteration = currIteration + 1
@@ -2558,8 +2742,8 @@ end subroutine decideConvergence
 !   this subroutine to release them once their values have been used.
 !
 !! Releases:
-!!    typesMagneticMoment, generalRho, tempOverlap, potAlphaOverlap
-!!                        (allocated by fitValenceCharge).
+!!    typesMagneticMoment, typeCharges, generalRho, tempOverlap,
+!!    potAlphaOverlap     (allocated by fitValenceCharge).
 !!    usedPot, outputPot  (allocated by formOutputPot).
 !!    projectionMismatch  (allocated by makeExchCorrPot; rel == 1 only).
 !!    potRho, chargeDensityTrace, nucPotTrace, kineticEnergyTrace and
@@ -2571,6 +2755,7 @@ subroutine releaseUpdateArrays
 
    ! Deallocate arrays and matrices that are not needed now.
    deallocate (typesMagneticMoment)
+   deallocate (typeCharges)
    deallocate (generalRho)
    deallocate (chargeDensityTrace)
    deallocate (nucPotTrace)

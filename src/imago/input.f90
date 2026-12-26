@@ -440,7 +440,10 @@ subroutine readMainControl(readUnit,writeUnit)
    integer :: typeID
    integer, allocatable, dimension (:) :: plusUJItemIDTemp
    real (kind=double) :: rlxFact
-   real (kind=double) :: cTest
+   real (kind=double) :: cTest        ! Convergence limit of the potential.
+   real (kind=double) :: cTestEnergy  ! The same for the total energy,
+   real (kind=double) :: cTestDensity !   the valence density,
+   real (kind=double) :: cTestSpin    !   and the magnetic moments.
    real (kind=double) :: hubbardU
    real (kind=double) :: hundJ
    real (kind=double) :: splitAmt
@@ -456,6 +459,23 @@ subroutine readMainControl(readUnit,writeUnit)
 
    call readData(readUnit,writeUnit,cTest,len('CONVERGENCE_TEST'),&
          & 'CONVERGENCE_TEST')
+
+   ! Besides the change of the potential (the limit just read), the SCF
+   !   cycle reports how much the total energy, the valence density and the
+   !   magnetic moments changed since the previous iteration. Each of the
+   !   three has a limit here. A limit of zero means that the measure is
+   !   reported but that nothing is required of it; a limit above zero must
+   !   be met, together with every other limit above zero, before the cycle
+   !   is called converged. The module O_SCFConvergence defines the measures
+   !   and their units.
+   call readData(readUnit,writeUnit,cTestEnergy,&
+         & len('CONVERGENCE_TEST__ENERGY'),'CONVERGENCE_TEST__ENERGY')
+
+   call readData(readUnit,writeUnit,cTestDensity,&
+         & len('CONVERGENCE_TEST__DENSITY'),'CONVERGENCE_TEST__DENSITY')
+
+   call readData(readUnit,writeUnit,cTestSpin,&
+         & len('CONVERGENCE_TEST__SPIN'),'CONVERGENCE_TEST__SPIN')
 
    call readData(readUnit,writeUnit,xcCodeTemp,len('XC_CODE'),'XC_CODE')
 
@@ -545,6 +565,7 @@ subroutine readMainControl(readUnit,writeUnit)
    ! Now we pass the parameters we just read in to the Potential module so that
    !   it can initialize the values it stores.
    call setPotControlParameters(fbLevel,lastIt,xcCodeTemp,rlxFact,cTest,&
+         & cTestEnergy,cTestDensity,cTestSpin,&
          & plusUJFormTemp,numPlusUJItemsTemp,plusUJItemIDTemp,&
          & plusUJItemValueTemp,typeSpinSplitTemp)
 

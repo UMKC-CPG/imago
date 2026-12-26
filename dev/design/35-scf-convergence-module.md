@@ -1,8 +1,8 @@
 ## 35. Dividing `makeSCFPot`, Step 4: the Convergence Module
 
 *Drafted and ruled on 2026-12-26. Stage A is coded and checked
-(PSEUDOCODE 60; results in 35.9). Stage B is not coded; its
-level below is PSEUDOCODE 61. Parent: ARCHITECTURE
+(PSEUDOCODE 60) and so is stage B (PSEUDOCODE 61); the
+results of both are in 35.9. Parent: ARCHITECTURE
 19, of which this is step 4 of 19.6; 19.12 gives the names and
 19.13 the ruling that four measures are reported and that a
 setting of the input says which must pass. Line numbers are those
@@ -370,6 +370,95 @@ limit and a spin limit in force, showing that the cycle goes on
 past the potential's passing until the added limit is met; the
 suite, with `imago.py`'s tests extended for column 14 and for
 an older file.
+
+*Stage B, results (2026-12-26;
+`jobs/claude/makescfpot_step4b/`).* The reference set was 23
+runs: nickel oxide is not run (TODO R56).
+
+1. *Tests.* `test_scf_convergence.py`: 26 of 26 pass (the ten
+   of stage A and sixteen new). Eleven spoiled copies of the
+   module each make at least one fail: the energy change
+   without its absolute value (5 fail); the previous valence
+   charge not replaced (1); the density formed from the
+   potential's change (2); the weights left out of the density
+   (2); the last type taken and not the largest (2); the spin
+   limit applied to the cell's moment only (1); a zero limit
+   treated as required (5); a measure that was not made
+   allowed to pass (1); the clean-up doing nothing (2); the
+   previous energy not replaced (1); the density's largest
+   value carried over from the iteration before (1).
+   `test_makeinput_convergence.py` (new, 13) and three new
+   tests in `test_imago_api.py` pass.
+2. *Builds.* Serial and MPI, incremental in the trees of step
+   3, each about a minute and three quarters, the Gaussian
+   integrals not recompiled. No warning names
+   `potentialUpdate.F90`, `scfConvergence.F90`, `potential.f90`
+   or `input.f90`.
+3. *Reference runs, default limits.* In all 23 (20 serial, 3
+   MPI) the energy file and the potential file are
+   byte-identical to the reference, the first eight columns of
+   every row of the iteration file are identical, the
+   `TOTAL ENERGY:` lines of the main output are identical, and
+   column 14 is 1 in exactly the rows where column 4 is below
+   the limit.
+4. *An added limit in force.*
+   - Silicon, energy limit 1e-6. Before, the run stopped at
+     iteration 3 (potential 6.8e-6, energy change 1.6e-5). Now
+     it goes on and stops at iteration 4 (5.2e-6, 3.1e-8).
+   - KNbO3, density limit 5e-6. Before, it stopped at
+     iteration 14 (density change 1.0e-5). Now it stops at 15
+     (4.8e-7).
+   - Iron, with the potential's limit set to zero and a spin
+     limit of 1e-3 alone required. The run stops at iteration
+     7, the first in which both changes of moment are below
+     the limit, with column 4 at 1.2e-2; `imago.py` reports it
+     converged, which it could only do from column 14.
+   - Iron with a spin limit of 2e-16 added to the potential's
+     limit: the run goes on past iteration 32, never meets
+     both, ends at the iteration limit, and `imago.py` reports
+     it not converged. (A limit at the level of rounding; it
+     was a poor choice for showing a stop and is kept because
+     of what it showed, item 7.)
+5. *Refusals.* Every limit zero: the engine stops with "Every
+   convergence limit of imago.dat is zero: set one above 0."
+   A negative limit: "A convergence limit of imago.dat is
+   negative." An `imago.dat` without the new entries:
+   "CONVERGENCE_TEST__ENERGY label not found."
+6. *The deck.* A silicon deck written by the new
+   `makeinput.py` is identical to the reference deck with the
+   three entries inserted, and its run gives the same three
+   files. The three options each set their entry. That the
+   entries are written in the engine's order is checked this
+   way and not by a unit test: writing `imago.dat` needs a
+   complete build.
+7. *What the new columns showed at once.*
+   - Passing the potential's limit does not mean that the
+     energy has settled: silicon's energy change in its
+     converged iteration (1.6e-5) is larger than in the one
+     before (4.4e-6).
+   - The largest change of a site's charge is rounding (1e-15)
+     in every cell with one potential type (silicon, iron,
+     gold): the fit holds the total charge to the number of
+     electrons, so one type's charge cannot change. The mesh
+     measure is the one that says anything there, as ruling 2
+     foresaw.
+   - Iron's magnetic moment does not settle. It moves in whole
+     steps of 0.00548697 between iterations, changes sign, and
+     in most iterations either does not move at all (1e-16) or
+     moves by several steps. Carried on past the iteration
+     where it had passed, the iron run does not stay converged:
+     the potential's measure climbs back from 7.7e-5 to 2.5e-3.
+     Not examined further here; it belongs with R54 and R56.
+8. *The suite.* 2088 passed, 1 xfailed, 1 failed (the
+   Lennard-Jones test of `test_element_data.py`, as before).
+9. *Stage time,* "Make SCF Potential", KNbO3, five alternating
+   runs: stage A engine 1.21, 1.23, 1.21, 1.20, 1.21 s; stage B
+   engine 1.24, 1.23, 1.23, 1.23, 1.22 s. About 0.02 s more,
+   which is the density's product on each mesh.
+10. *Where the code departs from PSEUDOCODE 61,* both small:
+    the message for limits that are all zero is shorter than
+    the one written there; and one more internal routine,
+    `writeMeasureLine`, prints each line of the main output.
 
 ### 35.10 For the Programmer's Ruling
 
