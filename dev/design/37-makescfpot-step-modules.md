@@ -226,9 +226,12 @@ The members of the first are the host's present scalars under
 the same words, without the suffix `Energy` that the type's name
 now supplies. They are the ten that another step reads. The
 share of each energy that belongs to each spin direction is
-formed and printed by `sumTotalEnergy` alone and stays its own
-work space (found when the routines were tabulated for
-PSEUDOCODE 63). The second type gathers the five Darwin arrays
+formed by `sumTotalEnergy` and stays its own work space (found
+when the routines were tabulated for PSEUDOCODE 63). Nothing
+reads those shares: they are formed and never printed or used.
+The statements are carried over as they are, since this step
+changes no code; whether to print them or drop them is a
+separate question. The second type gathers the five Darwin arrays
 and the check that goes with them.
 
 `totalEnergy` stays the argument of `makeSCFPot` that the cycle
