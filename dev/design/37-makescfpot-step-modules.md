@@ -453,3 +453,99 @@ baseline. Main output: identical for the runs without spin;
 for those with spin, identical once the new lines are set
 aside, and the new lines agree with the energies of the cell
 where they should (kinetic up + down = `KINETIC ENERGY`).
+
+### 37.12 Results
+
+*Coded and checked 2026-12-26 under PSEUDOCODE 63, in seven
+commits: 6a the two types and the records, 6b the energies,
+the printing of 37.11, 6c the Darwin correction, 6d the
+electrostatic potential, 6e the fit of the charge, 6f exchange
+and correlation; `jobs/claude/makescfpot_step6/`. The baseline
+is the engine of step 5 (`jobs/claude/makescfpot_step5`). The
+reference set was 23 runs: nickel oxide is not run (TODO
+R56).*
+
+1. *What the file is now.* `potentialUpdate.F90` is 756 lines
+   and holds `makeSCFPot` and no other routine: the list of
+   sixteen calls and the four internal steps of ruling 7. It
+   was 3,739 lines when this step began. Six new files hold
+   the rest: `scfRecords.F90`, `scfEnergy.F90`,
+   `scfDarwinPot.F90`, `scfElecStatPot.F90`,
+   `scfChargeFit.F90`, `scfExchCorrPot.F90`.
+2. *The moved text.* After each move the body of every routine
+   was compared line by line with the one it replaced. The
+   differences were the argument list, the `use` list, the
+   declarations, the allocation moves of 37.6, and comments
+   that the move had made untrue. No statement was regrouped.
+3. *Builds,* after each sub-step: serial and MPI, incremental
+   in the trees of step 3. No warning names a file of this
+   step. The build of 6f recompiled `imago.F90` and so showed
+   that file's old warning (an unused argument of `mtop`).
+4. *Reference runs,* after each sub-step: in all 23 (20
+   serial, 3 MPI) the iteration file, the energy file and the
+   potential file are byte-identical to the baseline's, and
+   the main output is identical once the lines that differ
+   between any two runs are set aside (PSEUDOCODE 63.11 says
+   which). From the printing of 37.11 on, the lines it adds
+   were compared with those of the runs made for it: identical
+   in all 23 after each of 6c to 6f.
+5. *The SCF HDF5 file* compared whole with the baseline's
+   (`h5diff`) for KNbO3 and for iron with spin, after each
+   sub-step: no difference.
+6. *Spoiled copies,* each run on silicon and on iron with spin
+   (scalar relativistic Ceperley-Alder). Every one is noticed:
+   - `energies%elecStat` not set by `sumElecStatEnergy`: both
+     runs stop before the first iteration is finished;
+   - `totalEnergy` not copied from `energies%total`: the
+     iteration file and the main output of both change (the
+     measure of the change of energy reads zero). The energy
+     file does not change, because it is written from
+     `energies` and not from the argument;
+   - the allocation of the Darwin members left out: the iron
+     run stops. Silicon is unchanged, which is right: it is
+     not relativistic and never enters that block;
+   - the six electrostatic pieces released before the fit:
+     both runs stop;
+   - the moment of the cell not added up by
+     `sumMagneticMoments`: iron's iteration file and main
+     output change (the moment prints as zero). Silicon has no
+     spin and is unchanged.
+   The copies were compiled to objects of their own and linked
+   to engines of their own; the kept tree was not touched.
+7. *The suite.* 2088 passed, 1 xfailed, 1 failed (the
+   Lennard-Jones test of `test_element_data.py`, as before).
+8. *Stage time,* "Make SCF Potential", KNbO3, five alternating
+   runs: step 5 engine 1.22 s in all five; step 6 engine 1.24,
+   1.24, 1.24, 1.24, 1.23 s. The step 6 engine is slower by
+   about 0.02 s in this stage (under 2 per cent of the stage,
+   about a quarter of a per cent of the run). The cause was
+   not looked for; the likely one is that calls which were
+   inside one routine now cross module boundaries.
+9. *Line length.* No line of the files of this step is longer
+   than 80 characters. (`scfMixing.F90`, from step 3, has one
+   of 81 at line 1303.)
+10. *Where the work departs from what was first written.*
+    - The shares of the energies for each spin direction were
+      first designed as members of `scfEnergies`, then found
+      to be read by no step and made local, then ruled to be
+      printed and made members after all (37.5, 37.11).
+    - The filter for comparing the main output had to set
+      aside more lines than PSEUDOCODE 63.11 first listed (the
+      stage timing blocks and the k-point deal lines); 63.11
+      was corrected before the comparison was relied on.
+    - The functions `g1` and `g2`, which `oldEXCORR` calls,
+      moved with it to `O_SCFExchCorrPot`. PSEUDOCODE 63.8
+      gave the line range that holds them but named only four
+      routines; it now names all six.
+11. *What the checks do not reach.* The file of the magnetic
+    moment of each type (Fortran unit 13) is not kept in a run
+    directory and so was not compared; the moments themselves
+    are covered by the main output and the iteration file. As
+    in step 5, no run holds a +U term (ARCHITECTURE 19.14).
+12. *The order of the two columns.* In the iron run the
+    kinetic energy printed for spin up (22.52) is smaller than
+    that for spin down (23.18). That agrees with the moment of
+    the cell at the same iteration, which is negative (-0.077):
+    the run holds more spin down electrons than spin up, and
+    the direction with more electrons has the larger kinetic
+    energy. So the columns are in the order their label says.

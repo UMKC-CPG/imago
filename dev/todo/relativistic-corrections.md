@@ -680,8 +680,15 @@ that follows, each needing its own design before any code.
   installed. Steps 1 to 5 of 19.6 are now done. Step 6 (the
   remaining steps to their own modules) designed and ruled
   on 2026-12-26 (DESIGN 37, seven rulings in 37.10;
-  PSEUDOCODE 63). NEXT: code it, sub-steps 6a to 6f of
-  PSEUDOCODE 63.13, one commit each.
+  PSEUDOCODE 63), then coded and checked the same day in
+  seven commits (results in DESIGN 37.12;
+  `jobs/claude/makescfpot_step6/`). `potentialUpdate.F90` is
+  756 lines and holds `makeSCFPot` alone. Not installed.
+  Steps 1 to 6 of 19.6 are now done. NEXT: step 7 (the one
+  call of the functional), which waits on R38 and R44. Left
+  open by step 6, and small: the 0.02 s that the stage gained
+  on KNbO3 (DESIGN 37.12 item 8), whose cause was not looked
+  for.
 - [ ] R44. Two things noticed in the `pbe` part of
   `makeSCFPot` while reading for R42, neither examined
   (PSEUDOCODE 53.8). The call of `pbe96` for the core density

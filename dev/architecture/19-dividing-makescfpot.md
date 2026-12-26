@@ -227,6 +227,16 @@ Each step leaves a working engine, and is small enough to review.
    arguments written out, in the order output, energies, Darwin
    assembly, electrostatics, charge fitting, exchange and
    correlation.
+   *Done 2026-12-26 (DESIGN 37, PSEUDOCODE 63): six modules
+   (`O_SCFRecords`, `O_SCFEnergy`, `O_SCFDarwinPot`,
+   `O_SCFElecStatPot`, `O_SCFChargeFit`, `O_SCFExchCorrPot`)
+   hold twelve of the sixteen steps, each called with its
+   arguments. `potentialUpdate.F90` is 756 lines and holds
+   `makeSCFPot` alone: the list of calls and the four steps
+   that assemble, compare and release. Every reference run
+   reproduced byte for byte. One thing a run prints was added
+   on the programmer's ruling: the energies of each spin
+   direction (DESIGN 37.11).*
 7. **The one call of the functional** (19.4), when R38 allows.
 
 Steps 1 to 4 give most of what the programmer asked for and can
