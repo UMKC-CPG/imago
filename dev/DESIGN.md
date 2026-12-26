@@ -48,6 +48,7 @@ governs this file and its directory is stated once, in `README.md`.
 | 30 | [Wigner and Hedin-Lundqvist in the Functional Module][30] |
 | 31 | [Full Precision in the Output of `applySpaceGroup`][31] |
 | 32 | [Dividing `makeSCFPot`, Step 1: Internal Routines][32] |
+| 33 | [Dividing `makeSCFPot`, Step 2: the Inactive Text][33] |
 | — | [References][references] |
 
 [1]: design/01-lat-kpoint-integration.md
@@ -82,6 +83,7 @@ governs this file and its directory is stated once, in `README.md`.
 [30]: design/30-wigner-hedin-lundqvist-functionals.md
 [31]: design/31-space-group-output-precision.md
 [32]: design/32-makescfpot-internal-routines.md
+[33]: design/33-makescfpot-inactive-text.md
 [references]: design/references.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates
