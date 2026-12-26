@@ -44,18 +44,21 @@ module O_PotentialUpdate
 !   own module, O_SCFMixing (scfMixing.F90), because it needs to know
 !   nothing about potentials: it blends lists of numbers. Step 11 is found
 !   below, but hands its arithmetic to the module O_SCFConvergence
-!   (scfConvergence.F90) for the same reason. Steps 4 and 8, the energies,
-!   are routines of the module O_SCFEnergy (scfEnergy.F90). Step 7, the
-!   Darwin correction, is in O_SCFDarwinPot (scfDarwinPot.F90). Steps 13 and
-!   14, which only write files, are routines of the module O_SCFRecords
-!   (scfRecords.F90).
+!   (scfConvergence.F90) for the same reason. Steps 3 and 5, the
+!   electrostatic potential, are routines of the module O_SCFElecStatPot
+!   (scfElecStatPot.F90). Steps 4 and 8, the energies, are routines of the
+!   module O_SCFEnergy (scfEnergy.F90). Step 7, the Darwin correction, is
+!   in O_SCFDarwinPot (scfDarwinPot.F90). Steps 13 and 14, which only write
+!   files, are routines of the module O_SCFRecords (scfRecords.F90).
 !
 !!    1  fitValenceCharge       Fit the valence charge to the Gaussians.
 !!    2  divideCharge           Split it: neutral, residual, nuclear.
 !!    3  makeElecStatPot        Six electrostatic potentials from it.
+!!                              (In O_SCFElecStatPot; with arguments.)
 !!    4  sumElecStatEnergy      The electrostatic energy.
 !!                              (In O_SCFEnergy; called with arguments.)
 !!    5  fitElecStatPot         The electrostatic potential, fitted.
+!!                              (In O_SCFElecStatPot; with arguments.)
 !!    6  makeExchCorrPot        Exchange-correlation potential, fitted.
 !!    7  makeDarwinPot          Darwin correction (scalar relativistic).
 !!                              (In O_SCFDarwinPot; called with arguments.)
@@ -115,8 +118,7 @@ subroutine makeSCFPot (totalEnergy)
    use O_PotTypes, only: numPotTypes, potTypes
    use O_ExchangeCorrelation, only: maxNumRayPoints, radialWeight, exchRhoOp, &
          & exchCorrOverlap, numRayPoints
-   use O_ElectroStatics, only: nonLocalNeutQPot, localNeutQPot, &
-         & nonLocalResidualQ, potAlphaOverlap
+   use O_ElectroStatics, only: potAlphaOverlap
    use O_SCFExchCorrHDF5, only: numPoints_did, radialWeight_did, &
          & exchRhoOp_did, exchCorrOverlap_did, numPoints, points, potPoints
    use O_Potential, only: rel, spin, potDim, intgConsts, spinSplitFactor, &
@@ -124,8 +126,7 @@ subroutine makeSCFPot (totalEnergy)
          & relaxFactor, xcCode, converged, convgTest, convgTestEnergy, &
          & convgTestDensity, convgTestSpin, GGA
    use O_SCFElecStatHDF5, only: potAlphaOverlap_did, coreChargeDensity_did, &
-         & nonLocalNeutQPot_did, localNeutQPot_did, localNucQPot_did, &
-         & nonLocalNucQPot_did, nonLocalResidualQ_did, pot, potPot, potTypesPot
+         & pot, potPot
    use O_ValeCharge, only: potRho, chargeDensityTrace, nucPotTrace, &
          & kineticEnergyTrace, massVelocityTrace
    use O_SCFPotRhoHDF5, only: potCoeffs_did, totalRhoCoeffs_did, &
@@ -141,6 +142,9 @@ subroutine makeSCFPot (totalEnergy)
    !   the routines that do the arithmetic.
    use O_SCFConvergence, only: convergenceRecord, convergenceLimits, &
          & startMeasure, addSiteToMeasure, finishMeasure, isConverged
+   ! The electrostatic potential: its six pieces and their fit (steps 3
+   !   and 5).
+   use O_SCFElecStatPot, only: makeElecStatPot, fitElecStatPot
    ! The Darwin correction of a scalar relativistic calculation (step 7).
    use O_SCFDarwinPot, only: makeDarwinPot
    ! The electrostatic energy and the total energy (steps 4 and 8).
@@ -233,9 +237,9 @@ subroutine makeSCFPot (totalEnergy)
          ! coefficients that fitElecStatPot makes of them (see O_SCFData).
    ! Work space of the fits. A linear solver takes its right-hand sides side
    !   by side as the columns of one matrix and returns its solutions in the
-   !   same columns; fitWork is that matrix. Each step that fits something
-   !   (fitValenceCharge, fitElecStatPot, makeExchCorrPot) allocates it with
-   !   the number of columns it needs and releases it again. The three
+   !   same columns; fitWork is that matrix. Each step found below that fits
+   !   something (fitValenceCharge, makeExchCorrPot) allocates it with the
+   !   number of columns it needs and releases it again. The three
    !   arrays after it are the solutions of fitValenceCharge, each under the
    !   name of what it is.
    real (kind=double), allocatable, dimension (:,:) :: fitWork
@@ -295,8 +299,9 @@ subroutine makeSCFPot (totalEnergy)
    call divideCharge
 
    ! Apply the electrostatic operators to those charges. This gives the six
-   !   pieces of the electrostatic potential.
-   call makeElecStatPot
+   !   pieces of the electrostatic potential, as members of elecStat. This
+   !   step and step 5 are routines of the module O_SCFElecStatPot.
+   call makeElecStatPot (charges, elecStat)
 
    ! Add up the electrostatic energy from the charges and those potentials.
    !   This step and step 8 are routines of the module O_SCFEnergy; the
@@ -304,8 +309,9 @@ subroutine makeSCFPot (totalEnergy)
    call sumElecStatEnergy (charges, elecStat, energies)
 
    ! Express the electrostatic potential that an electron feels as
-   !   coefficients of the potential's Gaussians.
-   call fitElecStatPot
+   !   coefficients of the potential's Gaussians: the six pieces of
+   !   elecStat are released and its two fitted members take their place.
+   call fitElecStatPot (elecStat)
 
    ! Evaluate the exchange-correlation potential and energy density on the
    !   real-space mesh around every site, and express them as coefficients
@@ -806,205 +812,11 @@ subroutine divideCharge
 end subroutine divideCharge
 
 
-! STEP 3. Compute the six pieces of the electrostatic potential.
-!
-! Each piece is an operator, computed once before the SCF cycle began and
-!   kept in the setup file, applied to one of the charges of the two steps
-!   before. An operator here is a matrix: multiplying it into the list of
-!   coefficients of a charge gives the integrals, against each Gaussian of
-!   the potential, of the electrostatic potential which that charge
-!   produces. "Local" operators give the potential of a charge at its own
-!   site; "nonlocal" ones give the potential at a site from the charges at
-!   all the other sites of the crystal. The long comment at the start of the
-!   body explains why the pieces are kept apart.
-!
-!! Reads:
-!!    charges%valence         Valence charge.
-!!    charges%core            Core charge.
-!!    charges%neutral         Neutral charge.
-!!    charges%residualByTerm  Residual charge (by term).
-!!    charges%residualByType  Residual charge (by type).
-!! Sets:
-!!    elecStat%neutralOtherSites  From the neutral total charge of other
-!!                                sites.
-!!    elecStat%valenceSameSite    From the neutral valence charge of the
-!!                                same site.
-!!    elecStat%coreSameSite       From the core charge of the same site.
-!!    elecStat%nucleiOtherSites   From the nuclei of other sites.
-!!    elecStat%nucleusSameSite    From the nucleus of the same site.
-!!    elecStat%residual           From the residual charge.
-!! Allocates:
-!!    those six (released by fitElecStatPot). Three operator matrices are
-!!    allocated, read, used and released here one after the other, so that
-!!    no two of them are ever in memory together.
-subroutine makeElecStatPot
-
-   ! Make sure that no funny variables are defined.
-   implicit none
-
-   ! Define the loop index variables of this routine.
-   integer :: i
-
-   ! Allocate space for holding specific components of the electrostatic
-   !   potential. These electrostatic potential components will be used to
-   !   produce related electrostatic contributions to the total energy of the
-   !   system. The expressions for the contributions to the total energy have
-   !   the form: <rho|op|rho> where the <rho| and |rho> are some kinds of
-   !   fitted charge representation and the op is a real, symmetric operator.
-   !   When the operator operates on a given |rho> it will produce a potential
-   !   that will then be "felt" by the <rho| on the left to produce an
-   !   electrostatic energy. Naturally though, because the operator is
-   !   symmetric, there is no reason to not think that the operator could act
-   !   toward the left <rho| creating a potential that is "felt" by the right
-   !   <rho| to produce the same energetic result.
-
-   ! Note importantly that as usual, the quantities stored here are just
-   !   coefficients for the same Gaussian functions that are used in other
-   !   contexts (e.g. charge).
-
-   ! The reason to make a particular choice is that we choose to gather only
-   !   specific charge-charge interactions when constructing the effective
-   !   potential. For example, the potential in the Hamiltonian will already
-   !   include a nuclear-electron interaction that is computed directly and thus
-   !   it is not necessary to include it in the effective potential. Further,
-   !   by being selective with the choice of op|rho> we can reduce the need for
-   !   repetitive computations. (I.e. we can re-use one op|rho> with different
-   !   values for <rho|.)
-
-   ! There are six sets of quantities that are filled as follows:
-   !!  elecStat%neutralOtherSites = Nonlocal neutralized total electronic sites.
-   !!  elecStat%valenceSameSite   = Local neutralized valence electronic sites.
-   !!  elecStat%coreSameSite      = Local core electronic sites.
-   !!  elecStat%nucleiOtherSites  = Nonlocal nuclear sites.
-   !!  elecStat%nucleusSameSite   = Local nuclear sites.
-   !!  elecStat%residual          = Nonlocal residual electronic sites.
-
-   ! Recall that "neutralized" means that the broadest Gaussian has been
-   !   modified to subtract the difference between the neutral (isolated atom)
-   !   charge at the potential site and the actual fitted charge at the
-   !   potential site.
-
-   ! Recall that each of these will be paired with one or more other charge
-   !   descriptions to produce an electrostatic energy contribution. The
-   !   nonlocal terms will describe contributions from charges on other sites
-   !   affecting charges on a given site. The local terms will describe
-   !   contributions from charges on the same site as charge on a given site.
-
-   allocate (elecStat%neutralOtherSites (potDim))
-   allocate (elecStat%valenceSameSite   (potDim))
-   allocate (elecStat%coreSameSite      (potDim))
-   allocate (elecStat%nucleiOtherSites  (potDim))
-   allocate (elecStat%nucleusSameSite   (potDim))
-   allocate (elecStat%residual          (potDim))
-
-
-   ! Allocate space for the non-local real-space electrostatic operator matrix.
-   allocate (nonLocalNeutQPot (potDim,potDim))
-
-
-   ! Read the non-local real-space electrostatic operator.
-   call h5dread_f (nonLocalNeutQPot_did,H5T_NATIVE_DOUBLE,&
-         & nonLocalNeutQPot(:,:),potPot,hdferr)
-   if (hdferr /= 0) stop 'Failed to read non local neut q pot'
-
-
-   ! Operate on the spherically symmetric neutral charge. After this, the
-   !   elecStat%neutralOtherSites will hold what describes the electrostatic
-   !   potential due to the electronic (Q) influence of all other sites (hence
-   !   "nonLocal") with residual components that cause deviations from neutral
-   !   removed (hence "NeutQ") that will ultimately be "felt" by other fitted
-   !   charge terms of some kind <rho|. (Side note, recall that charges%neutral
-   !   holds the neutral total charge (core+valence and up+down).)
-   do i = 1,potDim
-      elecStat%neutralOtherSites(i) = &
-            & sum (nonLocalNeutQPot(:,i) * charges%neutral(:))
-   enddo
-
-   deallocate (nonLocalNeutQPot)
-
-
-   ! Allocate space for the local neutral charge potential operator matrix.
-   allocate (localNeutQPot (potDim,potDim))
-
-   ! Read the local real-space electrostatic operator.
-   call h5dread_f (localNeutQPot_did,H5T_NATIVE_DOUBLE,&
-         & localNeutQPot(:,:),potPot,hdferr)
-   if (hdferr /= 0) stop 'Failed to read local neut q pot'
-
-
-   ! Operate on the (valence - residual) and core charges seperately. Recall
-   !   that charges%residualByTerm is all zeros except for the first term of
-   !   each type. That first term is used to represent the deviation from
-   !   neutral charge at a given site. Also recall that charges%valence is the
-   !   up+down fitted valence charge (which is not typically neutral with its
-   !   nucleus at a given site). Finally, recall that charges%core is the core
-   !   fitted charge without any residual component removed, (obviously it is
-   !   also up+down).
-   ! When complete, elecStat%valenceSameSite will describe the potential
-   !   due to the electrostatic influence of neutral valence electronic charge
-   !   *at the same site* (hence "local") as a given other charge term (to be
-   !   identified later). Note that the difference (charges%valence -
-   !   charges%residualByTerm) will produce a neutral fitted valence charge as
-   !   the source of the electronic charge generating the potential.
-   ! Also, when complete, elecStat%coreSameSite will describe the
-   !   potential due to the electrostatic influence of core electronic charge
-   !   *at the same site* (hence "local") as a given other charge term (to be
-   !   identified later).
-   do i = 1, potDim
-      elecStat%valenceSameSite(i) = sum(localNeutQPot(:,i) * &
-            & (charges%valence(:) - charges%residualByTerm(:)))
-      elecStat%coreSameSite(i) = sum(localNeutQPot(:,i) * charges%core(:))
-   enddo
-
-   deallocate (localNeutQPot)
-
-
-   ! Read in the nonlocal nuclear integral vector (gaussian screened). This
-   !   vector is basically just like the below vector except that it describes
-   !   the potential at a site due to nuclei at other sites.
-   call h5dread_f (nonLocalNucQPot_did,H5T_NATIVE_DOUBLE,&
-         & elecStat%nucleiOtherSites(:),pot,hdferr)
-   if (hdferr /= 0) stop 'Failed to read non local nuc q pot'
-
-
-   ! Read in the local nuclear integral vector. This vector
-   !   (elecStat%nucleusSameSite) already holds the potential at a given site
-   !   due to nuclear charges at the same site as the given type (hence
-   !   "NucQ" and "local"). This
-   !   is a simple "read" process because the nuclei are static in position
-   !   (unless forces are introduced in the future) and constant in their
-   !   magnitude (unlike the electronic charge distriubutions). Because they
-   !   never change during the SCF cycle, they were computed once already in
-   !   setup and do not need to be computed again.
-   call h5dread_f (localNucQPot_did,H5T_NATIVE_DOUBLE,&
-         & elecStat%nucleusSameSite(:),pot,hdferr)
-   if (hdferr /= 0) stop 'Failed to read local nuc q pot'
-
-
-   ! Allocate space for the reciprocal-space potential operator.
-   allocate (nonLocalResidualQ (numPotTypes,potDim))
-
-   ! Read in the reciprocal-space potential operator.
-   call h5dread_f (nonLocalResidualQ_did,H5T_NATIVE_DOUBLE,&
-         & nonLocalResidualQ(:,:),potTypesPot,hdferr)
-   if (hdferr /= 0) stop 'Failed to read local residual q pot'
-
-
-
-   ! Operate on the residual charge. The residual (a.k.a. polar) charge
-   !   influence converges much faster in reciprocal space than it does in real
-   !   space. This is why it was separated out. Read about Ewald summation.
-   ! Note that elecStat%residual = Electrostatic potential from the residual
-   !   charge located on other sites.
-   do i = 1,potDim
-      elecStat%residual(i) = sum(nonLocalResidualQ(:numPotTypes,i) * &
-            & charges%residualByType(:numPotTypes))
-   enddo
-
-   ! Deallocate space for the reciprocal-space potential operator.
-   deallocate (nonLocalResidualQ)
-
-end subroutine makeElecStatPot
+! STEP 3, computing the six pieces of the electrostatic potential, is not
+!   here. It is the subroutine makeElecStatPot of the module
+!   O_SCFElecStatPot (scfElecStatPot.F90), called from the list of calls
+!   above with the charges. The head of that file says why the potential
+!   is made in six pieces.
 
 
 ! STEP 4, adding up the electrostatic energy, is not here. It is the
@@ -1014,108 +826,11 @@ end subroutine makeElecStatPot
 !   fitElecStatPot releases the six pieces.
 
 
-! STEP 5. Express the electrostatic potential as coefficients of the
-!   potential's Gaussians.
-!
-! The six pieces of makeElecStatPot are integrals of the potential against
-!   each Gaussian, not coefficients. They are combined into two sums (the
-!   real-space pieces, and the reciprocal-space piece from the residual
-!   charge) and each sum is turned into coefficients by solving with the
-!   overlap matrix of the Gaussians: a least squares fit.
-!
-!! Reads:
-!!    elecStat            Its six pieces, from makeElecStatPot.
-!!    potAlphaOverlap     Overlap matrix of the potential's Gaussians.
-!! Sets:
-!!    elecStat%fittedRealSpace  Fitted coefficients of the real-space pieces.
-!!    elecStat%fittedResidual   Fitted coefficients of the residual piece.
-!! Allocates:
-!!    those two (released by formOutputPot).
-!! Releases:
-!!    the six pieces of elecStat, which nothing reads after the fit.
-!! Work space (allocated and released here):
-!!    fitWork             The two right-hand sides given to the linear
-!!                        solver and, on return, its two solutions.
-!
-! After this step the electrostatic potential that an electron feels is
-!   elecStat%fittedRealSpace + elecStat%fittedResidual. tempOverlap serves
-!   as work space (the solver destroys the matrix it is given).
-subroutine fitElecStatPot
-
-   ! Make sure that no funny variables are defined.
-   implicit none
-
-   ! Define the loop index variables of this routine.
-   integer :: i
-
-   ! Now, we compute the effective electrostatic potential that a given
-   !   electron would feel for the current fitted charge distribution. This
-   !   potential will be comprised of influences from other electrons divided
-   !   into local and nonlocal contributions from core and valence electrons.
-   !   The valence electrons are further subdivided into neutralized and
-   !   residual contributions. The nuclei into local and nonlocal contributions
-   !   as well. The nonlocal contributions are
-   ! The local core contribution comes from elecStat%coreSameSite.
-   ! The nonlocal core contribution comes from a portion of
-   !   elecStat%neutralOtherSites.
-   ! The nonlocal neutralized valence come from the other portion of
-   !   elecStat%neutralOtherSites.
-   ! The local neutralized valence comes from elecStat%valenceSameSite.
-   ! The local nuclear contribution comes from elecStat%nucleusSameSite.
-   ! The nonlocal nuclear contribution comes from elecStat%nucleiOtherSites.
-   ! The residual valence part comes from elecStat%residual. (I am suspecting
-   !   that this is done separately for numerical accuracy reasons.)
-
-   ! Allocate the solver's work matrix: one column of right-hand sides for
-   !   the real-space pieces together and one for the residual piece.
-   allocate (fitWork (potDim,2))
-
-   ! NOW, do a least squares fit for the potential with the overlap matrix.
-   !   charge located on other sites. Thus: the sum of all the pieces but
-   !   elecStat%nucleiOtherSites = Total electrostatic potential. If we then
-   !   subtract the gaussian screened nuclear charge
-   !   (elecStat%nucleiOtherSites) from the above sum we will obtain the
-   !   electrostatic contribution to the potential needed for SCF calculations.
-   ! The residual piece is kept out of the first sum and fitted by itself,
-   !   in the second column.
-   fitWork(:,1) = elecStat%neutralOtherSites(:) + &
-         &        elecStat%valenceSameSite(:) + elecStat%coreSameSite(:) - &
-         &        elecStat%nucleiOtherSites(:) + elecStat%nucleusSameSite(:)
-   fitWork(:,2) = elecStat%residual(:)
-
-   ! Copy the upper triangle of the potAlphaOverlap matrix to prevent its
-   !   destruction.
-   do i = 1, potDim
-      tempOverlap(1:i,i) = potAlphaOverlap(1:i,i)
-   enddo
-
-   ! Solve with LAPACK dposvx
-   call solveDPOSVX (potDim,2,tempOverlap,potDim,fitWork(:,:2),info)
-
-   if (info /= 0) then
-      write (20, *) 'Electrostatics dposvx failed. INFO= ', info
-      stop
-   endif
-
-   ! Take the two solutions out of the work matrix under the names of what
-   !   they are: lists of coefficients of the potential's Gaussians.
-   allocate (elecStat%fittedRealSpace (potDim))
-   allocate (elecStat%fittedResidual  (potDim))
-   elecStat%fittedRealSpace(:) = fitWork(:,1)
-   elecStat%fittedResidual(:)  = fitWork(:,2)
-
-   ! Give back the work matrix and the six pieces. The pieces have done
-   !   their two jobs (the electrostatic energy and this fit) and no later
-   !   step reads them.
-   deallocate (fitWork)
-   deallocate (elecStat%neutralOtherSites)
-   deallocate (elecStat%valenceSameSite)
-   deallocate (elecStat%coreSameSite)
-   deallocate (elecStat%nucleiOtherSites)
-   deallocate (elecStat%nucleusSameSite)
-   deallocate (elecStat%residual)
-
-end subroutine fitElecStatPot
+! STEP 5, expressing the electrostatic potential as coefficients of the
+!   potential's Gaussians, is not here. It is the subroutine fitElecStatPot
+!   of the module O_SCFElecStatPot (scfElecStatPot.F90). It releases the
+!   six pieces and leaves the two fitted members of elecStat, which
+!   formOutputPot below reads and releases.
 
 
 ! STEP 6. Compute the exchange-correlation potential and energy density and
