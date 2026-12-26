@@ -950,3 +950,17 @@ Open questions that are not increments:
   the eight decimals of the translations in the space-group
   database (DESIGN 31.7), and the abort of the
   local-environment job on the nickel oxide cell.
+- [ ] R54. The mixing of potentials does not work well, and
+  why is not understood (the programmer, 2026-12-26; DESIGN
+  34.7). Two marks of it in the code. The limit below which
+  the two equations of Anderson's method at a depth of two
+  are taken as dependent is 0.01, chosen because it worked,
+  with 1e-8 tried before it; it is derived from nothing. And
+  a `feedbackLevel` above 2 in the input is silently taken
+  as 2 (DESIGN 34.2). To do: find where and why the method
+  fails (the count `numFallBacks` of `O_SCFMixing` and the
+  measures of ARCHITECTURE 19.13 are the instruments), then
+  settle the limit or replace it by a safeguard with a
+  reason, and say in the output when a depth is reduced.
+  Belongs with the work on Broyden's and Pulay's methods
+  (ARCHITECTURE 19.9 item 4). Enters at DESIGN.

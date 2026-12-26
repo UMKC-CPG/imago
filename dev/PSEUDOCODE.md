@@ -92,6 +92,7 @@ section.
 | 56 | [Full Precision in the Output of `applySpaceGroup`][56] | 31 |
 | 57 | [Dividing `makeSCFPot`, Step 1: Internal Routines][57] | 32 |
 | 58 | [Dividing `makeSCFPot`, Step 2: the Inactive Text][58] | 33 |
+| 59 | [Dividing `makeSCFPot`, Step 3: the Mixing Module][59] | 34 |
 
 [1]: pseudocode/01-generate-tetrahedra.md
 [2]: pseudocode/02-lat-tdos.md
@@ -160,6 +161,7 @@ section.
 [56]: pseudocode/56-space-group-output-precision.md
 [57]: pseudocode/57-makescfpot-internal-routines.md
 [58]: pseudocode/58-makescfpot-inactive-text.md
+[59]: pseudocode/59-scf-mixing-module.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates
      the file. Numbers are never reused. -->
