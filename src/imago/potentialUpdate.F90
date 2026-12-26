@@ -16,29 +16,6 @@ module O_PotentialUpdate
    ! Begin list of module data.!
    !!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 
-   ! Define variables used to update the solid state potential. These arrays are
-   !   retained across all SCF iterations.
-   real (kind=double), allocatable, dimension (:) :: convergenceRecord
-   real (kind=double), allocatable, dimension (:,:) :: totalEnergyRecord
-   real (kind=double), allocatable, dimension (:,:,:) :: usedPotCoeffs ! Holds
-         ! the currently used potential coefficients along with previous sets
-         ! of used coefficients equal to the given feedbackLevel+1. The first
-         ! index is potDim, the second is feedbackLevel+1 and the last is spin.
-         ! Note that the +1 arises because we need to hold the *current* plus
-         ! feedbackLevel number previous iterations.
-   real (kind=double), allocatable, dimension (:,:,:) :: guessedPotCoeffs !
-         ! Holds the currently guessed potential coefficients along with
-         ! previous sets of guessed coefficients equal to the given
-         ! feedbackLevel+1. The first index is potDim, the second is
-         ! feedbackLevel+1 and the last is spin. Note that the +1 arises
-         ! because we need to hold the *current* plus feedbackLevel number
-         ! previous iterations.
-
-   real (kind=double), allocatable, dimension (:,:)   :: tempPotCoeffs
-   real (kind=double), allocatable, dimension (:,:,:) :: tempGuessedPotCoeffs
-   real (kind=double), allocatable, dimension (:,:,:) :: tempUsedPotCoeffs
-
-
    ! Define variables used to update the solid state potential.
    real (kind=double), allocatable, dimension (:,:) :: xl0,xl1,xl2 ! Holds the
          !   actually used potential coefficients from the current and
@@ -155,7 +132,6 @@ subroutine makeSCFPot (totalEnergy)
    !   association above). The loop index variables are not here: each
    !   internal subroutine declares its own.
    integer :: hdferr
-!   integer :: errorCount
    integer :: info
    integer :: numOpValues
    integer :: currentType
@@ -280,14 +256,6 @@ subroutine makeSCFPot (totalEnergy)
    real (kind=double), allocatable, dimension (:)   :: averageDelta
    real (kind=double), allocatable, dimension (:)   :: maxDelta
    real (kind=double), allocatable, dimension (:)   :: typesMagneticMoment
-   ! Commented out together with the convergence-measuring block that
-   !   uses it (search for potDifference below). The declaration is
-   !   kept rather than deleted so that re-enabling that block is one
-   !   uncomment rather than a reconstruction, and commented rather
-   !   than left live so it stops being reported as unused.
-   !real (kind=double), allocatable, dimension (:,:) :: potDifference ! Holds
-   !      ! the difference between the currently used potential coefficients
-   !      ! and the current guess for the next set of potential coefficients.
 
    real (kind=double) :: th1
    real (kind=double) :: th2
@@ -434,16 +402,6 @@ subroutine fitValenceCharge
       generalRho(:,3)  = potRho(:,2)  !  Spin up - Spin down
    endif
 
-!write (20,*) "potRho 1 iter",currIteration
-!write (20,*) potRho(:,1)
-!write (20,*) "potRho 2 iter",currIteration
-!write (20,*) potRho(:,2)
-!write (20,*) "potRhoMagDiff"
-!do i = 1, potDim
-!   write (20,*) abs(potRho(i,1))-abs(potRho(i,2))
-!enddo
-!call flush(20)
-
    ! The potRho array is NOT released here, although the copy just made is
    !   all that the density fit below needs. That copy is about to be
    !   overwritten by the fit's solution, and potRho is then the only place
@@ -526,6 +484,10 @@ subroutine fitValenceCharge
    ! Correct and store the valence charge coefficients in generalRho(:,2).
    !   This would overwrite the spin difference for spin polarized
    !   calculations, but that was already saved in generalRho(:,8).
+   ! The commented-out line that follows is another way of making the fit
+   !   hold the right number of electrons: it multiplies every coefficient
+   !   by the same factor. It is not used; the live statement below it adds
+   !   a correction built from the fit of the integration constants.
 !generalRho(:potDim,2) = generalRho(:potDim,1)*numElectrons/fittedCharge
    generalRho(:potDim,2) = generalRho(:potDim,1) + generalRho(:potDim,2) * &
          & electronDiff / sum(intgConsts(:potDim)*generalRho(:potDim,2))
@@ -659,15 +621,6 @@ subroutine divideCharge
    generalRho(:,5) = 0.0_double
    generalRho(:,6) = 0.0_double
    generalRho(:,7) = 0.0_double
-!write (20,*) "generalRho1 iter",currIteration
-!write (20,*) generalRho(:,1)
-!write (20,*) "generalRho2 iter",currIteration
-!write (20,*) generalRho(:,2)
-!write (20,*) "generalRho3 iter",currIteration
-!write (20,*) generalRho(:,3)
-!write (20,*) "generalRho4 iter",currIteration
-!write (20,*) generalRho(:,4)
-!call flush(20)
 
    ! This part is not well documented.  But later it is mentioned that the
    !   goal is to simulate the nuclear charges by affecting the shortest
@@ -748,15 +701,6 @@ subroutine divideCharge
       generalRho(potTypeFinIndex,7) = -currentNucCharge / &
             & intgConsts(potTypeFinIndex)
    enddo
-!write (20,*) "generalRho5 iter",currIteration
-!write (20,*) generalRho(:,5)
-!write (20,*) "generalRho6 iter",currIteration
-!write (20,*) generalRho(:,6)
-!write (20,*) "generalRho7 iter",currIteration
-!write (20,*) generalRho(:,7)
-!write (20,*) "generalRho8 iter",currIteration
-!write (20,*) generalRho(:,8)
-!call flush(20)
 
 end subroutine divideCharge
 
@@ -1284,7 +1228,6 @@ subroutine makeExchCorrPot
    exchCorrPot(:,:) = 0.0_double
 
    do i = 1, numPotSites
-!errorCount = 0
       currentType = potSites(i)%potTypeAssn
 
       ! Cycle to the next potential site if the covalent radius of the
@@ -1310,8 +1253,6 @@ subroutine makeExchCorrPot
       !   to the running integrals in exchCorrPot.
       call evaluateFunctionalOnMesh
 
-!write (20,*) "i,error count=",i,errorCount
-!call flush (20)
    enddo ! i = 1, numPotSites
 
    ! Allocate space to hold the exchCorrOverlap
@@ -1390,19 +1331,7 @@ subroutine formMeshDensities
       if (spin == 2) then
          spinDiffSum = sum(exchRhoOp(:potDim,j,1) * generalRho(:potDim,8))
          if (abs(spinDiffSum) > totalSum) then
-!errorCount = errorCount + 1
-!               write (20,*) "A charge difference between up and down spins ",&
-!                     & "has been found that is greater"
-!               write (20,*) "than the total charge. This is a numerical error",&
-!                     & " that should only occur"
-!               write (20,*) "for very small charges. In this case:"
-!               write (20,*) "The total charge is:",totalSum
-!               write (20,*) "The spin difference is:",spinDiffSum
             spinDiffSum = sign(totalSum,spinDiffSum)/10.0_double
-!write (20,*) "exchRhoOp generalRho1 generalRho8 i,j=",i,j
-!do k = 1, potDim
-!write (20,*) exchRhoOp(k,j,1),generalRho(k,1),generalRho(k,8)
-!enddo
          endif
          exchCorrRhoSpin(1,j) = spinDiffSum  ! Valence spin difference
       else
@@ -1650,23 +1579,12 @@ subroutine evaluateFunctionalOnMesh
             !   because the core electrons are taken to have none.
             call ceperleyAlder (exchCorrRhoCore(1,j), 0.0_double, &
                   & currentExchCorrPot(4), unusedPotUp, unusedPotDown)
-!write (20,*) "i,j,pts",i,j,numRayPoints
-!write (20,*) exchCorrRho(1,j),exchCorrRhoSpin(1,j),&
-!   & exchCorrRhoCore(1,j),currentExchCorrPot(:)
             do k = 1,4
                exchCorrPot(:,k) = exchCorrPot(:,k) + &
                      & radialWeight(j) * currentExchCorrPot(k) * &
                      & exchRhoOp(:,j,1)
             enddo
          enddo
-!write (20,*) "exchCorrPot(:,1) i=",i
-!write (20,*) exchCorrPot(:,1)
-!write (20,*) "exchCorrPot(:,2) i=",i
-!write (20,*) exchCorrPot(:,2)
-!write (20,*) "exchCorrPot(:,3) i=",i
-!write (20,*) exchCorrPot(:,3)
-!write (20,*) "exchCorrPot(:,4) i=",i
-!write (20,*) exchCorrPot(:,4)
 
    elseif ((xcCode == 151) .or. (xcCode == 351)) then
          ! von Barth and Hedin Exchange-Correlation (LSDA)
@@ -1717,34 +1635,6 @@ subroutine evaluateFunctionalOnMesh
                & radialWeight(j) * currentExchCorrPot(4) * &
                & exchRhoOp(:potDim,j,1)
          enddo
-!      elseif (XC_CODE == 250) then
-!           ! pbe96spin (Perdew, Burke, and Enzerhof), should be like
-!           ! GGA in old ggasmain.for
-!           do j = 1, numRayPoints
-!
-!              call pbe96spin(exchCorrRho(1,j),exchCorrRho(3,j),exchCorrRho(4,j), &
-!                 & exchCorrRho(5,j),exchCorrRho(6,j), &
-!                 & exchCorrRho(7,j),exchCorrRho(8,j),exchCorrRho(9,j),exchCorrRho(10,j), &
-!                 & exchCorrRho(11,j),exchCorrRho(12,j),exchCorrRho(22,j),exchCorrRho(23,j),exchCorrRho(24,j), &
-!                 & currentExchCorrPot(1:2))
-!              call pbe96spin(exchCorrRho(2,j),exchCorrRho(3,j),exchCorrRho(13,j), &
-!                 & exchCorrRho(14,j),exchCorrRho(15,j), &
-!                 & exchCorrRho(16,j),exchCorrRho(17,j),exchCorrRho(18,j),exchCorrRho(19,j), &
-!                 & exchCorrRho(20,j),exchCorrRho(21,j),exchCorrRho(22,j),exchCorrRho(23,j),exchCorrRho(24,j), &
-!                 & currentExchCorrPot(3:4))
-!              exchCorrPot(:,1) = exchCorrPot(:,1) + &
-!                 & radialWeight(j) * currentExchCorrPot(1) * &
-!                 & exchRhoOp(:potDim,j,1)
-!              exchCorrPot(:,2) = exchCorrPot(:,2) + &
-!                 & radialWeight(j) * currentExchCorrPot(2) * &
-!                 & exchRhoOp(:potDim,j,1)
-!              exchCorrPot(:,3) = exchCorrPot(:,3) + &
-!                 & radialWeight(j) * currentExchCorrPot(4) * &
-!                 & exchRhoOp(:potDim,j,1)
-!              exchCorrPot(:,4) = exchCorrPot(:,3) + &
-!                 & radialWeight(j) * currentExchCorrPot(4) * &
-!                 & exchRhoOp(:potDim,j,1)
-!           enddo
    endif
 
 end subroutine evaluateFunctionalOnMesh
@@ -2201,31 +2091,6 @@ subroutine formOutputPot
    !   and they don't consume too much space so they will not "get in the way"
    !   of other much larger data structures that are needed in other parts of
    !   the SCF process (e.g. diagonalization).
-   ! Note importantly, that the indices for usedPotCoeffs and guessedPotCoeffs
-   !   in the second array index are one higher than the numbers expressed in
-   !   the Anderson paper. That is, index 1 is for x^l+0 and index 2 is for
-   !   x^l-1 and index 3 is for x^l-2, etc.
-!   if (.not. allocated(usedPotCoeffs)) then
-!      allocate (convergenceRecord(feedbackLevel+1))
-!      allocate (totalEnergyRecord(feedbackLevel+2,spin))
-!      convergenceRecord(:) = 100000.0_double ! Some large number
-!      totalEnergyRecord(:,:) = 0.0_double
-!
-!      allocate (usedPotCoeffs(potDim,feedbackLevel+1,spin)) ! Anderson's x
-!      allocate (guessedPotCoeffs(potDim,feedbackLevel+1,spin)) ! Anderson's y
-!
-!      allocate (tempPotCoeffs(potDim,spin))
-!      allocate (tempGuessedPotCoeffs(potDim,feedbackLevel+1,spin))
-!      allocate (tempUsedPotCoeffs(potDim,feedbackLevel+1,spin))
-!
-!      do i = 1, spin
-!         do j = 1, feedbackLevel+1
-!            usedPotCoeffs(:,j,i) = potCoeffs(:,i)
-!            guessedPotCoeffs(:,j,i) = elecStatPot(:,1) + elecStatPot(:,2) &
-!                  & + exchCorrPot(:,i)
-!         enddo
-!      enddo
-!   endif
 
    ! Allocate space to hold the output potentials
    allocate (outputPot (potDim,spin))
@@ -2256,52 +2121,6 @@ subroutine formOutputPot
          endif
       enddo
    endif
-
-
-!   allocate (potDifference(potDim,spin)) ! For measuring convergence.
-!   do i = 1, spin
-!
-!      ! NOT BEING USED NOW, DIDN'T WORK SO GREAT. That may be due to not
-!      !   matching the changes in energy with the "correct" pair of used vs.
-!      !   guessed coefficients. Not sure so I'm leaving it for now ...
-!      ! If the total energy of the current iteration is worse (higher) than the
-!      !   total energy of each of the previously saved iterations, then we will
-!      !   reverse the assignment of used and guessed potential coefficients for
-!      !   this iteration. This will have the effect of "pushing against" the
-!      !   particular blending that produced this slightly worse energy.
-!!write (20,*) totalEnergy, totalEnergyRecord(:)
-!if (spin == 1) then
-!   totalEnergyRecord(1,:) = totalEnergy
-!else
-!   totalEnergyRecord(1,:) = totalEnergySpin(:)
-!endif
-!!if (totalEnergy < maxval(totalEnergyRecord(:))) then
-!!   totalEnergyImprovement = 1
-!!else
-!!   totalEnergyImprovement = 0
-!!endif
-!
-!!      if (totalEnergyImprovement == 1) then
-!         usedPotCoeffs(:,1,i) = potCoeffs(:,i) ! Anderson's x^l
-!         guessedPotCoeffs(:,1,i) = elecStatPot(:,1) + elecStatPot(:,2) &
-!               & + exchCorrPot(:,i) ! Anderson's y^l
-!!      else
-!!         guessedPotCoeffs(:,1,i) = potCoeffs(:,i) ! Anderson's x^l
-!!         usedPotCoeffs(:,1,i) = elecStatPot(:,1) + elecStatPot(:,2) &
-!!               & + exchCorrPot(:,i) ! Anderson's y^l
-!!      endif
-!
-!      ! Form the difference between the potential coefficients that have been
-!      !   guessed for the next iteration and those that were used in the current
-!      !   iteration.
-!      potDifference(:,i) = guessedPotCoeffs(:,1,i) - usedPotCoeffs(:,1,i)
-!   enddo
-!do i = 1, potDim
-!write (20,*) "exchCorr",exchCorrPot(i,1),exchCorrPot(i,2)
-!enddo
-!do i = 1, potDim
-!write (20,*) "elecStat1,2",elecStatPot(i,1),elecStatPot(i,2)
-!enddo
 
    do i = 1, spin
       xl0(:,i) = potCoeffs(:,i)
@@ -2408,7 +2227,6 @@ subroutine measureConvergence
       do j = 1, spin
          do k = 1, numRayPoints
             realSpacePotDiff(k,j) = sum(exchRhoOp(:,k,1) * outputPot(:,j))
-!            realSpacePotDiff(k,j) = sum(exchRhoOp(:,k,1) * potDifference(:,j))
          enddo
 
          ! Determine the delta to be tested.
@@ -2417,14 +2235,11 @@ subroutine measureConvergence
          weightedPotDiff         = sum (radialWeight(:numRayPoints) * &
                & realSpacePotDiff(:numRayPoints,j)**2)
          averageDelta(siteIndex) = sqrt(weightedPotDiff / radialWeightSum)
-!write (20,*) "averageDelta,i,j",averageDelta(siteIndex),i,j
-!write (20,*) "maxDelta",maxDelta(siteIndex)
          testableDelta           = max (averageDelta(siteIndex),testableDelta)
       enddo
    enddo
 
    ! Deallocate arrays to obtain the testableDelta
-!   deallocate (potDifference)
    deallocate (realSpacePotDiff)
    deallocate (averageDelta)
    deallocate (maxDelta)
@@ -2489,124 +2304,6 @@ subroutine mixPotential
    allocate ( rl2 (potDim))
    allocate (drl1 (potDim))
    allocate (drl2 (potDim))
-
-
-   ! At this point we must determine what potential coefficients to use during
-   !   the next iteration. The D.G. Anderson method implemented in the
-   !   blendPotentials subroutine may be used.
-
-   ! Blend the currently used potential, the current guess, and (possibly) a set
-   !   number of previous potential functions in an effort to accelerate the
-   !   convergence while retaining smooth character to the convergence process.
-!write (20,*) "Iteration: ",currIteration
-!write (20,*) "guessed11 used11 guessed21 used21 guessed31 used31"
-!do i = 1, potDim
-!write (20,*) guessedPotCoeffs(i,1,1), usedPotCoeffs(i,1,1)
-!enddo
-!do i = 1, potDim
-!write (20,*) guessedPotCoeffs(i,2,1), usedPotCoeffs(i,2,1)
-!enddo
-!do i = 1, potDim
-!write (20,*) guessedPotCoeffs(i,3,1), usedPotCoeffs(i,3,1)
-!enddo
-!write (20,*) "guessed12 used12 guessed22 used22 guessed32 used32"
-!do i = 1, potDim
-!write (20,*) guessedPotCoeffs(i,1,2), usedPotCoeffs(i,1,2)
-!enddo
-!do i = 1, potDim
-!write (20,*) guessedPotCoeffs(i,2,2), usedPotCoeffs(i,2,2)
-!enddo
-!do i = 1, potDim
-!write (20,*) guessedPotCoeffs(i,3,2), usedPotCoeffs(i,3,2)
-!enddo
-!do i = 1, potDim
-!write (20,*) yl0(i,1), xl0(i,1)
-!enddo
-!do i = 1, potDim
-!write (20,*) yl1(i,1), xl1(i,1)
-!enddo
-!do i = 1, potDim
-!write (20,*) yl2(i,1), xl2(i,1)
-!enddo
-!write (20,*) "guessed12 used12 guessed22 used22 guessed32 used32"
-!do i = 1, potDim
-!write (20,*) yl0(i,2), xl0(i,2)
-!enddo
-!do i = 1, potDim
-!write (20,*) yl1(i,2), xl1(i,2)
-!enddo
-!do i = 1, potDim
-!write (20,*) yl2(i,2), xl2(i,2)
-!enddo
-
-!   do i = 1, spin
-!      call blendPotentialsSCF(1,potDim,potCoeffs(:,i),&
-!            & guessedPotCoeffs(:,:,i),usedPotCoeffs(:,:,i),totalEnergyRecord)
-!   enddo
-   !do i = 1, spin
-   !   call blendPotentialsSCF(1,potDim,potCoeffs(:,i),&
-   !         & guessedPotCoeffs(:,:,i),usedPotCoeffs(:,:,i),&
-   !         & totalEnergyRecord(:,i))
-   !enddo
-!   if (currIteration > feedbackLevel+2) then
-!      do i = 1, spin
-!         call blendPotentialsTE(1,potDim,potCoeffs(:,i),&
-!               & guessedPotCoeffs(:,:,i),usedPotCoeffs(:,:,i),&
-!               & totalEnergyRecord(:,i))
-!      enddo
-!   endif
-
-   !call shiftPotentials(guessedPotCoeffs,usedPotCoeffs,totalEnergyRecord)
-
-!   if (spin == 1) then ! Do the simple spin non-polarized case.
-!      call blendPotentialsSCF(1,potDim,potCoeffs(:,1),&
-!            & guessedPotCoeffs(:,:,1), usedPotCoeffs(:,:,1),totalEnergyRecord)
-!   else
-!
-!      tempGuessedPotCoeffs(:,:,1) = guessedPotCoeffs(:,:,1) &
-!            & + guessedPotCoeffs(:,:,2)
-!      tempGuessedPotCoeffs(:,:,2) = guessedPotCoeffs(:,:,1) &
-!            & - guessedPotCoeffs(:,:,2)
-!      tempUsedPotCoeffs(:,:,1) = usedPotCoeffs(:,:,1) &
-!            & + usedPotCoeffs(:,:,2)
-!      tempUsedPotCoeffs(:,:,2) = usedPotCoeffs(:,:,1) &
-!            & - usedPotCoeffs(:,:,2)
-!
-!      do i = 1, spin
-!         call blendPotentialsSCF(1,potDim,tempPotCoeffs(:,i),&
-!               & tempGuessedPotCoeffs(:,:,i), tempUsedPotCoeffs(:,:,i),&
-!               & totalEnergyRecord)
-!      enddo
-!
-!      potCoeffs(:,1) = (tempPotCoeffs(:,1) + tempPotCoeffs(:,2))/2.0_double
-!      potCoeffs(:,2) = (tempPotCoeffs(:,1) - tempPotCoeffs(:,2))/2.0_double
-!      guessedPotCoeffs(:,:,1) = (tempGuessedPotCoeffs(:,:,1) &
-!            & + tempGuessedPotCoeffs(:,:,2))/2.0_double
-!      guessedPotCoeffs(:,:,2) = (tempGuessedPotCoeffs(:,:,1) &
-!            & - tempGuessedPotCoeffs(:,:,2))/2.0_double
-!      usedPotCoeffs(:,:,1) = (tempUsedPotCoeffs(:,:,1) &
-!            & + tempUsedPotCoeffs(:,:,2))/2.0_double
-!      usedPotCoeffs(:,:,2) = (tempUsedPotCoeffs(:,:,1) &
-!            & - tempUsedPotCoeffs(:,:,2))/2.0_double
-!   endif
-!   jointPotCoeffs(1:potDim)                   = potCoeffs(:,1)
-!   jointPotCoeffs(potDim+1:potDim*2)          = potCoeffs(:,2)
-!   jointGuessedPotCoeffs(1:potDim,:)          = guessedPotCoeffs(:,:,1)
-!   jointGuessedPotCoeffs(potDim+1:potDim*2,:) = guessedPotCoeffs(:,:,2)
-!   jointUsedPotCoeffs(1:potDim,:)             = usedPotCoeffs(:,:,1)
-!   jointUsedPotCoeffs(potDim+1:potDim*2,:)    = usedPotCoeffs(:,:,2)
-!
-!   call blendJointPotentials(1,potDim*2,jointPotCoeffs(:),&
-!         & jointGuessedPotCoeffs(:,:),jointUsedPotCoeffs(:,:),totalEnergyRecord)
-!
-!   ! Disassemble both spins into separate arrays.
-!   potCoeffs(:,1)          = jointPotCoeffs(1:potDim)
-!   potCoeffs(:,2)          = jointPotCoeffs(potDim+1:potDim*2)
-!   guessedPotCoeffs(:,:,1) = jointGuessedPotCoeffs(1:potDim,:)
-!   guessedPotCoeffs(:,:,2) = jointGuessedPotCoeffs(potDim+1:potDim*2,:)
-!   usedPotCoeffs(:,:,1)    = jointUsedPotCoeffs(1:potDim,:)
-!   usedPotCoeffs(:,:,2)    = jointUsedPotCoeffs(potDim+1:potDim*2,:)
-
 
    ! This is basically copied from the old code with little modification for
    !   the names since I don't know what they mean or do in most cases.
@@ -3041,17 +2738,32 @@ end subroutine releaseUpdateArrays
 end subroutine makeSCFPot
 
 ! ==========================================================================
-! INACTIVE CODE, KEPT ON PURPOSE. The four subroutines below --
-!   blendPotentialsSCF, blendPotentialsTE, shiftPotentials and
-!   blendJointPotentials -- are excluded from compilation by the
-!   #if 0 / #endif guard that brackets them, and every one of their call
-!   sites (inside makeSCFPot above) is commented out as well. They belong
-!   to an effort to improve the SCF convergence behavior through Anderson
-!   mixing, described at length in the comments that follow, that never
-!   reached working form. We intend to return to this work, so the bodies
-!   are kept here rather than deleted: to reactivate them, delete the two
-!   guard lines and restore the call sites. The decision record is BUG-008
-!   in dev/campaigns/debug.md.
+! INACTIVE CODE, KEPT ON PURPOSE. Nothing between the "#if 0" line below and
+!   the "#endif" line that answers it is compiled. The long comment that
+!   comes first, before the "#if 0", is worth reading all the same: it
+!   explains the method of D. G. Anderson, which the live subroutine
+!   mixPotential (inside makeSCFPot above) also uses.
+!
+! This section holds, in order:
+!
+!!   1. The explanation of Anderson's paper.
+!!   2. blendPotentialsSCF: Anderson's method for a history of any depth
+!!      (feedbackLevel earlier iterations). When its equations become
+!!      ill-conditioned it falls back to a shallower depth by itself.
+!!   3. blendJointPotentials: the same, with the potentials of the two
+!!      spin directions mixed together as one long vector, so that one set
+!!      of mixing proportions serves both.
+!!   4. "What the caller must supply": the statements that once stood in
+!!      makeSCFPot to declare, fill, pass and release the history of
+!!      potentials that these two subroutines work on.
+!
+! The live mixPotential is the same method with the depth fixed at two
+!   earlier iterations and the two spin directions mixed separately. These
+!   more general forms are kept because the work on the convergence of the
+!   SCF cycle is meant to return to them. They never reached working form,
+!   and they have not been compiled since they were set aside: anyone who
+!   brings one back to life must expect to repair it, not only to remove
+!   the guard.
 ! ==========================================================================
 
 ! Use the method of D. G. Anderson (J. Assoc. Comp. Mach. 12, 547 (1965)) to
@@ -3496,291 +3208,6 @@ subroutine blendPotentialsSCF(firstTerm, numTerms, outCoeffs, inGuessedCoeffs,&
 
 end subroutine blendPotentialsSCF
 
-
-! Just like the blendPotentialsSCF subroutine except that instead of trying to
-!   bring the residual to zero we will try to minimize the total energy (TE).
-subroutine blendPotentialsTE(firstTerm, numTerms, outCoeffs, inGuessedCoeffs, &
-      & inUsedCoeffs, totalEnergyRecord)
-
-   use O_Kinds
-   use O_Potential, only: currIteration, feedbackLevel, relaxFactor
-   use O_LAPACKDPOSVX
-
-   implicit none
-
-   ! Define the dummy variables that are passed to this function.
-   integer, intent(in) :: firstTerm
-   integer, intent(in) :: numTerms
-   real (kind=double), dimension(:), intent(inout) :: outCoeffs
-   real (kind=double), dimension(:,:), intent(inout) :: inGuessedCoeffs
-   real (kind=double), dimension(:,:), intent(inout) :: inUsedCoeffs
-   real (kind=double), dimension(:), intent(inout) :: totalEnergyRecord
-
-   ! Define the local variables.
-   integer :: info
-   integer :: i,j
-   integer :: maxFeedback
-   real (kind=double) :: SCF_TE_weight
-   real (kind=double), allocatable, dimension(:) :: theta ! The x from Ax=B.
-   real (kind=double), allocatable, dimension(:) :: tempArray ! An intermediate
-         ! array for constructing the final set of potential coefficients.
-   real (kind=double), allocatable, dimension(:) :: tempArray2 ! An intermediate
-         ! array for constructing the final set of potential coefficients.
-   real (kind=double), allocatable, dimension(:) :: solutions ! The B from Ax=B
-   real (kind=double), allocatable, dimension(:,:) :: solutionsTemp ! The B as
-         ! it must be passed to the LAPACK DPOSVX subroutine. (I.e. as a matrix
-         ! with multiple right hand sides. In this case though, there is only
-         ! one right hand side.) Note also that the dimension for solutionsTemp
-         ! is determined by a loop index from maxFeedback down to one. It is
-         ! not a constant feedbackLevel or maxFeedback. The idea is that if a
-         ! higher degree solution fails, we will shift down to a lower degree
-         ! one automatically.
-   real (kind=double), allocatable, dimension(:,:) :: matrix ! The A from Ax=B
-   real (kind=double), allocatable, dimension(:,:) :: matrixTemp ! The A as it
-         ! must be passed to the LAPACK DPOSVX subroutine. It is basically the
-         ! same as "matrix" except that the dimension is determined as for
-         ! solutionsTemp above and for the same reasons.
-   real (kind=double), allocatable, dimension(:) :: rlEnergy
-!   real (kind=double), allocatable, dimension(:,:) :: rl ! Difference between
-         ! the actually used and the guessed potential coefficients for each of
-         ! the feedbackLevel sets that are retained, plus the current iteration.
-         ! Thus, the first index is numTerms and the second is feedbackLevel+1.
-   real (kind=double), allocatable, dimension(:) :: drlEnergy
-!   real (kind=double), allocatable, dimension(:,:) :: drl ! Differences
-         ! between the first rl and the other rl arrays. The first index is
-         ! numTerms and the second is feedbackLevel. (The +1 is not needed here
-         ! because we don't need a difference between the current set (first rl)
-         ! and itself.)
-! CAN BE USED TO BLEND SCF and TE APPROACHES. (Recall that the outCoeff that
-!   comes into this subroutine contains the result of the blendPotentialSCF
-!   subroutine that ran just before this one. Thus, we can choose to keep some,
-!   none, or all of that potential. A value of 1 eliminates all of it and uses
-!   only the TE.
-   SCF_TE_weight = 1.0_double
-
-   ! Determine the maximum amount of feedback that is possible (a function of
-   !   the currIteration number) or desired (a function of feedbackLevel). A
-   !   certain number of iterations must pass before a particular
-   !   feedbackLevel can be used. For example is the desired feedbackLevel
-   !   is 2, then at least two iterations must complete before we will have
-   !   2 prior sets of data to use for feedback. (Thus we must *be on*
-   !   iteration #3 before a feedbackLevel of two can become active.)
-   maxFeedback = min(feedbackLevel,currIteration-2)
-write (20,*) "maxFeedback",maxFeedback
-call flush (20)
-
-   ! Allocate space for the operating data structures.
-   allocate (tempArray(numTerms))
-   allocate (tempArray2(numTerms))
-!   allocate (rl(numTerms,maxFeedback+1)) ! +1 to hold the current iteration.
-!   if (maxFeedback > 0) then
-!      allocate (drl(numTerms,maxFeedback)) ! No +1 needed.
-!   endif
-   allocate (theta(maxFeedback+1)) ! The first index is special (1-sum(others)).
-   allocate (rlEnergy(maxFeedback+1))
-   allocate (drlEnergy(maxFeedback))
-
-   ! Initialize all of the operating parameters that are needed for the
-   !   algorithm.
-
-   ! In the event that we don't do any feedback we need to initialize theta
-   !   to 1. (If there is no feedback then theta in an array of length 1.)
-   theta(:) = 0.0_double
-   theta(1) = 1.0_double ! Initialized to 1.
-
-   ! Compute the difference between the guessed and actually used potential
-   !   coefficients for the current iteration and every level of feedback. We
-   !   can call these deltas.
-!write (20,*) "TERecord(:)",totalEnergyRecord(:)
-   do i = 1, maxFeedback+1
-      rlEnergy(i) = totalEnergyRecord(i) - totalEnergyRecord(i+1)
-!write (20,*) "i TEi+1 TEi",i,totalEnergyRecord(i),totalEnergyRecord(i+1)
-   enddo
-
-   ! Compute the difference between the deltas from different iterations.
-   !   Specifically, get the difference between the current delta (1) and
-   !   each other delta.
-   do i = 1, maxFeedback
-      drlEnergy(i) = rlEnergy(1) - rlEnergy(i+1)
-!write (20,*) "i rlE1 rlEi+1",i,rlEnergy(1),rlEnergy(i+1)
-   enddo
-
-   ! Allocate space to hold the A matrix and B solutions in the largest
-   !   case scenario.
-   allocate (solutions(maxFeedback))
-   allocate (solutionsTemp(maxFeedback,1))
-   allocate (matrix(maxFeedback,maxFeedback))
-   allocate (matrixTemp(maxFeedback,maxFeedback))
-
-   ! Initialize the matrix and solutions in preparation for accumulation.
-   matrix(:,:) = 0.0_double
-   solutions(:) = 0.0_double
-   tempArray(:) = 0.0_double
-
-   ! Assemble the system of linear equations for Ax=B. For A, we only need
-   !   to compute the upper triangle. (The variables we have are A=matrix,
-   !   B=solutions.)
-   do i = 1, maxFeedback
-      solutions(i) = drlEnergy(i) * rlEnergy(1)
-      do j = 1, i
-         matrix(j,i) = drlEnergy(i) * drlEnergy(j)
-      enddo
-!      do j = firstTerm, firstTerm+numTerms-1
-!         tempArray(1:numTerms) = potAlphaOverlap(firstTerm:numTerms,j) &
-!               & * drl(j-firstTerm+1,i)
-!         solutions(i) = solutions(i) + sum(tempArray(1:numTerms) &
-!               & * rl(1:numTerms,1))
-!         do k = 1, i
-!            matrix(k,i) = matrix(k,i) + sum(tempArray(1:numTerms) &
-!                  & * drl(1:numTerms,k))
-!         enddo
-!      enddo
-   enddo
-
-   ! Work backwards from the most feedback to the least. With each
-   !   iteration we will assemble the A and B from Ax=B. On the first
-   !   iteration we will compute the maximum possible feedback. However,
-   !   we recognize from the D.G. Anderson paper (554-556) that as the
-   !   feedbackLevel is increased there is a greater chance that the
-   !   system of linear equations will become ill conditioned (and thus
-   !   singular). When we compute the DPOSVX solution we check if there
-   !   are any errors
-   do i = maxFeedback, 1, -1
-
-      ! Copy the actual matrix A and solutions B into temporary data
-      !   structures because the originals will be destroyed within the
-      !   dposvx subroutine.
-      matrixTemp(:,:) = matrix(:,:)
-      solutionsTemp(:,1) = solutions(:)
-
-      ! Solve the system of linear equations Ax=B.
-      call solveDPOSVX(i,1,matrixTemp(1:i,1:i),i,solutionsTemp(1:i,1),&
-            & info)
-
-      ! Determine if the solution is acceptable. If not, then we cycle to
-      !   a lower degree attempt and try again. If we are at the last
-      !   chance and we still get an error, then we die and complain.
-      if (info /= 0) then
-         if (i == 1) then
-            write (20,*) "Failed to solve DPOSVX for potential blending."
-            write (20,*) "This was the last chance. Stopping."
-            write (20,*) "matrix:",matrix(1,1)
-            write (20,*) "solutions:",solutions(1)
-            write (20,*) "DPOSVX info = ",info
-            stop
-         else
-            write (20,*) "Failed to solve DPOSVX for potential blending."
-            write (20,*) "Trying again with fewer feedback terms."
-            write (20,*) "Current feedback term was:",i
-            write (20,*) "matrix:",matrix(1:i,1:i)
-            write (20,*) "solutions:",solutions(1:i)
-            write (20,*) "DPOSVX info = ",info
-         endif
-         cycle
-      endif
-
-      ! Copy the results into the theta array taking note that the first
-      !   index of theta is special. It will be used for
-      !   1.0-sum(other_theta_values).
-      theta(:) = 0.0_double
-      theta(1) = 1.0_double - sum(solutionsTemp(1:i,1))
-      theta(2:i+1) = solutionsTemp(1:i,1)
-
-      ! If any solution was successfully obtained that is all we need and
-      !   we can skip out of the rest of this loop.
-      exit
-   enddo
-
-   ! Deallocate the data structures for the linear equation problem.
-   deallocate (matrix)
-   deallocate (matrixTemp)
-   deallocate (solutions)
-   deallocate (solutionsTemp)
-
-   ! Form the potential coefficients for the next iteration.
-
-   ! Use a temp array to collect the contribution from all usedPotCoeffs of
-   !   each feedback level and the current iteration. Note that theta(1) is
-   !   special and that the other theta values were computed from the system
-   !   of linear equations.
-!   outCoeffs(:) = 0.0_double
-!   do i = 1, maxFeedback+1
-!      outCoeffs(:) = outCoeffs(:) + theta(i)*inUsedCoeffs(:,i)
-!   enddo
-
-!   tempArray(:) = 0.0_double
-!   do i = 1, maxFeedback+1
-!      tempArray(:) = tempArray(:) + theta(i)*inUsedCoeffs(:,i)
-!   enddo
-
-   tempArray(:) = 0.0_double
-   do i = 1, maxFeedback+1
-      tempArray(:) = tempArray(:) + theta(i)*inUsedCoeffs(:,i)
-   enddo
-   tempArray2(:) = (1.0_double - relaxFactor) * tempArray(:)
-
-   tempArray(:) = 0.0_double
-   do i = 1, maxFeedback+1
-      tempArray(:) = tempArray(:) + theta(i)*inGuessedCoeffs(:,i)
-   enddo
-   tempArray2(:) = tempArray2(:) + relaxFactor * tempArray(:)
-
-   ! Average together the contributions from the SCF and TE approaches.
-   outCoeffs(:) = (1.0_double - SCF_TE_weight)*outCoeffs(:) &
-         & + SCF_TE_weight*tempArray2(:)
-
-   ! Deallocate space for the operating data structures of the algorithm.
-   if (currIteration > 2) then
-      deallocate (theta)
-      deallocate (rlEnergy)
-      deallocate (drlEnergy)
-      deallocate (tempArray)
-      deallocate (tempArray2)
-   endif
-
-end subroutine blendPotentialsTE
-
-subroutine shiftPotentials(inGuessedCoeffs,inUsedCoeffs,totalEnergyRecord)
-
-   use O_Kinds
-   use O_Potential, only: spin,feedbackLevel
-
-   ! Define the dummy variables that are passed to this function.
-   real (kind=double), dimension(:,:,:), intent(inout) :: inGuessedCoeffs
-   real (kind=double), dimension(:,:,:), intent(inout) :: inUsedCoeffs
-   real (kind=double), dimension(:,:), intent(inout) :: totalEnergyRecord
-
-   ! Define local variables.
-   integer :: i, j
-
-   ! Progressively shift the oldest iterations out by replacing them with an
-   !   earlier iteration. (Note that this will do a bit more work than needed
-   !   during the first few SCF cycles, but then it will work fine.
-   do i = 1, spin
-      do j = feedbackLevel, 1, -1
-         inUsedCoeffs(:,j+1,i) = inUsedCoeffs(:,j,i)
-         inGuessedCoeffs(:,j+1,i) = inGuessedCoeffs(:,j,i)
-         totalEnergyRecord(j+2,i) = totalEnergyRecord(j+1,i)
-      enddo
-      totalEnergyRecord(2,i) = totalEnergyRecord(1,i)
-   enddo
-
-!   ! Progressively shift the energetically worse iterations out by replacing
-!   !   them with energetically more favorable iterations.
-!   do i = 1, feedbackLevel+1
-!      if (totalEnergy < totalEnergyRecord(i)) then
-!         do j = feedbackLevel, i, -1
-!            totalEnergyRecord(j+1) = totalEnergyRecord(j)
-!            inUsedCoeffs(:,j+1)    = inUsedCoeffs(:,j)
-!            inGuessedCoeffs(:,j+1) = inGuessedCoeffs(:,j)
-!         enddo
-!         totalEnergyRecord(i) = totalEnergy
-!         exit
-!      endif
-!   enddo
-
-end subroutine shiftPotentials
-
 subroutine blendJointPotentials(firstTerm, numJointTerms, outCoeffs,&
 !      & inGuessedCoeffs, inUsedCoeffs)
       & inGuessedCoeffs, inUsedCoeffs, totalEnergyRecord)
@@ -4017,6 +3444,173 @@ subroutine blendJointPotentials(firstTerm, numJointTerms, outCoeffs,&
    deallocate (tempJointArray)
 
 end subroutine blendJointPotentials
+
+
+! --------------------------------------------------------------------------
+! WHAT THE CALLER MUST SUPPLY. The two subroutines above do not keep the
+!   history of potentials themselves: they are handed it. usedPotCoeffs is
+!   Anderson's x (the potential each iteration started from) and
+!   guessedPotCoeffs is his y (the potential each iteration produced), for
+!   the current iteration and for feedbackLevel earlier ones. What follows
+!   is the text that declared, filled, passed and released that history. It
+!   stood in the module's data, in makeSCFPot and in cleanUpPotentialUpdate.
+!   Each piece is given as it stood, with the comment marks it had; the note
+!   above each says where it belongs.
+! --------------------------------------------------------------------------
+
+! (a) The history itself. These are module data: they must outlive one call
+!   of makeSCFPot, so they are declared at the head of the module.
+   ! Define variables used to update the solid state potential. These arrays are
+   !   retained across all SCF iterations.
+   real (kind=double), allocatable, dimension (:) :: convergenceRecord
+   real (kind=double), allocatable, dimension (:,:) :: totalEnergyRecord
+   real (kind=double), allocatable, dimension (:,:,:) :: usedPotCoeffs ! Holds
+         ! the currently used potential coefficients along with previous sets
+         ! of used coefficients equal to the given feedbackLevel+1. The first
+         ! index is potDim, the second is feedbackLevel+1 and the last is spin.
+         ! Note that the +1 arises because we need to hold the *current* plus
+         ! feedbackLevel number previous iterations.
+   real (kind=double), allocatable, dimension (:,:,:) :: guessedPotCoeffs !
+         ! Holds the currently guessed potential coefficients along with
+         ! previous sets of guessed coefficients equal to the given
+         ! feedbackLevel+1. The first index is potDim, the second is
+         ! feedbackLevel+1 and the last is spin. Note that the +1 arises
+         ! because we need to hold the *current* plus feedbackLevel number
+         ! previous iterations.
+
+   real (kind=double), allocatable, dimension (:,:)   :: tempPotCoeffs
+   real (kind=double), allocatable, dimension (:,:,:) :: tempGuessedPotCoeffs
+   real (kind=double), allocatable, dimension (:,:,:) :: tempUsedPotCoeffs
+
+! (b) Allocating the history and filling every place of it with the first
+!   iteration's potentials. Done once, in the first SCF iteration, at the
+!   place where the live code allocates xl0 to yl2 (in formOutputPot).
+   ! Note importantly, that the indices for usedPotCoeffs and guessedPotCoeffs
+   !   in the second array index are one higher than the numbers expressed in
+   !   the Anderson paper. That is, index 1 is for x^l+0 and index 2 is for
+   !   x^l-1 and index 3 is for x^l-2, etc.
+!   if (.not. allocated(usedPotCoeffs)) then
+!      allocate (convergenceRecord(feedbackLevel+1))
+!      allocate (totalEnergyRecord(feedbackLevel+2,spin))
+!      convergenceRecord(:) = 100000.0_double ! Some large number
+!      totalEnergyRecord(:,:) = 0.0_double
+!
+!      allocate (usedPotCoeffs(potDim,feedbackLevel+1,spin)) ! Anderson's x
+!      allocate (guessedPotCoeffs(potDim,feedbackLevel+1,spin)) ! Anderson's y
+!
+!      allocate (tempPotCoeffs(potDim,spin))
+!      allocate (tempGuessedPotCoeffs(potDim,feedbackLevel+1,spin))
+!      allocate (tempUsedPotCoeffs(potDim,feedbackLevel+1,spin))
+!
+!      do i = 1, spin
+!         do j = 1, feedbackLevel+1
+!            usedPotCoeffs(:,j,i) = potCoeffs(:,i)
+!            guessedPotCoeffs(:,j,i) = elecStatPot(:,1) + elecStatPot(:,2) &
+!                  & + exchCorrPot(:,i)
+!         enddo
+!      enddo
+!   endif
+
+! (c) Recording the total energy of the current iteration. Done in every
+!   iteration once the total energy is known. blendJointPotentials moves
+!   this record along with the history; blendPotentialsSCF receives it and
+!   does not read it.
+!if (spin == 1) then
+!   totalEnergyRecord(1,:) = totalEnergy
+!else
+!   totalEnergyRecord(1,:) = totalEnergySpin(:)
+!endif
+
+! (d) Putting the current iteration's potentials in the first place of the
+!   history. Done in every iteration, inside a loop over the spin directions
+!   (i), at the place where the live code fills xl0 and yl0.
+!         usedPotCoeffs(:,1,i) = potCoeffs(:,i) ! Anderson's x^l
+!         guessedPotCoeffs(:,1,i) = elecStatPot(:,1) + elecStatPot(:,2) &
+!               & + exchCorrPot(:,i) ! Anderson's y^l
+
+! (e) The plain use: each spin direction mixed by itself. This stood in
+!   mixPotential, in place of the live loop over spin.
+   ! At this point we must determine what potential coefficients to use during
+   !   the next iteration. The D.G. Anderson method implemented in the
+   !   blendPotentials subroutine may be used.
+
+   ! Blend the currently used potential, the current guess, and (possibly) a set
+   !   number of previous potential functions in an effort to accelerate the
+   !   convergence while retaining smooth character to the convergence process.
+   !do i = 1, spin
+   !   call blendPotentialsSCF(1,potDim,potCoeffs(:,i),&
+   !         & guessedPotCoeffs(:,:,i),usedPotCoeffs(:,:,i),&
+   !         & totalEnergyRecord(:,i))
+   !enddo
+
+! (f) A second use, for a spin polarized calculation: the sum of the two
+!   spin potentials (which is the potential of the total charge) and their
+!   difference (which is the potential of the magnetization) are mixed
+!   separately, and the two spin potentials are formed again from the
+!   results.
+!   if (spin == 1) then ! Do the simple spin non-polarized case.
+!      call blendPotentialsSCF(1,potDim,potCoeffs(:,1),&
+!            & guessedPotCoeffs(:,:,1), usedPotCoeffs(:,:,1),totalEnergyRecord)
+!   else
+!
+!      tempGuessedPotCoeffs(:,:,1) = guessedPotCoeffs(:,:,1) &
+!            & + guessedPotCoeffs(:,:,2)
+!      tempGuessedPotCoeffs(:,:,2) = guessedPotCoeffs(:,:,1) &
+!            & - guessedPotCoeffs(:,:,2)
+!      tempUsedPotCoeffs(:,:,1) = usedPotCoeffs(:,:,1) &
+!            & + usedPotCoeffs(:,:,2)
+!      tempUsedPotCoeffs(:,:,2) = usedPotCoeffs(:,:,1) &
+!            & - usedPotCoeffs(:,:,2)
+!
+!      do i = 1, spin
+!         call blendPotentialsSCF(1,potDim,tempPotCoeffs(:,i),&
+!               & tempGuessedPotCoeffs(:,:,i), tempUsedPotCoeffs(:,:,i),&
+!               & totalEnergyRecord)
+!      enddo
+!
+!      potCoeffs(:,1) = (tempPotCoeffs(:,1) + tempPotCoeffs(:,2))/2.0_double
+!      potCoeffs(:,2) = (tempPotCoeffs(:,1) - tempPotCoeffs(:,2))/2.0_double
+!      guessedPotCoeffs(:,:,1) = (tempGuessedPotCoeffs(:,:,1) &
+!            & + tempGuessedPotCoeffs(:,:,2))/2.0_double
+!      guessedPotCoeffs(:,:,2) = (tempGuessedPotCoeffs(:,:,1) &
+!            & - tempGuessedPotCoeffs(:,:,2))/2.0_double
+!      usedPotCoeffs(:,:,1) = (tempUsedPotCoeffs(:,:,1) &
+!            & + tempUsedPotCoeffs(:,:,2))/2.0_double
+!      usedPotCoeffs(:,:,2) = (tempUsedPotCoeffs(:,:,1) &
+!            & - tempUsedPotCoeffs(:,:,2))/2.0_double
+!   endif
+
+! (g) A third use, for a spin polarized calculation: the two spin potentials
+!   are laid end to end as one vector of twice the length and mixed in one
+!   call of blendJointPotentials, then taken apart again. (The three "joint"
+!   arrays are declared nowhere; they would be needed too.)
+!   jointPotCoeffs(1:potDim)                   = potCoeffs(:,1)
+!   jointPotCoeffs(potDim+1:potDim*2)          = potCoeffs(:,2)
+!   jointGuessedPotCoeffs(1:potDim,:)          = guessedPotCoeffs(:,:,1)
+!   jointGuessedPotCoeffs(potDim+1:potDim*2,:) = guessedPotCoeffs(:,:,2)
+!   jointUsedPotCoeffs(1:potDim,:)             = usedPotCoeffs(:,:,1)
+!   jointUsedPotCoeffs(potDim+1:potDim*2,:)    = usedPotCoeffs(:,:,2)
+!
+!   call blendJointPotentials(1,potDim*2,jointPotCoeffs(:),&
+!         & jointGuessedPotCoeffs(:,:),jointUsedPotCoeffs(:,:),totalEnergyRecord)
+!
+!   ! Disassemble both spins into separate arrays.
+!   potCoeffs(:,1)          = jointPotCoeffs(1:potDim)
+!   potCoeffs(:,2)          = jointPotCoeffs(potDim+1:potDim*2)
+!   guessedPotCoeffs(:,:,1) = jointGuessedPotCoeffs(1:potDim,:)
+!   guessedPotCoeffs(:,:,2) = jointGuessedPotCoeffs(potDim+1:potDim*2,:)
+!   usedPotCoeffs(:,:,1)    = jointUsedPotCoeffs(1:potDim,:)
+!   usedPotCoeffs(:,:,2)    = jointUsedPotCoeffs(potDim+1:potDim*2,:)
+
+! (h) Releasing the history. Done once, when the calculation is over, in
+!   cleanUpPotentialUpdate.
+!   if (allocated (usedPotCoeffs)) then
+!      deallocate (usedPotCoeffs)
+!      deallocate (guessedPotCoeffs)
+!      deallocate (tempUsedPotCoeffs)
+!      deallocate (tempGuessedPotCoeffs)
+!      deallocate (tempPotCoeffs)
+!   endif
 #endif
 
 
@@ -4713,14 +4307,6 @@ end function g2
 subroutine cleanUpPotentialUpdate
 
    implicit none
-
-!   if (allocated (usedPotCoeffs)) then
-!      deallocate (usedPotCoeffs)
-!      deallocate (guessedPotCoeffs)
-!      deallocate (tempUsedPotCoeffs)
-!      deallocate (tempGuessedPotCoeffs)
-!      deallocate (tempPotCoeffs)
-!   endif
 
    if (allocated (xl0)) then
       deallocate (xl0)

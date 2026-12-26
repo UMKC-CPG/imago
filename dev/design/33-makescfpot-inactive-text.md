@@ -1,7 +1,7 @@
 ## 33. Dividing `makeSCFPot`, Step 2: the Inactive Text
 
-*Drafted and ruled on 2026-12-25. Nothing here is coded;
-PSEUDOCODE 58 is the level below. Parent: ARCHITECTURE
+*Drafted, ruled on and coded 2026-12-25; PSEUDOCODE 58 is the
+level below, and 33.9 holds the result of each check. Parent: ARCHITECTURE
 19, of which this is step 2 of 19.6, and whose section 19.11
 already rules on most of what follows. It rests on a reading of
 every comment line of `src/imago/potentialUpdate.F90` at commit
@@ -139,7 +139,7 @@ routines behind `#if 0`. After this step it holds, in order:
    | The call, one spin at a time | 2546-2550 |
    | The call on the sum and the difference of the spins | 2561-2591 |
    | The call on both spins as one vector | 2592-2608 |
-   | The release of the arrays | 4716-4722 |
+   | The release of the arrays | 4717-4723 |
 
 The whole section stays behind `#if 0`, so the comment marks of
 item 5 are not needed to keep it from the compiler; they are
@@ -270,6 +270,39 @@ six things it does not settle.
 6. **The suite** passes as before.
 
 There is no check of time: no executed statement changes.
+
+**Results, 2026-12-25.** Everything is under
+`jobs/claude/makescfpot_step2/`.
+
+1. *Every line accounted for.* `accounted.py` passes. The lines
+   written new are 68, all comments: the four of ruling 3, the
+   heading of the section, and the banner and eight labels of
+   the new sub-section. The script first failed, rightly, on one
+   line: the release block is lines 4717 to 4723, and this
+   document and PSEUDOCODE 58 had said 4716 to 4722. The
+   documents were corrected, not the code. Before it was trusted
+   the script was given four spoiled copies (a line changed in a
+   kept routine; a live statement deleted; a debugging print put
+   back; a line dropped from a moved piece). It reported three;
+   the print it only listed among the new lines, so a test was
+   added that fails on any line which was to be deleted and is
+   still there, and it then reported all four.
+2. *The live code.* 1,420 lines before, 1,413 after; the seven
+   declarations and nothing else.
+3. *The kept routines* (281 and 236 lines) and the explanation
+   (159 lines) are the same.
+4. *The builds.* Serial and MPI without error; no warning names
+   this file, as in step 1, and the count of all warnings in the
+   log is the same as step 1's (128) for both.
+5. *The reference runs.* All twenty-four the same byte for byte
+   in the iteration file, the energy file and the potential
+   file; `rerun.log` has a line for each.
+6. *The suite.* 2022 passed, 1 expected failure, and the one
+   failure that is there before the change (`test_element_data`).
+
+`makeSCFPot` went from 2,934 lines to 2,654, `mixPotential` from
+208 to 90, and the file from 4,736 to 4,322. The commented-out
+code left inside `makeSCFPot` is the three lines of 33.7.
 
 ### 33.10 What a Reader Gains
 

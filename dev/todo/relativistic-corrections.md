@@ -653,8 +653,13 @@ that follows, each needing its own design before any code.
   into internal routines, designed, ruled on, coded and
   checked 2026-12-25 (DESIGN 32 with the results in 32.8;
   PSEUDOCODE 57; `jobs/claude/makescfpot_step1/`). Not
-  installed. NEXT: step 2 of 19.6, the sorting of the
-  inactive text as 19.11 lists it, which needs its own
+  installed. Step 2, the sorting of the inactive text,
+  likewise the same day (DESIGN 33 with six further
+  rulings in 33.8 and the results in 33.9; PSEUDOCODE 58;
+  `jobs/claude/makescfpot_step2/`). Not installed. NEXT:
+  step 3 of 19.6, mixing to its own module `O_SCFMixing`
+  with an interface that allows other methods and other
+  treatments of spin, and a test program; it needs its own
   DESIGN and PSEUDOCODE.
 - [ ] R44. Two things noticed in the `pbe` part of
   `makeSCFPot` while reading for R42, neither examined

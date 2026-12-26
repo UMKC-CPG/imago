@@ -2,8 +2,8 @@
 ## (DESIGN 33; ARCHITECTURE 19.6 step 2 and 19.11; TODO R43)
 
 *Written 2026-12-25 on the programmer's rulings of that day
-(DESIGN 33.8). Nothing here is coded, and no file under `src/` is
-edited until he says so.*
+(DESIGN 33.8) and coded the same day on his word. The results of
+the checks are in DESIGN 33.9.*
 
 ### 58.1 What This Codes
 
@@ -22,7 +22,7 @@ seven module variables are no longer declared. For each, who
 declares it (this module, lines 21-39), who allocates, loads or
 reads it (nobody: every statement that names one is a comment or
 is behind `#if 0`; searched over every file under `src/`), and
-who releases it (nobody: lines 4716-4722 are comments).
+who releases it (nobody: lines 4717-4723 are comments).
 
 ### 58.2 Deleted
 
@@ -70,7 +70,7 @@ lines above it, and `shiftPotentials`.
 | F. The call, one spin at a time | 2546-2550 |
 | G. The call on the sum and the difference | 2561-2591 |
 | H. The call on both spins as one vector | 2592-2608 |
-| I. The release | 4716-4722 |
+| I. The release | 4717-4723 |
 
 Where a piece leaves, the blank lines around the gap are reduced
 to what was there on one side. Two places need saying:

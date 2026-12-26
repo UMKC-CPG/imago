@@ -189,6 +189,8 @@ Each step leaves a working engine, and is small enough to review.
    commented-out block is either moved with its part, moved to the
    mixing module's inactive section, or removed on his word.
    Nothing is deleted without it.
+   *Done 2026-12-25 (DESIGN 33, PSEUDOCODE 58): the routine is
+   280 lines shorter, and what is kept stands in one section.*
 3. **Mixing leaves first,** to its own module with the interface
    of 19.4 and a test program. It is the part with the cleanest
    boundary and the one wanted for the work on convergence.
@@ -325,7 +327,9 @@ Recorded here as ideas, their code removed:
   change is a weak guide to direction.
 - Keeping the history by lowest energy, not by most recent.
 - A count of the mesh points at which the difference of the spins
-  exceeds the total charge, as a diagnostic.
+  exceeds the total charge, as a diagnostic. The live code cuts
+  the difference back at such a point; the measure of spin
+  convergence of 19.13 will want to know how often it does.
 - A gradient functional for unequal spins (code 250). The routine
   the commented-out call names, `pbe96spin`, is nowhere in `src/`,
   and the block's fourth accumulation adds to the third.
@@ -335,11 +339,24 @@ Removed outright:
 - The exchange of "used" and "guessed" coefficients when the
   energy rises, marked in the code as not having worked.
 - About 90 commented-out `write` statements.
+- `shiftPotentials` (ruled 2026-12-25, DESIGN 33.8). Its live
+  half moved the history along by one iteration, which each of
+  the two kept routines does for itself; its commented half was
+  the history kept by lowest energy, recorded above.
+- The older form of the convergence measure, `potDifference`
+  (ruled 2026-12-25, DESIGN 33.8). The live `outputPot` is the
+  same quantity.
 - The older body of `vonBarthHedin` that follows its `return`,
   when that functional moves to `O_XCFunctionals` (R38) and after
   it has been checked against the live body.
 
 The removals are made in step 2 of 19.6, not before.
+
+The text of everything recorded or removed above, the older body
+of `vonBarthHedin` excepted, stood last in commit `db40123` of
+`src/imago/potentialUpdate.F90`, at the lines that DESIGN 33.3
+and 33.4 and PSEUDOCODE 58.2 give. It can be had from the
+history of the repository.
 
 ### 19.12 Names
 
