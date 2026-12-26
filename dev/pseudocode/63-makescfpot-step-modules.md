@@ -533,3 +533,64 @@ made of it.
 4. After 6f: the closing checks; results into DESIGN 37 (a
    results subsection), ARCHITECTURE 19.6 step 6, TODO R43.
    Commit on his word.
+
+Between 6b and 6c, as a commit of its own: 63.14.
+
+### 63.14 The Energies of Each Spin Direction Are Printed
+### (DESIGN 37.11)
+
+*Added 2026-12-26 on the programmer's ruling of that day. The
+one part of this section that changes what a run writes.*
+
+**`O_SCFData`.** `scfEnergies` gains five members, each
+`real(double), dimension(2)`, place 1 spin up and place 2 spin
+down: `kineticSpin`, `massVelocitySpin`, `darwinSpin`,
+`exchCorrSpin`, `sumSpin`. The head comment says what each is,
+which of them add up to the energy of the cell and which do not
+(DESIGN 37.11), and that they are set only when `spin == 2`.
+
+**`sumTotalEnergy`.** Its five local arrays go; each statement
+that set one sets the member instead, with no other change:
+
+```
+kineticEnergySpin   energies%kineticSpin
+massVelEnergySpin   energies%massVelocitySpin
+darwinEnergySpin    energies%darwinSpin
+exchCorrEnergySpin  energies%exchCorrSpin
+totalEnergySpin     energies%sumSpin
+```
+
+**`writeIterationRecords`.** Directly before the statement that
+writes the `KINETIC ENERGY` line:
+
+```
+if spin == 2:
+   write (20) ' Energies of each spin direction (up, down). A part'
+   write (20) ' that does not depend on the spin is counted in full'
+   write (20) ' in both, so the Darwin lines and the sums do not add'
+   write (20) ' up to the energy of the cell.'
+   write (20) 'Kinetic, by spin:        ', energies%kineticSpin
+   if rel == 1:
+      write (20) 'Mass velocity, by spin:  ', massVelocitySpin
+      write (20) 'Darwin, by spin:         ', darwinSpin
+   write (20) 'Exch-corr, by spin:      ', exchCorrSpin
+   write (20) 'Sum, by spin:            ', sumSpin
+```
+
+Each line of numbers with one format: a blank, a label of 25
+characters, two numbers `f20.8` each after a blank. No label
+contains the words "total energy" in any case of letters.
+
+**Seam.** The members are set by `sumTotalEnergy` (step 8) and
+read by `writeIterationRecords` (step 14), both through the
+argument `energies` that each already has. No call changes.
+
+**Checks.** Builds as in 63.11. The 23 runs against the baseline
+of step 5: the three data files byte-identical; the main output
+identical after the filter of 63.11 for runs without spin, and
+for runs with spin once the lines added here are also set aside
+(the four lines of explanation and the lines whose label ends
+in `by spin:`). In one run with spin: the two kinetic numbers
+add up to the `KINETIC ENERGY` of the same iteration to the
+printed figures. From this commit on, the baseline for the main
+output of the runs with spin is the set of runs made here.

@@ -193,7 +193,8 @@ module O_SCFData
    end type scfDarwinPot
 
    ! THE ENERGIES OF THE CELL in this iteration, in Hartree atomic units.
-   !   Each member is one number. The electrostatic energy is set by
+   !   Each member of the first group is one number; each of the second is
+   !   two, for spin up and spin down. The electrostatic energy is set by
    !   sumElecStatEnergy (step 4 of makeSCFPot); every other member by
    !   sumTotalEnergy (step 8). The mass-velocity and Darwin members are
    !   set only in a scalar relativistic calculation (rel == 1) and are not
@@ -213,6 +214,23 @@ module O_SCFData
    !!  total           The total energy: the sum of kinetic, elecStat and
    !!                  exchCorr, and of massVelocity and darwin in a scalar
    !!                  relativistic calculation.
+   !
+   ! THE SAME ENERGIES FOR EACH SPIN DIRECTION: place 1 spin up, place 2
+   !   spin down. Set only in a spin polarized calculation (spin == 2), and
+   !   printed in the main output. For the first three the two numbers are
+   !   (total + difference)/2 and (total - difference)/2 and add up to the
+   !   energy of the cell. The last two do NOT add up: a part that does not
+   !   depend on the spin is given to each direction in full.
+   !
+   !!  kineticSpin       Kinetic energy.
+   !!  massVelocitySpin  Mass-velocity correction (rel == 1 only).
+   !!  exchCorrSpin      Exchange-correlation energy.
+   !!  darwinSpin        Darwin correction (rel == 1 only). The nuclear,
+   !!                    core and valence parts are in both in full; only
+   !!                    the exchange-correlation part is divided.
+   !!  sumSpin           The sum of the four above and the electrostatic
+   !!                    energy, which is in both in full. It is not "the
+   !!                    energy of the spin up electrons".
    type scfEnergies
       real (kind=double) :: kinetic
       real (kind=double) :: massVelocity
@@ -224,6 +242,11 @@ module O_SCFData
       real (kind=double) :: darwinValence
       real (kind=double) :: darwinExchCorr
       real (kind=double) :: total
+      real (kind=double), dimension (2) :: kineticSpin
+      real (kind=double), dimension (2) :: massVelocitySpin
+      real (kind=double), dimension (2) :: exchCorrSpin
+      real (kind=double), dimension (2) :: darwinSpin
+      real (kind=double), dimension (2) :: sumSpin
    end type scfEnergies
 
 end module O_SCFData

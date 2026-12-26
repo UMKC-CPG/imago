@@ -229,10 +229,11 @@ share of each energy that belongs to each spin direction is
 formed by `sumTotalEnergy` and stays its own work space (found
 when the routines were tabulated for PSEUDOCODE 63). Nothing
 reads those shares: they are formed and never printed or used.
-The statements are carried over as they are, since this step
-changes no code; whether to print them or drop them is a
-separate question. The second type gathers the five Darwin arrays
-and the check that goes with them.
+The statements were carried over as they are in sub-step 6b.
+The programmer then ruled that the shares be printed (37.11),
+which makes them five more members of `scfEnergies`. The second
+type gathers the five Darwin arrays and the check that goes
+with them.
 
 `totalEnergy` stays the argument of `makeSCFPot` that the cycle
 receives; `energies%total` is copied to it.
@@ -323,7 +324,9 @@ the `use` list and the argument list of each.
 
 ### 37.8 What Changes in a Run's Output
 
-Nothing.
+Nothing, by the moves of sub-steps 6a to 6f. One addition was
+ruled on while the step was under way and is made as a commit of
+its own between 6b and 6c: 37.11.
 
 ### 37.9 Order and Checks
 
@@ -401,3 +404,52 @@ the names stand; four steps stay in the host. ARCHITECTURE 19.4,
    alternative for `formOutputPot` is the Darwin module or a
    seventh; it is twenty statements and reads the results of
    three others, which is what the host is for.
+
+### 37.11 The Energies of Each Spin Direction Are Printed
+
+*Ruled 2026-12-26: "Go ahead and print the per spin shares of
+each energy." Not a move: it adds lines to the main output of a
+spin polarized calculation. It is a commit of its own, after 6b.*
+
+**What was found.** `sumTotalEnergy` forms, in a spin polarized
+calculation, the share of each energy that belongs to each spin
+direction: kinetic, mass-velocity, Darwin, exchange-correlation,
+and their sum with the electrostatic energy. Nothing read them.
+
+**What they are.** For the kinetic, mass-velocity and
+exchange-correlation energies the two shares are (total +
+difference)/2 and (total - difference)/2, and they add up to the
+energy of the cell. The other two do not add up, and the output
+has to say so:
+
+- *Darwin.* The nuclear, core and valence parts do not depend on
+  the spin and are given to each direction in full; only the
+  exchange-correlation part is divided.
+- *The sum.* The electrostatic energy does not depend on the
+  spin and is given to each direction in full.
+
+So the two sums are not "the energy of the spin up electrons"
+and "of the spin down electrons". They are what the code has
+always formed, printed now under a label that does not claim
+more, with one line of explanation above them.
+
+**Where.** With the other energies, in `writeIterationRecords`,
+so that an iteration's energies stay in one block. The shares
+therefore cross from `O_SCFEnergy` to `O_SCFRecords` and become
+members of `scfEnergies`: `kineticSpin`, `massVelocitySpin`,
+`darwinSpin`, `exchCorrSpin`, `sumSpin`, each of two numbers
+(up, down). They are set and printed only when `spin == 2`.
+
+**What must not be disturbed.** `imago.py` finds the total
+energy by looking for the words `TOTAL ENERGY` in a line and
+keeps the last such line. The new lines are printed before the
+`KINETIC ENERGY` line, and none of them contains those words,
+in any case of letters. The `TOTAL ENERGY` line stays the last
+of the block. The iteration file and the energy file are not
+touched.
+
+**Check.** Data files of the 23 runs byte-identical to the
+baseline. Main output: identical for the runs without spin;
+for those with spin, identical once the new lines are set
+aside, and the new lines agree with the energies of the cell
+where they should (kinetic up + down = `KINETIC ENERGY`).

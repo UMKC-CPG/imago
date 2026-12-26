@@ -211,14 +211,19 @@ end subroutine writePotentialFile
 !
 !   The main output (unit 20) gets each measure of convergence on a
 !   labelled line with its limit, and then each energy on a labelled line.
-!   The energy file (unit 14) gets the same energies on one line. All of
-!   them carry the number of the iteration that has just been done, which
-!   is why this step comes before decideConvergence.
+!   In a spin polarized calculation the energies of each spin direction
+!   come between the two, with a note on which of them add up to the
+!   energy of the cell. The energy file (unit 14) gets the energies of the
+!   cell on one line. All of them carry the number of the iteration that
+!   has just been done, which is why this step comes before
+!   decideConvergence.
 !
 !! Arguments (in):
 !!    energies            Every member: kinetic, massVelocity, darwin and
-!!                        its four parts, elecStat, exchCorr, total. From
-!!                        sumElecStatEnergy and sumTotalEnergy.
+!!                        its four parts, elecStat, exchCorr, total; and in
+!!                        a spin polarized calculation the five for each
+!!                        spin direction. From sumElecStatEnergy and
+!!                        sumTotalEnergy.
 !!    darwin              Its member projectionMismatch, from makeDarwinPot
 !!                        (for the "detail" output; read only in a scalar
 !!                        relativistic calculation).
@@ -264,6 +269,9 @@ subroutine writeIterationRecords (energies, darwin, electronDiff, &
    integer :: verdictCode ! The verdict as a digit: 1 converged, 0 not.
    real (kind=double) :: shownMoment ! The cell's magnetic moment as it is
          ! printed: zero in a calculation that is not spin polarized.
+   character (len=*), parameter :: bySpinFormat = "(1x,a25,2(1x,f20.8))"
+         ! One line of the energies of each spin direction: a label of 25
+         ! characters, then the spin up and the spin down number.
 
    ! Record the key iteration information to a seperate file.  Each
    !   field is preceded by an explicit "1x" blank so that adjacent
@@ -311,6 +319,38 @@ subroutine writeIterationRecords (energies, darwin, electronDiff, &
             & convergence%typeMomentChange, limits%spin, .true.)
    endif
 
+
+   ! In a spin polarized calculation, show each energy for each spin
+   !   direction: spin up first, spin down second. The kinetic, mass
+   !   velocity and exchange-correlation numbers add up to the energies of
+   !   the cell printed below. The Darwin numbers and the sums do not,
+   !   because a part that does not depend on the spin (the electrostatic
+   !   energy; three of the four parts of the Darwin correction) is given to
+   !   each direction in full. The four lines of text say so in the output.
+   !   None of these labels may contain the words "TOTAL ENERGY": see the
+   !   note on that line below.
+   if (spin == 2) then
+      write (20,fmt="(a)") &
+            & ' Energies of each spin direction (up, down). A part'
+      write (20,fmt="(a)") &
+            & ' that does not depend on the spin is counted in full'
+      write (20,fmt="(a)") &
+            & ' in both, so the Darwin lines and the sums do not add'
+      write (20,fmt="(a)") &
+            & ' up to the energy of the cell.'
+      write (20,fmt=bySpinFormat) 'Kinetic, by spin:        ', &
+            & energies%kineticSpin(:)
+      if (rel == 1) then
+         write (20,fmt=bySpinFormat) 'Mass velocity, by spin:  ', &
+               & energies%massVelocitySpin(:)
+         write (20,fmt=bySpinFormat) 'Darwin, by spin:         ', &
+               & energies%darwinSpin(:)
+      endif
+      write (20,fmt=bySpinFormat) 'Exch-corr, by spin:      ', &
+            & energies%exchCorrSpin(:)
+      write (20,fmt=bySpinFormat) 'Sum, by spin:            ', &
+            & energies%sumSpin(:)
+   endif
 
    ! Record the key iteration information to the main output file and a
    !   separate file for easier plotting.

@@ -254,17 +254,18 @@ end subroutine sumElecStatEnergy
 !!                        massVelocity, darwin (and the four parts of the
 !!                        last), and total. makeSCFPot copies the total to
 !!                        its own argument: the result that the SCF cycle
-!!                        receives.
+!!                        receives. In a spin polarized calculation the
+!!                        members for each spin direction are set too
+!!                        (kineticSpin, massVelocitySpin, exchCorrSpin,
+!!                        darwinSpin, sumSpin), for writeIterationRecords
+!!                        to print.
 !! Reads from other modules:
 !!    potAlphaOverlap     Overlap matrix of the potential's Gaussians.
 !!    kineticEnergyTrace, massVelocityTrace   From the wave functions.
 !!    potRho              Valence charge integrated against each Gaussian
 !!                        (for the Darwin energy).
 !! Work space of this routine:
-!!    exchCorrEnergySpin, kineticEnergySpin, massVelEnergySpin,
-!!    darwinEnergySpin, totalEnergySpin   Each energy for each spin
-!!                        direction.
-!!    valeRhoSpin         Allocated and released here, and only in a scalar
+!!    valeRhoSpin        Allocated and released here, and only in a scalar
 !!                        relativistic calculation with spin polarization.
 !
 ! A positive total energy cannot be right, so the program stops if it finds
@@ -293,11 +294,6 @@ subroutine sumTotalEnergy (charges, exchCorr, darwin, energies)
    ! Define the other local variables of this routine.
    real (kind=double) :: exchCorrEnergyDiff ! The exchange-correlation
          ! energy of the spin difference (up - down) of the charge.
-   real (kind=double), dimension (2) :: totalEnergySpin
-   real (kind=double), dimension (2) :: kineticEnergySpin
-   real (kind=double), dimension (2) :: massVelEnergySpin
-   real (kind=double), dimension (2) :: exchCorrEnergySpin
-   real (kind=double), dimension (2) :: darwinEnergySpin
    real (kind=double), allocatable, dimension (:) :: valeRhoSpin ! Work
          ! space: the valence density of ONE spin direction integrated
          ! against each potential Gaussian.
@@ -329,9 +325,9 @@ subroutine sumTotalEnergy (charges, exchCorr, darwin, energies)
 
       ! Compute the up and then down contributions to the total exchange
       !   correlation energy. Up = (Total + Diff)/2; Down = (Total - Diff)/2
-      exchCorrEnergySpin(1) = &
+      energies%exchCorrSpin(1) = &
             & (energies%exchCorr+exchCorrEnergyDiff) * 0.5_double
-      exchCorrEnergySpin(2) = &
+      energies%exchCorrSpin(2) = &
             & (energies%exchCorr-exchCorrEnergyDiff) * 0.5_double
    endif
 
@@ -340,9 +336,9 @@ subroutine sumTotalEnergy (charges, exchCorr, darwin, energies)
    !   the kinetic energy.
    energies%kinetic = kineticEnergyTrace(1) ! UP + DOWN or TOTAL
    if (spin == 2) then
-      kineticEnergySpin(1) = &
+      energies%kineticSpin(1) = &
             & (kineticEnergyTrace(1) + kineticEnergyTrace(2)) * 0.5_double
-      kineticEnergySpin(2) = &
+      energies%kineticSpin(2) = &
             & (kineticEnergyTrace(1) - kineticEnergyTrace(2)) * 0.5_double
    endif
 
@@ -353,10 +349,10 @@ subroutine sumTotalEnergy (charges, exchCorr, darwin, energies)
       energies%massVelocity = massVelocityTrace(1) ! UP + DOWN or TOTAL
       if (spin == 2) then
          ! Total + Difference = Spin Up
-         massVelEnergySpin(1) = &
+         energies%massVelocitySpin(1) = &
                & (massVelocityTrace(1) + massVelocityTrace(2)) * 0.5_double
          ! Total - Difference = Spin Down
-         massVelEnergySpin(2) = &
+         energies%massVelocitySpin(2) = &
                & (massVelocityTrace(1) - massVelocityTrace(2)) * 0.5_double
       endif
    endif
@@ -428,9 +424,9 @@ subroutine sumTotalEnergy (charges, exchCorr, darwin, energies)
       !   not depend on the spin is given to EACH direction in full. The two
       !   numbers therefore do not add up to energies%darwin.
       if (spin == 2) then
-         darwinEnergySpin(1) = energies%darwinNuclear + energies%darwinCore &
+         energies%darwinSpin(1) = energies%darwinNuclear + energies%darwinCore &
                & + energies%darwinValence + darwinExchUp
-         darwinEnergySpin(2) = energies%darwinNuclear + energies%darwinCore &
+         energies%darwinSpin(2) = energies%darwinNuclear + energies%darwinCore &
                & + energies%darwinValence + darwinExchDown
       endif
    endif
@@ -443,11 +439,11 @@ subroutine sumTotalEnergy (charges, exchCorr, darwin, energies)
             & + energies%exchCorr
       if (spin == 2) then
          ! Total + Difference = Spin Up
-         totalEnergySpin(1) = kineticEnergySpin(1) + energies%elecStat &
-               & + exchCorrEnergySpin(1)
+         energies%sumSpin(1) = energies%kineticSpin(1) + energies%elecStat &
+               & + energies%exchCorrSpin(1)
          ! Total - Difference = Spin Down
-         totalEnergySpin(2) = kineticEnergySpin(2) + energies%elecStat &
-               & + exchCorrEnergySpin(2)
+         energies%sumSpin(2) = energies%kineticSpin(2) + energies%elecStat &
+               & + energies%exchCorrSpin(2)
       endif
    else
       ! The mass velocity and Darwin energies are the two relativistic
@@ -457,13 +453,15 @@ subroutine sumTotalEnergy (charges, exchCorr, darwin, energies)
             & energies%darwin + energies%elecStat + energies%exchCorr
       if (spin == 2) then
          ! Total + Difference = Spin Up
-         totalEnergySpin(1) = kineticEnergySpin(1) + massVelEnergySpin(1) + &
-               & darwinEnergySpin(1) + energies%elecStat + &
-               & exchCorrEnergySpin(1)
+         energies%sumSpin(1) = energies%kineticSpin(1) + &
+               & energies%massVelocitySpin(1) + &
+               & energies%darwinSpin(1) + energies%elecStat + &
+               & energies%exchCorrSpin(1)
          ! Total - Difference = Spin Down
-         totalEnergySpin(2) = kineticEnergySpin(2) + massVelEnergySpin(2) + &
-               & darwinEnergySpin(2) + energies%elecStat + &
-               & exchCorrEnergySpin(2)
+         energies%sumSpin(2) = energies%kineticSpin(2) + &
+               & energies%massVelocitySpin(2) + &
+               & energies%darwinSpin(2) + energies%elecStat + &
+               & energies%exchCorrSpin(2)
       endif
    endif
 
