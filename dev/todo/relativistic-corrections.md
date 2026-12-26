@@ -640,8 +640,14 @@ that follows, each needing its own design before any code.
   is a first draft: the ten parts of the routine, a proposed
   division into modules with mixing and the convergence
   measure taken out first, an order of work that starts with
-  reference runs, and seven questions for him (19.9). Nothing
-  is decided; no DESIGN is written until he rules.
+  reference runs, and seven questions for him (19.9). All
+  seven RULED the same day (19.9, 19.11 to 19.13): several
+  modules named `O_SCF...`; steps 1 to 4 first; Broyden's
+  and Pulay's methods and other spin treatments to be
+  allowed for; four measures of convergence reported; the
+  inactive code sorted into kept, recorded and removed,
+  with nothing revived yet. NEXT: the list of reference
+  runs with their costs, for his approval (19.6 step 0).
 - [ ] R44. Two things noticed in the `pbe` part of
   `makeSCFPot` while reading for R42, neither examined
   (PSEUDOCODE 53.8). The call of `pbe96` for the core density

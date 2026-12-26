@@ -239,6 +239,21 @@ stop there if the rest proves not worth its risk.
 
 ### 19.9 For the Programmer's Ruling
 
+*Ruled 2026-12-25. Item 1: several modules. Item 2: steps 1 to 4
+first, the rest decided when they are done. Item 4: Broyden's and
+Pulay's methods are wanted beside Anderson's, and other ways of
+treating the two spins, so the interface of 19.4 carries a history
+of any depth and a vector that may hold both spins. Item 5: the
+change of the total energy, of the density and of the spin are
+wanted as measures beside the change of the potential, to be seen
+at each iteration and, where he chooses, to decide the stop. Item
+6: no reference set exists; one is to be built, from a list of
+candidates with their costs that he approves before anything runs
+(silicon; cubic KNbO3; iron; nickel oxide with a +U term; a
+heavy-element crystal with the scalar relativistic terms; a water
+molecule in a box; one run with the gradient functional; two of
+these under MPI). Items 3 and 7 are ruled in 19.11 and 19.12.*
+
 1. **One file or several** (19.4). Several modules make each part
    findable and separately testable; one file with ten routines is
    a smaller change. Proposed: several.
@@ -274,3 +289,83 @@ writing of the files. The inactive routines were not read beyond
 their head comment. A DESIGN for any step reads its part in full
 first and writes a seam inventory; the table of 19.2 is a map and
 not that inventory.
+
+### 19.11 The Inactive Code: What Is Kept and What Goes
+
+*Ruled 2026-12-25, on a reading of the four routines behind
+`#if 0` and of every commented-out block in `makeSCFPot`. None of
+it was compiled or run for this. **Nothing is revived yet:** what
+is kept is kept as text or as a recorded idea, and is brought back
+to life only by a later DESIGN.*
+
+Kept, and moved with part 9 into the mixing module:
+
+- `blendPotentialsSCF`: Anderson's method for a history of any
+  depth, which falls back to a shallower depth when its equations
+  become ill-conditioned. The live code is fixed at a depth of two
+  whatever `feedbackLevel` says.
+- `blendJointPotentials`: both spins mixed as one vector with one
+  set of coefficients.
+- The commented-out block that mixes the sum and the difference of
+  the two spins separately.
+- The explanation of Anderson's paper that stands above the
+  routines. It heads the mixing module.
+
+Recorded here as ideas, their code removed:
+
+- Choosing the mix from the changes of the total energy
+  (`blendPotentialsTE`). Its matrix is the product of one vector
+  with itself, so it cannot be solved beyond a depth of one; and
+  the energy is second order in the error of the potential, so its
+  change is a weak guide to direction.
+- Keeping the history by lowest energy, not by most recent.
+- A count of the mesh points at which the difference of the spins
+  exceeds the total charge, as a diagnostic.
+- A gradient functional for unequal spins (code 250). The routine
+  the commented-out call names, `pbe96spin`, is nowhere in `src/`,
+  and the block's fourth accumulation adds to the third.
+
+Removed outright:
+
+- The exchange of "used" and "guessed" coefficients when the
+  energy rises, marked in the code as not having worked.
+- About 90 commented-out `write` statements.
+- The older body of `vonBarthHedin` that follows its `return`,
+  when that functional moves to `O_XCFunctionals` (R38) and after
+  it has been checked against the live body.
+
+The removals are made in step 2 of 19.6, not before.
+
+### 19.12 Names
+
+*Ruled 2026-12-25.* A module that holds a part of the cycle's
+potential update is `O_SCF` and a name; its file is the module's
+name without `O_`, with a small first letter; one module to a
+file. A routine's name begins with a verb. No abbreviation is used
+that the engine does not already use (`Pot`, `Rho`, `ElecStat`,
+`ExchCorr`).
+
+- `scfMixing.F90`, `O_SCFMixing`: `mixPotential`.
+- `scfConvergence.F90`, `O_SCFConvergence`: `measureConvergence`.
+- `scfChargeFit.F90`, `O_SCFChargeFit`: `fitValenceCharge`,
+  `divideCharge`.
+- `scfElecStatPot.F90`, `O_SCFElecStatPot`: `makeElecStatPot`.
+- `scfExchCorrPot.F90`, `O_SCFExchCorrPot`: `makeExchCorrPot`.
+- `scfEnergy.F90`, `O_SCFEnergy`: `sumTotalEnergy`.
+- `scfRecords.F90`, `O_SCFRecords`: `writeSCFRecords`.
+
+Only the first two are made by steps 1 to 4 of 19.6. `SCF` in the
+names of the HDF5 modules (`O_SCFElecStatHDF5`) has the same
+sense, of the self-consistent phase; the names are near each other
+and are not the same.
+
+### 19.13 What Convergence Reports
+
+*Ruled 2026-12-25.* `measureConvergence` returns one record in
+each iteration, all of it printed: the change of the potential on
+the meshes (the measure of today), the change of the total energy,
+the change of the fitted density in electrons, and the change of
+the spin (the magnetic moment and the density of the spin
+difference). A setting of the input says which of these must pass
+for the cycle to stop. The form of each measure and of the setting
+is for DESIGN.
