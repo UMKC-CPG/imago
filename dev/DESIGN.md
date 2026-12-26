@@ -50,6 +50,7 @@ governs this file and its directory is stated once, in `README.md`.
 | 32 | [Dividing `makeSCFPot`, Step 1: Internal Routines][32] |
 | 33 | [Dividing `makeSCFPot`, Step 2: the Inactive Text][33] |
 | 34 | [Dividing `makeSCFPot`, Step 3: the Mixing Module][34] |
+| 35 | [Dividing `makeSCFPot`, Step 4: the Convergence Module][35] |
 | — | [References][references] |
 
 [1]: design/01-lat-kpoint-integration.md
@@ -86,6 +87,7 @@ governs this file and its directory is stated once, in `README.md`.
 [32]: design/32-makescfpot-internal-routines.md
 [33]: design/33-makescfpot-inactive-text.md
 [34]: design/34-scf-mixing-module.md
+[35]: design/35-scf-convergence-module.md
 [references]: design/references.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates

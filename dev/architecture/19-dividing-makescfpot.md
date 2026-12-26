@@ -372,7 +372,12 @@ that the engine does not already use (`Pot`, `Rho`, `ElecStat`,
 `ExchCorr`).
 
 - `scfMixing.F90`, `O_SCFMixing`: `mixPotential`.
-- `scfConvergence.F90`, `O_SCFConvergence`: `measureConvergence`.
+- `scfConvergence.F90`, `O_SCFConvergence`: `startMeasure`,
+  `addSiteToMeasure`, `finishMeasure`, `isConverged`,
+  `cleanUpSCFConvergence`. *(Amended 2026-12-26, DESIGN 35.4 and
+  35.10 item 3: the loop over sites and its reads of the meshes
+  stay in the host's step, which keeps the name
+  `measureConvergence`; the module does the arithmetic.)*
 - `scfChargeFit.F90`, `O_SCFChargeFit`: `fitValenceCharge`,
   `divideCharge`.
 - `scfElecStatPot.F90`, `O_SCFElecStatPot`: `makeElecStatPot`.

@@ -974,3 +974,14 @@ Open questions that are not increments:
   nickel oxide 41 times in 50 iterations, counted over both
   spins). Also seen: two successive iterations with exactly
   the same residual would give 0/0 for the first share.
+- [ ] R55. The records kept of a run know one convergence
+  limit. `imago.py` passes the single number `scf_threshold`
+  (the potential's limit) to the guidance database, the
+  curation manifests, `basis_gen.py` and
+  `build_initial_potentials.py`. Once the limits of DESIGN
+  35.3 exist, a run made with an energy, density or spin
+  limit in force is under-described there. Left as it is on
+  the programmer's ruling (DESIGN 35.10 item 5,
+  2026-12-26): no campaign uses the new limits yet. To do
+  when one does: carry all the limits in force. Enters at
+  DESIGN (7.8 holds the present model).

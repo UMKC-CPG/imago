@@ -93,6 +93,7 @@ section.
 | 57 | [Dividing `makeSCFPot`, Step 1: Internal Routines][57] | 32 |
 | 58 | [Dividing `makeSCFPot`, Step 2: the Inactive Text][58] | 33 |
 | 59 | [Dividing `makeSCFPot`, Step 3: the Mixing Module][59] | 34 |
+| 60 | [Dividing `makeSCFPot`, Step 4A: the Measure Moved][60] | 35 |
 
 [1]: pseudocode/01-generate-tetrahedra.md
 [2]: pseudocode/02-lat-tdos.md
@@ -162,6 +163,7 @@ section.
 [57]: pseudocode/57-makescfpot-internal-routines.md
 [58]: pseudocode/58-makescfpot-inactive-text.md
 [59]: pseudocode/59-scf-mixing-module.md
+[60]: pseudocode/60-scf-convergence-module-move.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates
      the file. Numbers are never reused. -->
