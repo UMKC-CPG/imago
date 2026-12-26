@@ -113,6 +113,20 @@ module O_CrystalSystem
    real (kind=double) :: realVolume
    real (kind=double) :: recipVolume
 
+   ! The form in which every real number of the output file is written: one
+   !   figure before the point and sixteen after, seventeen in all. Seventeen
+   !   figures are what a double precision number needs in order to be read
+   !   back as exactly the same number. That matters here because the output
+   !   file is not a report: makeinput reads the lattice and the atomic
+   !   positions back from it, and the structure that the main program is
+   !   given is built from what it reads. With fewer figures the lattice of a
+   !   hexagonal cell (whose vectors hold a*sqrt(3)/2) reaches the main
+   !   program rounded, and the space group operations are then no longer
+   !   exact rotations of it. The width of 25 leaves at least two blanks
+   !   between neighbouring numbers. Both writing subroutines below use this
+   !   one definition so that they cannot come to differ.
+   character (len=*), parameter :: fullPrecision = 'es25.16'
+
    ! Begin list of subroutines in this module.
    contains
 
@@ -281,10 +295,12 @@ module O_CrystalSystem
       ! Define dummy variables.
       integer, intent (in) :: fileUnit
 
-      ! Write the lattice vectors.
-      write(fileUnit,fmt="(3e20.8)") realLattice(:,1) ! (x,y,z)(a)
-      write(fileUnit,fmt="(3e20.8)") realLattice(:,2) ! (x,y,z)(b)
-      write(fileUnit,fmt="(3e20.8)") realLattice(:,3) ! (x,y,z)(c)
+      ! Write the lattice vectors, one to a line, each component with the
+      !   full precision of a double precision number (see fullPrecision at
+      !   the top of this module for the reason).
+      write(fileUnit,fmt="(3"//fullPrecision//")") realLattice(:,1) ! (x,y,z)(a)
+      write(fileUnit,fmt="(3"//fullPrecision//")") realLattice(:,2) ! (x,y,z)(b)
+      write(fileUnit,fmt="(3"//fullPrecision//")") realLattice(:,3) ! (x,y,z)(c)
 
    end subroutine writeLattice
 
@@ -313,8 +329,11 @@ module O_CrystalSystem
       !   created the atoms were copied back to these data structures after
       !   determining which should remain.  The numSymmAtoms would also be
       !   be changed in the process if the reduction was done.
+      !   The fractional positions are written with the full precision of a
+      !   double precision number (see fullPrecision at the top of this
+      !   module), so that what was computed here is what makeinput reads.
       do i = 1, numSymmAtoms
-         write (fileUnit,fmt="(2i5,3e20.8)") symmElementID(i), &
+         write (fileUnit,fmt="(2i5,3"//fullPrecision//")") symmElementID(i), &
                & symmSpeciesID(i), symmFractABC(:,i)
       enddo
    end subroutine writeAtomicData

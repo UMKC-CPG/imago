@@ -37,6 +37,20 @@
   redistribution -- and fixes the copyright-versus-authorship
   distinction the file header convention rests on
   (VISION Principles.15).
+- [ ] V5. Add Goal 10 (forces on the atoms and stress on the
+  cell as exact derivatives of the reported energy) to VISION.
+  Drafted 2026-12-25; awaits the programmer's review. Two
+  points in the draft are recommendations not yet ruled on:
+  that a force from the unfitted density may appear only as a
+  labelled comparison, and that second derivatives are reached
+  by differences of forces and stresses. Sections that need
+  checking once the goal is accepted: a new ARCHITECTURE
+  section for forces and stress (none exists); ARCHITECTURE
+  15.2 and DESIGN 16.9, which say the scalar-relativistic
+  layer leaves the forces untouched; DESIGN 9.6 and PSEUDOCODE
+  29 and 36, which keep a force-computing iteration on the
+  serial path; candidate D in `dev/campaigns/debug.md`
+  (`-force` runs and computes nothing).
 
 ---
 

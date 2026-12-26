@@ -4548,6 +4548,15 @@ class StructureControl:
         do_not_cell_shift (1/0): suppress the automatic folding of all
           atoms back inside the unit cell after symmetry expansion.
 
+        applySpaceGroup writes every real number of sgoutput with
+        seventeen significant figures, which is what a double precision
+        number needs to be read back as exactly the same number.  That is
+        deliberate: the lattice and the positions read here become the
+        structure every later file is written from, so any figure lost in
+        this file is lost to the whole calculation.  The lines are split
+        on blanks and converted with float(), so the width of the fields
+        is of no concern to this reader.
+
         After reading sgoutput the per-atom arrays (atom_tag,
         atom_element_name, atom_element_id, atom_species_id, fract_abc,
         direct_xyz, direct_abc) are completely reset and rebuilt.

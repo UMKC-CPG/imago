@@ -176,6 +176,9 @@ Each step leaves a working engine, and is small enough to review.
    to the last printed figure where the step only moves code. The
    runs are chosen and costed first. No step is taken without
    this.
+   *Made 2026-12-25 from commit `3a225fe`, under
+   `jobs/claude/scf_reference/`; 19.14 says what it holds and
+   what it does not reach.*
 1. **Parts become internal routines,** in the same file, with the
    shared variables still shared (Fortran's `contains` inside
    `makeSCFPot`). Nothing but the cutting. This alone gives the
@@ -369,3 +372,80 @@ the spin (the magnetic moment and the density of the spin
 difference). A setting of the input says which of these must pass
 for the cycle to stop. The form of each measure and of the setting
 is for DESIGN.
+
+### 19.14 The Reference Runs
+
+*Run 2026-12-25 with the engine built from commit `3a225fe` in
+`jobs/claude/scf_reference/` (serial in `cmake_build`, with MPI
+and ELPA in `cmake_build_mpi`). Each run is a directory of
+`runs/`; `run_one.sh` there issues one, `skeletons/` holds the
+structures. All use the full basis and, but for water, a k-point
+density of 200.*
+
+What a later step must reproduce, in each run: `gs_iter-fb.dat`,
+`gs_enrg-fb.dat`, `gs_scfV-fb.dat` and `gs_scf-fb.out`. Two runs
+were issued twice (`07r`, `10r`) and gave the same three data
+files byte for byte, so the serial engine repeats itself exactly.
+
+| Run | System | Code | Reaches | Iterations |
+| --- | --- | --- | --- | --- |
+| `01` to `03` | silicon | 100, 101, 102 | three functionals | 3 to 5 |
+| `04` | silicon | 200 | gradient functional | 5 |
+| `05`, `06` | silicon | 100 | history depth 0, 1 | 6, 3 |
+| `05b`, `06b` | KNbO3 | 100 | history depth 0, 1 | 41, 17 |
+| `07`, `08` | KNbO3 | 100, 300 | relativistic terms | 14, 16 |
+| `09` | gold | 301 | heavy metal | 17 |
+| `10` to `12` | iron | 150, 151, 152 | spin, three codes | 50, limit |
+| `13` | iron | 350 | spin, relativistic | 32 |
+| `14b` | nickel oxide | 151 | spin-split types | 50, limit |
+| `15b` | KNbO3 | 400 | gradient, relativistic | 16 |
+| `16`, `17` | water in a box | 100, 150 | real arithmetic | 15 |
+| `18` to `20` | `08`, `10`, `16` | | MPI, 2 processes | as serial |
+
+The silicon runs start so near their answer that they end in a
+few iterations; the KNbO3 runs were added for the history depths
+for that reason. A run that ends at the limit of 50 iterations is
+a reference all the same, compared iteration by iteration.
+
+**MPI against serial.** KNbO3 and water give the same files under
+MPI as in serial. Iron does not: it differs in the last printed
+figure of a few lines. So a run under MPI is compared with the
+run under MPI, never with the serial one.
+
+**What the set does not reach.**
+
+- *The +U block of the output* (part 10). No run with +U terms
+  could be started: the engine stops because the starting
+  potential file names no +U terms, and `makeinput` writes none
+  (`runs/14_nio_151_plusu`). The writer in `makeSCFPot` and the
+  reader in `potential.f90` also order that block differently.
+  TODO R52.
+- *A cell larger than five atoms,* at first. Quartz from
+  `skl/silica` stopped in `computeXyzPointOps` ("rotations are
+  not orthogonal", by 3e-9), with a density, with a mesh and with
+  `-nolatsym` (`runs/15_quartz_400*`). The cause was eight-figure
+  output of `applySpaceGroup`, repaired the same day (DESIGN 31).
+  With the repaired program in the overlay two quartz runs were
+  added, `15c` (code 400) and `15d` (code 300), both of 10
+  iterations; and nickel oxide, whose input the repair changes in
+  the ninth figure, was run again as `14c`, which replaces `14b`
+  in the table above.
+- *A total energy with the gradient functional.* Codes 200 and
+  400 give an exchange-correlation energy of NaN in every
+  iteration, while the potential is finite and the cycle
+  converges (`runs/04_silicon_200`, `runs/15b_knbo3_400`). The
+  reference holds that behaviour as it is. TODO R44.
+
+*Ruled 2026-12-25 on the first and the third:* +U and the
+gradient functional were never fully developed or tested, and
+neither is repaired as part of this work. Both stay in the code
+through the division, moved with the parts they sit in and
+changed no more than the move requires, so that they can be
+returned to later without being put back in. A step that moves
+either says in its DESIGN that no reference run can catch a slip
+in the lines concerned, and those lines are checked by reading.
+
+Not part of the reference: `runs_invalid/` (four runs issued with
+a setting that was not applied), `probe/`, and the three quartz
+directories and `14_nio_151_plusu`, which are the record of the
+failures above.

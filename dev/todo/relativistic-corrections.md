@@ -646,8 +646,11 @@ that follows, each needing its own design before any code.
   and Pulay's methods and other spin treatments to be
   allowed for; four measures of convergence reported; the
   inactive code sorted into kept, recorded and removed,
-  with nothing revived yet. NEXT: the list of reference
-  runs with their costs, for his approval (19.6 step 0).
+  with nothing revived yet. The reference runs were made
+  the same day on his approval (19.14;
+  `jobs/claude/scf_reference/`); three things they could
+  not reach are R44, R52, R53. NEXT: DESIGN and PSEUDOCODE
+  for step 1 of 19.6, the cutting into internal routines.
 - [ ] R44. Two things noticed in the `pbe` part of
   `makeSCFPot` while reading for R42, neither examined
   (PSEUDOCODE 53.8). The call of `pbe96` for the core density
@@ -659,6 +662,12 @@ that follows, each needing its own design before any code.
   `pbe96` forms a radius as (3/4) pi rho to the one-third
   power where 3 / (4 pi rho) is expected; whether the value
   is used was not looked at.
+  2026-12-25, a fourth, seen and not examined: codes 200 and
+  400 print an exchange-correlation energy and a total
+  energy of NaN in every iteration, with a finite potential
+  and a cycle that converges
+  (`jobs/claude/scf_reference/runs/04_silicon_200`,
+  `15b_knbo3_400`; ARCHITECTURE 19.14).
 - [ ] R45. The functional of Vosko, Wilk and Nusair in the
   engine. The programmer's intention, stated 2026-12-23.
   `atomRSCF` codes it as a reference functional that no
@@ -878,3 +887,48 @@ Open questions that are not increments:
   whether the spin difference starts at exactly zero or is
   seeded, and whether it is shrinking from one iteration to
   the next.
+- [ ] R52. A calculation with +U terms cannot be started
+  from `makeinput`'s files. Seen 2026-12-25 and not examined
+  (`jobs/claude/scf_reference/runs/14_nio_151_plusu`;
+  ARCHITECTURE 19.14): with two +U items in `imago.dat` the
+  engine stops, "scfV claims that there are 0 PlusUJ terms".
+  Also, by reading only: `makeSCFPot` writes that block of
+  the potential file k-point by k-point with the atom's
+  number before each row, and `potential.f90` reads it atom
+  by atom with the number once. Whether +U has worked in
+  this code, and by what route, is the first question.
+- [ ] R53. The shipped example `skl/silica` does not run.
+  Seen 2026-12-25 and not examined
+  (`jobs/claude/scf_reference/runs/15_quartz_400*`): the
+  engine stops in `computeXyzPointOps`, "rotations are not
+  orthogonal", R R^T off the identity by 3e-9, with a
+  k-point density, an explicit mesh and `-nolatsym`. Also
+  seen the same day: the local-environment job that
+  `makeinput` starts to pick a potential aborts (SIGABRT in
+  "Compute Bispectrum Component") for the four-atom
+  rhombohedral cell of nickel oxide
+  (`jobs/claude/scf_reference/probe/nio3`); `-nofingerprint`
+  goes round it. Neither was tried with the installed
+  programs.
+  CAUSE of the first, found 2026-12-25: `applySpaceGroup`
+  writes the lattice and the atom positions to `sgoutput`
+  with eight figures (`3e20.8`), and `makeinput` builds
+  `structure.dat` from that file. The hexagonal cell's
+  a sqrt(3)/2 is 4.254782808... Angstrom and comes back as
+  4.2547828, an error of 2 parts in 10^9; the k-point file
+  holds the same lattice to full precision. The engine's
+  test that each symmetry operation is orthogonal on the
+  loaded lattice (`computeXyzPointOps`, limit 1e-10, added
+  2026-08-08 in `7b06a56`) then finds 3e-9 and stops. A
+  cubic cell passes because its numbers need no more than
+  eight figures. The positions suffer the same way: 2/3 is
+  written 0.66666666, though that one comes from the
+  skeleton and the space-group database and not from the
+  write.
+  REPAIRED 2026-12-25 on his word (DESIGN 31, PSEUDOCODE
+  56): `applySpaceGroup` writes seventeen figures. Quartz
+  runs; the cubic reference structures are unchanged byte
+  for byte; a test holds it. Not installed. LEFT of R53:
+  the eight decimals of the translations in the space-group
+  database (DESIGN 31.7), and the abort of the
+  local-environment job on the nickel oxide cell.

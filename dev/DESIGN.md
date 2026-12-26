@@ -46,6 +46,7 @@ governs this file and its directory is stated once, in `README.md`.
 | 28 | [`atomRSCF`: the Atom on a Radial Grid][28] |
 | 29 | [The Ceperley-Alder Functional in the Functional Module][29] |
 | 30 | [Wigner and Hedin-Lundqvist in the Functional Module][30] |
+| 31 | [Full Precision in the Output of `applySpaceGroup`][31] |
 | — | [References][references] |
 
 [1]: design/01-lat-kpoint-integration.md
@@ -78,6 +79,7 @@ governs this file and its directory is stated once, in `README.md`.
 [28]: design/28-atom-rscf.md
 [29]: design/29-ceperley-alder-functional.md
 [30]: design/30-wigner-hedin-lundqvist-functionals.md
+[31]: design/31-space-group-output-precision.md
 [references]: design/references.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates

@@ -17,6 +17,8 @@ or select by marker::
     python src/tests/test_o.py -m integration -v
 """
 
+import math
+
 import pytest
 
 pytestmark = pytest.mark.integration
@@ -139,6 +141,25 @@ class TestReadBeOHex:
         sc_beo_hex.abc_alpha_beta_gamma()
         assert sc_beo_hex.angle_deg[1] == pytest.approx(90.0, abs=1e-3)
         assert sc_beo_hex.angle_deg[2] == pytest.approx(90.0, abs=1e-3)
+
+    def test_hexagonal_lattice_keeps_full_precision(self, sc_beo_hex):
+        """The lattice survives the trip through applySpaceGroup whole.
+
+        Reading a skeleton with a space group sends the cell to the
+        applySpaceGroup program and reads it back from a text file.
+        The lattice vectors of a hexagonal cell hold a * sqrt(3) / 2,
+        a number that no short decimal expresses, so this is the cell
+        that shows whether that file carries every figure of a double
+        precision number.  When it carried only eight, the value here
+        came back wrong by 2 parts in 10^9, and the main program then
+        refused the structure because its symmetry operations were no
+        longer exact rotations of the lattice it was given.
+        """
+        cell_edge = 2.694
+        exact = cell_edge * math.sqrt(3.0) / 2.0
+        lattice = sc_beo_hex.real_lattice
+        assert lattice[2][2] == pytest.approx(exact, rel=1e-14)
+        assert lattice[1][2] == pytest.approx(-exact, rel=1e-14)
 
 
 # ===========================================================================

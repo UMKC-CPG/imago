@@ -364,3 +364,106 @@
    them, and the engine's side of each will enter the chain
    through its own design when its turn comes.
 
+10. **Compute the forces on the atoms and the stress on the cell
+   as exact derivatives of the energy that the calculation
+   reports.** The force on an atom is the negative of the rate
+   at which the total energy changes as that atom is moved. The
+   stress is the rate at which the total energy changes as the
+   cell is strained, per unit volume. Imago reports a total
+   energy today and neither of its derivatives.
+
+   **What the derivatives are for.** Everything that asks how a
+   structure responds to being disturbed:
+   - **Relaxation** of the atomic positions, and of the cell
+     with them, to the arrangement of lowest energy.
+   - **Molecular dynamics,** in which the forces move the atoms
+     through time.
+   - **Phonons and the dynamical matrix,** which are the change
+     of the forces when an atom is displaced.
+   - **Elastic coefficients,** which are the change of the
+     stress when the cell is strained.
+   - Other uses of the same two quantities as they arise.
+
+   The last two are second derivatives of the energy. They are
+   reached from the first derivatives -- by displacing or
+   straining the structure and taking differences of forces and
+   stresses -- so the quality of every item in the list rests
+   on the quality of the force and the stress. Computing a
+   second derivative directly is not ruled out and is not part
+   of this goal.
+
+   **Exact means the derivative of the energy Imago actually
+   computes.** That energy is not the energy of an ideal
+   calculation. It is built from basis functions that are
+   centred on the atoms and move with them, from valence
+   functions made orthogonal to core functions that also move,
+   from a charge density that has been fitted to a set of
+   atom-centred Gaussians, and from an exchange-correlation
+   energy evaluated through that fit. Each of those depends on
+   where the atoms are, and each therefore contributes to the
+   force. A force that leaves one of them out is the derivative
+   of some other energy. Relaxation then stops at a structure
+   that is not the minimum of the energy reported beside it,
+   molecular dynamics does not conserve energy, and phonon
+   frequencies -- which are small differences of forces --
+   carry the inconsistency magnified.
+
+   **The standing test is a finite difference of the energy.**
+   Move one atom a small distance in each direction, compute
+   the energy at both places, and divide the difference by the
+   distance: that number is the force, obtained without any of
+   the force code. Strain the cell the same way for the stress.
+   Every contribution to the force enters the code together
+   with this comparison, on structures chosen so that the
+   contribution is not zero by symmetry, and the comparison is
+   kept as a permanent test. Agreement is demanded to the
+   accuracy that the difference itself can resolve, which the
+   test must establish and state.
+
+   **The fitted density is part of the energy, so it is part of
+   the force.** The energy Imago reports is computed with the
+   fitted density. The force that agrees with it is computed
+   with the fitted density as well, including the terms that
+   arise because the fitting functions ride on the atoms and
+   because the fit changes when the atoms move. A force made
+   from the density before fitting is the derivative of an
+   energy that Imago does not compute. If it is offered, it is
+   offered as a comparison that is labelled as such in the
+   output, never as the force of the run.
+
+   **The user chooses the precision.** A relaxation far from
+   its minimum, a long molecular-dynamics run and a phonon
+   calculation need very different accuracy and can afford very
+   different cost. More than one way of computing the force may
+   therefore be offered. The exact derivative is always among
+   them. Any cheaper way states what it leaves out, has had its
+   error measured against the exact one, and is named in the
+   output so that no result can be mistaken for one of higher
+   precision.
+
+   **The cost is that of a small part of the calculation it
+   follows.** The force is computed once, after the electronic
+   structure has converged, from quantities that calculation
+   already holds. It uses the same integral machinery and the
+   same distribution of work across processes as the rest of
+   the engine (Goal 7), not a second copy of either.
+
+   **The force covers every term of the energy, or the run says
+   which it does not.** The relativistic layers of Goal 9 and
+   the Hubbard U correction each add terms to the energy, and
+   each of those terms has a derivative. The plain
+   non-relativistic calculation comes first. Forces under the
+   scalar-relativistic layer and under Hubbard U are part of
+   this goal and follow it. Until a term's derivative exists,
+   a run that includes the term and asks for forces is either
+   refused or reports plainly that its forces are incomplete.
+
+   **What exists is judged, not inherited.** Force code carried
+   from OLCAO is present in the engine: analytic derivatives of
+   some of the Gaussian integrals, with a generator that checks
+   them against numerical integration, and an unfinished
+   assembly of them into forces that has never run. Correctness
+   and efficiency decide what is kept. The derivative integrals
+   and their generator are the likely starting point. Nothing
+   is kept only because it is already written.
+

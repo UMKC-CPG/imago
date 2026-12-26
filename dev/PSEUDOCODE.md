@@ -89,6 +89,7 @@ section.
 | 53 | [The Ceperley-Alder Functional in the Functional Module][53] | 29 |
 | 54 | [`atomRSCF`: the Atom on a Radial Grid][54] | 28 |
 | 55 | [Wigner and Hedin-Lundqvist in the Functional Module][55] | 30 |
+| 56 | [Full Precision in the Output of `applySpaceGroup`][56] | 31 |
 
 [1]: pseudocode/01-generate-tetrahedra.md
 [2]: pseudocode/02-lat-tdos.md
@@ -154,6 +155,7 @@ section.
 [53]: pseudocode/53-ceperley-alder-functional.md
 [54]: pseudocode/54-atom-rscf.md
 [55]: pseudocode/55-wigner-hedin-lundqvist-functionals.md
+[56]: pseudocode/56-space-group-output-precision.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates
      the file. Numbers are never reused. -->
