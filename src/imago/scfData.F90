@@ -5,29 +5,40 @@
 !
 ! One iteration of the self-consistent (SCF) cycle turns the electrons that
 !   the wave functions describe into the potential that those electrons
-!   produce (makeSCFPot in potentialUpdate.F90). Along the way three
+!   produce (makeSCFPot in potentialUpdate.F90). Along the way five
 !   families of quantity are formed by one step and read by later ones: the
-!   CHARGES of the cell, the pieces of its ELECTROSTATIC POTENTIAL, and its
-!   EXCHANGE-CORRELATION potential and energies. This module gives each
-!   family a derived type, and each quantity in a family a name, so that a
-!   statement which uses one says in words which it uses.
+!   CHARGES of the cell, the pieces of its ELECTROSTATIC POTENTIAL, its
+!   EXCHANGE-CORRELATION potential and energies, the DARWIN CORRECTION to
+!   the potential of a scalar relativistic calculation, and the ENERGIES
+!   of the cell. This module gives each family a derived type, and each
+!   quantity in a family a name, so that a statement which uses one says in
+!   words which it uses.
 !
-! The module holds the three types and nothing else: no subroutine and no
-!   data of its own. The variables of these types belong to makeSCFPot.
+! The module holds the five types and nothing else: no subroutine and no
+!   data of its own. The variables of these types belong to makeSCFPot,
+!   which hands them to the steps that are in modules of their own.
 !
-! WHAT EVERY MEMBER HAS IN COMMON. Each quantity is represented the way
-!   this program represents every function of position that has the
-!   symmetry of the crystal: as a sum of Gaussian functions centred on the
-!   potential sites, the same Gaussians that the potential itself is made
-!   of. A member is therefore a list of numbers, one for each of those
-!   Gaussians ("potential terms"; there are potDim of them). The terms are
-!   listed type by type: all the terms of the first potential type, from
-!   its broadest Gaussian (smallest exponent) to its sharpest (largest
-!   exponent), then those of the second type, and so on. The one exception
-!   is residualByType, which has one number for each type.
+! WHAT THE ARRAY MEMBERS HAVE IN COMMON. Each function of position is
+!   represented the way this program represents every function that has
+!   the symmetry of the crystal: as a sum of Gaussian functions centred on
+!   the potential sites, the same Gaussians that the potential itself is
+!   made of. An array member is therefore a list of numbers, one for each
+!   of those Gaussians ("potential terms"; there are potDim of them). The
+!   terms are listed type by type: all the terms of the first potential
+!   type, from its broadest Gaussian (smallest exponent) to its sharpest
+!   (largest exponent), then those of the second type, and so on. The two
+!   exceptions are residualByType and projectionMismatch, which have one
+!   number for each type. The members of the energies are single numbers.
 !
-! WHY THE MEMBERS ARE ALLOCATABLE. Each member is an allocatable array
-!   inside a type (a feature of Fortran 2003). A member is allocated by the
+! ONE RULE FOR A ROUTINE THAT RECEIVES ONE OF THESE AS AN ARGUMENT: declare
+!   the argument intent(inout) when the routine sets or allocates any
+!   member, intent(in) when it only reads, and NEVER intent(out). Fortran
+!   releases every allocatable member of an intent(out) argument at the
+!   moment the routine is entered, so a routine that was meant to add one
+!   member to those already filled would silently destroy the rest.
+!
+! WHY THE ARRAY MEMBERS ARE ALLOCATABLE. Each of them is an allocatable
+!   array inside a type (a feature of Fortran 2003). It is allocated by the
 !   step that first gives it a value and released by the step after which
 !   nothing reads it; the comments below name both. A member that has not
 !   been allocated cannot be read by mistake, and the memory of one that is
@@ -143,5 +154,76 @@ module O_SCFData
       real (kind=double), allocatable, dimension (:)   :: energyTotal
       real (kind=double), allocatable, dimension (:)   :: energyCore
    end type scfExchCorrPot
+
+   ! THE DARWIN CORRECTION of a scalar relativistic calculation (DESIGN 16.4
+   !   to 16.7). It is an ADDITION TO THE POTENTIAL, expressed as
+   !   coefficients of the same Gaussians the potential itself uses, so that
+   !   the integrals the SCF cycle already holds carry it into the
+   !   Hamiltonian. It is kept as four separate parts because the total
+   !   energy counts them differently (see where the Darwin energy is formed
+   !   in sumTotalEnergy). All of the members are allocated and set by
+   !   makeDarwinPot (step 7 of makeSCFPot), and only in a scalar
+   !   relativistic calculation (rel == 1); in any other they are never
+   !   allocated. The five potentials are released by formOutputPot (step
+   !   9) and the mismatch by releaseUpdateArrays (step 16).
+   !
+   !!  nuclear    From the nuclei. A narrow Gaussian standing in for a
+   !!             delta function.
+   !!  core       From the electrostatic repulsion of the frozen core
+   !!             electrons.
+   !!  valence    From the electrostatic repulsion of the valence
+   !!             electrons.
+   !!  exchCorr   From the exchange-correlation potential of each spin
+   !!             direction (one column for each).
+   !!  total      The sum of the four parts above for each spin direction
+   !!             (one column for each).
+   !!  projectionMismatch
+   !!             For each potential type (row) and spin direction
+   !!             (column), the built-in check on the exchange-correlation
+   !!             part that O_Darwin returns. A few hundredths is what a
+   !!             finely spaced potential gives; a few tenths marks a type
+   !!             whose exchange-correlation Darwin part is inaccurate.
+   type scfDarwinPot
+      real (kind=double), allocatable, dimension (:)   :: nuclear
+      real (kind=double), allocatable, dimension (:)   :: core
+      real (kind=double), allocatable, dimension (:)   :: valence
+      real (kind=double), allocatable, dimension (:,:) :: exchCorr
+      real (kind=double), allocatable, dimension (:,:) :: total
+      real (kind=double), allocatable, dimension (:,:) :: projectionMismatch
+   end type scfDarwinPot
+
+   ! THE ENERGIES OF THE CELL in this iteration, in Hartree atomic units.
+   !   Each member is one number. The electrostatic energy is set by
+   !   sumElecStatEnergy (step 4 of makeSCFPot); every other member by
+   !   sumTotalEnergy (step 8). The mass-velocity and Darwin members are
+   !   set only in a scalar relativistic calculation (rel == 1) and are not
+   !   read in any other.
+   !
+   !!  kinetic         Kinetic energy of the valence electrons.
+   !!  massVelocity    The mass-velocity correction to the kinetic energy.
+   !!  exchCorr        Exchange-correlation energy.
+   !!  elecStat        Electrostatic energy: electrons with electrons,
+   !!                  electrons with nuclei, nuclei with nuclei.
+   !!  darwin          The Darwin correction: the sum of the next four.
+   !!  darwinNuclear   Valence electrons with the nuclei.
+   !!  darwinCore      Valence electrons with the core.
+   !!  darwinValence   Valence electrons with each other. This one is
+   !!                  counted by half; see where it is formed.
+   !!  darwinExchCorr  The exchange-correlation part.
+   !!  total           The total energy: the sum of kinetic, elecStat and
+   !!                  exchCorr, and of massVelocity and darwin in a scalar
+   !!                  relativistic calculation.
+   type scfEnergies
+      real (kind=double) :: kinetic
+      real (kind=double) :: massVelocity
+      real (kind=double) :: exchCorr
+      real (kind=double) :: elecStat
+      real (kind=double) :: darwin
+      real (kind=double) :: darwinNuclear
+      real (kind=double) :: darwinCore
+      real (kind=double) :: darwinValence
+      real (kind=double) :: darwinExchCorr
+      real (kind=double) :: total
+   end type scfEnergies
 
 end module O_SCFData

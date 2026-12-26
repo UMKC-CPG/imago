@@ -40,11 +40,12 @@ module O_PotentialUpdate
 !   of those coefficients (potCoeffs).
 !
 ! The work is done by sixteen steps, each a subroutine, called in this
-!   order. All but one are found below. Step 12, the mixing, is a routine of
-!   its own module, O_SCFMixing (scfMixing.F90), because it needs to know
+!   order. Most are found below. Step 12, the mixing, is a routine of its
+!   own module, O_SCFMixing (scfMixing.F90), because it needs to know
 !   nothing about potentials: it blends lists of numbers. Step 11 is found
 !   below, but hands its arithmetic to the module O_SCFConvergence
-!   (scfConvergence.F90) for the same reason.
+!   (scfConvergence.F90) for the same reason. Steps 13 and 14, which only
+!   write files, are routines of the module O_SCFRecords (scfRecords.F90).
 !
 !!    1  fitValenceCharge       Fit the valence charge to the Gaussians.
 !!    2  divideCharge           Split it: neutral, residual, nuclear.
@@ -65,11 +66,13 @@ module O_PotentialUpdate
 !!                              iteration's potential.
 !!                              (In O_SCFMixing; called with arguments.)
 !!   13  writePotentialFile     Write that potential to its file.
+!!                              (In O_SCFRecords; called with arguments.)
 !!   14  writeIterationRecords  One line for this iteration; the energies.
+!!                              (In O_SCFRecords; called with arguments.)
 !!   15  decideConvergence      Converged, or go on to the next iteration.
 !!   16  releaseUpdateArrays    Give back the memory still held.
 !
-! HOW THE STEPS SHARE THEIR DATA. The fifteen found below are INTERNAL
+! HOW THE STEPS SHARE THEIR DATA. The steps found below are INTERNAL
 !   subroutines of this one: they are written after the "contains" statement
 !   that follows the list of calls, and before "end subroutine makeSCFPot".
 !   An internal subroutine can use every variable that is declared in the
@@ -79,7 +82,9 @@ module O_PotentialUpdate
 !   the reason that none of these steps has an argument list: the arrays that
 !   one step fills and a later step reads (the fitted charges in charges,
 !   the potentials in elecStat and exchCorr, the energies) are all
-!   declared once, just below, and every step sees them.
+!   declared once, just below, and every step sees them. A step that is in
+!   a module of its own sees none of them: what it needs is handed to it in
+!   the argument list of its call, which a reader can check.
 !
 ! Because the calls do not show what each step reads and what it sets, the
 !   comment at the head of each step lists it. Read that list first.
@@ -97,8 +102,6 @@ subroutine makeSCFPot (totalEnergy)
    use O_LAPACKDPOSVX
    use O_TimeStamps
    use O_Input, only: numElectrons
-   use O_Populate, only: occupiedEnergy, bandGap, gapKindCode
-   use O_KPoints, only: numKPoints
    use O_Constants, only: smallThresh
    use O_AtomicTypes, only: atomTypes
    use O_AtomicSites, only: coreDim
@@ -113,8 +116,7 @@ subroutine makeSCFPot (totalEnergy)
    use O_Potential, only: rel, spin, potDim, intgConsts, spinSplitFactor, &
          & potAlphas, potCoeffs, currIteration, feedbackLevel, &
          & relaxFactor, xcCode, converged, convgTest, convgTestEnergy, &
-         & convgTestDensity, convgTestSpin, GGA, numPlusUJAtoms, &
-         & plusUJAtomID, plusUJ
+         & convgTestDensity, convgTestSpin, GGA
    use O_SCFElecStatHDF5, only: potAlphaOverlap_did, coreChargeDensity_did, &
          & nonLocalNeutQPot_did, localNeutQPot_did, localNucQPot_did, &
          & nonLocalNucQPot_did, nonLocalResidualQ_did, pot, potPot, potTypesPot
@@ -124,7 +126,7 @@ subroutine makeSCFPot (totalEnergy)
          & valeRhoCoeffs_did, spinDiffRhoCoeffs_did, alphas_did, terms
    use O_Darwin, only: darwinNuclearPart, darwinCoulombPart, &
          & darwinExchCorrPart, evaluateGaussianSum
-   use O_Verboseness, only: isVerbose, VERB_DETAIL, VERB_TRACE
+   use O_Verboseness, only: isVerbose, VERB_TRACE
    ! The functionals, in the module of functionals that the atomic program
    !   atomRSCF also compiles (../xcFunctionals.f90).
    use O_XCFunctionals, only: ceperleyAlder, wigner, hedinLundqvist
@@ -132,17 +134,19 @@ subroutine makeSCFPot (totalEnergy)
    !   says which method of mixing and which treatment of spin it wants.
    use O_SCFMixing, only: mixPotential, mixingAnderson, spinSeparate
    ! The measures of convergence and the verdict made from them (step 11):
-   !   the record of what was measured, the limits it is held against, the
-   !   routines that do the arithmetic, and the value that marks a measure
-   !   which could not be made in the first iteration.
+   !   the record of what was measured, the limits it is held against, and
+   !   the routines that do the arithmetic.
    use O_SCFConvergence, only: convergenceRecord, convergenceLimits, &
-         & startMeasure, addSiteToMeasure, finishMeasure, isConverged, &
-         & notMeasured
+         & startMeasure, addSiteToMeasure, finishMeasure, isConverged
+   ! The writing of the potential file and of this iteration's records
+   !   (steps 13 and 14).
+   use O_SCFRecords, only: writePotentialFile, writeIterationRecords
    ! The types that give a name to each of the charges, to each piece of the
    !   electrostatic potential, and to the exchange-correlation potential
    !   and energies, that the steps hand to each other. The head comment of
    !   the module says what every member holds.
-   use O_SCFData, only: scfCharges, scfElecStatPot, scfExchCorrPot
+   use O_SCFData, only: scfCharges, scfElecStatPot, scfExchCorrPot, &
+         & scfDarwinPot, scfEnergies
 
    ! Make sure that no funny variables are defined.
    implicit none
@@ -162,18 +166,17 @@ subroutine makeSCFPot (totalEnergy)
    integer :: currentCumulAlphaSum
    integer :: potTypeInitIndex
    integer :: potTypeFinIndex
-   integer :: potTermCount
    real (kind=double) :: fittedCharge
    real (kind=double) :: fittedSpinDiffCharge
    real (kind=double) :: spinDiffDifference
    real (kind=double) :: electronDiff
    real (kind=double) :: currentNucCharge
    real (kind=double) :: sumIntegratedCharge
-   real (kind=double) :: kineticEnergy
-   real (kind=double) :: massVelEnergy
-   real (kind=double) :: exchCorrEnergy
+   type (scfEnergies) :: energies ! The energies of this iteration: kinetic,
+         ! electrostatic, exchange-correlation, the two relativistic
+         ! corrections and the total (see O_SCFData). sumElecStatEnergy sets
+         ! the electrostatic member and sumTotalEnergy the rest.
    real (kind=double) :: exchCorrEnergyDiff
-   real (kind=double) :: elecStatEnergy
    real (kind=double) :: elecStatEnergyDiff
    real (kind=double) :: coreSum
    real (kind=double) :: totalSum
@@ -200,7 +203,6 @@ subroutine makeSCFPot (totalEnergy)
    real (kind=double) :: SYS
    real (kind=double) :: SZS
 
-   real (kind=double) :: testableDelta
    type (convergenceRecord) :: convergence ! What measureConvergence found
          ! in this iteration (see O_SCFConvergence).
    type (convergenceLimits) :: limits ! The limits from the input that
@@ -271,36 +273,20 @@ subroutine makeSCFPot (totalEnergy)
    !   of the same Gaussians the potential itself uses, so that the integrals
    !   the SCF cycle already holds carry it into the Hamiltonian. It is kept
    !   as four separate parts because the total energy counts them differently
-   !   (see where darwinEnergy is formed below). All of these are used only
-   !   when rel == 1.
-   real (kind=double), allocatable, dimension (:) :: darwinNucPot ! From the
-         ! nuclei. A narrow Gaussian standing in for a delta function.
-   real (kind=double), allocatable, dimension (:) :: darwinCorePot ! From the
-         ! electrostatic repulsion of the frozen core electrons.
-   real (kind=double), allocatable, dimension (:) :: darwinValePot ! From the
-         ! electrostatic repulsion of the valence electrons.
-   real (kind=double), allocatable, dimension (:,:) :: darwinExchPot ! From
-         ! the exchange-correlation potential of each spin direction.
-   real (kind=double), allocatable, dimension (:,:) :: darwinPot ! The sum of
-         ! the four parts above for each spin direction.
-   real (kind=double), allocatable, dimension (:,:) :: projectionMismatch
-         ! For each potential type and spin direction, the built-in check on
-         ! the exchange-correlation part that O_Darwin returns. A few
-         ! hundredths is what a finely spaced potential gives; a few tenths
-         ! marks a type whose exchange-correlation Darwin part is inaccurate.
+   !   (see where energies%darwin is formed below). All of these are used
+   !   only when rel == 1.
+   type (scfDarwinPot) :: darwin ! The four parts of the correction, their
+         ! sum for each spin direction, and the built-in check on the
+         ! exchange-correlation part (see O_SCFData for each member).
    real (kind=double), allocatable, dimension (:) :: valeRhoSpin ! Work
          ! space: the valence density of ONE spin direction integrated
          ! against each potential Gaussian.
-   real (kind=double) :: darwinEnergy ! The sum of the next four numbers.
-   real (kind=double) :: darwinNucEnergy  ! Valence electrons with nuclei.
-   real (kind=double) :: darwinCoreEnergy ! Valence electrons with the core.
-   real (kind=double) :: darwinValeEnergy ! Valence electrons with each
-         ! other. This one is counted by half; see where it is formed.
-   real (kind=double) :: darwinExchEnergy ! The exchange-correlation part.
-   real (kind=double) :: darwinExchUp   ! Spin up share of darwinExchEnergy.
+   real (kind=double) :: darwinExchUp   ! Spin up share of the exchange-
+         ! correlation part of the Darwin energy (energies%darwinExchCorr).
    real (kind=double) :: darwinExchDown ! Spin down share of the same.
    real (kind=double), dimension (2) :: darwinEnergySpin
-   real (kind=double) :: largestMismatch ! Largest projectionMismatch found.
+   real (kind=double) :: largestMismatch ! The largest value found in
+         ! darwin%projectionMismatch.
    integer :: mismatchType ! The potential type it was found in.
    integer :: mismatchSpin ! The spin direction it was found in.
    integer :: firstTerm ! First potential term of the current type.
@@ -353,6 +339,10 @@ subroutine makeSCFPot (totalEnergy)
    !   energy of this iteration.
    call sumTotalEnergy
 
+   ! Hand the total energy back to the SCF cycle. (totalEnergy is the
+   !   argument of makeSCFPot.)
+   totalEnergy = energies%total
+
    ! Assemble the potential that this iteration's charge produced (the
    !   "output" potential) beside the one this iteration used.
    call formOutputPot
@@ -379,12 +369,18 @@ subroutine makeSCFPot (totalEnergy)
          & mixingAnderson, spinSeparate, feedbackLevel, relaxFactor, &
          & potCoeffs)
 
-   ! Write the potential for the next iteration to the potential file.
-   call writePotentialFile
+   ! Write the potential for the next iteration to the potential file,
+   !   together with the charges that this iteration found. This step and
+   !   the next are routines of the module O_SCFRecords.
+   call writePotentialFile (charges)
 
-   ! Write this iteration's line to the iteration file, and the energies to
-   !   the main output and to the energy file.
-   call writeIterationRecords
+   ! Write this iteration's line to the iteration file, and the measures of
+   !   convergence and the energies to the main output and to the energy
+   !   file. Everything that is printed is handed over here: the energies,
+   !   the check on the Darwin correction, the error of the charge fit, the
+   !   magnetic moment of the cell, and what measureConvergence found.
+   call writeIterationRecords (energies, darwin, electronDiff, &
+         & totalMagneticMoment, convergence, limits, iterationConverged)
 
    ! Mark the calculation converged, or else count up to the next iteration.
    call decideConvergence
@@ -502,7 +498,8 @@ subroutine fitValenceCharge
    !   released at the end of this step, so potRho is the only lasting place
    !   that holds the valence density integrated against each potential
    !   Gaussian. The Darwin energy of a scalar relativistic calculation needs
-   !   exactly that quantity (see where darwinEnergy is formed). The array is
+   !   exactly that quantity (see where energies%darwin is formed). The array
+   !   is
    !   small (one number per potential term and spin), so it is simply kept
    !   until the end of this subroutine for every kind of calculation.
 
@@ -1044,7 +1041,7 @@ end subroutine makeElecStatPot
 !!    nucPotTrace         Valence electron - nucleus energy from the wave
 !!                        functions.
 !! Sets:
-!!    elecStatEnergy      The electrostatic energy of this iteration.
+!!    energies%elecStat   The electrostatic energy of this iteration.
 subroutine sumElecStatEnergy
 
    ! Make sure that no funny variables are defined.
@@ -1093,7 +1090,7 @@ subroutine sumElecStatEnergy
    !   + <VALE|local_nuc|NUC> # Nuclei p --> local site vale
    !   + <NEUT_V|local_neut|CORE> # Neut core e- --> local site neut-ized vale
    !   + <NEUT_V|local_nuc|NUC> # Nuclei p --> local site neutralized vale
-   elecStatEnergy = sum( &
+   energies%elecStat = sum( &
          & 0.5_double * (charges%total(:) + charges%nuclear(:)) * & ! TOT+NUC
          & (elecStat%neutralOtherSites(:) + & ! NEUT_T (non-local)
          & elecStat%residual(:)) & ! + RES (non-local)
@@ -1170,11 +1167,11 @@ subroutine sumElecStatEnergy
    ! Correct for the difference between the actual and fitted valence charge
    !   integrated against the gaussian screened nucleus.
 
-   elecStatEnergyDiff = elecStatEnergy
-   elecStatEnergy = elecStatEnergy - &
+   elecStatEnergyDiff = energies%elecStat
+   energies%elecStat = energies%elecStat - &
          & sum(charges%valence(:) * elecStat%nucleiOtherSites(:)) + &
          & nucPotTrace(1) ! UP+DOWN or Total
-   elecStatEnergyDiff = elecStatEnergyDiff - elecStatEnergy
+   elecStatEnergyDiff = elecStatEnergyDiff - energies%elecStat
 
 
    write (20,*) 'Difference between actual and fitted charge:', &
@@ -1373,19 +1370,19 @@ subroutine makeExchCorrPot
    allocate (exchCorrIntegrals%energyTotal (potDim))
    allocate (exchCorrIntegrals%energyCore  (potDim))
    if (rel == 1) then
-      allocate (darwinNucPot  (potDim))
-      allocate (darwinCorePot (potDim))
-      allocate (darwinValePot (potDim))
-      allocate (darwinExchPot (potDim,spin))
-      allocate (darwinPot     (potDim,spin))
-      allocate (valeRhoSpin   (potDim))
-      allocate (projectionMismatch (numPotTypes,spin))
-      darwinNucPot(:)    = 0.0_double
-      darwinCorePot(:)   = 0.0_double
-      darwinValePot(:)   = 0.0_double
-      darwinExchPot(:,:) = 0.0_double
-      darwinPot(:,:)     = 0.0_double
-      projectionMismatch(:,:) = 0.0_double
+      allocate (darwin%nuclear  (potDim))
+      allocate (darwin%core     (potDim))
+      allocate (darwin%valence  (potDim))
+      allocate (darwin%exchCorr (potDim,spin))
+      allocate (darwin%total    (potDim,spin))
+      allocate (valeRhoSpin     (potDim))
+      allocate (darwin%projectionMismatch (numPotTypes,spin))
+      darwin%nuclear(:)    = 0.0_double
+      darwin%core(:)       = 0.0_double
+      darwin%valence(:)    = 0.0_double
+      darwin%exchCorr(:,:) = 0.0_double
+      darwin%total(:,:)    = 0.0_double
+      darwin%projectionMismatch(:,:) = 0.0_double
    endif
 
    if (spin == 1) then
@@ -1928,13 +1925,13 @@ end subroutine evaluateFunctionalOnMesh
 !!                        which prints
 !!                        the potential that is being corrected.
 !! Sets:
-!!    darwinNucPot        The part from the nuclei.
-!!    darwinCorePot       The part from the core electrons.
-!!    darwinValePot       The part from the valence electrons.
-!!    darwinExchPot       The part from exchange-correlation, each spin.
-!!    darwinPot           The sum of the four, each spin.
-!!    projectionMismatch  A built-in check on the exchange-correlation
-!!                        part, for each type and spin.
+!!    darwin%nuclear      The part from the nuclei.
+!!    darwin%core         The part from the core electrons.
+!!    darwin%valence      The part from the valence electrons.
+!!    darwin%exchCorr     The part from exchange-correlation, each spin.
+!!    darwin%total        The sum of the four, each spin.
+!!    darwin%projectionMismatch   A built-in check on the exchange-
+!!                        correlation part, for each type and spin.
 subroutine makeDarwinPot
 
    ! Make sure that no funny variables are defined.
@@ -1986,25 +1983,25 @@ subroutine makeDarwinPot
          !   type, because the coefficients describe one site.
          call darwinNuclearPart (numTypeTerms, &
                & potAlphas(firstTerm:lastTerm), potTypes(i)%nucCharge, &
-               & darwinNucPot(firstTerm:lastTerm))
+               & darwin%nuclear(firstTerm:lastTerm))
 
          ! The electrostatic part from the core electrons.
          call darwinCoulombPart (numTypeTerms, &
                & charges%core(firstTerm:lastTerm), &
-               & darwinCorePot(firstTerm:lastTerm))
+               & darwin%core(firstTerm:lastTerm))
 
          ! The electrostatic part from the valence electrons.
          call darwinCoulombPart (numTypeTerms, &
                & charges%valence(firstTerm:lastTerm), &
-               & darwinValePot(firstTerm:lastTerm))
+               & darwin%valence(firstTerm:lastTerm))
 
          ! The exchange-correlation part of each spin direction.
          do j = 1, spin
             call darwinExchCorrPart (numTypeTerms, &
                   & potAlphas(firstTerm:lastTerm), &
                   & exchCorr%potential(firstTerm:lastTerm,j), &
-                  & darwinExchPot(firstTerm:lastTerm,j), &
-                  & projectionMismatch(i,j), info)
+                  & darwin%exchCorr(firstTerm:lastTerm,j), &
+                  & darwin%projectionMismatch(i,j), info)
 
             if (info /= 0) then
                write (20,*) 'Darwin exchange-correlation dposvx failed.'
@@ -2017,8 +2014,8 @@ subroutine makeDarwinPot
 
       ! Add the four parts to make the complete correction for each spin.
       do j = 1, spin
-         darwinPot(:,j) = darwinNucPot(:) + darwinCorePot(:) &
-               & + darwinValePot(:) + darwinExchPot(:,j)
+         darwin%total(:,j) = darwin%nuclear(:) + darwin%core(:) &
+               & + darwin%valence(:) + darwin%exchCorr(:,j)
       enddo
 
       ! Report the built-in check on the exchange-correlation part: the
@@ -2031,8 +2028,8 @@ subroutine makeDarwinPot
       mismatchSpin = 0
       do i = 1, numPotTypes
          do j = 1, spin
-            if (projectionMismatch(i,j) > largestMismatch) then
-               largestMismatch = projectionMismatch(i,j)
+            if (darwin%projectionMismatch(i,j) > largestMismatch) then
+               largestMismatch = darwin%projectionMismatch(i,j)
                mismatchType = i
                mismatchSpin = j
             endif
@@ -2065,19 +2062,19 @@ subroutine makeDarwinPot
                   traceValues(1) = traceRadii(radiusIndex)
                   call evaluateGaussianSum (numTypeTerms, &
                         & potAlphas(firstTerm:lastTerm), &
-                        & darwinNucPot(firstTerm:lastTerm), &
+                        & darwin%nuclear(firstTerm:lastTerm), &
                         & traceRadii(radiusIndex), traceValues(2))
                   call evaluateGaussianSum (numTypeTerms, &
                         & potAlphas(firstTerm:lastTerm), &
-                        & darwinCorePot(firstTerm:lastTerm), &
+                        & darwin%core(firstTerm:lastTerm), &
                         & traceRadii(radiusIndex), traceValues(3))
                   call evaluateGaussianSum (numTypeTerms, &
                         & potAlphas(firstTerm:lastTerm), &
-                        & darwinValePot(firstTerm:lastTerm), &
+                        & darwin%valence(firstTerm:lastTerm), &
                         & traceRadii(radiusIndex), traceValues(4))
                   call evaluateGaussianSum (numTypeTerms, &
                         & potAlphas(firstTerm:lastTerm), &
-                        & darwinExchPot(firstTerm:lastTerm,j), &
+                        & darwin%exchCorr(firstTerm:lastTerm,j), &
                         & traceRadii(radiusIndex), traceValues(5))
                   traceValues(6) = sum(traceValues(2:5))
                   call evaluateGaussianSum (numTypeTerms, &
@@ -2118,15 +2115,16 @@ end subroutine makeDarwinPot
 !!    kineticEnergyTrace, massVelocityTrace   From the wave functions.
 !!    potRho              Valence charge integrated against each Gaussian
 !!                        (for the Darwin energy).
-!!    darwinNucPot, darwinCorePot, darwinValePot, darwinExchPot
-!!    elecStatEnergy      From sumElecStatEnergy.
+!!    darwin%nuclear, darwin%core, darwin%valence, darwin%exchCorr
+!!    energies%elecStat   From sumElecStatEnergy.
 !! Sets:
-!!    exchCorrEnergy, kineticEnergy, massVelEnergy, darwinEnergy (and the
-!!    four parts of the last), and for each spin direction
-!!    exchCorrEnergySpin, kineticEnergySpin, massVelEnergySpin,
-!!    darwinEnergySpin, totalEnergySpin.
-!!    totalEnergy         The argument of makeSCFPot: the result that the
-!!                        SCF cycle receives.
+!!    energies%exchCorr, kinetic, massVelocity, darwin (and the four parts
+!!    of the last), and for each spin direction exchCorrEnergySpin,
+!!    kineticEnergySpin, massVelEnergySpin, darwinEnergySpin,
+!!    totalEnergySpin.
+!!    energies%total      The total energy. The host copies it to
+!!                        totalEnergy, the argument of makeSCFPot: the
+!!                        result that the SCF cycle receives.
 !! Releases:
 !!    exchCorrRho, exchCorrRhoCore, exchCorrRhoSpin, exchCorrOverlap.
 !!    None of them is used in this step; they were last used by
@@ -2144,9 +2142,9 @@ subroutine sumTotalEnergy
 
    ! Calculate the total exchange correlation energy minus the core exchange
    !   correlation energy to get the valence exchange correlation energy.
-   exchCorrEnergy = 0.0_double
+   energies%exchCorr = 0.0_double
    do i = 1, potDim
-      exchCorrEnergy = exchCorrEnergy + &
+      energies%exchCorr = energies%exchCorr + &
          & sum(potAlphaOverlap(:,i)*exchCorr%energyTotal(:)) * &
          & charges%total(i) - &
          & sum(potAlphaOverlap(:,i)*exchCorr%energyCore(:)) * charges%core(i)
@@ -2166,14 +2164,16 @@ subroutine sumTotalEnergy
 
       ! Compute the up and then down contributions to the total exchange
       !   correlation energy. Up = (Total + Diff)/2; Down = (Total - Diff)/2
-      exchCorrEnergySpin(1) = (exchCorrEnergy+exchCorrEnergyDiff) * 0.5_double
-      exchCorrEnergySpin(2) = (exchCorrEnergy-exchCorrEnergyDiff) * 0.5_double
+      exchCorrEnergySpin(1) = &
+            & (energies%exchCorr+exchCorrEnergyDiff) * 0.5_double
+      exchCorrEnergySpin(2) = &
+            & (energies%exchCorr-exchCorrEnergyDiff) * 0.5_double
    endif
 
 
    ! Compute (copy) the kinetic energy and the spin polarized contributions to
    !   the kinetic energy.
-   kineticEnergy = kineticEnergyTrace(1) ! UP + DOWN or TOTAL
+   energies%kinetic = kineticEnergyTrace(1) ! UP + DOWN or TOTAL
    if (spin == 2) then
       kineticEnergySpin(1) = &
             & (kineticEnergyTrace(1) + kineticEnergyTrace(2)) * 0.5_double
@@ -2185,7 +2185,7 @@ subroutine sumTotalEnergy
    !   (copy) the mass velocity energy and the spin polarized contributions
    !   to the mass velocity energy.
    if (rel == 1) then
-      massVelEnergy = massVelocityTrace(1) ! UP + DOWN or TOTAL
+      energies%massVelocity = massVelocityTrace(1) ! UP + DOWN or TOTAL
       if (spin == 2) then
          ! Total + Difference = Spin Up
          massVelEnergySpin(1) = &
@@ -2223,7 +2223,7 @@ subroutine sumTotalEnergy
    !   half, because adding up "each valence electron times the potential
    !   from all the valence electrons" visits every pair of electrons twice.
    !   That factor of one half appears in the one line below and nowhere
-   !   else. In particular it is NOT applied to darwinValePot itself, which
+   !   else. In particular it is NOT applied to darwin%valence itself, which
    !   entered the potential at full weight above.
    !
    ! The exchange-correlation part has no rule that is strictly right: the
@@ -2233,34 +2233,35 @@ subroutine sumTotalEnergy
    !   part the reported energy and the potential are therefore not an
    !   exactly matched pair (DESIGN 16.14). The part is small.
    if (rel == 1) then
-      darwinNucEnergy  = sum(potRho(:,1) * darwinNucPot(:))
-      darwinCoreEnergy = sum(potRho(:,1) * darwinCorePot(:))
-      darwinValeEnergy = sum(potRho(:,1) * darwinValePot(:)) * 0.5_double
+      energies%darwinNuclear = sum(potRho(:,1) * darwin%nuclear(:))
+      energies%darwinCore    = sum(potRho(:,1) * darwin%core(:))
+      energies%darwinValence = sum(potRho(:,1) * darwin%valence(:)) &
+            & * 0.5_double
 
       if (spin == 1) then
-         darwinExchEnergy = sum(potRho(:,1) * darwinExchPot(:,1))
+         energies%darwinExchCorr = sum(potRho(:,1) * darwin%exchCorr(:,1))
       else
          ! (Total + Difference) / 2 = Spin Up
          valeRhoSpin(:)   = 0.5_double * (potRho(:,1) + potRho(:,2))
-         darwinExchUp     = sum(valeRhoSpin(:) * darwinExchPot(:,1))
+         darwinExchUp     = sum(valeRhoSpin(:) * darwin%exchCorr(:,1))
          ! (Total - Difference) / 2 = Spin Down
          valeRhoSpin(:)   = 0.5_double * (potRho(:,1) - potRho(:,2))
-         darwinExchDown   = sum(valeRhoSpin(:) * darwinExchPot(:,2))
-         darwinExchEnergy = darwinExchUp + darwinExchDown
+         darwinExchDown   = sum(valeRhoSpin(:) * darwin%exchCorr(:,2))
+         energies%darwinExchCorr = darwinExchUp + darwinExchDown
       endif
 
-      darwinEnergy = darwinNucEnergy + darwinCoreEnergy + darwinValeEnergy &
-            & + darwinExchEnergy
+      energies%darwin = energies%darwinNuclear + energies%darwinCore &
+            & + energies%darwinValence + energies%darwinExchCorr
 
       ! The energies kept for each spin direction follow the convention of
       !   the lines below for the electrostatic energy: every piece that does
       !   not depend on the spin is given to EACH direction in full. The two
-      !   numbers therefore do not add up to darwinEnergy.
+      !   numbers therefore do not add up to energies%darwin.
       if (spin == 2) then
-         darwinEnergySpin(1) = darwinNucEnergy + darwinCoreEnergy &
-               & + darwinValeEnergy + darwinExchUp
-         darwinEnergySpin(2) = darwinNucEnergy + darwinCoreEnergy &
-               & + darwinValeEnergy + darwinExchDown
+         darwinEnergySpin(1) = energies%darwinNuclear + energies%darwinCore &
+               & + energies%darwinValence + darwinExchUp
+         darwinEnergySpin(2) = energies%darwinNuclear + energies%darwinCore &
+               & + energies%darwinValence + darwinExchDown
       endif
    endif
 
@@ -2268,40 +2269,43 @@ subroutine sumTotalEnergy
    ! Calculate the total energy and the spin polarized contributions to the
    !   total energy for the non-relativistic and scalar relativistic cases.
    if (rel == 0) then
-      totalEnergy = kineticEnergy + elecStatEnergy + exchCorrEnergy
+      energies%total = energies%kinetic + energies%elecStat &
+            & + energies%exchCorr
       if (spin == 2) then
          ! Total + Difference = Spin Up
-         totalEnergySpin(1) = kineticEnergySpin(1) + elecStatEnergy &
+         totalEnergySpin(1) = kineticEnergySpin(1) + energies%elecStat &
                & + exchCorrEnergySpin(1)
          ! Total - Difference = Spin Down
-         totalEnergySpin(2) = kineticEnergySpin(2) + elecStatEnergy &
+         totalEnergySpin(2) = kineticEnergySpin(2) + energies%elecStat &
                & + exchCorrEnergySpin(2)
       endif
    else
       ! The mass velocity and Darwin energies are the two relativistic
       !   corrections. They have opposite signs and comparable size, so
       !   neither one means much without the other.
-      totalEnergy = kineticEnergy + massVelEnergy + darwinEnergy + &
-            & elecStatEnergy + exchCorrEnergy
+      energies%total = energies%kinetic + energies%massVelocity + &
+            & energies%darwin + energies%elecStat + energies%exchCorr
       if (spin == 2) then
          ! Total + Difference = Spin Up
          totalEnergySpin(1) = kineticEnergySpin(1) + massVelEnergySpin(1) + &
-               & darwinEnergySpin(1) + elecStatEnergy + exchCorrEnergySpin(1)
+               & darwinEnergySpin(1) + energies%elecStat + &
+               & exchCorrEnergySpin(1)
          ! Total - Difference = Spin Down
          totalEnergySpin(2) = kineticEnergySpin(2) + massVelEnergySpin(2) + &
-               & darwinEnergySpin(2) + elecStatEnergy + exchCorrEnergySpin(2)
+               & darwinEnergySpin(2) + energies%elecStat + &
+               & exchCorrEnergySpin(2)
       endif
    endif
 
-   if (totalEnergy > 0.0_double) then
-      write (20,*) "Kinetic energy = ", kineticEnergy
+   if (energies%total > 0.0_double) then
+      write (20,*) "Kinetic energy = ", energies%kinetic
       if (rel == 1) then
-         write (20,*) "Mass velocity energy = ", massVelEnergy
-         write (20,*) "Darwin energy = ", darwinEnergy
+         write (20,*) "Mass velocity energy = ", energies%massVelocity
+         write (20,*) "Darwin energy = ", energies%darwin
       endif
-      write (20,*) "Electrostatic energy = ", elecStatEnergy
-      write (20,*) "Exchange correlation energy = ", exchCorrEnergy
-      write (20,*) "Total energy = ", totalEnergy
+      write (20,*) "Electrostatic energy = ", energies%elecStat
+      write (20,*) "Exchange correlation energy = ", energies%exchCorr
+      write (20,*) "Total energy = ", energies%total
       write (20,*) "Total energy is positive!"
       write (20,*) "Your structure might have a serious problem. Aborting."
       stop
@@ -2336,7 +2340,7 @@ end subroutine sumTotalEnergy
 !!    elecStat%fittedRealSpace, fittedResidual   Fitted electrostatic
 !!                        potential.
 !!    exchCorr%potential  Fitted exchange-correlation potential.
-!!    darwinPot           The Darwin correction (rel == 1 only).
+!!    darwin%total        The Darwin correction (rel == 1 only).
 !! Sets:
 !!    usedPot             The used potential, for each spin.
 !!    outputPot           The output potential, for each spin.
@@ -2346,8 +2350,8 @@ end subroutine sumTotalEnergy
 !!    (released by measureConvergence).
 !! Releases:
 !!    the two fitted members of elecStat, exchCorr, and all the arrays of
-!!    the Darwin correction
-!!    except projectionMismatch, which writeIterationRecords still prints.
+!!    the Darwin correction except darwin%projectionMismatch, which
+!!    writeIterationRecords still prints.
 subroutine formOutputPot
 
    ! Make sure that no funny variables are defined.
@@ -2372,7 +2376,7 @@ subroutine formOutputPot
       !   from the first iteration on: the mixing step remembers it and
       !   works with the CHANGE between successive output potentials.
       if (rel == 1) then
-         outputPot(:,i) = outputPot(:,i) + darwinPot(:,i)
+         outputPot(:,i) = outputPot(:,i) + darwin%total(:,i)
       endif
 
       ! Form the difference between last iteration and the current new
@@ -2390,11 +2394,11 @@ subroutine formOutputPot
    deallocate (exchCorr%energyTotal)
    deallocate (exchCorr%energyCore)
    if (rel == 1) then
-      deallocate (darwinNucPot)
-      deallocate (darwinCorePot)
-      deallocate (darwinValePot)
-      deallocate (darwinExchPot)
-      deallocate (darwinPot)
+      deallocate (darwin%nuclear)
+      deallocate (darwin%core)
+      deallocate (darwin%valence)
+      deallocate (darwin%exchCorr)
+      deallocate (darwin%total)
       deallocate (valeRhoSpin)
    endif
 
@@ -2531,9 +2535,10 @@ end subroutine sumMagneticMoments
 !!                        The limits of the input.
 !! Sets:
 !!    typeCharges         The valence charge of one site of each type.
-!!    convergence         The record of what was measured.
-!!    testableDelta       The measure of the potential (the record's
-!!                        potentialChange).
+!!    convergence         The record of what was measured. Its member
+!!                        potentialChange is the measure of the potential
+!!                        that the fourth column of the iteration file
+!!                        prints.
 !!    limits              The limits, as the module wants them.
 !!    iterationConverged  The verdict of this iteration.
 !! Releases:
@@ -2603,9 +2608,6 @@ subroutine measureConvergence
       call finishMeasure (totalEnergy, typeCharges, convergence)
    endif
 
-   ! Keep the number that the fourth column of the iteration file prints.
-   testableDelta = convergence%potentialChange
-
    ! Hold the measures against the limits of the input.
    limits%potential = convgTest
    limits%energy    = convgTestEnergy
@@ -2613,7 +2615,7 @@ subroutine measureConvergence
    limits%spin      = convgTestSpin
    iterationConverged = isConverged (convergence, limits)
 
-   ! Deallocate arrays to obtain the testableDelta
+   ! Deallocate the arrays that were needed only to make the measures.
    deallocate (exchRhoOp)
    deallocate (radialWeight)
    deallocate (potChange)
@@ -2629,331 +2631,12 @@ end subroutine measureConvergence
 !   one that this iteration used.
 
 
-! STEP 13. Write the potential file.
-!
-! The file (Fortran unit 8) is rewritten from its beginning in every
-!   iteration. It holds, for each potential type and each term of the type,
-!   the coefficient of the potential for the NEXT iteration (mixPotential
-!   has already run), the exponent of the Gaussian, and the coefficients of
-!   the total charge, the valence charge and the spin difference found in
-!   this iteration. A calculation can be restarted or continued from this
-!   file. It ends with the terms of the "plus U" correction, for the atoms
-!   that have one.
-!
-!! Reads:
-!!    potCoeffs           The potential for the next iteration.
-!!    potAlphas           Exponents of the potential's Gaussians.
-!!    charges%total, valence, spinDifference   Total, valence and spin
-!!                        charges.
-!!    numPlusUJAtoms, plusUJAtomID, plusUJ   The plus U terms.
-!! Sets:
-!!    potTermCount        Work space: a running count of terms.
-subroutine writePotentialFile
-
-   ! Make sure that no funny variables are defined.
-   implicit none
-
-   ! Define the loop index variables of this routine.
-   integer :: i, j, k
-
-   ! Record the potential terms (alphas), potential coefficients, total charge
-   !   density (core+valence), and valence charge density (up+down), and for
-   !   spin polarized cases the difference (up-down).
-   rewind (8)
-
-   ! Write the file header that says the total number of types.
-   write (8,fmt="(a9,i5)") "NUM_TYPES",numPotTypes
-
-   ! Normally, one would expect this type of loop to go from 1 to spin.
-   !   However, in this case we need to go from 1 to 2. For the spin==2 case,
-   !   the reason is obvious: we need to write the spin up and spin down
-   !   potential coefficients and other data. For the spin==1 case, we should
-   !   only need to write one set of coefficients because there is no spin up
-   !   or spin down concept here, the system is spin degenerate. However, to
-   !   maintain consistency in the structure of the file we will repeat the
-   !   same potential coefficients and they will have a "SPIN_DN" label. Do not
-   !   be confused though, the coefficients for the SPIN_DN section are not used
-   !   by a spin non-polarized calculation at all. They are just cruft that is
-   !   kept around to maintain file format consistency.
-   do i = 1, 2
-
-      ! Initialize the counter for the number of terms.
-      potTermCount = 0
-
-      if (i == 1) then
-         write (8,fmt="(a18)") "TOTAL__OR__SPIN_UP"
-      else
-         write (8,fmt="(a7)") "SPIN_DN"
-      endif
-
-      do j = 1, numPotTypes
-
-         ! Write the type header that says the number of terms for this type.
-         write (8,fmt="(i5)") potTypes(j)%numAlphas
-
-         do k = 1, potTypes(j)%numAlphas
-
-            ! Increment the counter.
-            potTermCount = potTermCount + 1
-
-            ! Write the term. Note that the spin==1 case always writes a
-            !   potCoeffs term from index 1 while the spin==2 case can write a
-            !   potCoeffs term from index i==1 or i==2.
-            if (spin == 1) then
-               write (8,fmt="(2(1x,e17.10),3(1x,e13.6))") &
-                     & potCoeffs(potTermCount,1),potAlphas(potTermCount),&
-                     & charges%total(potTermCount),&
-                     & charges%valence(potTermCount),&
-                     & 0.0_double
-            else
-               write (8,fmt="(2(1x,e17.10),3(1x,e13.6))") &
-                     & potCoeffs(potTermCount,i),potAlphas(potTermCount),&
-                     & charges%total(potTermCount),&
-                     & charges%valence(potTermCount),&
-                     & charges%spinDifference(potTermCount)
-            endif
-         enddo
-      enddo
-   enddo
-   call flush (8)
-
-   ! Record the potential information for any plusUJ terms.
-   write (8,fmt="(a18)") "NUM__PLUSUJ__TERMS"
-   write (8,fmt="(i5)") numPlusUJAtoms
-   do i = 1, 2 ! Spin up and down.
-
-      ! Write the header tag for this block of data.
-      if (i == 1) then
-         write (8,fmt="(a18)") "TOTAL__OR__SPIN_UP"
-      else
-         write (8,fmt="(a7)") "SPIN_DN"
-      endif
-
-      do j = 1, numKPoints
-
-         ! Write the atom ID numbers followed by the plusUJ terms for each of
-         !   the numPlusUJAtoms. Note again that the spin==1 case will produce
-         !   redundent data in the i==2 iteration.
-         do k = 1, numPlusUJAtoms
-            !do k = 1, 7 ! Temp. comment until I decide to do 5x5 or 7x7 blocks.
-            if (spin == 1) then
-               write (8,fmt="(i5)") plusUJAtomID(k)
-               write (8,fmt="(4e18.10)") plusUJ(1:4,k,1,j)
-               write (8,fmt="(3e18.10)") plusUJ(5:7,k,1,j)
-            else
-               write (8,fmt="(i5)") plusUJAtomID(k)
-               write (8,fmt="(4e18.10)") plusUJ(1:4,k,i,j)
-               write (8,fmt="(3e18.10)") plusUJ(5:7,k,i,j)
-            endif
-         enddo
-      enddo
-   enddo
-   call flush (8)
-
-end subroutine writePotentialFile
-
-
-! STEP 14. Write the records of this iteration.
-!
-! Three places receive them. The iteration file (Fortran unit 7) gets one
-!   line of fourteen columns:
-!
-!!    1  the iteration number
-!!    2  the energy of the highest occupied state
-!!    3  the error of the charge fit
-!!    4  the change of the potential (the first measure of convergence)
-!!    5  the total energy
-!!    6  the magnetic moment of the cell
-!!    7  the band gap                 8  the kind of gap (a code)
-!!    9  the change of the total energy since the previous iteration
-!!   10  the change of the valence density on the meshes
-!!   11  the largest change of the valence charge of a site
-!!   12  the change of the magnetic moment of the cell
-!!   13  the largest change of the magnetic moment of a site
-!!   14  the verdict: 1 if this iteration met the limits, 0 if not
-!
-!   Columns 9 to 13 are -1 in the first iteration, which has no previous
-!   one (12 and 13 are 0 in a calculation that is not spin polarized).
-!   Columns are only ever added at the end: imago.py reads this file by
-!   column number.
-!
-!   The main output (unit 20) gets each measure of convergence on a
-!   labelled line with its limit, and then each energy on a labelled line.
-!   The energy file (unit 14) gets the same energies on one line. All of
-!   them carry the number of the iteration that has just been done, which
-!   is why this step comes before decideConvergence.
-!
-!! Reads:
-!!    currIteration, occupiedEnergy, bandGap, gapKindCode
-!!    electronDiff        From fitValenceCharge.
-!!    testableDelta, convergence, limits, iterationConverged
-!!                        From measureConvergence.
-!!    totalMagneticMoment From sumMagneticMoments.
-!!    kineticEnergy, massVelEnergy, darwinEnergy and its four parts,
-!!    elecStatEnergy, exchCorrEnergy, totalEnergy
-!!    projectionMismatch  From makeDarwinPot (for the "detail" output).
-subroutine writeIterationRecords
-
-   ! Make sure that no funny variables are defined.
-   implicit none
-
-   ! Define the loop index variables of this routine.
-   integer :: i, j
-
-   ! Define the other local variables of this routine.
-   integer :: verdictCode ! The verdict as a digit: 1 converged, 0 not.
-   real (kind=double) :: shownMoment ! The cell's magnetic moment as it is
-         ! printed: zero in a calculation that is not spin polarized.
-
-   ! Record the key iteration information to a seperate file.  Each
-   !   field is preceded by an explicit "1x" blank so that adjacent
-   !   numbers can never abut even when a value fills its entire field
-   !   width (e.g. a very large total energy filling all of f17.8).
-   !   This guarantees the whitespace-delimited columns that the
-   !   downstream imago.py iteration-file parser relies on.
-   !   The first eight fields and their widths are fixed. The five measures
-   !   that follow are written with an exponent because they become very
-   !   small, and the verdict is a single digit.
-   if (iterationConverged) then
-      verdictCode = 1
-   else
-      verdictCode = 0
-   endif
-   if (spin == 1) then
-      shownMoment = 0.0_double
-   else
-      shownMoment = totalMagneticMoment
-   endif
-   write (7,fmt="(i5,3(1x,f13.8),3(1x,f17.8),1x,i3,5(1x,es13.5),1x,i1)") &
-         & currIteration, occupiedEnergy, electronDiff, testableDelta, &
-         & totalEnergy, shownMoment, bandGap, gapKindCode, &
-         & convergence%energyChange, convergence%densityChange, &
-         & convergence%siteChargeChange, convergence%momentChange, &
-         & convergence%typeMomentChange, verdictCode
-   call flush (7)
-
-   ! Record each measure of convergence, with its limit, in the main output.
-   !   These lines come before the energies because the TOTAL ENERGY line
-   !   must stay the last of this iteration's block (see below).
-   call writeMeasureLine ('potential (Hartree):      ', &
-         & convergence%potentialChange, limits%potential, .true.)
-   call writeMeasureLine ('total energy (Hartree):   ', &
-         & convergence%energyChange, limits%energy, .true.)
-   call writeMeasureLine ('density (el/Bohr^3):      ', &
-         & convergence%densityChange, limits%density, .true.)
-   call writeMeasureLine ('site charge (electrons):  ', &
-         & convergence%siteChargeChange, 0.0_double, .false.)
-   if (spin == 2) then
-      call writeMeasureLine ('cell moment:              ', &
-            & convergence%momentChange, limits%spin, .true.)
-      call writeMeasureLine ('type moment:              ', &
-            & convergence%typeMomentChange, limits%spin, .true.)
-   endif
-
-
-   ! Record the key iteration information to the main output file and a
-   !   separate file for easier plotting.
-   write (20,*) 'KINETIC ENERGY:        ',kineticEnergy
-   if (rel == 1) then
-      write (20,*) 'MASS VELOCITY ENERGY:  ', massVelEnergy
-      write (20,*) 'DARWIN ENERGY:         ', darwinEnergy
-   endif
-   write (20,*) 'ELECTROSTATIC ENERGY:  ',elecStatEnergy
-   write (20,*) 'EXCH-CORR ENERGY:      ',exchCorrEnergy
-   ! The TOTAL ENERGY line must keep this label and stay the last line of
-   !   this block: imago.py searches the output for it to form core
-   !   excitation energies as the difference of two calculations.
-   write (20,*) 'TOTAL ENERGY:          ',totalEnergy
-
-   ! On request ("detail"), show how the Darwin energy is assembled from its
-   !   four parts, and the built-in check on the exchange-correlation part
-   !   for every potential type. The four numbers add up to the DARWIN ENERGY
-   !   line above. The exchange-correlation part should be small beside the
-   !   nuclear part; if it is not, look at the mismatch of each type (a few
-   !   hundredths is what a finely spaced potential gives, a few tenths marks
-   !   a type whose exchange-correlation part is inaccurate).
-   if ((rel == 1) .and. isVerbose(VERB_DETAIL)) then
-      write (20,*) 'Darwin energy, nuclear part:         ', darwinNucEnergy
-      write (20,*) 'Darwin energy, core Coulomb part:    ', darwinCoreEnergy
-      write (20,*) 'Darwin energy, valence Coulomb part: ', darwinValeEnergy
-      write (20,*) 'Darwin energy, exch-corr part:       ', darwinExchEnergy
-      do i = 1, numPotTypes
-         do j = 1, spin
-            write (20,fmt="(a43,i5,a7,i2,a2,e12.4)") &
-                  & 'Darwin exch-corr projection mismatch, type ', i, &
-                  & ', spin ', j, ': ', projectionMismatch(i,j)
-         enddo
-      enddo
-   endif
-
-   ! In a scalar relativistic calculation the file has two more columns
-   !   than otherwise: the mass velocity and Darwin energies.
-   if (rel == 0) then
-      write (14,fmt="(i5,4e15.7)") currIteration, kineticEnergy, &
-            & elecStatEnergy, exchCorrEnergy, totalEnergy
-   else
-      write (14,fmt="(i5,6e15.7)") currIteration, kineticEnergy, &
-            & massVelEnergy, darwinEnergy, elecStatEnergy, exchCorrEnergy, &
-            & totalEnergy
-   endif
-
-end subroutine writeIterationRecords
-
-
-! Part of STEP 14, called once for each measure of convergence: write one
-!   line of the main output (unit 20) that gives the measure, its limit,
-!   and whether the limit is required of the calculation or the measure is
-!   only reported. For example:
-!
-!!  CONVERGENCE, potential (Hartree):        1.2345E-04  limit  1.0000E-04
-!!       required
-!
-!   (on one line). A measure that could not be made, because this is the
-!   first iteration, is shown by the words "first iteration" in place of
-!   the number.
-!
-!! Arguments (in):
-!!    measureName         What the measure is, with its unit (26 characters).
-!!    measure             Its value in this iteration.
-!!    limit               Its limit from the input. Zero: nothing required.
-!!    hasLimit            False for a measure that has no limit at all (the
-!!                        site charge); nothing is then said about a limit.
-subroutine writeMeasureLine (measureName, measure, limit, hasLimit)
-
-   ! Make sure that no funny variables are defined.
-   implicit none
-
-   ! Define the dummy variables that are passed to this subroutine.
-   character (len=26), intent (in) :: measureName
-   real (kind=double), intent (in) :: measure
-   real (kind=double), intent (in) :: limit
-   logical, intent (in) :: hasLimit
-
-   ! Define the local variables of this routine.
-   character (len=15) :: shownMeasure ! The number, or words in its place.
-   character (len=8)  :: requirement  ! "required" or "reported".
-
-   if (measure == notMeasured) then
-      shownMeasure = 'first iteration'
-   else
-      write (shownMeasure,fmt="(es15.4)") measure
-   endif
-
-   if (limit > 0.0_double) then
-      requirement = 'required'
-   else
-      requirement = 'reported'
-   endif
-
-   if (hasLimit) then
-      write (20,fmt="(1x,a13,a26,a15,a8,es11.4,2x,a8)") 'CONVERGENCE, ', &
-            & measureName, shownMeasure, '  limit ', limit, requirement
-   else
-      write (20,fmt="(1x,a13,a26,a15,21x,a8)") 'CONVERGENCE, ', &
-            & measureName, shownMeasure, requirement
-   endif
-
-end subroutine writeMeasureLine
+! STEPS 13 AND 14, writing the potential file and the records of this
+!   iteration, are not here either. They are the subroutines
+!   writePotentialFile and writeIterationRecords of the module O_SCFRecords
+!   (scfRecords.F90), called from the list of calls above with the charges,
+!   the energies and the measures of convergence that the steps before them
+!   have formed. The head of that file says what each one writes and where.
 
 
 ! STEP 15. Decide whether the SCF cycle is finished.
@@ -2998,7 +2681,7 @@ end subroutine decideConvergence
 !!    typesMagneticMoment, typeCharges, the members of charges, tempOverlap,
 !!    potAlphaOverlap     (allocated by fitValenceCharge).
 !!    usedPot, outputPot  (allocated by formOutputPot).
-!!    projectionMismatch  (allocated by makeExchCorrPot; rel == 1 only).
+!!    darwin%projectionMismatch  (allocated by makeExchCorrPot; rel == 1 only).
 !!    potRho, chargeDensityTrace, nucPotTrace, kineticEnergyTrace and
 !!    massVelocityTrace   (allocated by makeValenceRho).
 subroutine releaseUpdateArrays
@@ -3024,7 +2707,7 @@ subroutine releaseUpdateArrays
    deallocate (kineticEnergyTrace)
    if (rel == 1) then
       deallocate (massVelocityTrace)
-      deallocate (projectionMismatch)
+      deallocate (darwin%projectionMismatch)
    endif
 
    ! Release the valence density integrated against each potential Gaussian.

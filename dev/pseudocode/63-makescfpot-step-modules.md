@@ -484,10 +484,13 @@ baseline. After each of 6a (both parts), 6b, 6c, 6d, 6e, 6f:
    removed, not kept.
 2. The 23 reference runs: `gs_iter-fb.dat`, `gs_enrg-fb.dat`,
    `gs_scfV-fb.dat` byte-identical to the baseline's; and
-   `gs_scf-fb.out` identical once three kinds of line that
-   differ between any two runs are set aside (the `Date is:`
-   lines, the `VALEDENSITY SPLIT` lines, and the table of times
-   that closes the file).
+   `gs_scf-fb.out` identical once the lines that differ between
+   any two runs are set aside: the `Date is:` lines, the
+   `VALEDENSITY SPLIT` and `Secular k-point deal:` lines, each
+   `Stage timing:` block, and the table of times that closes
+   the file. (The filter is `steady.awk` of the work directory;
+   it leaves no line different between the 23 runs of step 5b
+   and those of step 5c, which are known to agree.)
 3. `h5diff` of the SCF HDF5 file for KNbO3 and for iron with
    spin.
 
