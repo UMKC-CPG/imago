@@ -534,6 +534,19 @@ that follows, each needing its own design before any code.
   R44), the retiring of `oldEXCORR`. Not done: an engine run
   on a cell with empty space, to see what the low-density
   cut-off does to Wigner there; a run of the MPI build.
+  2026-12-26: three rulings on what is left (ARCHITECTURE
+  18.9). von Barth-Hedin moves next; `oldEXCORR` is retired
+  with it and the rows for 152 and 352 leave `xc_code.dat`
+  ("Remove the rows"); `pbe96` is repaired now (his ruling
+  of 2026-12-27, in place of waiting), so the order after
+  this is R44, the move of `pbe`, then step 7 of
+  ARCHITECTURE 19.6. DESIGN 38 is drafted for the first two
+  and its five items are ruled (38.11): the engine's
+  constants stay, the row keeps its name, the threshold is
+  10^-8 as for the rest of the module (the other
+  low-density matters are R58), tau_c is kept, and
+  `12_iron_152` leaves the reference set. No PSEUDOCODE
+  yet; nothing coded.
 - [ ] R39. The `libxc` library (https://libxc.gitlab.io/) as
   the source of functionals for the engine and the atomic
   programs, with room kept for functionals of Imago's own.
@@ -714,6 +727,22 @@ that follows, each needing its own design before any code.
   second of two terms. The same for the core. Possibly the
   source of the NaN. Not to be repaired during the division
   of `makeSCFPot` (his ruling, ARCHITECTURE 19.14).
+  2026-12-27: to be repaired now (his ruling, ARCHITECTURE
+  18.9). Read that day against Perdew, Burke and Ernzerhof,
+  Phys. Rev. Lett. 77, 3865 (1996) and the setup code in
+  `exchCorr.f90`. Confirmed by reading: all of the above,
+  and the radius IS used (it feeds the whole correlation
+  part). Three more found. (a) In `makeECMeshAndOverlap`
+  the stored derivative rows multiply the running sum by
+  the exponent instead of the new term, so they are wrong
+  whenever more than one site or cell contributes. (b) The
+  second term of `SXX`, `SYY`, `SZZ` lacks the exponent.
+  (c) `pbe96` adds a term (`ECZET`) that is zero for equal
+  spins. Also: first derivatives of the core and spin
+  densities are forced to be at least 1e-8, and nothing
+  guards a density or a gradient of zero. The exchange
+  part and the formulas of the gradient correction agree
+  with the paper. Enters at DESIGN (next number 39).
 - [ ] R45. The functional of Vosko, Wilk and Nusair in the
   engine. The programmer's intention, stated 2026-12-23.
   `atomRSCF` codes it as a reference functional that no
@@ -1022,3 +1051,31 @@ Open questions that are not increments:
   2026-12-26): no campaign uses the new limits yet. To do
   when one does: carry all the limits in force. Enters at
   DESIGN (7.8 holds the present model).
+- [ ] R57. A functional with von Barth and Hedin's own four
+  constants (0.0504 and 30, 0.0254 and 75; equation 5.12 of
+  their paper). The engine's codes 151 and 351 use their
+  formula with Hedin and Lundqvist's constants (DESIGN
+  38.3), and the two differ by about 0.01 Hartree for each
+  electron. Not asked for; recorded 2026-12-26 so that the
+  difference is not rediscovered. If wanted, it is a new row
+  of `xc_code.dat` and a new routine of `O_XCFunctionals` by
+  the steps of ARCHITECTURE 18.5. Enters at DESIGN.
+- [ ] R58. Low density in `O_XCFunctionals`: four matters
+  set aside on 2026-12-27 when the threshold of 10^-8 was
+  kept for von Barth-Hedin (DESIGN 38.11 item 3; "make a
+  note about the other issues so that we can resolve them
+  later"). They concern every functional of the module and
+  `atomRSCF` as well as the engine. (a) The threshold is
+  `smallThresh` of `O_Constants`, a number meant for
+  geometry; it should be a named constant of the module.
+  (b) Whether the threshold should be lower. As coded, the
+  Hedin-Lundqvist energy loses its digits below a density
+  of about 10^-12 (wrong sign at 10^-20), so going lower
+  needs its bracket written as the series (3/4)/x -
+  (3/10)/x^2 + (1/6)/x^3 for large x. (c) At the surface
+  where the density is 10^-8 the potential steps from about
+  -0.10 eV to zero. What that does to the fit of the
+  potential and to states that reach into empty space is
+  not measured; check 8 of DESIGN 38.10 measures it once,
+  for code 151. (d) The run in empty space owed for Wigner
+  (DESIGN 30.10 item 3). Enters at DESIGN.

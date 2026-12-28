@@ -258,3 +258,51 @@ by about one part in a thousand of the exchange-correlation energy,
 because the engine's coding had rounded constants (R40; DESIGN
 30.4). Results with Hedin-Lundqvist move by about one part in ten
 million.
+
+### 18.9 von Barth-Hedin Moves, `oldEXCORR` Goes, and `pbe` Is Repaired
+
+RULED 2026-12-26 and 2026-12-27, three rulings on what is left of
+R38. DESIGN 38 is the design of the first two.
+
+**von Barth-Hedin moves next,** by the steps of 18.5, as one routine
+of the module to the contract of 18.2. It is the first functional
+after Ceperley-Alder that uses the spin difference it is given. The
+engine's routine takes the core density as a third argument and
+returns four numbers; in the module the caller makes a second call
+at the core density with a spin difference of zero, as it does for
+every other functional (18.3). `atomRSCF` gains nothing by it yet:
+that program has equal spin populations only (17.6), and its
+routine that chooses by name is not given a new name by this step.
+
+**`oldEXCORR` is retired in the same step, and its two rows leave
+`xc_code.dat`.** The routine, the two functions it calls (`g1`,
+`g2`) and the branch of the engine for codes 152 and 352 are
+deleted, and the table has twelve rows where it had fourteen. A
+deck that names 152 or 352 is then refused with the message every
+unknown code gets, by `makeinput.py`, by `imago.py` and by the
+engine, each of which reads the table. *Considered and not adopted:*
+keeping the two numbers as second names for 151 and 351. An old
+deck would then run and give a different answer from the one it
+gave before, with nothing said.
+
+**`pbe96` is repaired now, so that the one call of the functional
+waits for nothing.** 18.5 says that the chain of tests on `xcCode`
+becomes one call "when the last has moved", and step 7 of 19.6
+says "when R38 allows". Two courses were put to the programmer:
+make the one call for the functionals of the density alone and
+leave `pbe96` beside it as a branch of its own, or hold step 7
+until `pbe` had moved. He ruled a third on 2026-12-27: "fix pbe96
+now ... Then we can do step 7 totally unblocked." So the routine
+and the derivatives of the density it is given are examined
+against the papers and repaired (R44), as a design of their own,
+and `pbe` moves into the module to the three numbers of 18.2;
+then step 7. This sets aside, for this functional only, the
+ruling of 19.14 that the gradient functional is carried through
+the division unrepaired. The +U code is still carried as it is.
+
+**What the engine holds after this step.** Six branches, five of
+which (Wigner, Ceperley-Alder without and with spin,
+Hedin-Lundqvist, von Barth-Hedin) call a routine of the module
+twice and differ in its name and in whether the spin difference is
+passed; and the branch of `pbe96`, with `pbe96` and `GCOR2` the
+only functional routines still in `scfExchCorrPot.F90`.

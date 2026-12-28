@@ -53,6 +53,7 @@ governs this file and its directory is stated once, in `README.md`.
 | 35 | [Dividing `makeSCFPot`, Step 4: the Convergence Module][35] |
 | 36 | [Dividing `makeSCFPot`, Step 5: Named Arrays][36] |
 | 37 | [Dividing `makeSCFPot`, Step 6: the Step Modules][37] |
+| 38 | [von Barth-Hedin in the Functional Module][38] |
 | — | [References][references] |
 
 [1]: design/01-lat-kpoint-integration.md
@@ -92,6 +93,7 @@ governs this file and its directory is stated once, in `README.md`.
 [35]: design/35-scf-convergence-module.md
 [36]: design/36-makescfpot-named-arrays.md
 [37]: design/37-makescfpot-step-modules.md
+[38]: design/38-von-barth-hedin-functional.md
 [references]: design/references.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates

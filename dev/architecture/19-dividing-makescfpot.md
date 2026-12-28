@@ -238,6 +238,10 @@ Each step leaves a working engine, and is small enough to review.
    on the programmer's ruling: the energies of each spin
    direction (DESIGN 37.11).*
 7. **The one call of the functional** (19.4), when R38 allows.
+   *Ruled 2026-12-27 (18.9): that is when `pbe` has moved, and
+   `pbe96` is repaired now so that it can. von Barth-Hedin
+   moves first (DESIGN 38), then `pbe96` is repaired (R44) and
+   moved.*
 
 Steps 1 to 4 give most of what the programmer asked for and can
 stop there if the rest proves not worth its risk.
