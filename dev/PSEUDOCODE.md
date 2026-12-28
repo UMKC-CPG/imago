@@ -98,6 +98,7 @@ section.
 | 62 | [Dividing `makeSCFPot`, Step 5: Named Arrays][62] | 36 |
 | 63 | [Dividing `makeSCFPot`, Step 6: the Step Modules][63] | 37 |
 | 64 | [von Barth-Hedin in the Functional Module][64] | 38 |
+| 65 | [`pbe` Repaired and Moved to the Functional Module][65] | 39 |
 
 [1]: pseudocode/01-generate-tetrahedra.md
 [2]: pseudocode/02-lat-tdos.md
@@ -172,6 +173,7 @@ section.
 [62]: pseudocode/62-makescfpot-named-arrays.md
 [63]: pseudocode/63-makescfpot-step-modules.md
 [64]: pseudocode/64-von-barth-hedin-functional.md
+[65]: pseudocode/65-pbe-repair-and-move.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates
      the file. Numbers are never reused. -->

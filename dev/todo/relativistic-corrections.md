@@ -755,7 +755,9 @@ that follows, each needing its own design before any code.
   together) and its six items are ruled as proposed
   (39.11). Nothing is done about setup files made before
   the change: such runs are made again from the start (his
-  ruling, 39.11). No PSEUDOCODE yet; nothing coded.
+  ruling, 39.11). PSEUDOCODE 65 is written and accepted
+  (2026-12-27), with two rulings (65.8); its order of work
+  is 65.7, and coding is under way there.
 - [ ] R45. The functional of Vosko, Wilk and Nusair in the
   engine. The programmer's intention, stated 2026-12-23.
   `atomRSCF` codes it as a reference functional that no
