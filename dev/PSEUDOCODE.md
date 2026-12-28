@@ -97,6 +97,7 @@ section.
 | 61 | [Dividing `makeSCFPot`, Step 4B: Energy, Density, Spin][61] | 35 |
 | 62 | [Dividing `makeSCFPot`, Step 5: Named Arrays][62] | 36 |
 | 63 | [Dividing `makeSCFPot`, Step 6: the Step Modules][63] | 37 |
+| 64 | [von Barth-Hedin in the Functional Module][64] | 38 |
 
 [1]: pseudocode/01-generate-tetrahedra.md
 [2]: pseudocode/02-lat-tdos.md
@@ -170,6 +171,7 @@ section.
 [61]: pseudocode/61-scf-convergence-measures.md
 [62]: pseudocode/62-makescfpot-named-arrays.md
 [63]: pseudocode/63-makescfpot-step-modules.md
+[64]: pseudocode/64-von-barth-hedin-functional.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates
      the file. Numbers are never reused. -->

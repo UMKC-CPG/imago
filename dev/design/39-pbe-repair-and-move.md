@@ -427,10 +427,11 @@ judged by files of `src/tests/`; the others are runs under
 ### 39.11 The Programmer's Rulings
 
 RULED 2026-12-27: "I agree with all six recommendations." Each
-item below is adopted as proposed. On item 4, how `imago.py`
-decides to make the setup stage again is read before the
-PSEUDOCODE is written; if it can reuse a setup file made before
-this change, that is dealt with in the script.
+item below is adopted as proposed. On item 4 he added, the same
+day: "There is no need to worry about reusing a setup file. We
+will always just rerun from scratch." So nothing is read or
+changed in `imago.py` for it, and the note of item 4 is all
+that is done.
 
 1. **The stored rows are plain sums and the exponents are
    applied in the cycle** (39.3). The alternative is to keep the

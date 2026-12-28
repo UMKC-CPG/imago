@@ -545,8 +545,9 @@ that follows, each needing its own design before any code.
   constants stay, the row keeps its name, the threshold is
   10^-8 as for the rest of the module (the other
   low-density matters are R58), tau_c is kept, and
-  `12_iron_152` leaves the reference set. No PSEUDOCODE
-  yet; nothing coded.
+  `12_iron_152` leaves the reference set. PSEUDOCODE 64 is
+  drafted for it (2026-12-27) and awaits his review; its
+  order of work is 64.8. Nothing coded.
 - [ ] R39. The `libxc` library (https://libxc.gitlab.io/) as
   the source of functionals for the engine and the atomic
   programs, with room kept for functionals of Imago's own.
@@ -744,9 +745,9 @@ that follows, each needing its own design before any code.
   part and the formulas of the gradient correction agree
   with the paper. DESIGN 39 is drafted (repair and move
   together) and its six items are ruled as proposed
-  (39.11). Owed before the PSEUDOCODE: read how `imago.py`
-  decides to make the setup stage again (39.11 item 4). No
-  PSEUDOCODE yet; nothing coded.
+  (39.11). Nothing is done about setup files made before
+  the change: such runs are made again from the start (his
+  ruling, 39.11). No PSEUDOCODE yet; nothing coded.
 - [ ] R45. The functional of Vosko, Wilk and Nusair in the
   engine. The programmer's intention, stated 2026-12-23.
   `atomRSCF` codes it as a reference functional that no
