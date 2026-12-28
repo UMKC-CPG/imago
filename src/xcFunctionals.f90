@@ -3,8 +3,8 @@
 
 !****************************************************************************
 !
-! The exchange-correlation functionals (ARCHITECTURE 18; DESIGN 29, 30 and
-!   38; PSEUDOCODE 53.2, 55.2 and 64.2).
+! The exchange-correlation functionals (ARCHITECTURE 18; DESIGN 29, 30, 38
+!   and 39; PSEUDOCODE 53.2, 55.2, 64.2 and 65.2).
 !
 ! WHAT A FUNCTIONAL IS. In density functional theory the many-body part of
 !   the energy of the electrons (everything beyond their classical
@@ -16,6 +16,14 @@
 !   density would have. A "functional" in this module is one published
 !   formula for that energy of the uniform gas, together with the
 !   potential that follows from it.
+!
+!   The density of an atom or a solid is not uniform, and a functional of
+!   the gradient corrects for that. It still starts from the uniform gas
+!   at the density of the point, and it then changes that energy by an
+!   amount that depends on how fast the density changes from place to
+!   place there. Where the density does not change at all it gives the
+!   answer of the uniform gas. One functional here is of that kind, the
+!   one of Perdew, Burke and Ernzerhof.
 !
 ! THE CONTRACT EVERY FUNCTIONAL IN THIS MODULE KEEPS. A functional is one
 !   subroutine, and the subroutine answers one question: at a point where
@@ -30,6 +38,22 @@
 !!         potUp           potential felt by a spin-up electron
 !!         potDown         potential felt by a spin-down electron
 !
+!   A functional of the gradient takes three more numbers in, after the
+!   two densities and before the three results. They describe how the
+!   total density changes around the point:
+!
+!!         gradSize           size of the gradient of the density,
+!!                            |grad rho|
+!!         laplacian          Laplacian of the density: the sum of its
+!!                            three second derivatives along x, y and z
+!!         gradDotGradOfSize  the gradient of the density dotted with
+!!                            the gradient of gradSize; that is, how
+!!                            fast the size of the gradient grows along
+!!                            its own direction, times gradSize
+!
+!   None of the three depends on how the x, y and z axes are chosen, so
+!   the functional needs to know nothing about the axes of the caller.
+!
 !   - Everything is in Hartree atomic units, in and out: densities in
 !     electrons per cubic Bohr, energies and potentials in Hartree.
 !   - A calculation that is not spin polarized calls the same subroutine
@@ -37,7 +61,11 @@
 !     functional for that case, so the two cannot drift apart.
 !   - The subroutine keeps nothing and reads nothing. It has no data that
 !     changes, opens no file and writes no message. The same arguments
-!     give the same answer on every process and in every program.
+!     give the same answer on every process and in every program. (One
+!     exception to "writes no message": the subroutine pbe has no formula
+!     for unequal spin populations, and if it is given a spin difference
+!     that is not zero it stops the program with a message. A silent
+!     answer there would be a wrong answer.)
 !   - The subroutine knows the physics of the functional and no more. It
 !     does not know the code numbers of xc_code.dat, the mesh of points,
 !     the Gaussians of the potential, or which electrons are core
@@ -47,7 +75,7 @@
 !     potential of a spin direction is the derivative of rho * e with
 !     respect to the density of electrons of that spin direction.
 !
-! WHAT IS HERE. Four functionals:
+! WHAT IS HERE. Five functionals:
 !
 !!   ceperleyAlder    Ceperley-Alder, for any degree of spin
 !!                    polarization.
@@ -55,6 +83,10 @@
 !!   hedinLundqvist   Hedin-Lundqvist, for equal spin populations only.
 !!   vonBarthHedin    von Barth-Hedin, for any degree of spin
 !!                    polarization.
+!!   pbe              Perdew, Burke and Ernzerhof, a functional of the
+!!                    gradient, for equal spin populations only. Its two
+!!                    parts can be called alone: pbeExchange and
+!!                    pbeCorrelation.
 !
 !   and one correction that can be added to any functional of the density
 !   alone, the relativistic correction to exchange (the subroutine
@@ -69,11 +101,11 @@
 !   called alike, but they are valid for a spin difference of zero ONLY:
 !   they do not look at the spin difference they are given, and they
 !   return the same potential for both spin directions. A calculation
-!   with spin polarization must choose a functional that has it.
-!
-! WHAT IS NOT HERE YET. One functional of the engine, PBE, which uses the
-!   gradient of the density as well as the density, is still inside
-!   imago/scfExchCorrPot.F90. It is to move here, to the contract above.
+!   with spin polarization must choose a functional that has it. (The
+!   functional of Perdew, Burke and Ernzerhof does have a published form
+!   for unequal spin populations; it is the coding here that covers equal
+!   populations only, and that is why pbe refuses a spin difference
+!   rather than ignoring it.)
 !
 ! WHO USES THIS MODULE. The engine (imago, through makeExchCorrPot of
 !   scfExchCorrPot.F90) and the atomic program atomRSCF both compile this
@@ -92,12 +124,15 @@ module O_XCFunctionals
    ! Make sure that there are not accidental variable declarations.
    implicit none
 
-   ! Everything is private except the six subroutines named here.
+   ! Everything is private except the nine subroutines named here.
    private
    public :: ceperleyAlder
    public :: wigner
    public :: hedinLundqvist
    public :: vonBarthHedin
+   public :: pbe
+   public :: pbeExchange
+   public :: pbeCorrelation
    public :: exchangeRelCorrection
    public :: exchangeUnpol
 
@@ -168,6 +203,46 @@ module O_XCFunctionals
    real (kind=double), parameter :: constCoeffPol   = -0.0269_double  ! B
    real (kind=double), parameter :: rsLogCoeffPol   =  0.0007_double  ! C
    real (kind=double), parameter :: rsCoeffPol      = -0.0048_double  ! D
+
+   ! THE CONSTANTS OF THE FUNCTIONAL OF PERDEW, BURKE AND ERNZERHOF (J. P.
+   !   Perdew, K. Burke and M. Ernzerhof, Phys. Rev. Lett. 77, 3865
+   !   (1996)). The functional has no fitted constant: each of these
+   !   follows from a condition that the exact functional is known to
+   !   obey.
+   !
+   !!   pbeKappa   sets the largest factor by which exchange can exceed
+   !!              that of the uniform gas, 1 + kappa = 1.804 (their
+   !!              equation 14 and the bound discussed below it).
+   !!   pbeBeta    the coefficient of the first gradient correction to the
+   !!              correlation of the uniform gas at high density (below
+   !!              their equation 4).
+   !
+   !   Two more constants of the paper are each defined by a formula, and
+   !   are computed where they are used so that no digits are lost to
+   !   typing:
+   !
+   !!   gamma = (1 - ln 2) / pi^2      = 0.031091   (below equation 4)
+   !!   mu    = beta pi^2 / 3          = 0.21951    (below equation 12)
+   real (kind=double), parameter :: pbeKappa = 0.804_double
+   real (kind=double), parameter :: pbeBeta  = 0.0667245506031492_double
+
+   ! THE CONSTANTS OF PERDEW AND WANG'S FIT TO THE CORRELATION ENERGY OF THE
+   !   UNIFORM GAS (J. P. Perdew and Y. Wang, Phys. Rev. B 45, 13244
+   !   (1992)), which is the uniform gas that the functional above starts
+   !   from. These are the six of their table I in the column for equal
+   !   spin populations; the formula is with the subroutine perdewWangCorr.
+   !
+   ! perdewWangStrength is their A, which they print as 0.031091. It is the
+   !   same quantity as gamma above, (1 - ln 2) / pi^2 =
+   !   0.0310906908..., held here to the seven figures that the routines
+   !   distributed by the authors of the functional carry. The two differ
+   !   by three parts in ten million.
+   real (kind=double), parameter :: perdewWangStrength = 0.0310907_double
+   real (kind=double), parameter :: perdewWangAlpha1   = 0.21370_double
+   real (kind=double), parameter :: perdewWangBeta1    = 7.5957_double
+   real (kind=double), parameter :: perdewWangBeta2    = 3.5876_double
+   real (kind=double), parameter :: perdewWangBeta3    = 1.6382_double
+   real (kind=double), parameter :: perdewWangBeta4    = 0.49294_double
 
    contains
 
@@ -949,6 +1024,426 @@ subroutine vonBarthHedin (totalRho, spinDiffRho, exchCorrEnergy, potUp, &
          & * ((1.0_double - spinFraction)**oneThird - 1.0_double)
 
 end subroutine vonBarthHedin
+
+
+! The functional of Perdew, Burke and Ernzerhof (Phys. Rev. Lett. 77, 3865
+!   (1996)), for equal spin populations (DESIGN 39.2 and 39.4).
+!
+! This subroutine is the functional as a caller sees it, to the contract
+!   at the head of this module. The physics is in the two subroutines it
+!   calls, pbeExchange and pbeCorrelation, whose results it adds. Read
+!   their comments for the formulas.
+!
+! THE THREE NUMBERS ABOUT THE GRADIENT are defined at the head of this
+!   module. They are those of the TOTAL density at the point.
+!
+! EQUAL SPIN POPULATIONS ONLY, AND ENFORCED. The paper gives the
+!   functional for any spin polarization, but what is coded here is its
+!   form for a spin difference of zero. A spin difference that is not
+!   zero cannot be answered correctly, so the subroutine stops the
+!   program with a message rather than return a number that looks like an
+!   answer. The test is made before anything else, so that a wrong call
+!   is refused whatever the density is. Both potentials are returned and
+!   they are equal.
+!
+! A density below smallThresh returns three zeros, as for every functional
+!   of this module (each part returns zeros there).
+subroutine pbe (totalRho, spinDiffRho, gradSize, laplacian, &
+      & gradDotGradOfSize, exchCorrEnergy, potUp, potDown)
+
+   ! Make sure that there are not accidental variable declarations.
+   implicit none
+
+   ! Define the passed parameters.
+   real (kind=double), intent (in)  :: totalRho    ! Density of all electrons.
+   real (kind=double), intent (in)  :: spinDiffRho ! Must be zero.
+   real (kind=double), intent (in)  :: gradSize    ! |grad rho|.
+   real (kind=double), intent (in)  :: laplacian   ! Laplacian of rho.
+   real (kind=double), intent (in)  :: gradDotGradOfSize ! (grad rho) dot
+         ! (grad |grad rho|).
+   real (kind=double), intent (out) :: exchCorrEnergy ! For each electron.
+   real (kind=double), intent (out) :: potUp   ! For a spin-up electron.
+   real (kind=double), intent (out) :: potDown ! For a spin-down electron.
+
+   ! Define the local variables.
+   real (kind=double) :: exchEnergy ! Exchange energy for each electron.
+   real (kind=double) :: exchPot    ! Exchange potential.
+   real (kind=double) :: corrEnergy ! Correlation energy for each electron.
+   real (kind=double) :: corrPot    ! Correlation potential.
+
+   ! Refuse a spin difference. The comparison with zero is exact on
+   !   purpose: a caller with equal spin populations passes a literal zero.
+   if (spinDiffRho /= 0.0_double) then
+      write (0,fmt="(a)") "pbe (O_XCFunctionals): this functional is " &
+            & // "coded for equal spin populations only,"
+      write (0,fmt="(a,es16.8)") "   and it was given a spin " &
+            & // "difference of ", spinDiffRho
+      stop 1
+   endif
+
+   call pbeExchange (totalRho, gradSize, laplacian, gradDotGradOfSize, &
+         & exchEnergy, exchPot)
+   call pbeCorrelation (totalRho, gradSize, laplacian, gradDotGradOfSize, &
+         & corrEnergy, corrPot)
+
+   exchCorrEnergy = exchEnergy + corrEnergy
+   potUp          = exchPot + corrPot
+   potDown        = potUp
+
+end subroutine pbe
+
+
+! The exchange of Perdew, Burke and Ernzerhof for equal spin populations:
+!   the exchange of the uniform gas multiplied by a factor that grows with
+!   the gradient (their equations 10 and 14).
+!
+! THE VARIABLES. With rho the density, g the size of its gradient, L its
+!   Laplacian and q the third number of the contract:
+!
+!!   k_F = (3 pi^2 rho)^(1/3)            the Fermi wave number: the
+!!                                       largest wave number occupied in
+!!                                       a uniform gas of this density
+!!   s   = g / (2 k_F rho)               the gradient, made dimensionless;
+!!                                       how much the density changes
+!!                                       over the distance 1 / (2 k_F)
+!!   u   = q / (rho^2 (2 k_F)^3)         the third number, likewise
+!!   w   = L / (rho (2 k_F)^2)           the Laplacian, likewise
+!
+! THE ENERGY for each electron:
+!
+!!   e_x     = e_xUnif F(s)
+!!   e_xUnif = -3 k_F / (4 pi)           exchange of the uniform gas
+!!   F(s)    = 1 + kappa - kappa / (1 + mu s^2 / kappa)
+!
+!   F is 1 where the density is uniform (s = 0), grows as mu s^2 for a
+!   small gradient, and never exceeds 1 + kappa = 1.804 however large the
+!   gradient.
+!
+! THE POTENTIAL is the derivative of the energy of the whole density with
+!   respect to the density at the point. Because the energy depends on
+!   the gradient, that derivative has a part from the gradient changing
+!   in space, and that is where L and q enter:
+!
+!!   v_x = e_xUnif [ (4/3) F - (u - (4/3) s^3) F2 - w F1 ]
+!!   F1  = (1/s) dF/ds = 2 mu / (1 + mu s^2 / kappa)^2
+!!   F2  = dF1/ds      = -4 (mu / kappa) s F1 / (1 + mu s^2 / kappa)
+!
+!   The first term is the potential of the uniform gas, (4/3) of the
+!   energy, with F. The papers do not print this formula; it was tested
+!   as a derivative of the energy before it was coded (DESIGN 39.2) and
+!   is tested again by tests/test_xc_functionals.py.
+!
+! NOTHING HERE DIVIDES BY THE GRADIENT. At a gradient of zero s and u are
+!   zero and every quantity is finite.
+!
+! A density below smallThresh returns two zeros.
+subroutine pbeExchange (totalRho, gradSize, laplacian, gradDotGradOfSize, &
+      & exchEnergy, exchPot)
+
+   ! Import the constants needed here.
+   use O_Constants, only: pi, smallThresh
+
+   ! Make sure that there are not accidental variable declarations.
+   implicit none
+
+   ! Define the passed parameters.
+   real (kind=double), intent (in)  :: totalRho   ! Density of all electrons.
+   real (kind=double), intent (in)  :: gradSize   ! |grad rho|.
+   real (kind=double), intent (in)  :: laplacian  ! Laplacian of rho.
+   real (kind=double), intent (in)  :: gradDotGradOfSize ! (grad rho) dot
+         ! (grad |grad rho|).
+   real (kind=double), intent (out) :: exchEnergy ! For each electron.
+   real (kind=double), intent (out) :: exchPot    ! Exchange potential.
+
+   ! Define the local variables.
+   real (kind=double), parameter :: oneThird   = 1.0_double / 3.0_double
+   real (kind=double), parameter :: fourThirds = 4.0_double / 3.0_double
+   real (kind=double) :: pbeMu         ! mu = beta pi^2 / 3.
+   real (kind=double) :: fermiWave     ! k_F.
+   real (kind=double) :: scaledGrad    ! s.
+   real (kind=double) :: scaledMixed   ! u.
+   real (kind=double) :: scaledLaplace ! w.
+   real (kind=double) :: denominator   ! 1 + mu s^2 / kappa.
+   real (kind=double) :: enhancement   ! F(s).
+   real (kind=double) :: enhanceSlope  ! F1 = (1/s) dF/ds.
+   real (kind=double) :: enhanceCurve  ! F2 = dF1/ds.
+   real (kind=double) :: exchUniform   ! Exchange of the uniform gas.
+
+   ! Where there are no electrons there is no exchange.
+   if (totalRho < smallThresh) then
+      exchEnergy = 0.0_double
+      exchPot    = 0.0_double
+      return
+   endif
+
+   pbeMu     = pbeBeta * pi**2 / 3.0_double
+   fermiWave = (3.0_double * pi**2 * totalRho)**oneThird
+
+   ! The gradient and the two numbers of second derivatives, each made
+   !   dimensionless with the Fermi wave number.
+   scaledGrad    = gradSize / (2.0_double * fermiWave * totalRho)
+   scaledMixed   = gradDotGradOfSize &
+         & / (totalRho**2 * (2.0_double * fermiWave)**3)
+   scaledLaplace = laplacian / (totalRho * (2.0_double * fermiWave)**2)
+
+   ! The factor by which exchange exceeds that of the uniform gas, and the
+   !   two derivatives of it that the potential needs.
+   denominator  = 1.0_double + pbeMu * scaledGrad**2 / pbeKappa
+   enhancement  = 1.0_double + pbeKappa - pbeKappa / denominator
+   enhanceSlope = 2.0_double * pbeMu / denominator**2
+   enhanceCurve = -4.0_double * (pbeMu / pbeKappa) * scaledGrad &
+         & * enhanceSlope / denominator
+
+   exchUniform = -3.0_double * fermiWave / (4.0_double * pi)
+
+   exchEnergy = exchUniform * enhancement
+   exchPot    = exchUniform * (fourThirds * enhancement &
+         & - (scaledMixed - fourThirds * scaledGrad**3) * enhanceCurve &
+         & - scaledLaplace * enhanceSlope)
+
+end subroutine pbeExchange
+
+
+! The correlation of Perdew, Burke and Ernzerhof for equal spin
+!   populations: the correlation of the uniform gas plus a term H that
+!   depends on the gradient (their equations 3, 7 and 8).
+!
+! THE VARIABLES. With rho the density, g the size of its gradient, L its
+!   Laplacian and q the third number of the contract:
+!
+!!   r_s = (3 / (4 pi rho))^(1/3)        the radius, in Bohr, of the
+!!                                       sphere that holds one electron
+!!   k_F = (3 pi^2 rho)^(1/3)            the Fermi wave number
+!!   k_s = (4 k_F / pi)^(1/2)            the screening wave number: one
+!!                                       over the distance within which
+!!                                       the gas screens a charge
+!!   t   = g / (2 k_s rho)               the gradient, made dimensionless
+!!                                       with the screening distance
+!!   u_c = q / (rho^2 (2 k_s)^3)         the third number, likewise
+!!   w_c = L / (rho (2 k_s)^2)           the Laplacian, likewise
+!
+!   Exchange measures the gradient against 1 / k_F and correlation
+!   against 1 / k_s, which is why the two parts have different scaled
+!   variables.
+!
+! THE ENERGY for each electron:
+!
+!!   e_c = e_cUnif(r_s) + H(r_s, t)
+!!   H   = gamma ln{ 1 + (beta / gamma) t^2 (1 + A t^2)
+!!                                         / (1 + A t^2 + A^2 t^4) }
+!!   A   = (beta / gamma) / [ exp(-e_cUnif / gamma) - 1 ]
+!
+!   with e_cUnif from perdewWangCorr. H is zero where the density is
+!   uniform (t = 0), grows as beta t^2 for a small gradient, and for a
+!   very large gradient tends to -e_cUnif, so that the correlation
+!   vanishes there.
+!
+! THE POTENTIAL, with H1 = (1/t) dH/dt and H2 = dH1/dt:
+!
+!!   v_c = e_cUnif - (r_s / 3) de_cUnif/dr_s          the uniform gas
+!!       + H - (r_s / 3) dH/dr_s                      H changing with
+!!                                                    the density at a
+!!                                                    fixed t
+!!       + t^2 H1 / 6 + 7 t^3 H2 / 6                  t changing with
+!!                                                    the density
+!!       - u_c H2 - w_c H1                            the gradient
+!!                                                    changing in space
+!
+!   H depends on r_s only through A, and A only through e_cUnif, so
+!   dH/dr_s is (dH/dA) (dA/de_cUnif) (de_cUnif/dr_s). The term in H2
+!   likewise changes with the density through A, which gives a second
+!   piece of the same shape with the derivative of H1 with respect to A;
+!   the code names the two pieces (densityChange and densityChangeAtT).
+!   The papers do not print this formula. It is the form of the
+!   routines that the authors of the functional distributed; it was
+!   tested as a derivative of the energy before it was coded (DESIGN
+!   39.2) and is tested again by tests/test_xc_functionals.py.
+!
+! NOTHING HERE DIVIDES BY THE GRADIENT. At a gradient of zero t and u_c
+!   are zero and every quantity is finite.
+!
+! A density below smallThresh returns two zeros.
+subroutine pbeCorrelation (totalRho, gradSize, laplacian, &
+      & gradDotGradOfSize, corrEnergy, corrPot)
+
+   ! Import the constants needed here.
+   use O_Constants, only: pi, smallThresh
+
+   ! Make sure that there are not accidental variable declarations.
+   implicit none
+
+   ! Define the passed parameters.
+   real (kind=double), intent (in)  :: totalRho   ! Density of all electrons.
+   real (kind=double), intent (in)  :: gradSize   ! |grad rho|.
+   real (kind=double), intent (in)  :: laplacian  ! Laplacian of rho.
+   real (kind=double), intent (in)  :: gradDotGradOfSize ! (grad rho) dot
+         ! (grad |grad rho|).
+   real (kind=double), intent (out) :: corrEnergy ! For each electron.
+   real (kind=double), intent (out) :: corrPot    ! Correlation potential.
+
+   ! Define the local variables.
+   real (kind=double), parameter :: oneThird = 1.0_double / 3.0_double
+   real (kind=double) :: pbeGamma       ! gamma = (1 - ln 2) / pi^2.
+   real (kind=double) :: ratio          ! beta / gamma.
+   real (kind=double) :: fermiWave      ! k_F.
+   real (kind=double) :: densityParam   ! r_s.
+   real (kind=double) :: screenWave     ! k_s.
+   real (kind=double) :: scaledGrad     ! t.
+   real (kind=double) :: gradSquared    ! t^2.
+   real (kind=double) :: scaledMixed    ! u_c.
+   real (kind=double) :: scaledLaplace  ! w_c.
+   real (kind=double) :: uniformEnergy  ! e_cUnif.
+   real (kind=double) :: uniformSlope   ! de_cUnif/dr_s.
+   real (kind=double) :: strengthA      ! A of equation 8.
+   real (kind=double) :: numerPoly      ! 1 + A t^2.
+   real (kind=double) :: denomPoly      ! 1 + A t^2 + A^2 t^4.
+   real (kind=double) :: gradEnergy     ! H.
+   real (kind=double) :: slopeAOfEnergy ! dA/de_cUnif.
+   real (kind=double) :: commonDenom    ! Denominator shared by all the
+         ! derivatives of H.
+   real (kind=double) :: onePlusTwo     ! 1 + 2 A t^2.
+   real (kind=double) :: gradEnergyByA  ! dH/dA.
+   real (kind=double) :: gradEnergyByAT ! How H1 changes with A; it enters
+         ! the potential multiplied by t^2.
+   real (kind=double) :: gradEnergySlope ! H1 = (1/t) dH/dt.
+   real (kind=double) :: gradEnergyCurve ! H2 = dH1/dt.
+   real (kind=double) :: densityChange  ! -(r_s/3) dH/dr_s, through dH/dA.
+   real (kind=double) :: densityChangeAtT ! The piece of the same shape
+         ! that comes through the change of H1 with A.
+
+   ! Where there are no electrons there is no correlation.
+   if (totalRho < smallThresh) then
+      corrEnergy = 0.0_double
+      corrPot    = 0.0_double
+      return
+   endif
+
+   pbeGamma = (1.0_double - log(2.0_double)) / pi**2
+   ratio    = pbeBeta / pbeGamma
+
+   fermiWave    = (3.0_double * pi**2 * totalRho)**oneThird
+   densityParam = (3.0_double / (4.0_double * pi * totalRho))**oneThird
+   screenWave   = sqrt(4.0_double * fermiWave / pi)
+
+   ! The gradient and the two numbers of second derivatives, each made
+   !   dimensionless with the screening wave number.
+   scaledGrad    = gradSize / (2.0_double * screenWave * totalRho)
+   scaledMixed   = gradDotGradOfSize &
+         & / (totalRho**2 * (2.0_double * screenWave)**3)
+   scaledLaplace = laplacian / (totalRho * (2.0_double * screenWave)**2)
+   gradSquared   = scaledGrad**2
+
+   ! The uniform gas at this density.
+   call perdewWangCorr (densityParam, uniformEnergy, uniformSlope)
+
+   ! A of equation 8, the two polynomials of equation 7, and H.
+   strengthA  = ratio / (exp(-uniformEnergy / pbeGamma) - 1.0_double)
+   numerPoly  = 1.0_double + strengthA * gradSquared
+   denomPoly  = 1.0_double + strengthA * gradSquared &
+         & + strengthA**2 * gradSquared**2
+   gradEnergy = pbeGamma &
+         & * log(1.0_double + ratio * numerPoly * gradSquared / denomPoly)
+
+   corrEnergy = uniformEnergy + gradEnergy
+
+   ! How A changes with the energy of the uniform gas.
+   slopeAOfEnergy = strengthA**2 * (ratio / strengthA + 1.0_double) / pbeBeta
+
+   ! The derivatives of H. All share one denominator.
+   commonDenom = denomPoly**2 + ratio * numerPoly * denomPoly * gradSquared
+   onePlusTwo  = 1.0_double + 2.0_double * strengthA * gradSquared
+
+   gradEnergyByA = -pbeBeta * strengthA * gradSquared**3 &
+         & * (2.0_double + strengthA * gradSquared) / commonDenom
+
+   gradEnergyByAT = 2.0_double * pbeBeta * gradSquared**2 &
+         & * ((numerPoly * denomPoly &
+         & * (2.0_double * ratio - 6.0_double * strengthA) &
+         & - ratio * (denomPoly * onePlusTwo + numerPoly * onePlusTwo**2)) &
+         & / commonDenom) / commonDenom
+
+   gradEnergySlope = 2.0_double * pbeBeta * onePlusTwo / commonDenom
+
+   gradEnergyCurve = 4.0_double * pbeBeta * scaledGrad &
+         & * (2.0_double * strengthA / commonDenom &
+         & - (onePlusTwo * (2.0_double * strengthA * denomPoly * onePlusTwo &
+         & + ratio * (numerPoly * denomPoly + strengthA * gradSquared &
+         & * (numerPoly * onePlusTwo + denomPoly))) / commonDenom) &
+         & / commonDenom)
+
+   ! H changing with the density at a fixed t: the two pieces.
+   densityChange    = -(densityParam / 3.0_double) * gradEnergyByA &
+         & * slopeAOfEnergy * uniformSlope
+   densityChangeAtT = (densityParam / 3.0_double) * gradSquared &
+         & * gradEnergyByAT * slopeAOfEnergy * uniformSlope
+
+   ! The potential, group by group as in the comment above.
+   corrPot = uniformEnergy - densityParam * uniformSlope / 3.0_double &
+         & + gradEnergy + densityChange + densityChangeAtT &
+         & + gradSquared * gradEnergySlope / 6.0_double &
+         & + 7.0_double * gradSquared * scaledGrad * gradEnergyCurve &
+         & / 6.0_double &
+         & - scaledMixed * gradEnergyCurve &
+         & - scaledLaplace * gradEnergySlope
+
+end subroutine pbeCorrelation
+
+
+! The correlation energy for each electron of the uniform electron gas
+!   with equal spin populations, in the form that Perdew and Wang fitted
+!   (Phys. Rev. B 45, 13244 (1992), equation 10), and its derivative with
+!   respect to the density parameter r_s (their equations A5 to A8):
+!
+!!   e_c = -2 A (1 + alpha1 r_s) ln[ 1 + 1 / Q ]
+!!   Q   = 2 A (beta1 r_s^(1/2) + beta2 r_s + beta3 r_s^(3/2)
+!!              + beta4 r_s^2)
+!!
+!!   de_c/dr_s = -2 A alpha1 ln[ 1 + 1 / Q ]
+!!               + 2 A (1 + alpha1 r_s) Q' / (Q (1 + Q))
+!!   Q'        = A (beta1 r_s^(-1/2) + 2 beta2 + 3 beta3 r_s^(1/2)
+!!                  + 4 beta4 r_s)
+!
+!   in Hartree, with the constants at the head of this module. It is the
+!   same uniform gas that perdewZungerCorr above describes, fitted by a
+!   different formula to the same computed energies; the functional of
+!   Perdew, Burke and Ernzerhof is defined with this one.
+subroutine perdewWangCorr (densityParam, corrEnergy, corrEnergySlope)
+
+   ! Make sure that there are not accidental variable declarations.
+   implicit none
+
+   ! Define the passed parameters.
+   real (kind=double), intent (in)  :: densityParam    ! r_s, in Bohr.
+   real (kind=double), intent (out) :: corrEnergy      ! e_c, Hartree.
+   real (kind=double), intent (out) :: corrEnergySlope ! de_c/dr_s.
+
+   ! Define the local variables.
+   real (kind=double) :: rootParam   ! r_s^(1/2).
+   real (kind=double) :: prefactor   ! -2 A (1 + alpha1 r_s).
+   real (kind=double) :: series      ! Q.
+   real (kind=double) :: logTerm     ! ln(1 + 1/Q).
+   real (kind=double) :: seriesSlope ! Q'.
+
+   rootParam = sqrt(densityParam)
+   prefactor = -2.0_double * perdewWangStrength &
+         & * (1.0_double + perdewWangAlpha1 * densityParam)
+   series    = 2.0_double * perdewWangStrength &
+         & * (perdewWangBeta1 * rootParam + perdewWangBeta2 * densityParam &
+         & + perdewWangBeta3 * densityParam * rootParam &
+         & + perdewWangBeta4 * densityParam**2)
+   logTerm   = log(1.0_double + 1.0_double / series)
+
+   corrEnergy = prefactor * logTerm
+
+   seriesSlope = perdewWangStrength * (perdewWangBeta1 / rootParam &
+         & + 2.0_double * perdewWangBeta2 &
+         & + 3.0_double * perdewWangBeta3 * rootParam &
+         & + 4.0_double * perdewWangBeta4 * densityParam)
+   corrEnergySlope = -2.0_double * perdewWangStrength * perdewWangAlpha1 &
+         & * logTerm &
+         & - prefactor * seriesSlope / (series * (1.0_double + series))
+
+end subroutine perdewWangCorr
 
 
 end module O_XCFunctionals

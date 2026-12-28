@@ -4,8 +4,9 @@
 !****************************************************************************
 !
 ! Exercise the module of exchange-correlation functionals, O_XCFunctionals
-!   (PSEUDOCODE 53.5, 55.5 and 64.5; DESIGN 29.9 checks 1 to 4 and 9;
-!   DESIGN 30.9 check 1; DESIGN 38.10 checks 1, 3 and 4).
+!   (PSEUDOCODE 53.5, 55.5, 64.5 and 65.5; DESIGN 29.9 checks 1 to 4 and
+!   9; DESIGN 30.9 check 1; DESIGN 38.10 checks 1, 3 and 4; DESIGN 39.10
+!   checks 1 and 2).
 !
 ! Inside the engine a functional is evaluated in the middle of the
 !   self-consistent cycle, at the points of a mesh, from densities that
@@ -20,8 +21,8 @@
 !   companion test (test_xc_functionals.py in src/tests) decides whether
 !   that is right.
 !
-! INPUT, read list-directed from standard input, in one of two forms. The
-!   first word says which.
+! INPUT, read list-directed from standard input, in one of three forms.
+!   The first word says which.
 !
 ! Form 1, a functional. The first word is the functional's name as
 !   xc_code.dat writes it: "ceperley-alder", "wigner", "hedin-lundqvist"
@@ -57,6 +58,32 @@
 !!   energy factor    = 1 + addedEnergy / exchEnergy
 !!   potential factor = 1 + addedPot / exchPot
 !
+! Form 3, the functional of the gradient (Perdew, Burke and Ernzerhof) or
+!   one of its two parts. The first word is "pbe", "pbe-exchange" or
+!   "pbe-correlation". Besides the two densities each point carries the
+!   three numbers that describe how the density changes around it (see
+!   the contract at the head of ../../xcFunctionals.f90): the size of the
+!   gradient, the Laplacian, and the gradient of the density dotted with
+!   the gradient of that size.
+!
+!!   word
+!!   numPoints
+!!   totalRho  spinDiffRho  gradSize  laplacian  gradDotGradOfSize
+!!                                  numPoints lines
+!
+!   OUTPUT: one line for each point. For "pbe",
+!
+!!   exchCorrEnergy  potUp  potDown
+!
+!   and for either part, the energy and the potential of that part alone
+!   (the spin difference on the line is read and not used; a part has no
+!   spin argument):
+!
+!!   energy  potential
+!
+!   "pbe" given a spin difference that is not zero stops the program from
+!   inside the module, with a message and a status that is not zero.
+!
 ! Every number is written with seventeen significant figures, which is
 !   enough to recover a double precision number exactly. All quantities
 !   are in Hartree atomic units.
@@ -83,6 +110,10 @@ program xcFunctionalTest
    real (kind=double) :: totalRho    ! Density of all electrons.
    real (kind=double) :: spinDiffRho ! Spin up less spin down.
    real (kind=double) :: lightSpeed  ! In atomic units (form 2 only).
+   real (kind=double) :: gradSize    ! |grad rho| (form 3 only).
+   real (kind=double) :: laplacian   ! Laplacian of rho (form 3 only).
+   real (kind=double) :: gradDotGradOfSize ! (grad rho) dot (grad
+         ! |grad rho|) (form 3 only).
 
    ! What a functional returns.
    real (kind=double) :: exchCorrEnergy ! Energy for each electron.
@@ -94,6 +125,10 @@ program xcFunctionalTest
    real (kind=double) :: addedPot
    real (kind=double) :: exchEnergy
    real (kind=double) :: exchPot
+
+   ! What one part of the functional of the gradient returns.
+   real (kind=double) :: partEnergy
+   real (kind=double) :: partPot
 
    ! Loop index.
    integer :: point
@@ -136,6 +171,30 @@ program xcFunctionalTest
          call exchangeUnpol (totalRho, exchEnergy, exchPot)
          write (6,fmt="(4es26.16e3)") addedEnergy, addedPot, exchEnergy, &
                & exchPot
+      enddo
+
+   elseif ((trim(firstWord) == "pbe") .or. &
+         & (trim(firstWord) == "pbe-exchange") .or. &
+         & (trim(firstWord) == "pbe-correlation")) then
+
+      read (5,*) numPoints
+      do point = 1, numPoints
+         read (5,*) totalRho, spinDiffRho, gradSize, laplacian, &
+               & gradDotGradOfSize
+         select case (trim(firstWord))
+         case ("pbe")
+            call pbe (totalRho, spinDiffRho, gradSize, laplacian, &
+                  & gradDotGradOfSize, exchCorrEnergy, potUp, potDown)
+            write (6,fmt="(3es26.16e3)") exchCorrEnergy, potUp, potDown
+         case ("pbe-exchange")
+            call pbeExchange (totalRho, gradSize, laplacian, &
+                  & gradDotGradOfSize, partEnergy, partPot)
+            write (6,fmt="(2es26.16e3)") partEnergy, partPot
+         case default
+            call pbeCorrelation (totalRho, gradSize, laplacian, &
+                  & gradDotGradOfSize, partEnergy, partPot)
+            write (6,fmt="(2es26.16e3)") partEnergy, partPot
+         end select
       enddo
 
    else
