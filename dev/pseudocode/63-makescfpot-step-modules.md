@@ -378,7 +378,7 @@ call sumMagneticMoments (charges, typesMagneticMoment,
 
 New file `src/imago/scfExchCorrPot.F90`.
 
-*Amended by PSEUDOCODE 64.3 (2026-12-27, not yet coded): of the
+*Amended by PSEUDOCODE 64.3 (2026-12-27, coded that day): of the
 functionals listed below as moved into this file, `vonBarthHedin`,
 `oldEXCORR`, `g1` and `g2` are deleted from it; `pbe96` and `GCOR2`
 remain.*

@@ -57,16 +57,20 @@ EXPECTED_ROWS = {
     102: ("hedin-lundqvist", 1, 0, 0),
     150: ("ceperley-alder", 2, 0, 0),
     151: ("von-barth-hedin", 2, 0, 0),
-    152: ("old-von-barth-hedin", 2, 0, 0),
     200: ("pbe", 1, 0, 1),
     300: ("wigner", 1, 1, 0),
     301: ("ceperley-alder", 1, 1, 0),
     302: ("hedin-lundqvist", 1, 1, 0),
     350: ("ceperley-alder", 2, 1, 0),
     351: ("von-barth-hedin", 2, 1, 0),
-    352: ("old-von-barth-hedin", 2, 1, 0),
     400: ("pbe", 1, 1, 1),
 }
+
+# Two codes that the table held until an older coding of the von
+#   Barth-Hedin functional was retired (DESIGN 38).  A deck that still
+#   names one must be refused like any code that is not in the table,
+#   and not run with some other functional in its place.
+RETIRED_CODES = (152, 352)
 
 # The form a functional name must have: lower-case letters, digits and
 #   hyphens, beginning with a letter, at most 25 characters (the length
@@ -253,6 +257,17 @@ def test_unknown_code_is_refused_and_shows_the_table(tmp_path, monkeypatch):
     assert _source_table_text() in message
 
 
+@pytest.mark.parametrize("code", RETIRED_CODES)
+def test_retired_codes_are_refused_by_makeinput(tmp_path, monkeypatch,
+                                                code):
+    """A retired code is refused by name, against the table that will
+    be installed."""
+    _stage_data_directory(tmp_path, monkeypatch)
+    with pytest.raises(MakeinputError) as refusal:
+        makeinput.ScriptSettings.from_options({"xccode": code})
+    assert str(code) in str(refusal.value)
+
+
 def test_xccode_with_missing_table_raises(tmp_path, monkeypatch):
     monkeypatch.setenv("IMAGO_DATA", str(tmp_path))
     with pytest.raises(MakeinputError, match="Cannot read"):
@@ -344,4 +359,16 @@ def test_xc_code_spin_unknown_code_stops(tmp_path, monkeypatch):
     with pytest.raises(SystemExit) as stop:
         imago.xc_code_spin(run_dir, run_dir, imago.FileNames())
     assert "999" in str(stop.value)
+    assert "xc_code.dat" in str(stop.value)
+
+
+@pytest.mark.parametrize("code", RETIRED_CODES)
+def test_retired_codes_are_refused_by_imago(tmp_path, monkeypatch, code):
+    """A deck that still names a retired code is stopped before the
+    engine is started, with a message that names the code and the
+    table."""
+    run_dir = _stage_run(tmp_path, monkeypatch, str(code))
+    with pytest.raises(SystemExit) as stop:
+        imago.xc_code_spin(run_dir, run_dir, imago.FileNames())
+    assert str(code) in str(stop.value)
     assert "xc_code.dat" in str(stop.value)

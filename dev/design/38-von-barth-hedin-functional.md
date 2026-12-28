@@ -1,8 +1,9 @@
 ## 38. von Barth-Hedin in the Functional Module; `oldEXCORR` Retired
 
 *Drafted 2026-12-26 for the programmer's review, on his rulings of
-that day (ARCHITECTURE 18.9). Nothing here is coded and there is no
-PSEUDOCODE for it yet. Parent: ARCHITECTURE 18. Carries out TODO
+that day (ARCHITECTURE 18.9). Coded 2026-12-27 by PSEUDOCODE 64;
+the results of the checks are in 38.10. Not installed. Parent:
+ARCHITECTURE 18. Carries out TODO
 R38 for one more functional and retires another. The five things
 put to him in 38.11 were ruled on 2026-12-26 and 2026-12-27; the
 first, which constants the functional is to have, decides what
@@ -444,6 +445,75 @@ is a measurement. Checks 1, 3 and 4 are judged by files of
    this section. Nothing is predicted; this is the measurement
    that 38.5 says has not been made, for the one functional
    where both sides exist. It is costed before it is run.
+
+**Results, 2026-12-27,** all under `jobs/claude/r38_vbh/`, coded by
+PSEUDOCODE 64.
+
+- *Check 1:* passed, at the forty values of r_s and spin fractions
+  of 0, 0.3, 0.9 and 0.95 of both signs, to 1e-7 of the potential.
+  A copy of the module with tau_c left out of the potential
+  (`spoiled/`) fails this test and the test against the second
+  coding, and passes the rest.
+- *Check 2* (`old/compare_old_new.out`), new less old as a
+  fraction of the old, largest in size over 401 values of r_s from
+  0.01 to 100:
+
+  | spin fraction | routine | energy | potUp | potDown |
+  | --- | --- | --- | --- | --- |
+  | 0 | `vonBarthHedin` | 8.0e-8 | 5.2e-8 | 5.2e-8 |
+  | 0.3 | `vonBarthHedin` | 7.7e-8 | 5.0e-8 | 5.6e-8 |
+  | 0.9 | `vonBarthHedin` | 5.7e-8 | 4.6e-8 | 7.4e-8 |
+  | 0 | `oldEXCORR` | 3.5e-5 | 3.5e-5 | 3.5e-5 |
+  | 0.3 | `oldEXCORR` | 3.5e-5 | 3.4e-5 | 3.6e-5 |
+  | 0.9 | `oldEXCORR` | 3.3e-5 | 3.2e-5 | 4.7e-5 |
+
+  For `vonBarthHedin` these are the figures of 38.5. One thing
+  38.5 did not predict: the old routine's energy at the CORE
+  density differs from the new by up to 2.0e-7, more than its
+  energy at the total density does. The cause was found before
+  the work went on: the old routine forms r_s for the core with
+  the exponent typed as `0.33333333`, eight digits and single
+  precision, where for the total density it has ten digits. It is
+  the same kind of difference as the rest, from typed constants,
+  and twice the size. Below the threshold the old routines return
+  -4.0e-3, -1.9e-3 and -8.8e-4 Hartree for potUp at densities of
+  10^-8 (where the new also evaluates), 10^-9 and 10^-10, and the
+  new returns zero at the last two. `oldEXCORR` is the same
+  functional as `vonBarthHedin` to 3 to 5 parts in 100,000, which
+  is what its constants typed to seven to ten figures would give;
+  nothing in it says the new routine is wrong.
+- *Check 3:* passed; energy and potential equal those of
+  `hedinLundqvist` within four units of the last place, and the
+  two potentials are equal exactly.
+- *Check 4:* passed, exactly.
+- *Check 5* (`runs_check5/`, `rerun_check5.log`): 21 runs are the
+  same byte for byte in all three data files and in the main
+  output, the three Hedin-Lundqvist runs among them. `11_iron_151`
+  differs: over its 50 iterations the total energy is within
+  3.9e-6 Hartree of the baseline's (the limit set was 1e-5).
+- *Check 6:* `makeinput.py -xccode 152` stops with "code 152 is
+  not in" the table and prints the table; `imago.py` on a deck
+  edited to 152 stops with "XC_CODE 152 ... is not in the table"
+  before the engine is started; and the engine, reached by setting
+  the script's own check aside, stops with "XC_CODE 152 is not in
+  the table ... Stopping." (`check6_makeinput/`, `check6_imago/`,
+  `check6_engine/`).
+- *Check 7:* 2,093 tests pass; one fails
+  (`test_element_data.py`, `test_silicon_coeffs`), as it did
+  before this work and for a reason that has nothing to do with
+  it. No line of a file touched is over 80 characters.
+- *Check 8* (`water_151_before/`, `water_151_after/`; the water
+  molecule in a box of 8 Angstrom of the reference set, half a
+  second a run, 15 iterations each): the total energy moves from
+  -17.24215816 to -17.24215855 Hartree, 3.9e-7; the highest
+  occupied level by 1e-8 eV; the largest change of a coefficient
+  of the fitted potential is 4.4e-7, on a coefficient of 51.8.
+  **This does not isolate the threshold.** A change of 8e-8 of an
+  exchange-correlation energy of a few Hartree is 3e-7 to 4e-7,
+  so precision alone accounts for what is seen, and whatever the
+  threshold adds in this cell is no larger than that. The
+  measurement that would isolate it (the new routine with its
+  threshold lowered) is part of TODO R58.
 
 ### 38.11 The Programmer's Rulings
 

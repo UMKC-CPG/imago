@@ -2,7 +2,9 @@
 ## (DESIGN 38; ARCHITECTURE 18.9; TODO R38)
 
 *Drafted 2026-12-27 for the programmer's review, on his rulings of
-DESIGN 38.11. Nothing here is coded.*
+DESIGN 38.11. Coded the same day on his word, steps 1 to 10 of
+64.8; the results of the checks are in DESIGN 38.10. Step 11,
+installing, waits for him.*
 
 ### 64.1 What this codes
 

@@ -1,18 +1,16 @@
 Functional            XC_Code  Spin  Rel  GGA
-14
+12
 wigner                  100      1    0    0
 ceperley-alder          101      1    0    0
 hedin-lundqvist         102      1    0    0
 ceperley-alder          150      2    0    0
 von-barth-hedin         151      2    0    0
-old-von-barth-hedin     152      2    0    0
 pbe                     200      1    0    1
 wigner                  300      1    1    0
 ceperley-alder          301      1    1    0
 hedin-lundqvist         302      1    1    0
 ceperley-alder          350      2    1    0
 von-barth-hedin         351      2    1    0
-old-von-barth-hedin     352      2    1    0
 pbe                     400      1    1    1
 
 # Spin  1 = not spin polarized;  2 = spin polarized

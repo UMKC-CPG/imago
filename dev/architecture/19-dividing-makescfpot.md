@@ -487,7 +487,9 @@ a reference all the same, compared iteration by iteration.
 
 **MPI against serial.** KNbO3 and water give the same files under
 MPI as in serial. Iron does not: it differs in the last printed
-figure of a few lines. So a run under MPI is compared with the
+figure of a few lines. (Run `12`, iron with code 152, left the
+set on 2026-12-27 when that code was retired, DESIGN 38; the set
+is 22 runs.) So a run under MPI is compared with the
 run under MPI, never with the serial one.
 
 **What the set does not reach.**

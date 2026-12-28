@@ -4,8 +4,8 @@
 !****************************************************************************
 !
 ! Exercise the module of exchange-correlation functionals, O_XCFunctionals
-!   (PSEUDOCODE 53.5 and 55.5; DESIGN 29.9 checks 1 to 4 and 9; DESIGN
-!   30.9 check 1).
+!   (PSEUDOCODE 53.5, 55.5 and 64.5; DESIGN 29.9 checks 1 to 4 and 9;
+!   DESIGN 30.9 check 1; DESIGN 38.10 checks 1, 3 and 4).
 !
 ! Inside the engine a functional is evaluated in the middle of the
 !   self-consistent cycle, at the points of a mesh, from densities that
@@ -24,10 +24,11 @@
 !   first word says which.
 !
 ! Form 1, a functional. The first word is the functional's name as
-!   xc_code.dat writes it: "ceperley-alder", "wigner" or
-!   "hedin-lundqvist". The last two are defined for equal spin
-!   populations only; they are given whatever spin difference the input
-!   holds, so that a test can see that they take no notice of it.
+!   xc_code.dat writes it: "ceperley-alder", "wigner", "hedin-lundqvist"
+!   or "von-barth-hedin". The first and the last use the spin difference
+!   they are given. The middle two are defined for equal spin populations
+!   only; they are given whatever spin difference the input holds all the
+!   same, so that a test can see that they take no notice of it.
 !
 !!   functionalName
 !!   numPoints
@@ -101,7 +102,8 @@ program xcFunctionalTest
 
    if ((trim(firstWord) == "ceperley-alder") .or. &
          & (trim(firstWord) == "wigner") .or. &
-         & (trim(firstWord) == "hedin-lundqvist")) then
+         & (trim(firstWord) == "hedin-lundqvist") .or. &
+         & (trim(firstWord) == "von-barth-hedin")) then
 
       read (5,*) numPoints
       do point = 1, numPoints
@@ -113,6 +115,9 @@ program xcFunctionalTest
          case ("wigner")
             call wigner (totalRho, spinDiffRho, exchCorrEnergy, potUp, &
                   & potDown)
+         case ("von-barth-hedin")
+            call vonBarthHedin (totalRho, spinDiffRho, exchCorrEnergy, &
+                  & potUp, potDown)
          case default
             call hedinLundqvist (totalRho, spinDiffRho, exchCorrEnergy, &
                   & potUp, potDown)

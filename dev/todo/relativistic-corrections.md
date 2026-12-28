@@ -545,9 +545,17 @@ that follows, each needing its own design before any code.
   constants stay, the row keeps its name, the threshold is
   10^-8 as for the rest of the module (the other
   low-density matters are R58), tau_c is kept, and
-  `12_iron_152` leaves the reference set. PSEUDOCODE 64 is
-  drafted for it (2026-12-27) and awaits his review; its
-  order of work is 64.8. Nothing coded.
+  `12_iron_152` leaves the reference set. Coded 2026-12-27
+  by PSEUDOCODE 64, steps 1 to 10 of 64.8: `vonBarthHedin`
+  is in the module, `oldEXCORR`, `g1`, `g2` and the rows 152
+  and 352 are gone, 21 reference runs are the same byte for
+  byte and `11_iron_151` is within 3.9e-6 Hartree (DESIGN
+  38.10). Not installed; the engine and `xc_code.dat` are
+  installed together. Left of R38: `pbe` (DESIGN 39), then
+  step 7 of ARCHITECTURE 19.6. Seen and not opened:
+  ARCHITECTURE 2 and 3 do not yet name the step modules of
+  ARCHITECTURE 19 (`O_SCFExchCorrPot` and the others);
+  only the lines about the functionals were corrected.
 - [ ] R39. The `libxc` library (https://libxc.gitlab.io/) as
   the source of functionals for the engine and the atomic
   programs, with room kept for functionals of Imago's own.

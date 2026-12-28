@@ -337,14 +337,12 @@ Several exchange correlations methods exist, and several are provided with Imago
 |Hedin-Lundqvist(LDA)   |  102        | 1    | 0  |  0 |
 |Ceperley-Alder(LSDA)   |  150        | 2    | 0  |  0 |
 |von\_Barth-Hedin(LSDA)  |  151        | 2    | 0  |  0 |
-|unknown\_old\_vB\_H(LSDA) |  152        | 2    | 0  |  0 |
 |PBE(GGA)               |  200        | 1    | 0  |  1 | 
 |Wigner(rel)            |  300        | 1    | 1  |  0 |
 |Ceperley-Alder(rel)    |  301        | 1    | 1  |  0 |
 |Hedin-Lundqvist(rel)   |  302        | 1    | 1  |  0 |
 |Ceperley-Alder(rel)    |  350        | 2    | 1  |  0 |
 |von\_Barth-Hedin(rel)   |  351        | 2    | 1  |  0 |
-|Old\_vBarth-Hedin(rel)  |  352        | 2    | 1  |  0 |
 |PBE(rel)               |  400        | 1    | 1  |  1 |
 
 #### **Exchange Correlation Mesh**

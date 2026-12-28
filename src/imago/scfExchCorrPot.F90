@@ -14,16 +14,16 @@
 !
 ! This module holds the step of makeSCFPot (potentialUpdate.F90) that
 !   computes this potential in every iteration of the self-consistent (SCF)
-!   cycle, and four of the functionals.
+!   cycle, and one of the functionals.
 !
 !!    makeExchCorrPot   Step 6. Evaluate the functional on a mesh of points
 !!                      around every site, and express the potential and
 !!                      the energy for each electron as coefficients of the
 !!                      potential's Gaussians. It has two helpers inside
 !!                      it, formMeshDensities and evaluateFunctionalOnMesh.
-!!    vonBarthHedin, oldEXCORR, pbe96 (with GCOR2), and the functions g1
-!!    and g2            Functionals that evaluateFunctionalOnMesh calls.
-!!                      See the note at their head, after makeExchCorrPot.
+!!    pbe96 (with GCOR2)   A functional that evaluateFunctionalOnMesh
+!!                      calls. See the note at its head, after
+!!                      makeExchCorrPot.
 !
 ! WHY A MESH. The electrostatic potential is a linear function of the
 !   charge, so it follows from the coefficients of the fitted charge by
@@ -136,7 +136,8 @@ subroutine makeExchCorrPot (charges, exchCorr)
    use O_SCFElecStatHDF5, only: potPot
    ! The functionals, in the module of functionals that the atomic program
    !   atomRSCF also compiles (../xcFunctionals.f90).
-   use O_XCFunctionals, only: ceperleyAlder, wigner, hedinLundqvist
+   use O_XCFunctionals, only: ceperleyAlder, wigner, hedinLundqvist, &
+         & vonBarthHedin
    use O_LAPACKDPOSVX
    use O_SCFData, only: scfCharges, scfExchCorrPot
 
@@ -558,14 +559,12 @@ subroutine evaluateFunctionalOnMesh
    ! 102 = Hedin-Lundqvist LDA
    ! 150 = Ceperley-Alder LSDA
    ! 151 = von Barth-Hedin LSDA
-   ! 152 = Unknown LSDA
    ! 200 = PBE96 (Perdew, Burke, and Enzerhof) GGA
    ! 300 = Scalar relativistic Wigner LDA
    ! 301 = Scalar relativistic Ceperley-Alder LDA
    ! 302 = Scalar relativistic Hedin-Lundqvist LDA
    ! 350 = Scalar relativistic Ceperley-Alder LSDA
    ! 351 = Scalar relativistic von Barth-Hedin LSDA
-   ! 352 = Scalar relativistic unknown LSDA
    ! 400 = Scalar relativistic PBE96 GGA
 
    if ((xcCode == 100) .or. (xcCode == 300)) then
@@ -689,33 +688,20 @@ subroutine evaluateFunctionalOnMesh
          enddo
 
    elseif ((xcCode == 151) .or. (xcCode == 351)) then
-         ! von Barth and Hedin Exchange-Correlation (LSDA)
+         ! von Barth and Hedin Exchange-Correlation (LSDA). The results
+         !   go where the four accumulations below expect them: (1)
+         !   the potential of a spin-up electron, (2) that of a
+         !   spin-down electron, (3) the energy for each electron at
+         !   the total density, (4) the energy for each electron at
+         !   the core density.
          do j = 1, numRayPoints
-            call vonBarthHedin(exchCorrRho(1,j),exchCorrRhoSpin(1,j),&
-                  & exchCorrRhoCore(1,j),currentExchCorrPot(:))
-            exchCorrIntegrals%potential(:,1) = &
-                  & exchCorrIntegrals%potential(:,1) + &
-                  & radialWeight(j) * currentExchCorrPot(1) * &
-                  & exchRhoOp(:potDim,j,1)
-            exchCorrIntegrals%potential(:,2) = &
-                  & exchCorrIntegrals%potential(:,2) + &
-                  & radialWeight(j) * currentExchCorrPot(2) * &
-                  & exchRhoOp(:potDim,j,1)
-            exchCorrIntegrals%energyTotal(:) = &
-                  & exchCorrIntegrals%energyTotal(:) + &
-                  & radialWeight(j) * currentExchCorrPot(3) * &
-                  & exchRhoOp(:potDim,j,1)
-            exchCorrIntegrals%energyCore(:) = &
-                  & exchCorrIntegrals%energyCore(:) + &
-                  & radialWeight(j) * currentExchCorrPot(4) * &
-                  & exchRhoOp(:potDim,j,1)
-         enddo
-   elseif ((xcCode == 152) .or. (xcCode == 352)) then
-         ! Old SPmain.for Exchange Correlation (LSDA) (Should be like the
-         !   von barth and Hedin above.)
-         do j = 1, numRayPoints
-            call oldEXCORR(exchCorrRho(1,j),exchCorrRhoSpin(1,j),&
-                  & exchCorrRhoCore(1,j),currentExchCorrPot(:))
+            call vonBarthHedin (exchCorrRho(1,j), exchCorrRhoSpin(1,j), &
+                  & currentExchCorrPot(3), currentExchCorrPot(1), &
+                  & currentExchCorrPot(2))
+            ! The core density is given a spin difference of zero
+            !   because the core electrons are taken to have none.
+            call vonBarthHedin (exchCorrRhoCore(1,j), 0.0_double, &
+                  & currentExchCorrPot(4), unusedPotUp, unusedPotDown)
             exchCorrIntegrals%potential(:,1) = &
                   & exchCorrIntegrals%potential(:,1) + &
                   & radialWeight(j) * currentExchCorrPot(1) * &
@@ -769,446 +755,21 @@ end subroutine evaluateFunctionalOnMesh
 end subroutine makeExchCorrPot
 
 
-! THE FUNCTIONALS THAT ARE KEPT IN THIS FILE.
+! THE FUNCTIONAL THAT IS KEPT IN THIS FILE.
 !
-! The routines from here to the end of the module (vonBarthHedin, oldEXCORR,
-!   pbe96, its helper GCOR2, and the functions g1 and g2 that oldEXCORR
-!   calls) each evaluate one exchange-correlation functional at one point of
-!   space. They are here because evaluateFunctionalOnMesh, which calls them,
-!   is here; they were moved into this file exactly as they stood in
+! The two routines from here to the end of the module (pbe96 and its helper
+!   GCOR2) evaluate one exchange-correlation functional at one point of
+!   space. They are here because evaluateFunctionalOnMesh, which calls
+!   pbe96, is here; they were moved into this file exactly as they stood in
 !   potentialUpdate.F90, with their comments.
 !
 ! Their proper home is the module O_XCFunctionals (../xcFunctionals.f90),
-!   which already holds the Wigner, Ceperley-Alder and Hedin-Lundqvist
-!   functionals and is compiled by the atomic program atomRSCF as well, so
-!   that the atom and the crystal are computed with the same functional
-!   (ARCHITECTURE 18; TODO R38). Anyone who changes one of these routines
-!   should move it there in the same piece of work.
+!   which already holds the Wigner, Ceperley-Alder, Hedin-Lundqvist and von
+!   Barth-Hedin functionals and is compiled by the atomic program atomRSCF
+!   as well, so that the atom and the crystal are computed with the same
+!   functional (ARCHITECTURE 18; TODO R38). Anyone who changes one of these
+!   routines should move it there in the same piece of work.
 
-
-subroutine vonBarthHedin (totalRho,spinDiffRho,coreRho,answer)
-
-   ! Include kind definitions and the spin polarized vBH constants
-   use O_Kinds
-   use O_Constants, only: pi
-
-   implicit none
-
-   ! Define dummy variables passed to this function and the return value.
-   real (kind=double) :: totalRho,spinDiffRho,coreRho
-   real (kind=double), dimension (4) :: answer
-
-   ! Define local variables used in this function
-   real (kind=double) :: x ! Rho(+) / RhoTotal
- !  real (kind=double) :: rho13
-   real (kind=double) :: epsxP
-   real (kind=double) :: epsxF
-   real (kind=double) :: muxP
-   real (kind=double) :: fofx
-   real (kind=double) :: epsx
-!   real (kind=double) :: rsrP
-!   real (kind=double) :: rsrF
-   real (kind=double) :: mucP
-   real (kind=double) :: mucF
-   real (kind=double) :: epscP
-   real (kind=double) :: epscF
- !  real (kind=double) :: epscDiff
-   real (kind=double) :: epsc
- !  real (kind=double) :: coefficient
-!   real (kind=double) :: factor
-
-   real (kind=double) :: alpha
-   real (kind=double) :: rs
-   real (kind=double) :: gamma
-   real (kind=double) :: a
-   real (kind=double) :: z
-   real (kind=double) :: two13
-   real (kind=double) :: rP
-   real (kind=double) :: rF
-   real (kind=double) :: cP
-   real (kind=double) :: cF
-   real (kind=double) :: tauc
-
-   ! Initialize the answer
-   answer(:) = 0.0_double
-
-   ! Initialize some variables
-   alpha = (4.0_double/(9.0_double*pi))**0.33333333_double
-   rs = (3.0_double/(4.0_double*pi*totalRho))**0.33333333_double
-   a = 2.0_double**(-1.0_double/3.0_double)
-   gamma = 4.0_double/3.0_double * a / (1.0_double - a)
-   two13 = 2.0**(0.3333333333_double)
-
-   rP = 21.0_double
-   rF = 2.0_double**(4.0_double/3.0_double)*rP
-   cP = 0.045_double
-   cF = cP/2.0_double
-
-   ! Abort if the incoming total charge is sufficiently large, then compute the
-   !   exchange correlation for it.
-   if (totalRho > 1.0d-25) then
-
-
-      ! Reminder of the origin of the vBHtemp values.
-      !   vBHtemp(1)  = 1/3  ! Exponent value
-      !   vBHtemp(2)  = -3/(2pi (4/9 pi)^(1/3) ((3/(4 pi))^(1/3)))*0.5 (Hartree)
-      !   vBHtemp(3)  = 4/3 vBHtemp(2)
-      !   vBHtemp(4)  = 1/(1-a); a = 2**(-1/3)
-      !   vBHtemp(5)  = 4/3  ! Exponent value
-      !   vBHtemp(6)  = a = 2**(-1/3)
-      !   vBHtemp(7)  = gamma = 4/3  *  a/(1-a)
-      !   vBHtemp(8)  = ((3/(4 pi))**(1/3)) / 21
-      !   vBHtemp(9)  = ((3/(4 pi))**(1/3)) / (2^(4/3) * 21)
-      !   vBHtemp(10) = 1/(1-a) * (2*x^4/3 - a); x=1/2
-
-      ! Prepare the necessary parameters for the calculation of epsilon sub x.
-      !   Note that some of the intermediate values calculated here will be
-      !   reused later.
-
-      ! Compute the value of x = (Rho(+) / Rho)
-      x = (totalRho + spinDiffRho) / (2.0_double * totalRho)
-      if (x < 0.0_double) then
-         x = 0.0_double
-      elseif (x > 1.0_double) then
-         x = 1.0_double
-      endif
-
-      epsxP = -3.0_double/(2.0_double * pi * alpha) / rs
-
-      epsxF = two13 * epsxP
-
-      muxP = 4.0_double/3.0_double * epsxP
-
-!      muxF = two13 * muxP
-
-      fofx = 1.0/(1.0 - a) * (x**(4.0/3.0) + &
-            & (1.0 - x)**(4.0/3.0) - a)
-
-      epsx = epsxP + (epsxF - epsxP) * fofx
-
-      z = rs/rP
-
-      epscP = -cP*((1 + (z)**3.0) * log(1.0+1.0/z) + z/2.0 - &
-            & (z)**2.0 - 1.0/3.0)
-
-      z = rs/rF
-
-      epscF = -cF*((1 + (z)**3.0) * log(1.0+1.0/z) + z/2.0 - &
-            & (z)**2.0 - 1.0/3.0)
-
-      epsc = epscP + (epscF - epscP)*fofx
-
-      answer(3) = epsx + epsc
-
-      mucP = -cP * log(1.0 + rP/rs)
-
-      mucF = -cF * log(1.0 + rF/rs)
-
-      tauc = mucF - mucP - 4.0/3.0 * (epscF - epscP)
-
-      ! Compute the value of mu sub xc (+).
-      answer(1) = (muxP + gamma*(epscF-epscP)) * (2.0*x)**(1.0/3.0) + mucP - &
-            & gamma*(epscF - epscP) + tauc * fofx
-
-      ! Compute the value of mu sub xc (-).
-      answer(2) = (muxP + gamma*(epscF-epscP)) * (2.0*(1.0-x))**(1.0/3.0)+mucP-&
-            & gamma*(epscF - epscP) + tauc * fofx
-   endif
-
-
-
-   if (coreRho <= 1.0E-25) then
-      answer(:) = answer(:) * 0.5
-      return
-   endif
-
-
-   rs = (3.0_double/(4.0_double*pi*coreRho))**0.33333333
-   x = 0.5_double
-
-   epsxP = -3.0/(2.0 * pi * alpha) / rs
-
-   epsxF = two13 * epsxP
-
-   fofx = 1.0/(1.0 - a) * (x**(4.0/3.0) + &
-         & (1.0 - x)**(4.0/3.0) - a)
-
-   epsx = epsxP + (epsxF - epsxP) * fofx
-
-   z = rs/rP
-
-   epscP = -cP*((1 + (z)**3.0) * log(1.0+1.0/z) + z/2.0 - &
-         & (z)**2.0 - 1.0/3.0)
-
-   z = rs/rF
-
-   epscF = -cF*((1 + (z)**3.0) * log(1.0+1.0/z) + z/2.0 - &
-         & (z)**2.0 - 1.0/3.0)
-
-   epsc = epscP + (epscF - epscP)*fofx
-
-
-   answer(4) = epsx + epsc
-
-   answer(:) = answer(:) * 0.5
-
-   return
-
-!   ! Compute Total Rho to the 1/3 power
-!   rho13 = totalRho**(vBHtemp(1))
-!
-!   ! Compute value of epsilon sub x sup P
-!   epsxP = vBHtemp(2) * rho13
-!
-!   ! Compute the value of mu sub x sup P
-!   muxP = vBHtemp(3) * rho13
-!
-!   ! Compute the value of fofx.  [Read f of x, or f(x)]
-!   fofx = vBHtemp(4)*(x**vBHtemp(5) + (1-x)**vBHtemp(5) - vBHtemp(6))
-!
-!   ! Compute the value of epsilon sub x for the total charge
-!   epsx = epsxP + muxP * fofx / vBHtemp(7)
-!
-!
-!   ! Prepare the necessary parameters for the calculation of epsilon sub c.
-!   !   Note again that some of the intermediate values calculated here will be
-!   !   reused later.
-!
-!   ! Compute the value of (r sub s) / r sup P
-!   rsrP = vBHtemp(8) / rho13
-!
-!   ! Compute the value of (r sub s) / r sup F
-!   rsrF = vBHtemp(9) / rho13
-!
-!   ! Compute the value of mu sub c sup P.
-!   !   Using 0.045/2 (0.0225) will convert to Hartree.
-!   mucF = -0.0225_double * log (1.0_double + 1.0_double/rsrP)
-!
-!   ! Compute the value of mu sub c sup F.
-!   !   Using 0.0225/2 (0.01125) will convert to Hartree.
-!   mucF = -0.01125_double * log (1.0_double + 1.0_double/rsrF)
-!
-!   ! Compute the value of epsilon sub c sup P
-!   epscP = mucF*(1+rsrP**3.0_double) - 0.0225_double * &
-!         & (rsrP/2.0_double - rsrP**2.0_double - vBHtemp(1)) ! Hartree
-!
-!   ! Compute the value of epsilon sub c sup F
-!   epscF = mucF*(1+rsrF**3.0_double) - 0.01125_double * &
-!         & (rsrF/2.0_double - rsrF**2.0_double - vBHtemp(1)) ! Hartree
-!
-!   ! Compute the difference between epscF and epscP with the gamma factor
-!   epscDiff = vBHtemp(7) * (epscF - epscP)
-!
-!   ! Compute the value of epsilon sub c for the total charge
-!   epsc = epscP + epscDiff * fofx / vBHtemp(7)
-!
-!   ! Compute the value of epsilon sub xc for the total charge
-!   answer(3) = epsx + epsc
-!
-!
-!   ! Prepare the necessary parameters for the calculation of v sub xc.  The
-!   !   computation of the (+) and (-) values is very similar and so the
-!   !   parameters for one will be reused again for the second.
-!
-!   ! Compute the coefficient for the (2x)**1/3 or (2(1-x))**1/3 terms.
-!   coefficient = muxP + epscDiff
-!
-!   ! Compute the additive factor for the potential terms.
-!   factor = mucF - epscDiff + &
-!         & (mucF - mucF - epscDiff / (vBHtemp(4) * vBHtemp(6))) * fofx
-!
-!   ! Compute the value of mu sub xc (+).
-!   answer(1) = coefficient * ((2.0_double*x)**vBHtemp(1)) + factor
-!
-!   ! Compute the value of mu sub xc (-).
-!   answer(2) = coefficient * ((2.0_double*(1.0_double-x))**vBHtemp(1)) + factor
-!
-!
-!
-!   ! Check to see if the core charge contribution is negligable.
-!   if (coreRho < 1.0d-25) then
-!      return
-!   endif
-!
-!   ! Prepare the necessary parameters for the calculation of epsilon sub c
-!   !   for the core charge.  Note very importantly that in this case it is
-!   !   assumed that the core charge has no spin polarization so that the spin
-!   !   up charge is exactly equal to the spin down charge.  In such a case
-!   !   the value of x = 1/2.
-!
-!
-!   ! Compute Core Rho to the 1/3 power
-!   rho13 = coreRho**(vBHtemp(1))
-!
-!   ! Compute value of epsilon sub x sup P
-!   epsxP = vBHtemp(2) * rho13
-!
-!   ! Compute the value of mu sub x sup P
-!   muxP = vBHtemp(3) * rho13
-!
-!   ! Compute the value of fofx.  [Read f of x, or f(x)].  In this case the
-!   !   value of x=1/2 and so this is computed entirely ahead of time as
-!   !   vBHtemp(10).
-!   fofx = vBHtemp(4)*(2*x**vBHtemp(5) - vBHtemp(6))
-!
-!   ! Compute the value of epsilon sub x for the core charge
-!   epsx = epsxP + muxP * vBHtemp(10) / vBHtemp(7)
-!
-!
-!
-!   ! Prepare the necessary parameters for the calculation of epsilon sub c.
-!   !   Note again that some of the intermediate values calculated here will be
-!   !   reused later.
-!
-!   ! Compute the value of (r sub s) / r sup P
-!   rsrP = vBHtemp(8) / rho13
-!
-!   ! Compute the value of (r sub s) / r sup F
-!   rsrF = vBHtemp(9) / rho13
-!
-!   ! Compute the value of mu sub c sup P
-!   !   Using 0.045/2 (0.0225) will convert to Hartree.
-!   mucF = -0.0225_double * log (1 + 1/rsrP)
-!
-!   ! Compute the value of mu sub c sup F
-!   !   Using 0.0225/2 (0.01125) will convert to Hartree.
-!   mucF = -0.01125_double * log (1 + 1/rsrF)
-!
-!   ! Compute the value of epsilon sub c sup P
-!   epscP = mucF*(1+rsrP**3) - 0.0225_double * &
-!         & (rsrP/2 - rsrP**2 - vBHtemp(1)) ! Hartree as above.
-!
-!   ! Compute the value of epsilon sub c sup P
-!   epscF = mucF*(1+rsrF**3) - 0.01125_double * &
-!         & (rsrF/2 - rsrF**2 - vBHtemp(1)) ! Hartree as above.
-!
-!   ! Compute the difference between epscF and epscP with the gamma factor
-!   epscDiff = vBHtemp(7) * (epscF - epscP)
-!
-!   ! Compute the value of epsilon sub c for the total charge
-!   epsc = epscP + epscDiff * fofx / vBHtemp(7)
-!
-!   ! Compute the value of epsilon sub xc for the core charge
-!   answer(4) = epsx + epsc
-!
-
-end subroutine vonBarthHedin
-
-
-subroutine oldEXCORR(rh,sold,rhc,answer)
-
-   ! Include kind definitions and the spin polarized vBH constants
-   use O_Kinds
-
-!   implicit none
-   implicit real*8(a-h,o-z)
-
-   ! Define dummy variables passed to this function and the return value.
-   ! rh=+ totalRho, sold = spinDiffRho,rhc = coreRho
-   real (kind=double), intent(in) :: rh,sold,rhc
-   real (kind=double), intent(out), dimension (4) :: answer
-
-! rh = total rho (up + down)
-! sold = rho difference (up - down)
-! rhc = total rho from the core orbitals (up + down)
-
-! a= 1/(2^(0.3333333333))
-! t43 = 2^(4/3)
-! alpha = (4/9/pi)^0.3333333333
-! topia = 2/pi/alpha
-! topia34 = topia * 3/4
-! conv = (3/4/pi)^0.3333333333
-
-   real (kind=double) :: vxcup,vxcdn,excrs,excrc
-
-   data a/0.793700525984d0/,third/0.3333333333333d0/,b/0.7734d0/, &
-         & c21/21.d0/,alpha/0.521061762d0/,topia/1.221774115d0/, &
-         & gm/5.129762808d0/,t43/2.519842099d0/, &
-         & topia34/0.916330586d0/,fthd/1.333333333333333d0/
-   data conv/0.6203504d0/
-   data small/1.d-25/
-
-   answer(:) = 0.0_double
-
-   vxcup=0.0d0
-   vxcdn=0.0d0
-   excrs=0.0d0
-   excrc=0.0d0
-
-   if (rh < small) return
-   x=(rh + sold)/(rh*2.d0)
-   if (x.lt.0.d0) x=0.d0
-   if(x.gt.1.d0) x=1.d0
-   xs=(2.d0*x)**third-1.d0  ! Looks like x sub 1, but not quite.
-   xsd=(2.d0*(1.d0-x))**third  ! Looks like 1/(x sub 2)
-   rs=conv/(rh**third)
-   z=c21/rs  ! Appears to be defined in hedin-Lundqvist x = rs/A,A=21. So z=1/x
-   zp=t43*z
-!.....
-!.....Set up correlation functionals (will get facotor of topia/rs later.)
-!.....
-   ecp=g1(z)
-   ecf=g1(zp)/a
-!.....exchange functionals
-   exp=-topia34/rs
-   exf=exp/a
-!.....
-!.....functionals for the potentials
-!.....
-   ucp=g2(z)
-   ucf=g2(zp)/a
-   exfac=1.d0+ucp
-   vc=gm*(ecf-ecp)
-   exfac=exfac +xs*(1.d0+vc)
-   tc=ucf-ucp-fthd*(ecf-ecp)
-   fx=(x**fthd + (1.d0-x)**fthd-a)/(1.d0-a)
-   exfac=exfac+tc*fx
-!.....
-!.....potentials
-!.....vxcup=(uxp+vc)*(2x)**(1/3) + uxp-vc+tc*fx
-!..... Von Barth-Hedin, Equation 6.2
-!.....
-   vxcup=-exfac*topia/rs
-   vxcdn=(-topia/rs)*((1.d0+vc)*xsd + ucp + Tc*fx-vc)
-!..... convert to hartree units
-   vxcup=vxcup/2.d0
-   vxcdn=vxcdn/2.d0
-!.....
-!.....energy FUNCTIONal
-!.....
-   excp=exp-topia*ecp/rs
-   excf=exf-topia*ecf/rs
-   excrs=excp+ (excf-excp)*fx
-!..... to hartrees
-   excrs=excrs/2.d0
-   if(rhc.lt.small) then
-      answer(1) = vxcup
-      answer(2) = vxcdn
-      answer(3) = excrs
-      return
-   endif
-!..... core
-   rsc=conv/(rhc**third)
-   zc=c21/rsc
-   zpc=t43*zc
-   ecpc=g1(zc)
-   ecfc=g1(zpc)/a
-!.....exchange functionals
-   expc=-topia34/rsc
-   exfc=expc/a
-   fxc=(2.0*0.5**fthd-a)/(1.d0-a)
-   excpc=expc-topia*ecpc/rsc
-   excfc=exfc-topia*ecfc/rsc
-   excrc=excpc + (excfc-excpc)*fxc
-!..... to hartrees
-   excrc=excrc/2.d0
-
-   answer(1) = vxcup
-   answer(2) = vxcdn
-   answer(3) = excrs
-   answer(4) = excrc
-
-end subroutine oldEXCORR
 
 subroutine pbe96(rho,rhox,rhoy,rhoz,rhoxx,rhoxy,rhoxz,rhoyy,rhoyz,rhozz,answer)
    use O_Kinds
@@ -1439,40 +1000,6 @@ subroutine GCOR2(A,A1,B1,B2,B3,B4,RTRS,GG,GGRS)
    GGRS=-2*A*A1*Q2-Q0*Q3/(Q1*(1+Q1))
 
 end subroutine GCOR2
-
-!
-!*************************************************************
-!
-function g1(x)
-   implicit real*8(a-h,o-z)
-   data one/1.d0/,thd/0.33333333333333d0/,hf/0.5d0/, &
-         & c0/18.d0/,c1/0.075d0/,c2/-0.107142857d0/, &
-         & c3/0.166666666666666d0/, &
-         & c4/-0.3d0/,c5/0.75d0/,b/0.7734d0/
-   if(x.ge.0.1d0) then
-      x1=one/x
-      g1=(one+x1*x1*x1)*log(one+one/x1)+hf*x1-x1*x1-thd
-      g1=g1*b*x1
-   else
-      g1=((((-x/c0+c1)*x+c2)*x+c3)*x+c4)*x+c5
-      g1=g1*b
-   endif
-end function g1
-!
-!*************************************************************
-!
-function g2(x)
-   implicit real*8(a-h,o-z)
-   data one/1.d0/,b/0.7734d0/,c0/6.d0/,c1/0.2d0/,c2/-0.25d0/, &
-         & c3/0.333333333333333d0/,c4/-0.5d0/
-   if(x.ge.0.1d0) then
-      x1=one/x
-      g2=b*x1*log(one+one/x1)
-   else
-      g2=((((-x/c0+c1)*x+c2)*x+c3)*x+c4)*x+one
-      g2=g2*b
-   endif
-end function g2
 
 
 end module O_SCFExchCorrPot

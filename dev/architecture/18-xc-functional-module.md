@@ -262,7 +262,9 @@ million.
 ### 18.9 von Barth-Hedin Moves, `oldEXCORR` Goes, and `pbe` Is Repaired
 
 RULED 2026-12-26 and 2026-12-27, three rulings on what is left of
-R38. DESIGN 38 is the design of the first two.
+R38. DESIGN 38 is the design of the first two, and they were
+carried out on 2026-12-27 (PSEUDOCODE 64; results in DESIGN 38.10).
+DESIGN 39 is the design of the third.
 
 **von Barth-Hedin moves next,** by the steps of 18.5, as one routine
 of the module to the contract of 18.2. It is the first functional

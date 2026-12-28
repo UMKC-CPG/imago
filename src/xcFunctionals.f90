@@ -3,8 +3,8 @@
 
 !****************************************************************************
 !
-! The exchange-correlation functionals (ARCHITECTURE 18; DESIGN 29 and
-!   30; PSEUDOCODE 53.2 and 55.2).
+! The exchange-correlation functionals (ARCHITECTURE 18; DESIGN 29, 30 and
+!   38; PSEUDOCODE 53.2, 55.2 and 64.2).
 !
 ! WHAT A FUNCTIONAL IS. In density functional theory the many-body part of
 !   the energy of the electrons (everything beyond their classical
@@ -47,12 +47,14 @@
 !     potential of a spin direction is the derivative of rho * e with
 !     respect to the density of electrons of that spin direction.
 !
-! WHAT IS HERE. Three functionals:
+! WHAT IS HERE. Four functionals:
 !
 !!   ceperleyAlder    Ceperley-Alder, for any degree of spin
 !!                    polarization.
 !!   wigner           Wigner, for equal spin populations only.
 !!   hedinLundqvist   Hedin-Lundqvist, for equal spin populations only.
+!!   vonBarthHedin    von Barth-Hedin, for any degree of spin
+!!                    polarization.
 !
 !   and one correction that can be added to any functional of the density
 !   alone, the relativistic correction to exchange (the subroutine
@@ -69,12 +71,12 @@
 !   return the same potential for both spin directions. A calculation
 !   with spin polarization must choose a functional that has it.
 !
-! WHAT IS NOT HERE YET. The other functionals of the engine (von
-!   Barth-Hedin and PBE) are still inside imago/potentialUpdate.F90. Each
-!   is to move here, one at a time, to the contract above.
+! WHAT IS NOT HERE YET. One functional of the engine, PBE, which uses the
+!   gradient of the density as well as the density, is still inside
+!   imago/scfExchCorrPot.F90. It is to move here, to the contract above.
 !
-! WHO USES THIS MODULE. The engine (imago, through makeSCFPot of
-!   potentialUpdate.F90) and the atomic program atomRSCF both compile this
+! WHO USES THIS MODULE. The engine (imago, through makeExchCorrPot of
+!   scfExchCorrPot.F90) and the atomic program atomRSCF both compile this
 !   file, so that the atom that makes a basis set and the solid that uses
 !   it are held to one coding of each functional. The module uses nothing
 !   but the precision kinds and two constants, so a test program can link
@@ -90,11 +92,12 @@ module O_XCFunctionals
    ! Make sure that there are not accidental variable declarations.
    implicit none
 
-   ! Everything is private except the five subroutines named here.
+   ! Everything is private except the six subroutines named here.
    private
    public :: ceperleyAlder
    public :: wigner
    public :: hedinLundqvist
+   public :: vonBarthHedin
    public :: exchangeRelCorrection
    public :: exchangeUnpol
 
@@ -108,6 +111,12 @@ module O_XCFunctionals
    !   Lundqvist, J. Phys. C 4, 2064 (1971)). The strength is 0.045
    !   Rydberg, which is 0.0225 Hartree; the density parameter is measured
    !   in units of 21 Bohr.
+   !
+   ! The functional of von Barth and Hedin (the subroutine vonBarthHedin)
+   !   uses these same two constants for its gas with equal spin
+   !   populations, and forms the two of its fully polarized gas from them
+   !   (half the strength; 2^(4/3) times the radius). The constants are
+   !   written once, here, so that the two functionals cannot drift apart.
    real (kind=double), parameter :: hedinLundqvistStrength = 0.0225_double
    real (kind=double), parameter :: hedinLundqvistRadius   = 21.0_double
 
@@ -649,17 +658,9 @@ end subroutine wigner
 !!   v_c = -0.0225 ln(1 + 1/x)
 !
 !   in Hartree, with v_c the derivative of rho * e_c with respect to rho.
-!
-! A NOTE ON PRECISION. For large x (a very low density) the bracket of
-!   e_c is a small difference of large numbers: its value approaches
-!   (3/4)/x while its terms grow as x^2. No special care is taken here,
-!   because the lowest density this subroutine works at, smallThresh,
-!   is r_s = 288 and x = 13.7, where the bracket has lost about four of
-!   its sixteen digits and no more. Whoever lowers that threshold by many
-!   orders of magnitude should change over, above x of a few hundred, to
-!   the expansion
-!
-!!   [ ... ] = (3/4)/x - (3/10)/x^2 + (1/6)/x^3
+!   The two formulas are evaluated by the subroutine hedinLundqvistCorr,
+!   below, which the functional of von Barth and Hedin also calls; the
+!   note on the precision of e_c at very low density is at its head.
 !
 ! Valid for a spin difference of zero only: spinDiffRho is not used, and
 !   potUp and potDown are returned equal.
@@ -681,8 +682,6 @@ subroutine hedinLundqvist (totalRho, spinDiffRho, exchCorrEnergy, potUp, &
 
    ! Define the local variables.
    real (kind=double) :: densityParam ! r_s.
-   real (kind=double) :: scaledParam  ! x = r_s / 21.
-   real (kind=double) :: logTerm      ! ln(1 + 1/x).
    real (kind=double) :: exchEnergy   ! Exchange energy for each electron.
    real (kind=double) :: exchPot      ! Exchange potential.
    real (kind=double) :: corrEnergy   ! Correlation energy for each electron.
@@ -699,20 +698,257 @@ subroutine hedinLundqvist (totalRho, spinDiffRho, exchCorrEnergy, potUp, &
    call exchangeUnpol (totalRho, exchEnergy, exchPot)
    densityParam = (3.0_double / (4.0_double * pi * totalRho)) &
          & **(1.0_double / 3.0_double)
-   scaledParam  = densityParam / hedinLundqvistRadius
-   logTerm      = log(1.0_double + 1.0_double / scaledParam)
 
-   corrPot    = -hedinLundqvistStrength * logTerm
-   corrEnergy = -hedinLundqvistStrength &
-         & * ((1.0_double + scaledParam**3) * logTerm &
-         & + scaledParam / 2.0_double - scaledParam**2 &
-         & - 1.0_double / 3.0_double)
+   ! The correlation, with Hedin and Lundqvist's own two constants.
+   call hedinLundqvistCorr (densityParam, hedinLundqvistStrength, &
+         & hedinLundqvistRadius, corrEnergy, corrPot)
 
    exchCorrEnergy = exchEnergy + corrEnergy
    potUp          = exchPot + corrPot
    potDown        = potUp
 
 end subroutine hedinLundqvist
+
+
+! The correlation of one state of the uniform electron gas in the form
+!   that Hedin and Lundqvist gave it (J. Phys. C 4, 2064 (1971)), for
+!   whatever strength and radius the caller names. With r_s the density
+!   parameter, c the strength and r the radius, and z = r_s / r:
+!
+!!   e_c = -c [ (1 + z^3) ln(1 + 1/z) + z/2 - z^2 - 1/3 ]
+!!   v_c = -c ln(1 + 1/z)
+!
+!   e_c is the correlation energy for each electron and v_c the
+!   correlation potential, which is the derivative of rho * e_c with
+!   respect to the density rho.
+!
+! WHY THE CONSTANTS ARE ARGUMENTS. The same form serves more than one
+!   state of the gas. Hedin and Lundqvist fitted it to the gas with equal
+!   spin populations (c = 0.0225 Hartree, r = 21 Bohr). von Barth and
+!   Hedin (J. Phys. C 5, 1629 (1972), equations 5.10 and 5.11) use it a
+!   second time, with another c and r, for the gas in which every electron
+!   has the same spin direction. Each caller passes the constants of the
+!   state it wants.
+!
+! A NOTE ON PRECISION. For large z (a very low density) the bracket of
+!   e_c is a small difference of large numbers: its value approaches
+!   (3/4)/z while its terms grow as z^2. No special care is taken here,
+!   because the lowest density any functional of this module works at,
+!   smallThresh, is r_s = 288, and the largest z a caller reaches there
+!   is 288 / 21 = 13.7, where the bracket has lost about four of its
+!   sixteen digits and no more. Whoever lowers that threshold by many
+!   orders of magnitude should change over, above z of a few hundred, to
+!   the expansion
+!
+!!   [ ... ] = (3/4)/z - (3/10)/z^2 + (1/6)/z^3
+subroutine hedinLundqvistCorr (densityParam, strength, radius, &
+      & corrEnergy, corrPot)
+
+   ! Make sure that no funny variables are defined.
+   implicit none
+
+   ! Define the dummy variables passed to this subroutine.
+   real (kind=double), intent (in)  :: densityParam ! r_s, in Bohr.
+   real (kind=double), intent (in)  :: strength     ! c, in Hartree.
+   real (kind=double), intent (in)  :: radius       ! r, in Bohr.
+   real (kind=double), intent (out) :: corrEnergy   ! e_c, each electron.
+   real (kind=double), intent (out) :: corrPot      ! v_c.
+
+   ! Define the local variables.
+   real (kind=double) :: scaledParam  ! z = r_s / r.
+   real (kind=double) :: logTerm      ! ln(1 + 1/z).
+
+   scaledParam  = densityParam / radius
+   logTerm      = log(1.0_double + 1.0_double / scaledParam)
+
+   corrPot    = -strength * logTerm
+   corrEnergy = -strength &
+         & * ((1.0_double + scaledParam**3) * logTerm &
+         & + scaledParam / 2.0_double - scaledParam**2 &
+         & - 1.0_double / 3.0_double)
+
+end subroutine hedinLundqvistCorr
+
+
+! The functional of von Barth and Hedin for a gas with any degree of spin
+!   polarization (U. von Barth and L. Hedin, "A local exchange-correlation
+!   potential for the spin polarized case: I," J. Phys. C: Solid State
+!   Phys. 5, 1629 (1972)). Equation numbers below are those of the paper.
+!
+! THE TWO VARIABLES are those of ceperleyAlder above: the density
+!   parameter r_s = (3 / (4 pi rho))^(1/3) and the spin fraction
+!   zeta = s / rho, with rho the total density and s the spin difference.
+!   (The paper writes x for the fraction of electrons that are spin up;
+!   x = (1 + zeta) / 2, so the paper's 2x is 1 + zeta here.)
+!
+! THE TWO STATES, AND BETWEEN THEM. As in ceperleyAlder, whose comment
+!   explains both, exchange and correlation are each known for the gas
+!   with equal spin populations (Unpol; the paper calls it paramagnetic,
+!   P) and for the gas with every electron of one spin direction (Pol;
+!   the paper's ferromagnetic, F), and a partly polarized gas is given an
+!   energy between the two, weighted by the same function f of the spin
+!   fraction (equations 5.3 to 5.6):
+!
+!!   f(zeta) = [ (1 + zeta)^(4/3) + (1 - zeta)^(4/3) - 2 ] / (2^(4/3) - 2)
+!!   e_xc    = e_x_Unpol + e_c_Unpol
+!!             + f (e_x_Pol - e_x_Unpol + e_c_Pol - e_c_Unpol)
+!
+!   The exchange is that of the uniform gas (exchangeUnpol), with
+!   e_x_Pol = 2^(1/3) e_x_Unpol. The correlation of each state has the
+!   form of Hedin and Lundqvist (hedinLundqvistCorr; equations 5.10 and
+!   5.11) with that state's own strength c and radius r.
+!
+! WHOSE CONSTANTS THESE ARE. For equal spin populations they are Hedin
+!   and Lundqvist's: 0.0225 Hartree (0.045 Rydberg) and 21 Bohr. For the
+!   polarized state they follow from those by the two relations that von
+!   Barth and Hedin give as equation 5.14:
+!
+!!   c_Pol = c_Unpol / 2          r_Pol = 2^(4/3) r_Unpol
+!
+!   The paper's own fit has four other constants (equation 5.12: 0.0504
+!   Rydberg and 30 Bohr; 0.0254 Rydberg and 75 Bohr). They are NOT the
+!   ones used here, and they give a different functional: its energy for
+!   each electron is lower by about 0.01 Hartree. The paper itself says
+!   (after 5.14) that its formulas may be used with better energies of
+!   the two states, and that is the use made of them here. A consequence
+!   worth knowing: with a spin difference of zero this subroutine returns
+!   exactly what hedinLundqvist returns.
+!
+! THE POTENTIALS (equations 6.2 and 6.3). With
+!
+!!   gamma = (4/3) a / (1 - a),   a = 2^(-1/3)
+!!   nu_c  = gamma (e_c_Pol - e_c_Unpol)
+!!   tau_c = v_c_Pol - v_c_Unpol - (4/3) (e_c_Pol - e_c_Unpol)
+!
+!   the potential that an electron of each spin direction feels is
+!
+!!   v_up   = v_x_Unpol + v_c_Unpol
+!!            + (v_x_Unpol + nu_c) [ (1 + zeta)^(1/3) - 1 ]
+!!            + tau_c f
+!!   v_down = the same with (1 - zeta) in place of (1 + zeta)
+!
+!   The paper writes (v_x + nu_c) (2x)^(1/3) + v_c - nu_c + tau_c f, which
+!   is the same thing with the terms grouped differently. It is written
+!   with the bracket [ ... - 1 ] here because at zeta = 0 the bracket and
+!   f are then exactly zero in floating point arithmetic (1 raised to any
+!   power is exactly 1), so a calculation with no spin difference gets
+!   precisely the potential of Hedin and Lundqvist, the same for both
+!   directions, with no rounding left over from adding and subtracting
+!   nu_c.
+!
+! WHY THE REMAINDER TERM tau_c IS KEPT. The paper remarks that tau_c is
+!   small and gives a simpler potential without it (equation 6.4). It is
+!   kept here because only with it is the potential exactly the derivative
+!   of rho * e_xc with respect to the density of one spin direction, which
+!   is what the contract at the head of this module promises and what the
+!   tests check. Without it the energy and the potential would not belong
+!   to each other.
+!
+! WHERE THE FORMULA IS NOT TO BE TRUSTED. von Barth and Hedin warn that
+!   the weighting between the two states is inaccurate where fewer than
+!   one electron in ten has the minority spin direction, which is a spin
+!   fraction above 0.8 in size. The formula is evaluated there all the
+!   same; the warning is the user's to weigh.
+subroutine vonBarthHedin (totalRho, spinDiffRho, exchCorrEnergy, potUp, &
+      & potDown)
+
+   ! Import the constants needed here.
+   use O_Constants, only: pi, smallThresh
+
+   ! Make sure that no funny variables are defined.
+   implicit none
+
+   ! Define the dummy variables passed to this subroutine.
+   real (kind=double), intent (in)  :: totalRho    ! Density of all electrons.
+   real (kind=double), intent (in)  :: spinDiffRho ! Spin up less spin down.
+   real (kind=double), intent (out) :: exchCorrEnergy ! For each electron.
+   real (kind=double), intent (out) :: potUp       ! Potential, spin up.
+   real (kind=double), intent (out) :: potDown     ! Potential, spin down.
+
+   ! Define the local variables.
+   real (kind=double) :: oneThird
+   real (kind=double) :: fourThirds
+   real (kind=double) :: densityParam  ! r_s.
+   real (kind=double) :: spinFraction  ! zeta.
+   real (kind=double) :: exchUnpol     ! Exchange energy, unpolarized gas.
+   real (kind=double) :: exchPotUnpol  ! Exchange potential, unpolarized.
+   real (kind=double) :: exchPol       ! Exchange energy, polarized gas.
+   real (kind=double) :: strengthPol   ! c of the polarized gas.
+   real (kind=double) :: radiusPol     ! r of the polarized gas.
+   real (kind=double) :: corrUnpol     ! Correlation energy, unpolarized.
+   real (kind=double) :: corrPotUnpol  ! Correlation potential, unpolarized.
+   real (kind=double) :: corrPol       ! Correlation energy, polarized.
+   real (kind=double) :: corrPotPol    ! Correlation potential, polarized.
+   real (kind=double) :: weightNorm    ! 2^(4/3) - 2.
+   real (kind=double) :: spinWeight    ! f(zeta).
+   real (kind=double) :: halfCubeRoot  ! a = 2^(-1/3).
+   real (kind=double) :: spinCoupling  ! gamma.
+   real (kind=double) :: corrSpinShift ! nu_c.
+   real (kind=double) :: corrRemainder ! tau_c.
+   real (kind=double) :: potBoth       ! The part common to both potentials.
+
+   ! Where there are (almost) no electrons there is nothing to compute,
+   !   and r_s would overflow.
+   if (totalRho < smallThresh) then
+      exchCorrEnergy = 0.0_double
+      potUp          = 0.0_double
+      potDown        = 0.0_double
+      return
+   endif
+
+   ! The fractions are formed by division so that they carry the full
+   !   precision of a double. (Written as a decimal, 0.33333333 has only
+   !   the digits that were typed.)
+   oneThird   = 1.0_double / 3.0_double
+   fourThirds = 4.0_double / 3.0_double
+
+   ! The density parameter r_s and the spin fraction zeta. The spin
+   !   fraction is confined to the range -1 to 1: one unit of rounding
+   !   beyond it would put a negative number under a fractional power.
+   densityParam = (3.0_double / (4.0_double * pi * totalRho))**oneThird
+   spinFraction = spinDiffRho / totalRho
+   spinFraction = max(-1.0_double, min(1.0_double, spinFraction))
+
+   ! Exchange of the two states, as an energy for each electron.
+   call exchangeUnpol (totalRho, exchUnpol, exchPotUnpol)
+   exchPol = 2.0_double**oneThird * exchUnpol
+
+   ! Correlation of the two states: the same formula with each state's
+   !   own strength and radius. Those of the polarized gas follow from
+   !   those of the unpolarized gas (equation 5.14 of the paper).
+   strengthPol = hedinLundqvistStrength / 2.0_double
+   radiusPol   = 2.0_double**fourThirds * hedinLundqvistRadius
+   call hedinLundqvistCorr (densityParam, hedinLundqvistStrength, &
+         & hedinLundqvistRadius, corrUnpol, corrPotUnpol)
+   call hedinLundqvistCorr (densityParam, strengthPol, radiusPol, &
+         & corrPol, corrPotPol)
+
+   ! The weight between the two states, f(zeta).
+   weightNorm = 2.0_double**fourThirds - 2.0_double
+   spinWeight = ((1.0_double + spinFraction)**fourThirds &
+         & + (1.0_double - spinFraction)**fourThirds - 2.0_double) &
+         & / weightNorm
+
+   ! The energy for each electron.
+   exchCorrEnergy = exchUnpol + corrUnpol &
+         & + spinWeight * (exchPol - exchUnpol + corrPol - corrUnpol)
+
+   ! The three quantities of the potential: gamma, nu_c and tau_c.
+   halfCubeRoot  = 2.0_double**(-oneThird)
+   spinCoupling  = fourThirds * halfCubeRoot / (1.0_double - halfCubeRoot)
+   corrSpinShift = spinCoupling * (corrPol - corrUnpol)
+   corrRemainder = corrPotPol - corrPotUnpol &
+         & - fourThirds * (corrPol - corrUnpol)
+
+   ! The potential of each direction. The two differ only in the sign of
+   !   the spin fraction inside the bracket.
+   potBoth = exchPotUnpol + corrPotUnpol + corrRemainder * spinWeight
+   potUp   = potBoth + (exchPotUnpol + corrSpinShift) &
+         & * ((1.0_double + spinFraction)**oneThird - 1.0_double)
+   potDown = potBoth + (exchPotUnpol + corrSpinShift) &
+         & * ((1.0_double - spinFraction)**oneThird - 1.0_double)
+
+end subroutine vonBarthHedin
 
 
 end module O_XCFunctionals

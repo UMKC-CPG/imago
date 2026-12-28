@@ -2,12 +2,13 @@
 ## Copyright (c) 2026 Paul Rulis
 
 """Tests for the module of exchange-correlation functionals,
-O_XCFunctionals (DESIGN 29.9 checks 1 to 4 and 9, and DESIGN 30.9
-check 1; PSEUDOCODE 53.6 and 55.6).
+O_XCFunctionals (DESIGN 29.9 checks 1 to 4 and 9, DESIGN 30.9 check
+1, and DESIGN 38.10 checks 1, 3 and 4; PSEUDOCODE 53.6, 55.6 and
+64.6).
 
-The module holds three functionals: Ceperley-Alder, for any degree of
-spin polarization, and Wigner and Hedin-Lundqvist, which are defined
-for equal spin populations only.
+The module holds four functionals: Ceperley-Alder and von Barth-Hedin,
+each for any degree of spin polarization, and Wigner and
+Hedin-Lundqvist, which are defined for equal spin populations only.
 
 What is being tested
 --------------------
@@ -89,12 +90,14 @@ pytestmark = pytest.mark.unit
 XC_TEST_PROGRAM = "xcFunctionalTest"
 
 # The first words of input that the program accepts: the names of the
-#   three functionals, as xc_code.dat writes them, and the word that
+#   four functionals, as xc_code.dat writes them, and the word that
 #   selects the correction to exchange.
 CEPERLEY_ALDER = "ceperley-alder"
 WIGNER = "wigner"
 HEDIN_LUNDQVIST = "hedin-lundqvist"
-FUNCTIONAL_NAMES = (CEPERLEY_ALDER, WIGNER, HEDIN_LUNDQVIST)
+VON_BARTH_HEDIN = "von-barth-hedin"
+FUNCTIONAL_NAMES = (CEPERLEY_ALDER, WIGNER, HEDIN_LUNDQVIST,
+                    VON_BARTH_HEDIN)
 EXCHANGE_CORRECTION = "exchange-correction"
 
 # The two functionals that are defined for equal spin populations only
@@ -544,6 +547,178 @@ def test_equal_spin_functionals_ignore_the_spin_difference(
         xc_program, str(tmp_path), rho, 0.3 * rho, name)
     for column in range(3):
         assert np.array_equal(without[column], with_spin[column])
+
+
+# ------------------------------------------------------------------ #
+#        von Barth-Hedin: any degree of spin polarization             #
+# ------------------------------------------------------------------ #
+
+# The spin fractions at which von Barth-Hedin is tested: those of
+#   Ceperley-Alder and two nearer to full polarization (DESIGN 38.10
+#   check 1).
+VON_BARTH_HEDIN_SPIN_FRACTIONS = SPIN_FRACTIONS + (0.95, -0.95)
+
+# How far apart two doubles may be and still count as "the same to
+#   within a few units of the last place": four spacings of doubles.
+LAST_PLACE_TOLERANCE = 4.0 * np.finfo(float).eps
+
+
+## The formulas of DESIGN 38.2, written out a second time for
+##   test_von_barth_hedin_against_second_coding.  Hartree atomic
+##   units.  They are written here in the grouping of the paper (U.
+##   von Barth and L. Hedin, J. Phys. C 5, 1629 (1972), equations 5.3
+##   to 5.6, 5.10, 5.11, 5.14, 6.2 and 6.3), which is NOT the grouping
+##   the module uses, so that a slip in regrouping would show.
+##
+##   x     = (1 + zeta) / 2           fraction of electrons spin up
+##   F(z)  = (1 + z^3) ln(1 + 1/z) + z/2 - z^2 - 1/3
+##   e_c   = -c F(r_s / r)            for each state, own c and r
+##   v_c   = -c ln(1 + r / r_s)
+##   c_P = 0.0225, r_P = 21           equal spins (paramagnetic)
+##   c_F = c_P / 2, r_F = 2^(4/3) r_P  one direction (ferromagnetic)
+##   f(x)  = [ x^(4/3) + (1 - x)^(4/3) - a ] / (1 - a),  a = 2^(-1/3)
+##   e_xc  = e_x_P + e_c_P + f (e_x_F - e_x_P + e_c_F - e_c_P)
+##   gamma = (4/3) a / (1 - a)
+##   nu_c  = gamma (e_c_F - e_c_P)
+##   tau_c = v_c_F - v_c_P - (4/3) (e_c_F - e_c_P)
+##   v_up   = (v_x_P + nu_c) (2x)^(1/3) + v_c_P - nu_c + tau_c f
+##   v_down = the same with (2 (1 - x))^(1/3)
+def second_coding_von_barth_hedin(density_param, spin_fraction):
+    """(e_xc, v_up, v_down) of von Barth-Hedin at one r_s and one spin
+    fraction, from the formulas above.  The exchange is written out
+    here too, so that this does not lean on the module's own."""
+    up_fraction = (1.0 + spin_fraction) / 2.0
+    exchange_para = -0.75 * (3.0 / math.pi) ** (1.0 / 3.0) * (
+        density_of(density_param) ** (1.0 / 3.0))
+    exchange_pot_para = 4.0 / 3.0 * exchange_para
+    exchange_ferro = 2.0 ** (1.0 / 3.0) * exchange_para
+
+    def correlation(strength, radius):
+        scaled = density_param / radius
+        bracket = ((1.0 + scaled ** 3) * math.log(1.0 + 1.0 / scaled)
+                   + scaled / 2.0 - scaled ** 2 - 1.0 / 3.0)
+        return (-strength * bracket,
+                -strength * math.log(1.0 + radius / density_param))
+
+    corr_para, corr_pot_para = correlation(0.0225, 21.0)
+    corr_ferro, corr_pot_ferro = correlation(
+        0.0225 / 2.0, 2.0 ** (4.0 / 3.0) * 21.0)
+
+    half_cube_root = 2.0 ** (-1.0 / 3.0)
+    weight = ((up_fraction ** (4.0 / 3.0)
+               + (1.0 - up_fraction) ** (4.0 / 3.0) - half_cube_root)
+              / (1.0 - half_cube_root))
+    energy = (exchange_para + corr_para
+              + weight * (exchange_ferro - exchange_para
+                          + corr_ferro - corr_para))
+
+    coupling = 4.0 / 3.0 * half_cube_root / (1.0 - half_cube_root)
+    spin_shift = coupling * (corr_ferro - corr_para)
+    remainder = (corr_pot_ferro - corr_pot_para
+                 - 4.0 / 3.0 * (corr_ferro - corr_para))
+    common = corr_pot_para - spin_shift + remainder * weight
+    pot_up = ((exchange_pot_para + spin_shift)
+              * (2.0 * up_fraction) ** (1.0 / 3.0) + common)
+    pot_down = ((exchange_pot_para + spin_shift)
+                * (2.0 * (1.0 - up_fraction)) ** (1.0 / 3.0) + common)
+    return energy, pot_up, pot_down
+
+
+def test_von_barth_hedin_potential_is_derivative(xc_program, tmp_path):
+    """v_up must be the change of the energy in a unit volume, rho
+    times e_xc, when a little spin-up density is added, and v_down the
+    same for spin-down density (DESIGN 38.10 check 1).
+
+    This is the test that says whether the remainder term tau_c of the
+    paper belongs in the potential: without it the potential is close
+    to the derivative of the energy but is not the derivative.  The
+    derivative is a centred difference of the program's own energies,
+    so no formula is coded twice here."""
+    rho = density_of(density_params())
+    step = DERIVATIVE_STEP * rho
+
+    def energy_density(total, difference):
+        energy, _, _ = run_functional(
+            xc_program, str(tmp_path), total, difference,
+            VON_BARTH_HEDIN)
+        return total * energy
+
+    for spin_fraction in VON_BARTH_HEDIN_SPIN_FRACTIONS:
+        spin_diff = spin_fraction * rho
+        _, pot_up, pot_down = run_functional(
+            xc_program, str(tmp_path), rho, spin_diff, VON_BARTH_HEDIN)
+
+        slope_up = (energy_density(rho + step, spin_diff + step)
+                    - energy_density(rho - step, spin_diff - step)
+                    ) / (2.0 * step)
+        slope_down = (energy_density(rho + step, spin_diff - step)
+                      - energy_density(rho - step, spin_diff + step)
+                      ) / (2.0 * step)
+
+        assert np.all(np.abs(slope_up - pot_up)
+                      < DERIVATIVE_TOLERANCE * np.abs(pot_up)), (
+            f"spin-up potential, zeta = {spin_fraction}")
+        assert np.all(np.abs(slope_down - pot_down)
+                      < DERIVATIVE_TOLERANCE * np.abs(pot_down)), (
+            f"spin-down potential, zeta = {spin_fraction}")
+
+
+def test_von_barth_hedin_against_second_coding(xc_program, tmp_path):
+    """The formulas of DESIGN 38.2, written out a second time in this
+    file in the paper's own grouping, against the module.  This catches
+    a slip of the hand in either coding, and a slip in regrouping the
+    potential, and nothing deeper."""
+    params = density_params(extra=(0.5, 1.0, 2.0))
+    rho = density_of(params)
+    for spin_fraction in VON_BARTH_HEDIN_SPIN_FRACTIONS:
+        found = run_functional(
+            xc_program, str(tmp_path), rho, spin_fraction * rho,
+            VON_BARTH_HEDIN)
+        expected = np.array(
+            [second_coding_von_barth_hedin(param, spin_fraction)
+             for param in params])
+        for column in range(3):
+            assert found[column] == pytest.approx(
+                expected[:, column], rel=1.0e-13), (
+                f"zeta = {spin_fraction}, column {column}")
+
+
+def test_von_barth_hedin_zero_spin_is_hedin_lundqvist(xc_program,
+                                                      tmp_path):
+    """With no spin difference the functional of von Barth and Hedin,
+    with the constants the module gives it, is the functional of Hedin
+    and Lundqvist (DESIGN 38.10 check 3).  The energy and the potential
+    agree to within a few units of the last place, and the two
+    potentials are exactly equal."""
+    rho = density_of(density_params(extra=(0.5, 1.0, 2.0)))
+    no_spin = np.zeros_like(rho)
+    energy, pot_up, pot_down = run_functional(
+        xc_program, str(tmp_path), rho, no_spin, VON_BARTH_HEDIN)
+    ref_energy, ref_pot, _ = run_functional(
+        xc_program, str(tmp_path), rho, no_spin, HEDIN_LUNDQVIST)
+
+    assert np.all(np.abs(energy - ref_energy)
+                  <= LAST_PLACE_TOLERANCE * np.abs(ref_energy))
+    assert np.all(np.abs(pot_up - ref_pot)
+                  <= LAST_PLACE_TOLERANCE * np.abs(ref_pot))
+    assert np.array_equal(pot_up, pot_down)
+
+
+def test_von_barth_hedin_spin_symmetry(xc_program, tmp_path):
+    """Nothing in the electron gas prefers one spin direction.
+    Reversing the sign of the spin difference must return the same
+    energy with the two potentials exchanged, exactly (DESIGN 38.10
+    check 4)."""
+    rho = density_of(density_params())
+    for spin_fraction in VON_BARTH_HEDIN_SPIN_FRACTIONS:
+        spin_diff = spin_fraction * rho
+        energy, pot_up, pot_down = run_functional(
+            xc_program, str(tmp_path), rho, spin_diff, VON_BARTH_HEDIN)
+        rev_energy, rev_up, rev_down = run_functional(
+            xc_program, str(tmp_path), rho, -spin_diff, VON_BARTH_HEDIN)
+        assert np.array_equal(rev_energy, energy)
+        assert np.array_equal(rev_up, pot_down)
+        assert np.array_equal(rev_down, pot_up)
 
 
 # ------------------------------------------------------------------ #

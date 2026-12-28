@@ -6,7 +6,7 @@ of DESIGN 30.10, items 1 and 2, which he ruled for that day. Coded
 the same day on his word, steps 1 to 8 of 55.7; the results of the
 checks are in DESIGN 30.9. Step 9, installing, waits for him.*
 
-*Amended by PSEUDOCODE 64 (2026-12-27, not yet coded): the four
+*Amended by PSEUDOCODE 64 (2026-12-27, coded that day): the four
 statements of `hedinLundqvist` in 55.2 that form the correlation
 become one call of a private routine (64.2); the test program of
 55.5 and the test file of 55.6 gain `von-barth-hedin` (64.5,

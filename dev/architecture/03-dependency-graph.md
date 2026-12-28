@@ -59,8 +59,10 @@ imago.F90 (top-level dispatcher)
   +-- O_PotentialUpdate (potentialUpdate.F90: makeSCFPot)
         +-- O_XCFunctionals (src/xcFunctionals.f90:
               wigner, ceperleyAlder, hedinLundqvist,
-              for codes 100, 101, 102, 150 and 300,
-              301, 302, 350; section 18)
+              vonBarthHedin, for codes 100, 101, 102,
+              150, 151 and 300, 301, 302, 350, 351;
+              section 18; reached through
+              O_SCFExchCorrPot, section 19)
 
 xcFunctionalTest (src/imago/auxiliary; test program)
   +-- O_XCFunctionals (and nothing of the engine)
