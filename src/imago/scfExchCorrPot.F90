@@ -14,16 +14,16 @@
 !
 ! This module holds the step of makeSCFPot (potentialUpdate.F90) that
 !   computes this potential in every iteration of the self-consistent (SCF)
-!   cycle, and one of the functionals.
+!   cycle. It holds no functional: every functional is a subroutine of the
+!   module O_XCFunctionals (../xcFunctionals.f90), which the atomic program
+!   atomRSCF compiles as well, so that the atom and the crystal are
+!   computed with the same functional.
 !
 !!    makeExchCorrPot   Step 6. Evaluate the functional on a mesh of points
 !!                      around every site, and express the potential and
 !!                      the energy for each electron as coefficients of the
 !!                      potential's Gaussians. It has two helpers inside
 !!                      it, formMeshDensities and evaluateFunctionalOnMesh.
-!!    pbe96 (with GCOR2)   A functional that evaluateFunctionalOnMesh
-!!                      calls. See the note at its head, after
-!!                      makeExchCorrPot.
 !
 ! WHY A MESH. The electrostatic potential is a linear function of the
 !   charge, so it follows from the coefficients of the fitted charge by
@@ -126,7 +126,7 @@ subroutine makeExchCorrPot (charges, exchCorr)
    ! Import necessary modules.
    use HDF5
    use O_Constants, only: smallThresh
-   use O_Potential, only: spin, potDim, xcCode, GGA
+   use O_Potential, only: spin, potDim, xcCode, GGA, potAlphas
    use O_PotSites, only: numPotSites, potSites
    use O_PotTypes, only: potTypes
    use O_ExchangeCorrelation, only: maxNumRayPoints, radialWeight, exchRhoOp, &
@@ -137,7 +137,7 @@ subroutine makeExchCorrPot (charges, exchCorr)
    ! The functionals, in the module of functionals that the atomic program
    !   atomRSCF also compiles (../xcFunctionals.f90).
    use O_XCFunctionals, only: ceperleyAlder, wigner, hedinLundqvist, &
-         & vonBarthHedin
+         & vonBarthHedin, pbe
    use O_LAPACKDPOSVX
    use O_SCFData, only: scfCharges, scfExchCorrPot
 
@@ -159,16 +159,22 @@ subroutine makeExchCorrPot (charges, exchCorr)
    integer :: info   ! Status that the linear solver returns.
    integer :: numOpValues ! Number of values the setup file holds for each
          ! Gaussian at each mesh point: 1 (the value), or 10 (the value and
-         ! nine derivatives) for a functional that uses the gradient.
+         ! what nine derivatives are built from) for a functional that uses
+         ! the gradient.
+   integer :: numDensityValues ! Number of values held for each density at
+         ! each mesh point: 1 (the density), or 4 (the density and the
+         ! three numbers that describe how it changes around the point)
+         ! for a functional that uses the gradient.
    integer :: currentType ! Potential type of the current site.
    real (kind=double) :: coreSum     ! Core density at one mesh point.
    real (kind=double) :: totalSum    ! Total density at one mesh point.
    real (kind=double) :: spinDiffSum ! Spin difference at one mesh point.
    ! Derivatives of the densities at one mesh point, for a functional that
-   !   uses the gradient (GGA == 1). S stands for a sum over the Gaussians;
-   !   the letters after it say which derivative (X, Y, Z: first; XX to ZZ:
-   !   second). A closing C marks the core density and a closing S the spin
-   !   difference; no closing letter marks the total density.
+   !   uses the gradient (GGA == 1): the three first and the six second
+   !   derivatives of the total density and of the core density. S stands
+   !   for a sum over the Gaussians; the letters after it say which
+   !   derivative (X, Y, Z: first; XX to ZZ: second). A closing C marks the
+   !   core density; no closing letter marks the total density.
    real (kind=double) :: SX
    real (kind=double) :: SY
    real (kind=double) :: SZ
@@ -187,9 +193,6 @@ subroutine makeExchCorrPot (charges, exchCorr)
    real (kind=double) :: SYYC
    real (kind=double) :: SYZC
    real (kind=double) :: SZZC
-   real (kind=double) :: SXS
-   real (kind=double) :: SYS
-   real (kind=double) :: SZS
    real (kind=double), dimension (4) :: currentExchCorrPot
    ! A functional of O_XCFunctionals returns an energy and the potentials
    !   of the two spin directions. Where only the energy is wanted (at the
@@ -227,25 +230,27 @@ subroutine makeExchCorrPot (charges, exchCorr)
    !   correlation energy and potential (total and core), exchange
    !   correlation radial weights, potential Matrix Operator, and the
    !   resultant potential (and energy).
-   ! If running GGA calculation space is allocated for the first and second
-   !   derivatives of the exchange potential operator.
+   ! If running GGA calculation space is allocated for what the first and
+   !   second derivatives of the exchange potential operator are built
+   !   from, and for the three numbers that formMeshDensities reduces the
+   !   derivatives of each density to.
    if (GGA == 0) then
       numOpValues = 1
+      numDensityValues = 1
    else
       numOpValues = 10
+      numDensityValues = 4
    endif
-   allocate (exchCorrRho     (numOpValues,maxNumRayPoints))
-   allocate (exchCorrRhoCore (numOpValues,maxNumRayPoints))
+   allocate (exchCorrRho     (numDensityValues,maxNumRayPoints))
+   allocate (exchCorrRhoCore (numDensityValues,maxNumRayPoints))
    allocate (radialWeight    (maxNumRayPoints))
    allocate (exchRhoOp       (potDim,maxNumRayPoints,numOpValues))
    allocate (exchCorrIntegrals%potential   (potDim,spin))
    allocate (exchCorrIntegrals%energyTotal (potDim))
    allocate (exchCorrIntegrals%energyCore  (potDim))
-   if (spin == 1) then
-      allocate (exchCorrRhoSpin (1,maxNumRayPoints))
-   else
-      allocate (exchCorrRhoSpin (4,maxNumRayPoints))
-   endif
+   ! The spin difference is held as a density alone: no functional here
+   !   uses its derivatives.
+   allocate (exchCorrRhoSpin (1,maxNumRayPoints))
 
 
 
@@ -350,12 +355,38 @@ contains
 !   difference larger than the total density is cut back.
 !
 ! A functional that uses the gradient of the density (GGA == 1) also needs
-!   derivatives of each density, built in the same way from the derivatives
-!   of the Gaussians that exchRhoOp(:,point,2) to (:,point,10) hold.
+!   to know how the total density, and the core density, change around
+!   each point. The derivatives of a density are built as the density is,
+!   Gaussian by Gaussian. The setup file holds, in exchRhoOp(:,point,2) to
+!   (:,point,10), each Gaussian times the components of the vector d from
+!   its site to the point (d_x, d_y, d_z, then the six products d_x d_x to
+!   d_z d_z), summed over the sites of its type. With c the coefficient
+!   and alpha the exponent of a Gaussian (potAlphas), and a sum over the
+!   Gaussians understood:
+!
+!!   d(rho)/dx      = c (-2 alpha) [d_x row]
+!!   d2(rho)/dx dy  = c (4 alpha^2) [d_x d_y row]
+!!   d2(rho)/dx dx  = c { (4 alpha^2) [d_x d_x row] - (2 alpha) [row 1] }
+!
+!   and the same for the other axes. The functional does not want the
+!   nine derivatives themselves. With G the gradient (three numbers) and M
+!   the matrix of second derivatives (three by three), it wants
+!
+!!   g = |G|                  the size of the gradient
+!!   L = M_xx + M_yy + M_zz   the Laplacian
+!!   q = (G . M G) / g        the gradient dotted with the gradient of g
+!
+!   Three numbers are enough because the energy cannot depend on how the
+!   x, y and z axes are chosen, and these three do not. q is set to zero
+!   where g is exactly zero: there the gradient it is dotted with is zero.
+!   No derivative is forced to a least value; a derivative may have either
+!   sign and may be zero.
 !
 !! Reads:
-!!    exchRhoOp           Every Gaussian (and its derivatives) at each point
-!!                        of the current site's mesh.
+!!    exchRhoOp           Every Gaussian (and what its derivatives are built
+!!                        from) at each point of the current site's mesh.
+!!    potAlphas           The exponent of every Gaussian, in the order of
+!!                        the coefficients.
 !!    numRayPoints        Number of points in the current site's mesh.
 !!    charges%total, core, spinDifference   Total, core and spin difference
 !!                        charges.
@@ -363,7 +394,8 @@ contains
 !!    exchCorrRho(1,j)        Total density.
 !!    exchCorrRhoCore(1,j)    Core density.
 !!    exchCorrRhoSpin(1,j)    Spin difference density.
-!!    Rows 2 and above of the three arrays   Derivatives (GGA == 1 only).
+!!    exchCorrRho(2:4,j), exchCorrRhoCore(2:4,j)   The three numbers g, L
+!!                            and q of each density (GGA == 1 only).
 subroutine formMeshDensities
 
    ! Make sure that no funny variables are defined.
@@ -400,108 +432,95 @@ subroutine formMeshDensities
       endif
 
       if (GGA == 1) then
-         SX = -1.0_double * sum(2.0_double * exchRhoOp(:potDim,j,2) * &
-               & charges%total(:potDim))
-         SY = -1.0_double * sum(2.0_double * exchRhoOp(:potDim,j,3) * &
-               & charges%total(:potDim))
-         SZ = -1.0_double * sum(2.0_double * exchRhoOp(:potDim,j,4) * &
-               & charges%total(:potDim))
-         SXX = sum(4.0_double * exchRhoOp(:potDim,j,5) &
-               & - 2.0_double * exchRhoOp(:potDim,j,1) * &
-               & charges%total(:potDim))
-         SXY = sum(4.0_double * exchRhoOp(:potDim,j,6))
-         SXZ = sum(4.0_double * exchRhoOp(:potDim,j,7))
-         SYY = sum(4.0_double * exchRhoOp(:potDim,j,8) &
-               &- 2.0_double * exchRhoOp(:potDim,j,1) * &
-               & charges%total(:potDim))
-         SYZ = sum(4.0_double * exchRhoOp(:potDim,j,9))
-         SZZ = sum(4.0_double * exchRhoOp(:potDim,j,10) &
-               &- 2.0_double * exchRhoOp(:potDim,j,1) * &
-               & charges%total(:potDim))
 
+         ! The first derivatives of the total density: for each Gaussian,
+         !   (coefficient) (-2 alpha) (stored row).
+         SX = -2.0_double * sum(potAlphas(:potDim) &
+               & * charges%total(:potDim) * exchRhoOp(:potDim,j,2))
+         SY = -2.0_double * sum(potAlphas(:potDim) &
+               & * charges%total(:potDim) * exchRhoOp(:potDim,j,3))
+         SZ = -2.0_double * sum(potAlphas(:potDim) &
+               & * charges%total(:potDim) * exchRhoOp(:potDim,j,4))
 
-         SXC = -1.0_double * sum(2.0_double * exchRhoOp(:potDim,j,2) * &
-               & charges%core(:potDim))
-         SYC = -1.0_double * sum(2.0_double * exchRhoOp(:potDim,j,3) * &
-               & charges%core(:potDim))
-         SZC = -1.0_double * sum(2.0_double * exchRhoOp(:potDim,j,4) * &
-               & charges%core(:potDim))
-         SXXC = sum(4.0_double * exchRhoOp(:potDim,j,5) &
-               & - 2.0_double * exchRhoOp(:potDim,j,1) * &
-               & charges%core(:potDim))
-         SXYC = sum(4.0_double * exchRhoOp(:potDim,j,6))
-         SXZC = sum(4.0_double * exchRhoOp(:potDim,j,7))
-         SYYC = sum(4.0_double * exchRhoOp(:potDim,j,8) &
-               &- 2.0_double * exchRhoOp(:potDim,j,1) * &
-               & charges%core(:potDim))
-         SYZC = sum(4.0_double * exchRhoOp(:potDim,j,9))
-         SZZC = sum(4.0_double * exchRhoOp(:potDim,j,10) &
-               &- 2.0_double * exchRhoOp(:potDim,j,1) * &
-               & charges%core(:potDim))
+         ! The second derivatives along one axis twice: for each Gaussian,
+         !   (coefficient) (4 alpha^2 (stored row) - 2 alpha (row 1)).
+         SXX = sum(charges%total(:potDim) &
+               & * (4.0_double * potAlphas(:potDim)**2 &
+               & * exchRhoOp(:potDim,j,5) &
+               & - 2.0_double * potAlphas(:potDim) * exchRhoOp(:potDim,j,1)))
+         SYY = sum(charges%total(:potDim) &
+               & * (4.0_double * potAlphas(:potDim)**2 &
+               & * exchRhoOp(:potDim,j,8) &
+               & - 2.0_double * potAlphas(:potDim) * exchRhoOp(:potDim,j,1)))
+         SZZ = sum(charges%total(:potDim) &
+               & * (4.0_double * potAlphas(:potDim)**2 &
+               & * exchRhoOp(:potDim,j,10) &
+               & - 2.0_double * potAlphas(:potDim) * exchRhoOp(:potDim,j,1)))
 
-         if (spin == 2) then
-            SXS = -1.0_double * sum(2.0_double * exchRhoOp(:potDim,j,2) * &
-                  & charges%spinDifference(:potDim))
-            SYS = -1.0_double * sum(2.0_double * exchRhoOp(:potDim,j,3) * &
-                  & charges%spinDifference(:potDim))
-            SZS = -1.0_double * sum(2.0_double * exchRhoOp(:potDim,j,4) * &
-                  & charges%spinDifference(:potDim))
-         endif
-      endif
+         ! The second derivatives along two different axes: for each
+         !   Gaussian, (coefficient) (4 alpha^2) (stored row).
+         SXY = 4.0_double * sum(charges%total(:potDim) &
+               & * potAlphas(:potDim)**2 * exchRhoOp(:potDim,j,6))
+         SXZ = 4.0_double * sum(charges%total(:potDim) &
+               & * potAlphas(:potDim)**2 * exchRhoOp(:potDim,j,7))
+         SYZ = 4.0_double * sum(charges%total(:potDim) &
+               & * potAlphas(:potDim)**2 * exchRhoOp(:potDim,j,9))
 
-      if (GGA == 1) then
-         if (SXC < smallThresh) then
-            SXC = smallThresh
+         ! The three numbers of the total density. The third divides by
+         !   the size of the gradient; where the gradient is exactly zero
+         !   it is zero, because it is the gradient dotted with something.
+         exchCorrRho(2,j) = sqrt(SX**2 + SY**2 + SZ**2)
+         exchCorrRho(3,j) = SXX + SYY + SZZ
+         if (exchCorrRho(2,j) > 0.0_double) then
+            exchCorrRho(4,j) = &
+                  & (SX * (SXX * SX + SXY * SY + SXZ * SZ) &
+                  & + SY * (SXY * SX + SYY * SY + SYZ * SZ) &
+                  & + SZ * (SXZ * SX + SYZ * SY + SZZ * SZ)) &
+                  & / exchCorrRho(2,j)
+         else
+            exchCorrRho(4,j) = 0.0_double
          endif
-         if (SYC < smallThresh) then
-            SYC = smallThresh
-         endif
-         if (SZC < smallThresh) then
-            SZC = smallThresh
-         endif
-         ! The spin-difference sums SXS/SYS/SZS are assigned and
-         !   consumed only when spin == 2, so their clamp carries
-         !   the same guard.
-         if (spin == 2) then
-            if (SXS < smallThresh) then
-               SXS = smallThresh
-            endif
-            if (SYS < smallThresh) then
-               SYS = smallThresh
-            endif
-            if (SZS < smallThresh) then
-               SZS = smallThresh
-            endif
-         endif
-      endif
 
-      ! Note that the indexing scheme has changed from the one used
-      ! in exchRhoOp(:,:,10) in order to incorporate coreSum and spinDiffSum
-      if (GGA == 1) then
-         exchCorrRho (2,j) = SX
-         exchCorrRho (3,j) = SY
-         exchCorrRho (4,j) = SZ
-         exchCorrRho (5,j) = SXX
-         exchCorrRho (6,j) = SXY
-         exchCorrRho (7,j) = SXZ
-         exchCorrRho (8,j) = SYY
-         exchCorrRho (9,j) = SYZ
-         exchCorrRho (10,j) = SZZ
+         ! The same for the core density, with the core coefficients.
+         SXC = -2.0_double * sum(potAlphas(:potDim) &
+               & * charges%core(:potDim) * exchRhoOp(:potDim,j,2))
+         SYC = -2.0_double * sum(potAlphas(:potDim) &
+               & * charges%core(:potDim) * exchRhoOp(:potDim,j,3))
+         SZC = -2.0_double * sum(potAlphas(:potDim) &
+               & * charges%core(:potDim) * exchRhoOp(:potDim,j,4))
 
-         exchCorrRhoCore (2,j) = SXC
-         exchCorrRhoCore (3,j) = SYC
-         exchCorrRhoCore (4,j) = SZC
-         exchCorrRhoCore (5,j) = SXXC
-         exchCorrRhoCore (6,j) = SXYC
-         exchCorrRhoCore (7,j) = SXZC
-         exchCorrRhoCore (8,j) = SYYC
-         exchCorrRhoCore (9,j) = SYZC
-         exchCorrRhoCore (10,j) = SZZC
-         if (spin == 2) then
-            exchCorrRhoSpin (2,j) = SXS
-            exchCorrRhoSpin (3,j) = SYS
-            exchCorrRhoSpin (4,j) = SZS
+         SXXC = sum(charges%core(:potDim) &
+               & * (4.0_double * potAlphas(:potDim)**2 &
+               & * exchRhoOp(:potDim,j,5) &
+               & - 2.0_double * potAlphas(:potDim) * exchRhoOp(:potDim,j,1)))
+         SYYC = sum(charges%core(:potDim) &
+               & * (4.0_double * potAlphas(:potDim)**2 &
+               & * exchRhoOp(:potDim,j,8) &
+               & - 2.0_double * potAlphas(:potDim) * exchRhoOp(:potDim,j,1)))
+         SZZC = sum(charges%core(:potDim) &
+               & * (4.0_double * potAlphas(:potDim)**2 &
+               & * exchRhoOp(:potDim,j,10) &
+               & - 2.0_double * potAlphas(:potDim) * exchRhoOp(:potDim,j,1)))
+
+         SXYC = 4.0_double * sum(charges%core(:potDim) &
+               & * potAlphas(:potDim)**2 * exchRhoOp(:potDim,j,6))
+         SXZC = 4.0_double * sum(charges%core(:potDim) &
+               & * potAlphas(:potDim)**2 * exchRhoOp(:potDim,j,7))
+         SYZC = 4.0_double * sum(charges%core(:potDim) &
+               & * potAlphas(:potDim)**2 * exchRhoOp(:potDim,j,9))
+
+         exchCorrRhoCore(2,j) = sqrt(SXC**2 + SYC**2 + SZC**2)
+         exchCorrRhoCore(3,j) = SXXC + SYYC + SZZC
+         if (exchCorrRhoCore(2,j) > 0.0_double) then
+            exchCorrRhoCore(4,j) = &
+                  & (SXC * (SXXC * SXC + SXYC * SYC + SXZC * SZC) &
+                  & + SYC * (SXYC * SXC + SYYC * SYC + SYZC * SZC) &
+                  & + SZC * (SXZC * SXC + SYZC * SYC + SZZC * SZC)) &
+                  & / exchCorrRhoCore(2,j)
+         else
+            exchCorrRhoCore(4,j) = 0.0_double
          endif
+
       endif
    enddo ! j = 1, numRayPoints
 
@@ -559,13 +578,13 @@ subroutine evaluateFunctionalOnMesh
    ! 102 = Hedin-Lundqvist LDA
    ! 150 = Ceperley-Alder LSDA
    ! 151 = von Barth-Hedin LSDA
-   ! 200 = PBE96 (Perdew, Burke, and Enzerhof) GGA
+   ! 200 = Perdew, Burke and Ernzerhof (PBE) GGA
    ! 300 = Scalar relativistic Wigner LDA
    ! 301 = Scalar relativistic Ceperley-Alder LDA
    ! 302 = Scalar relativistic Hedin-Lundqvist LDA
    ! 350 = Scalar relativistic Ceperley-Alder LSDA
    ! 351 = Scalar relativistic von Barth-Hedin LSDA
-   ! 400 = Scalar relativistic PBE96 GGA
+   ! 400 = Scalar relativistic Perdew, Burke and Ernzerhof (PBE) GGA
 
    if ((xcCode == 100) .or. (xcCode == 300)) then
          ! Wigner Exchange-Correlation (LDA). This functional is
@@ -720,286 +739,46 @@ subroutine evaluateFunctionalOnMesh
                   & exchRhoOp(:potDim,j,1)
          enddo
    elseif ((xcCode == 200) .or. (xcCode == 400)) then
-         ! PBE96 (Perdew, Burke, and Enzerhof), should be like
-         ! GGA in old ggamain.for
+         ! Perdew, Burke and Ernzerhof Exchange-Correlation (GGA). A
+         !   functional of the gradient: besides the density it is
+         !   given the three numbers that formMeshDensities formed
+         !   from the derivatives of the density (rows 2 to 4). It is
+         !   coded for equal spin populations only, so it is called
+         !   with a spin difference of zero, as the Wigner functional
+         !   is above: (1) the potential and (2) the energy for each
+         !   electron at the total density, (3) the energy for each
+         !   electron at the core density.
          do j = 1, numRayPoints
-
-            call pbe96(exchCorrRho(1,j),exchCorrRho(2,j), &
-               & exchCorrRho(3,j),exchCorrRho(4,j), &
-               & exchCorrRho(5,j),exchCorrRho(6,j),exchCorrRho(7,j),&
-               & exchCorrRho(8,j), &
-               & exchCorrRho(9,j),exchCorrRho(10,j),currentExchCorrPot(1:2))
-            call pbe96(exchCorrRhoCore(1,j),exchCorrRhoCore(2,j), &
-               & exchCorrRhoCore(3,j),exchCorrRhoCore(4,j), &
-               & exchCorrRhoCore(5,j),exchCorrRhoCore(6,j), &
-               & exchCorrRhoCore(7,j),exchCorrRhoCore(8,j), &
-               & exchCorrRhoCore(9,j),exchCorrRho(10,j), &
-               & currentExchCorrPot(3:4))
+            call pbe (exchCorrRho(1,j), 0.0_double, exchCorrRho(2,j), &
+                  & exchCorrRho(3,j), exchCorrRho(4,j), &
+                  & currentExchCorrPot(2), currentExchCorrPot(1), &
+                  & unusedPotDown)
+            ! The core density is given its own three numbers: the
+            !   energy of the core alone depends on how the core
+            !   density changes in space, and not on how the total
+            !   density does.
+            call pbe (exchCorrRhoCore(1,j), 0.0_double, &
+                  & exchCorrRhoCore(2,j), exchCorrRhoCore(3,j), &
+                  & exchCorrRhoCore(4,j), currentExchCorrPot(3), &
+                  & unusedPotUp, unusedPotDown)
             exchCorrIntegrals%potential(:,1) = &
-               & exchCorrIntegrals%potential(:,1) + &
-               & radialWeight(j) * currentExchCorrPot(1) * &
-               & exchRhoOp(:potDim,j,1)
+                  & exchCorrIntegrals%potential(:,1) + &
+                  & radialWeight(j) * currentExchCorrPot(1) * &
+                  & exchRhoOp(:potDim,j,1)
             exchCorrIntegrals%energyTotal(:) = &
-               & exchCorrIntegrals%energyTotal(:) + &
-               & radialWeight(j) * currentExchCorrPot(2) * &
-               & exchRhoOp(:potDim,j,1)
+                  & exchCorrIntegrals%energyTotal(:) + &
+                  & radialWeight(j) * currentExchCorrPot(2) * &
+                  & exchRhoOp(:potDim,j,1)
             exchCorrIntegrals%energyCore(:) = &
-               & exchCorrIntegrals%energyCore(:) + &
-               & radialWeight(j) * currentExchCorrPot(4) * &
-               & exchRhoOp(:potDim,j,1)
+                  & exchCorrIntegrals%energyCore(:) + &
+                  & radialWeight(j) * currentExchCorrPot(3) * &
+                  & exchRhoOp(:potDim,j,1)
          enddo
    endif
 
 end subroutine evaluateFunctionalOnMesh
 
 end subroutine makeExchCorrPot
-
-
-! THE FUNCTIONAL THAT IS KEPT IN THIS FILE.
-!
-! The two routines from here to the end of the module (pbe96 and its helper
-!   GCOR2) evaluate one exchange-correlation functional at one point of
-!   space. They are here because evaluateFunctionalOnMesh, which calls
-!   pbe96, is here; they were moved into this file exactly as they stood in
-!   potentialUpdate.F90, with their comments.
-!
-! Their proper home is the module O_XCFunctionals (../xcFunctionals.f90),
-!   which already holds the Wigner, Ceperley-Alder, Hedin-Lundqvist and von
-!   Barth-Hedin functionals and is compiled by the atomic program atomRSCF
-!   as well, so that the atom and the crystal are computed with the same
-!   functional (ARCHITECTURE 18; TODO R38). Anyone who changes one of these
-!   routines should move it there in the same piece of work.
-
-
-subroutine pbe96(rho,rhox,rhoy,rhoz,rhoxx,rhoxy,rhoxz,rhoyy,rhoyz,rhozz,answer)
-   use O_Kinds
-   use O_Constants
-
-   ! Referenced papers
-
-   ! PhysRevLett 77.3865 "Generalized Gradient Approximation Made Simple"
-
-   ! PhysRevB 75.195108 "Functional form of the generalized gradient
-   ! approximation for exchange: The PBEalpha functional"
-
-
-   implicit none
-
-   ! Subroutine inputs
-   real (kind=double) :: rho,rhox,rhoy,rhoz,rhoxx,rhoxy,rhoxz,rhoyy,rhoyz,rhozz
-
-   ! Subroutine outputs
-   real (kind=double), dimension (2) :: answer
-
-   ! Variables used in both exchange and correlation calculations
-   real (kind=double) :: seitzRadius
-
-   ! Variables declared for exchange energy and potential
-   real (kind=double) :: AX,Mu,Kappa,u,v,EXUNIF,FXPBE,s,kf,ks,gradN,Fs,Fss
-   real (kind=double) :: exchangeEnergy,exchangePotential
-
-   ! Variables used for correlation energy and potential
-   real (kind=double) :: FZZ,F,EC,ECRS,FZ,ECZET,COMM,COMM2,COMM3,VCUP
-   real (kind=double) :: VCDN,DVCUP,DVCDN,G,PON,B,Q4,Q5,H,T
-   real (kind=double) :: Beta,Gamm,DELT,GAM
-   ! ETA belongs to the commented general GZ form in the PBE correlation
-   !   potential section below; declare and set it when restoring that form.
-   !real (kind=double) :: ETA
-   real (kind=double) :: correlationEnergy,correlationPotential
-   real (kind=double) :: BG,BEC,FAC,FACT2,Q9
-   real (kind=double) :: FACT1,FACT0,FACT5,FACT3,HRST,GZ
-   real (kind=double) :: HB,HBT,HRS,HT,HZT,HTT,HZ,Q8,PREF
-   real (kind=double) :: VV, UU, WW
-   ! GCOR2 inputs and outputs
-   real (kind=double) :: EU,EURS,RTRS,EP,EPRS,ALFM,ALFRSM
-
-
-   ! The local Seitz radius.
-   seitzRadius = (3D0/4D0*pi*rho)**(1D0/3D0)
-
-   !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-   !!                                                                !!
-   !!                             EXCHANGE                           !!
-   !!                                                                !!
-   !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-
-   ! The local Fermi wave vector.
-   kf = (3D0*(pi**2D0)*rho)**(1D0/3D0)
-
-   ! The Thomas-Fermi screening wave number.
-   ks = sqrt(4D0*kf/pi)
-
-   gradN = sqrt(rhox*rhox+rhoy*rhoy+rhoz*rhoz)
-
-   ! Dimensionless density gradient.
-   s = gradN/(2D0*kf*rho)
-
-   AX = -0.7385587663820224_double
-   Mu = 0.2195149727645171_double
-   Kappa = 0.8040_double
-
-   !
-   EXUNIF = AX*rho**(1D0/3D0)
-
-   ! Compare to eqn 14 from PhysRevLett 77.3865
-   FXPBE = 1D0 + Kappa - Kappa/(1D0+(Mu/Kappa)*(s**2D0))
-
-   ! Exchange energy
-   exchangeEnergy = EXUNIF*FXPBE
-
-   !!!!!!!!!!!!!!!    EXCHANGE POTENTIAL     !!!!!!!!!!!!!!!!!!!!!!
-
-   u = ((rhox*(rhox*rhoxx+rhoy*rhoxy+rhoz*rhoxz)/gradN)+ &
-      & (rhoy*(rhox*rhoxy+rhoy*rhoyy+rhoz*rhoyz)/gradN)+ &
-      & (rhoz*(rhox*rhoxz+rhoy*rhoyz+rhoz*rhozz)/gradN))/ &
-      & (8D0*(rho**2D0)*(kf**3D0))
-
-   v = (rhoxx +rhoyy + rhozz)/(4D0*rho*(kf**2D0))
-
-   ! Find first and second derivatives of FX w.r.t s.
-
-   ! Compare to PhysRevB 75.195108 equation 7
-   Fs=2D0*Kappa*(Mu/Kappa)/((1D0+(Mu/Kappa)*(s**2D0))**2D0)
-   Fss=-4D0*(Mu/Kappa)*s*Fs/(1D0+(Mu/Kappa)*(s**2D0))
-   exchangePotential = EXUNIF*((4D0/3D0)*FXPBE-(u-(4D0/3D0)*s**3D0)*FSS-v*FS)
-
-   !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-   !!                                                                !!
-   !!                       CORRELATION                              !!
-   !!                                                                !!
-   !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-
-   RTRS=sqrt(seitzRadius)
-
-   CALL GCOR2(0.0310907D0,0.21370D0,7.5957D0,3.5876D0,1.6382D0, &
-      & 0.49294D0,RTRS,EU,EURS)
-   CALL GCOR2(0.01554535D0,0.20548D0,14.1189D0,6.1977D0,3.3662D0, &
-      & 0.62517D0,RTRS,EP,EPRS)
-   CALL GCOR2(0.0168869D0,0.11125D0,10.357D0,3.6231D0,0.88026D0, &
-      & 0.49671D0,RTRS,ALFM,ALFRSM)
-
-   !!!!!!!!!!!!!!!!    LSD POTENTIAL and ENERGY   !!!!!!!!!!!!!!!!!!!!!!
-
-   GAM = 0.5198420997897463_double
-   FZZ = 8D0/(9D0*GAM)
-
-
-   F=((1D0**(4D0/3D0))+(1D0**(4D0/3D0))-2D0)/GAM
-   EC=EU-ALFM*F/FZZ
-   ! ECRS=dEC/dRS
-   ECRS=EURS-ALFRSM*F/FZZ
-
-   ! ECZET=dEC/dZETA
-   ECZET= -(ALFM/FZZ)
-
-   ! FZ=dF/dZETA
-   FZ=(4D0/3D0)*((1D0**(1D0/3D0))-(1D0**(1D0/3D0)))/GAM
-   COMM=EC-seitzRadius*ECRS/3
-   VCUP=COMM+ECZET
-   VCDN=COMM-ECZET
-   DVCUP=0.0_double
-   DVCDN=0.0_double
-
-   !!!!!!!!!!!!!!!!!!!!   PBE CORRELATION ENERGY      !!!!!!!!!!!!!!!!!!!!!
-
-   Beta = 0.0667245506031492_double
-   Gamm = 0.0310906908696549_double
-   DELT = Beta/Gamm
-   T = gradN/(2D0*rho*ks)
-
-   ! G = PHI(ZETA) from 77.3865
-   G=((1D0**(2D0/3D0))+(1D0**(2D0/3D0)))/2D0
-
-   ! Compare to terms in equation 8 from 77.3865
-   PON=-EC/((G**3D0)*Gamm)
-
-   ! Compare to equation 8 from 77.3865. A = B
-   B=DELT/(DEXP(PON)-1D0)
-   Q4=1D0+B*(T**2D0)
-   Q5=1D0+B*(T**2D0)+(B**2D0)*(T**4D0)
-
-   ! Compare to equation 7 from 77.3865
-   H=(G**3D0)*(Beta/DELT)*DLOG(1D0+DELT*Q4*(T**2D0)/Q5)
-
-   ! Compare to equation 3 from 77.3865
-   correlationEnergy=EC+H
-
-   !!!!!!!!!!!!!!!!!    PBE CORRELATION POTENTIAL      !!!!!!!!!!!!!!
-
-   UU= ((rhox*(rhox*rhoxx+rhoy*rhoxy+rhoz*rhoxz)/gradN)+ &
-      & (rhoy*(rhox*rhoxy+rhoy*rhoyy+rhoz*rhoyz)/gradN)+ &
-      & (rhoz*(rhox*rhoxz+rhoy*rhoyz+rhoz*rhozz)/gradN))/ &
-      & (8D0*(rho**2D0)*(ks**3D0))
-
-   VV= (rhoxx+rhoyy+rhozz)/(4D0*rho*(ks**2D0))
-
-   WW= 0D0
-
-   ! GZ is the zeta-derivative of phi(zeta), the PBE spin-scaling function
-   !!    phi(zeta) = ((1+zeta)**(2/3) + (1-zeta)**(2/3)) / 2
-   ! evaluated here in the spin-restricted specialization at zeta = 0.
-   ! Phi is even in zeta -- swapping the up and down spin densities cannot
-   ! change the correlation energy -- so its derivative vanishes exactly
-   ! by symmetry; we assign that zero directly.  The commented form below
-   ! is the derivative as Burke's reference CORPBE writes it, collapsed
-   ! to zeta = 0: there ETA = 1.D-12 regulates a divergence at complete
-   ! polarization (|zeta| = 1), a point this path cannot reach, and the
-   ! two identical terms cancel to zero for any ETA.  Restoring the general
-   ! formula also means re-enabling the commented ETA declaration among the
-   ! correlation locals and assigning it (ledger entry BUG-015 in
-   ! dev/campaigns/debug.md).
-   !GZ=((1D0+ETA)**(-1D0/6D0)- &
-   !   & (1D0+ETA)**(-1/6D0))/3D0
-   GZ=0D0
-   FAC=DELT/B+1D0
-   BG=-3D0*(B**2D0)*EC*FAC/(Beta*(G**4D0))
-   BEC=(B**2D0)*FAC/(Beta*(G**3D0))
-   Q8=(Q5**2D0)+DELT*Q4*Q5*(T**2D0)
-   Q9=1D0+2D0*B*(T**2D0)
-   HB=-Beta*(G**3D0)*B*(T**6D0)*(2D0+B*(T**2D0))/Q8
-   HRS=-(seitzRadius/3D0)*HB*BEC*ECRS
-   FACT0=2D0*DELT-6D0*B
-   FACT1=Q5*Q9+Q4*(Q9**2D0)
-   HBT=2D0*Beta*(G**3D0)*(T**4D0)*((Q4*Q5*FACT0-DELT*FACT1)/Q8)/Q8
-   HRST=(seitzRadius/3D0)*(T**2D0)*HBT*BEC*ECRS
-   HZ=3D0*GZ*H/G+HB*(BG*GZ+BEC*ECZET)
-   HT=2D0*Beta*(G**3D0)*Q9/Q8
-   HZT=3D0*GZ*HT/G+HBT*(BG*GZ+BEC*ECZET)
-   FACT2=Q4*Q5+B*(T**2D0)*(Q4*Q9+Q5)
-   FACT3=2D0*B*Q5*Q9+DELT*FACT2
-   HTT=4D0*Beta*(G**3D0)*T*(2D0*B/Q8-(Q9*FACT3/Q8)/Q8)
-   COMM2=H+HRS+HRST+(T**2D0)*HT/6D0+7D0*(T**3D0)*HTT/6D0
-   PREF=HZ-GZ*(T**2D0)*HT/G
-   FACT5=GZ*(2D0*HT+T*HTT)/G
-   COMM3=COMM2-UU*HTT-VV*HT-WW*(HZT-FACT5)
-   DVCUP=COMM3+PREF
-   DVCDN=COMM3-PREF
-
-   correlationPotential = VCUP+DVCUP
-
-   !!!!!!!!!!!!!!    Combining Correlation and Potential    !!!!!!!!!!!!!!
-
-   ! XC_potential.
-   answer(1) = exchangePotential + correlationPotential
-   ! Total XC_energy.
-   answer(2) = exchangeEnergy + correlationEnergy
-
-end subroutine pbe96
-
-subroutine GCOR2(A,A1,B1,B2,B3,B4,RTRS,GG,GGRS)
-
-   implicit none
-
-   real (kind=double) :: A,A1,B1,B2,B3,B4,RTRS,GG,GGRS,Q0,Q1,Q2,Q3
-
-   Q0=-2*A*(1+A1*(RTRS**2))
-   Q1=2*A*RTRS*(B1+RTRS*(B2+RTRS*(B3+B4*RTRS)))
-   Q2=DLOG(1+1/Q1)
-   GG=Q0*Q2
-   Q3=A*(B1/RTRS+2*B2+RTRS*(3*B3+4*B4*RTRS))
-   GGRS=-2*A*A1*Q2-Q0*Q3/(Q1*(1+Q1))
-
-end subroutine GCOR2
 
 
 end module O_SCFExchCorrPot

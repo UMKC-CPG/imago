@@ -1129,7 +1129,10 @@ end subroutine pbe
 !!   F2  = dF1/ds      = -4 (mu / kappa) s F1 / (1 + mu s^2 / kappa)
 !
 !   The first term is the potential of the uniform gas, (4/3) of the
-!   energy, with F. The papers do not print this formula; it was tested
+!   energy, with F. (F1 is also equation 7 of Phys. Rev. B 75, 195108
+!   (2007), "Functional form of the generalized gradient approximation
+!   for exchange: The PBEalpha functional".) The papers of the
+!   functional do not print the formula for v_x; it was tested
 !   as a derivative of the energy before it was coded (DESIGN 39.2) and
 !   is tested again by tests/test_xc_functionals.py.
 !
@@ -1258,6 +1261,21 @@ end subroutine pbeExchange
 !   routines that the authors of the functional distributed; it was
 !   tested as a derivative of the energy before it was coded (DESIGN
 !   39.2) and is tested again by tests/test_xc_functionals.py.
+!
+! WHAT UNEQUAL SPIN POPULATIONS WOULD NEED (not coded; TODO R59). The
+!   paper's H carries a factor that depends on the spin fraction zeta,
+!
+!!   phi(zeta) = [ (1 + zeta)^(2/3) + (1 - zeta)^(2/3) ] / 2
+!
+!   as phi^3 in front of H and inside A and t, and e_cUnif becomes the
+!   uniform gas at that zeta (Perdew and Wang's interpolation between
+!   their three fits, of which only the first is here). phi is 1 at
+!   zeta = 0, and because exchanging the two spin directions cannot
+!   change the energy its derivative with respect to zeta is zero there,
+!   as is that of e_cUnif; that is why no term in zeta appears above. The
+!   derivative of phi grows without limit at complete polarization (zeta
+!   = 1 or -1), and the routine distributed by the authors adds a small
+!   number (1e-12) to 1 + zeta and 1 - zeta to keep it finite.
 !
 ! NOTHING HERE DIVIDES BY THE GRADIENT. At a gradient of zero t and u_c
 !   are zero and every quantity is finite.

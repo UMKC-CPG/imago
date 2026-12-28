@@ -585,6 +585,9 @@ subroutine makeECMeshAndOverlap
    real (kind=double) :: yzdistance
    real (kind=double) :: zzdistance
 
+   ! Value of one Gaussian of one site at one mesh point (GGA only).
+   real (kind=double) :: gaussValue
+
    ! We need to know the size of the last dimension in the exchRhoOp matrix.
    !   This value is determined by whether or not we are doing an LDA (1) or a
    !   GGA (10) based calculation.
@@ -908,53 +911,73 @@ subroutine makeECMeshAndOverlap
 
                      ! Save the exchange rho op value for this point and alpha.
                      !   If we are doing a GGA calculation then we also need to
-                     !   save the first (x,y,z) derivatives and the second (xx,
-                     !   xy, xz, yy, yz, zz) derivatives.
+                     !   save what the first (x,y,z) derivatives and the second
+                     !   (xx, xy, xz, yy, yz, zz) derivatives are built from.
                      if (GGA == 0) then
                         ! Save just this point.
                         exchRhoOp(currentPotAlphaIndex,k,1) = &
                               & exchRhoOp(currentPotAlphaIndex,k,1) + &
                               & exp(-currentAlphaMagnitude)
                      else
+                        ! WHAT THE TEN ROWS HOLD. Each row is a plain sum,
+                        !   over the sites of this potential type and their
+                        !   periodic images, of the Gaussian exp(-alpha d^2)
+                        !   times a product of components of d, the vector
+                        !   from the site to the mesh point:
+                        !
+                        !!   row 1          the Gaussian itself
+                        !!   rows 2 to 4    times d_x, d_y, d_z
+                        !!   rows 5 to 10   times d_x d_x, d_x d_y, d_x d_z,
+                        !!                  d_y d_y, d_y d_z, d_z d_z
+                        !
+                        ! NO EXPONENT IS IN THE ROWS. The derivatives of a
+                        !   Gaussian are
+                        !
+                        !!   d/dx       exp(-alpha d^2)
+                        !!      = -2 alpha d_x exp(-alpha d^2)
+                        !!   d2/dx dy   exp(-alpha d^2)
+                        !!      = (4 alpha^2 d_x d_y - 2 alpha delta_xy)
+                        !!        exp(-alpha d^2)
+                        !
+                        !   with delta_xy equal to 1 when the two directions
+                        !   are the same and 0 otherwise. The factors of
+                        !   alpha are applied where the rows are used, in
+                        !   formMeshDensities of scfExchCorrPot.F90, which
+                        !   has the exponent of every Gaussian (potAlphas)
+                        !   beside its charge coefficient. Keeping them out
+                        !   of the sum is what lets one stored row serve
+                        !   both terms of a second derivative.
+                        gaussValue = exp(-currentAlphaMagnitude)
                         exchRhoOp(currentPotAlphaIndex,k,1) = &
                               & exchRhoOp(currentPotAlphaIndex,k,1) + &
-                              & exp(-currentAlphaMagnitude)
+                              & gaussValue
                         exchRhoOp(currentPotAlphaIndex,k,2) = &
-                              & currentPotAlphas(n) * &
                               & exchRhoOp(currentPotAlphaIndex,k,2) + &
-                              & xdistance*exp(-currentAlphaMagnitude)
+                              & xdistance * gaussValue
                         exchRhoOp(currentPotAlphaIndex,k,3) = &
-                              & currentPotAlphas(n) * &
                               & exchRhoOp(currentPotAlphaIndex,k,3) + &
-                              & ydistance*exp(-currentAlphaMagnitude)
+                              & ydistance * gaussValue
                         exchRhoOp(currentPotAlphaIndex,k,4) = &
-                              & currentPotAlphas(n) * &
                               & exchRhoOp(currentPotAlphaIndex,k,4) + &
-                              & zdistance*exp(-currentAlphaMagnitude)
+                              & zdistance * gaussValue
                         exchRhoOp(currentPotAlphaIndex,k,5) = &
-                              & (currentPotAlphas(n)**2) * &
                               & exchRhoOp(currentPotAlphaIndex,k,5) + &
-                              & xxdistance*exp(-currentAlphaMagnitude)
+                              & xxdistance * gaussValue
                         exchRhoOp(currentPotAlphaIndex,k,6) = &
-                              & (currentPotAlphas(n)**2) * &
                               & exchRhoOp(currentPotAlphaIndex,k,6) + &
-                              & xydistance*exp(-currentAlphaMagnitude)
+                              & xydistance * gaussValue
                         exchRhoOp(currentPotAlphaIndex,k,7) = &
-                              & (currentPotAlphas(n)**2) * &
                               & exchRhoOp(currentPotAlphaIndex,k,7) + &
-                              & xzdistance*exp(-currentAlphaMagnitude)
+                              & xzdistance * gaussValue
                         exchRhoOp(currentPotAlphaIndex,k,8) = &
-                              & (currentPotAlphas(n)**2) * &
                               & exchRhoOp(currentPotAlphaIndex,k,8) + &
-                              & yydistance*exp(-currentAlphaMagnitude)
+                              & yydistance * gaussValue
                         exchRhoOp(currentPotAlphaIndex,k,9) = &
-                              & (currentPotAlphas(n)**2) * &
                               & exchRhoOp(currentPotAlphaIndex,k,9) + &
-                              & yzdistance*exp(-currentAlphaMagnitude)
+                              & yzdistance * gaussValue
                         exchRhoOp(currentPotAlphaIndex,k,10) = &
-                              & (currentPotAlphas(n)**2) * &
                               & exchRhoOp(currentPotAlphaIndex,k,10) + &
-                              & zzdistance*exp(-currentAlphaMagnitude)
+                              & zzdistance * gaussValue
                      endif
                   enddo ! n, currentNumPotAlphas
                enddo ! m, numCellsReal

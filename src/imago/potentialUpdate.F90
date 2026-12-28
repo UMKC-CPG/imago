@@ -741,8 +741,8 @@ end subroutine makeSCFPot
 !!    O_SCFChargeFit    (scfChargeFit.F90)    The fit of the charge.
 !!    O_SCFElecStatPot  (scfElecStatPot.F90)  The electrostatic potential.
 !!    O_SCFExchCorrPot  (scfExchCorrPot.F90)  The exchange-correlation
-!!                      potential, and the functionals vonBarthHedin,
-!!                      oldEXCORR and pbe96.
+!!                      potential. (The functionals it evaluates are in
+!!                      O_XCFunctionals, ../xcFunctionals.f90.)
 !!    O_SCFDarwinPot    (scfDarwinPot.F90)    The Darwin correction.
 !!    O_SCFEnergy       (scfEnergy.F90)       The energies.
 !!    O_SCFRecords      (scfRecords.F90)      The files that are written.
