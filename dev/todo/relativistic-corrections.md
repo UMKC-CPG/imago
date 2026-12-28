@@ -742,7 +742,11 @@ that follows, each needing its own design before any code.
   densities are forced to be at least 1e-8, and nothing
   guards a density or a gradient of zero. The exchange
   part and the formulas of the gradient correction agree
-  with the paper. Enters at DESIGN (next number 39).
+  with the paper. DESIGN 39 is drafted (repair and move
+  together) and its six items are ruled as proposed
+  (39.11). Owed before the PSEUDOCODE: read how `imago.py`
+  decides to make the setup stage again (39.11 item 4). No
+  PSEUDOCODE yet; nothing coded.
 - [ ] R45. The functional of Vosko, Wilk and Nusair in the
   engine. The programmer's intention, stated 2026-12-23.
   `atomRSCF` codes it as a reference functional that no
@@ -1079,3 +1083,11 @@ Open questions that are not increments:
   not measured; check 8 of DESIGN 38.10 measures it once,
   for code 151. (d) The run in empty space owed for Wigner
   (DESIGN 30.10 item 3). Enters at DESIGN.
+- [ ] R59. The functional of Perdew, Burke and Ernzerhof for
+  unequal spin populations. DESIGN 39 repairs and moves it
+  for equal populations only (39.8). The general form needs
+  the gradient of each spin direction's density and of the
+  spin fraction, which is more than the three numbers of
+  ARCHITECTURE 18.2, so the contract is extended first. It
+  would be new rows of `xc_code.dat` (spin 2, GGA 1). Not
+  asked for; recorded 2026-12-27. Enters at ARCHITECTURE.
