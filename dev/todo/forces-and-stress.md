@@ -12,6 +12,7 @@ topic by topic in `dev/notes/`:
 
 - `forces-energy-hamiltonian-pair-2026-12-27.md` (topic 1)
 - `forces-integral-terms-2026-12-29.md` (topic 2)
+- `forces-fitted-charge-terms-2026-12-29.md` (topic 3)
 
 Nothing is coded until the governing PSEUDOCODE section exists.
 
@@ -25,11 +26,16 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   compared for speed and correctness: adding the matching term to
   the SCF potential, or leaving the potential alone and adding
   terms to the force.
-- [ ] F2. Finish the theory discussion: topic 3 (derivatives of
-  the electrostatic operators between fitted charges; the
-  exchange-correlation mesh term), topic 4 (core
+- [ ] F2. Finish the theory discussion: topic 4 (core
   orthogonalization), topic 5 (stress, metals, symmetry). One
-  note for each in `dev/notes/`.
+  note for each in `dev/notes/`. Topic 3 (derivatives of the
+  electrostatic operators between fitted charges; the
+  exchange-correlation mesh term) was worked through 2026-12-29
+  and ruled on the same day (topic 3 note, section 7): the
+  electrostatic term as its own loop over pairs of sites; the
+  mesh term coded in both forms, to compare accuracy and cost;
+  mesh convergence set aside as F14; and the starting settings
+  of the standing finite-difference test (item 4 there).
 - [ ] F3. Draft the ARCHITECTURE section for forces and stress
   once V5 is accepted and F2 is far enough along. It must settle
   who owns the loop over geometries (topic 2 note, section 5,
@@ -95,6 +101,22 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   check, and settle what the two options mean, when the engine
   computes forces. The installed `bin/imago.py` takes the change
   at the next install.
+- [ ] F14. The exchange-correlation mesh is not converged for
+  forces. In water the force on a hydrogen changes by a tenth
+  (0.106 to 0.096) between 100 and 400 mesh directions and by
+  another 0.001 at 1600; the radial spacing matters little
+  (topic 3 note, section 5). This is a property of the energy
+  and of the default mesh, not of the force code. Take it up as
+  its own question before force results are relied on: other
+  systems, the cost of more directions, whether the directions
+  should turn with the structure, and what the default should
+  be. Ruled 2026-12-29: its own issue, to be resolved later.
+- [ ] F15. Reference numbers for the coded force terms, water,
+  hydrogen 2 along x, default mesh (topic 3 note, sections 2
+  and 4): term 6 gives +0.031559, term 7 gives -0.064260, the
+  total by finite difference is +0.10641. Carry them, with the
+  scripts that produced them, into the tests when the terms are
+  coded.
 - [ ] F13. Goal 10 and the electron-count correction. The goal
   is silent on the finding that the SCF potential is not the
   exact derivative of the reported energy. Add a sentence to
