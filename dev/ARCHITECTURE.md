@@ -35,6 +35,7 @@ in `README.md`.
 | 17 | [Atomic Basis Generation by Solving the Atom in Gaussians][17] |
 | 18 | [The Exchange-Correlation Functional Module][18] |
 | 19 | [Dividing `makeSCFPot`][19] |
+| 20 | [Forces on the Atoms and Stress on the Cell][20] |
 
 [1]: architecture/01-repository-layout.md
 [2]: architecture/02-module-map.md
@@ -55,6 +56,7 @@ in `README.md`.
 [17]: architecture/17-atomic-basis-contraction.md
 [18]: architecture/18-xc-functional-module.md
 [19]: architecture/19-dividing-makescfpot.md
+[20]: architecture/20-forces-and-stress.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates
      the file. Numbers are never reused. -->

@@ -37,8 +37,16 @@
   redistribution -- and fixes the copyright-versus-authorship
   distinction the file header convention rests on
   (VISION Principles.15).
-- [ ] V5. Add Goal 10 (forces on the atoms and stress on the
+- [x] V5. Add Goal 10 (forces on the atoms and stress on the
   cell as exact derivatives of the reported energy) to VISION.
+  ACCEPTED by the programmer 2026-12-29, with both
+  recommendations below accepted (direct second derivatives to
+  be explored later: F20 of `forces-and-stress.md`) and four
+  changes made the same day: the free energy for states partly
+  filled by smearing; a paragraph on the numerical mesh as the
+  limit of "exact"; the second-derivative sentence; and the
+  paragraph on what exists, rewritten with what was found.
+  History of the entry follows.
   Drafted 2026-12-25; awaits the programmer's review. Two
   points in the draft are recommendations not yet ruled on:
   that a force from the unfitted density may appear only as a

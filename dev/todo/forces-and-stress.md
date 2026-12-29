@@ -2,8 +2,8 @@
 
 Tasks of the campaign that carries VISION Goal 10 (forces on the
 atoms and stress on the cell as exact derivatives of the reported
-energy) from VISION down to code. Tag: F. The goal itself is
-entry V5 of `vision.md` until it is accepted. No chain section
+energy) from VISION down to code. Tag: F. The programmer accepted
+the goal on 2026-12-29 (entry V5 of `vision.md`). No chain section
 below VISION exists for forces yet, so the entries cite the
 notes; each is to cite its section once that is written.
 
@@ -14,6 +14,7 @@ topic by topic in `dev/notes/`:
 - `forces-integral-terms-2026-12-29.md` (topic 2)
 - `forces-fitted-charge-terms-2026-12-29.md` (topic 3)
 - `forces-core-orthogonalization-2026-12-29.md` (topic 4)
+- `forces-metals-symmetry-stress-2026-12-29.md` (topic 5)
 
 Nothing is coded until the governing PSEUDOCODE section exists.
 
@@ -27,8 +28,13 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   compared for speed and correctness: adding the matching term to
   the SCF potential, or leaving the potential alone and adding
   terms to the force.
-- [ ] F2. Finish the theory discussion: topic 5 (stress, metals,
-  symmetry). One note for each topic in `dev/notes/`. Topic 4
+- [ ] F2. Finish the theory discussion. One note for each topic
+  in `dev/notes/`. Topic 5 (partial occupations, symmetry,
+  stress) was worked through 2026-12-29 from the code and the
+  earlier topics, with nothing run, and ruled on the same day
+  (topic 5 note, section 4). All five topics are now done; what
+  is left of this entry is to carry the rulings of the five
+  notes into the ARCHITECTURE section (F3). Topic 4
   (core orthogonalization) was worked through 2026-12-29: the
   force over all the basis functions gains one term, the
   coupling of the valence functions to the core times the
@@ -60,8 +66,21 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   mesh term coded in both forms, to compare accuracy and cost;
   mesh convergence set aside as F14; and the starting settings
   of the standing finite-difference test (item 4 there).
-- [ ] F3. Draft the ARCHITECTURE section for forces and stress
-  once V5 is accepted and F2 is far enough along. It must settle
+- [ ] F3. ARCHITECTURE section for forces and stress. DRAFTED
+  2026-12-29 as ARCHITECTURE 20, after V5 was accepted and the
+  five topics were ruled on; it awaits the programmer's review,
+  and four decisions it makes for the first time await rulings
+  (ARCHITECTURE 20.14): one force job in place of two; the
+  derivative of a term lives in the module that makes the term;
+  the engine computes one named level of precision and the rule
+  for changing level lives in the Python layer; the order of
+  work. Ruled the same day: one job, named `-force`; the
+  derivative beside the term; the order of work; and one engine
+  run for each step under ASE built first, with an engine that
+  stays running as the later route to efficiency (20.14,
+  item 3; F21). All four are ruled on, so DESIGN for the plain
+  case (ARCHITECTURE 20.12, step 2) is the next work. The brief
+  the section was drafted to follows. It must settle
   who owns the loop over geometries (topic 2 note, section 5,
   item 2). The starting position is VISION Goal 4 and
   ARCHITECTURE 9: the ASE calculator `ase_imago.py` exposes
@@ -141,6 +160,50 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   total by finite difference is +0.10641. Carry them, with the
   scripts that produced them, into the tests when the terms are
   coded.
+- [ ] F17. Partial occupations (topic 5 note, sections 1 and 4).
+  (a) Compute the entropy of the smeared occupations and report
+  the free energy beside the energy; the force is its
+  derivative. This changes what the energy code reports and
+  needs its own DESIGN. (b) Measure, on a metal, the error of a
+  force computed with tetrahedron integration and the Bloechl
+  correction, then decide whether such a run refuses, warns or
+  drops the correction. (c) Warn when a force is asked for with
+  whole occupations and a partly filled level at the Fermi
+  energy.
+- [ ] F18. Type assignment across ionic steps (topic 5 note,
+  section 4, ruling 5). Held fixed for now, but the design must
+  not close off an assignment that changes from one step to the
+  next: the assignment is an input of each step, and nothing
+  carried between steps may assume the types are unchanged. To
+  be stated in the forces ARCHITECTURE section (F3).
+- [ ] F19. Stress (topic 5 note, section 3). Designed with the
+  force, coded after it. Needs its own derivation for the
+  reciprocal-space sum of `residualQ` and for the
+  exchange-correlation mesh, and a finite-difference test under
+  each of the six strains.
+- [ ] F20. Second derivatives computed directly. Phonons, the
+  dynamical matrix and elastic coefficients are reached first
+  by differences of forces and stresses (VISION Goal 10; ruled
+  2026-12-29). The programmer wants the direct calculation of
+  second derivatives explored after that initial work is done.
+  Return to this when forces and stress are coded and tested:
+  what a direct second derivative needs that the first does not
+  (the response of the density to a displacement, second
+  derivatives of the integrals from the generator), what it
+  would cost beside differences, and whether it is worth
+  building. Nothing in the first work is to close it off.
+- [ ] F21. Measure the fixed cost of a step (ARCHITECTURE 20.14,
+  item 3; ruled 2026-12-29). Once relaxation runs with one
+  engine run for each step, measure what each step costs beyond
+  the engine's own work: generation of the input, start of the
+  process, scratch files, and the launch of a parallel job, on a
+  small system and a large one. This is the evidence for when to
+  begin an engine that stays running across steps. The one
+  figure so far, 0.13 s in 0.95 s for water, leaves out the
+  input generation and the parallel launch. The programmer ruled
+  that no task is opened yet for making the engine safe to run
+  more than once in one process; this entry is where that
+  question is taken up again.
 - [ ] F13. Goal 10 and the electron-count correction. The goal
   is silent on the finding that the SCF potential is not the
   exact derivative of the reported energy. Add a sentence to

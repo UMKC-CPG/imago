@@ -370,7 +370,12 @@
    at which the total energy changes as that atom is moved. The
    stress is the rate at which the total energy changes as the
    cell is strained, per unit volume. Imago reports a total
-   energy today and neither of its derivatives.
+   energy today and neither of its derivatives. Where states are
+   partly filled by thermal smearing, as in a metal, the quantity
+   whose derivatives these are is the free energy: the energy
+   less the smearing width times the entropy of the fillings.
+   Such a run reports the free energy beside the energy and says
+   that the force and the stress belong to it.
 
    **What the derivatives are for.** Everything that asks how a
    structure responds to being disturbed:
@@ -389,8 +394,10 @@
    straining the structure and taking differences of forces and
    stresses -- so the quality of every item in the list rests
    on the quality of the force and the stress. Computing a
-   second derivative directly is not ruled out and is not part
-   of this goal.
+   second derivative directly, without differences, is to be
+   explored once the force and the stress are in place. It is
+   not part of the first work of this goal and nothing in that
+   work is to stand in its way.
 
    **Exact means the derivative of the energy Imago actually
    computes.** That energy is not the energy of an ideal
@@ -407,6 +414,18 @@
    molecular dynamics does not conserve energy, and phonon
    frequencies -- which are small differences of forces --
    carry the inconsistency magnified.
+
+   **A numerical mesh sets the limit of "exact".** Part of the
+   energy, the exchange-correlation part, is a sum over a mesh
+   of points that is attached to the atoms and moves with them.
+   As an atom moves, points slide, and now and then one is
+   gained or lost. The energy is therefore not perfectly smooth:
+   it has small steps and kinks and a slow ripple, all of which
+   shrink as the mesh is made finer. The force is the exact
+   derivative of the energy between those steps and kinks. Their
+   size, and the size of the ripple, are measured and stated, so
+   that a user knows how fine a mesh a given precision of force
+   requires.
 
    **The standing test is a finite difference of the energy.**
    Move one atom a small distance in each direction, compute
@@ -467,11 +486,21 @@
    refused or reports plainly that its forces are incomplete.
 
    **What exists is judged, not inherited.** Force code carried
-   from OLCAO is present in the engine: analytic derivatives of
-   some of the Gaussian integrals, with a generator that checks
-   them against numerical integration, and an unfinished
-   assembly of them into forces that has never run. Correctness
-   and efficiency decide what is kept. The derivative integrals
-   and their generator are the likely starting point. Nothing
-   is kept only because it is already written.
+   from OLCAO is present in the engine in two parts, and
+   correctness and efficiency decide what is kept of each.
+   - **The analytic derivatives of the Gaussian integrals,** and
+     the generator that writes them, are kept. Compared with
+     differences of the ordinary integrals at displaced centres,
+     they are correct for every pair of angular momenta, and the
+     derivatives they do not supply directly follow from them
+     exactly.
+   - **The assembly of those derivatives into forces** is
+     replaced. It never ran, it weights the derivative of the
+     overlap by the total energy where each state's own
+     eigenvalue belongs, and it stores whole matrices from which
+     the force on a single atom cannot be recovered.
+
+   Nothing is kept only because it is already written. Until
+   the new assembly exists, a run that asks for forces is
+   refused.
 
