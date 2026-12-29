@@ -197,6 +197,12 @@ class FileNames:
 # mtopSCF=111;  mtopPSCF=211
 # loenPSCF=311
 
+# The last two digits of a job ID name the kind of job, whether it
+#   is done with the SCF calculation or after it. Kind 9 is the
+#   force calculation, which _run_core refuses because the engine
+#   cannot yet compute forces.
+FORCE_JOB_KIND = 9
+
 # Each entry: (jobID, jobName, default_scf_basis, default_pscf_basis)
 # A value of None means "do not override if already set".
 JOB_DEFS = {
@@ -623,7 +629,9 @@ PROPERTY DESCRIPTIONS:
   that usually should not be used for the SCF part.
 
 -force / -scfforce:
-  Forces between atoms. Still in development; experimental.
+  Forces on the atoms. Not available: this version of Imago
+  cannot compute forces, and a run that asks for them is refused
+  with a message before anything is started.
 
 -field / -scffield:
   Complex wave function (or real for Gamma k-point), charge
@@ -790,8 +798,8 @@ Defaults are given in ./imagorc.py or $IMAGO_RC/imagorc.py.
         jobs.add_argument(
             '-scfforce', dest='scfforce', nargs='?',
             const='gs', default=None, metavar='EDGE',
-            help='SCF + forces (experimental). '
-                 'Default SCF basis: FB.'
+            help='SCF + forces. Not available: the run is '
+                 'refused. Default SCF basis: FB.'
         )
         jobs.add_argument(
             '-scffield', dest='scffield', nargs='?',
@@ -859,8 +867,8 @@ Defaults are given in ./imagorc.py or $IMAGO_RC/imagorc.py.
         jobs.add_argument(
             '-force', dest='force', nargs='?',
             const='gs', default=None, metavar='EDGE',
-            help='Post-SCF forces (experimental). '
-                 'Default SCF: FB, post-SCF: FB.'
+            help='Post-SCF forces. Not available: the run is '
+                 'refused. Default SCF: FB, post-SCF: FB.'
         )
         jobs.add_argument(
             '-field', dest='field', nargs='?',
@@ -3168,6 +3176,21 @@ def _run_core(run_dir, settings):
     if not os.path.isdir(run_dir):
         raise ImagoError(
             f"run directory does not exist: {run_dir}"
+        )
+
+    # The force jobs are refused before anything is staged or
+    #   locked. The engine cannot compute forces: asked for them
+    #   after an SCF calculation it runs to a normal end and
+    #   writes none, which would look like a successful run with
+    #   an empty result. A plain refusal is the honest answer. The
+    #   job definitions and the force output names stay in this
+    #   script, so that only this check has to be removed on the
+    #   day the engine computes forces.
+    if settings.job_id % 100 == FORCE_JOB_KIND:
+        raise ImagoError(
+            f"the force calculation ({settings.job_name}) is not "
+            "available: this version of Imago cannot compute "
+            "forces. No calculation was started."
         )
 
     # Work from the run directory so init_directories treats it

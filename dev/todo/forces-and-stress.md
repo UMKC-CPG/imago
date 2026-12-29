@@ -86,9 +86,15 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   (jobs 209 and 109; PSEUDOCODE 12, job 9). `-force` reports
   success and computes nothing: candidate D of
   `dev/campaigns/debug.md`. Goal 10 requires a run that cannot
-  deliver forces to be refused or to say so. Deferred to the
-  force work by the ruling of 2026-12-29; settle there whether
-  the options refuse in the meantime.
+  deliver forces to be refused or to say so. Ruled 2026-12-29:
+  refuse now. Done the same day: `_run_core` raises `ImagoError`
+  for any job of kind 9 before anything is staged or locked
+  (PSEUDOCODE 12.4; `test_imago_api.py`), so the CLI and both
+  API entry points refuse alike. The job definitions and the
+  output names are left in place. What remains: remove that one
+  check, and settle what the two options mean, when the engine
+  computes forces. The installed `bin/imago.py` takes the change
+  at the next install.
 - [ ] F13. Goal 10 and the electron-count correction. The goal
   is silent on the finding that the SCF potential is not the
   exact derivative of the reported energy. Add a sentence to

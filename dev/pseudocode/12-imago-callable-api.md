@@ -237,6 +237,22 @@ function _run_core(run_dir, settings):
                      and env("IMAGO_BIN"),
         "Imago environment not configured")
 
+    # The force jobs (scf+force, 109; pscf+force, 209) are
+    # refused before anything is staged or locked.  The
+    # engine cannot compute forces: the post-SCF job runs
+    # to a normal end and writes none (candidate D of
+    # campaigns/debug.md).  VISION Goal 10 requires a run
+    # that cannot deliver forces to say so, and a refusal
+    # here reaches the CLI and both API entry points
+    # alike.  The job definitions and the output-name row
+    # stay, so that only this check is removed when forces
+    # exist (TODO F12).
+    if settings.job_id mod 100 == FORCE_JOB_KIND:    # 9
+        raise ImagoError(
+            "the force calculation is not available: "
+            + "this version of Imago cannot compute "
+            + "forces; no calculation was started")
+
     makedirs(temp, exist_ok = True)
     lock_path = join(temp, fn.imago_lock)
 

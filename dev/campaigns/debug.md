@@ -1191,6 +1191,18 @@ SCF` (both gamma cells, general binary).**
 - Needs the programmer's classification: feature-incomplete
   (forces are work in progress) or dead job to remove from the
   menu until finished. Not a crash; misleading success.
+- CLASSIFIED 2026-12-29 by the programmer: feature-incomplete,
+  and refused until finished. `imago.py` now refuses both force
+  jobs (109 and 209) with a plain message before anything is
+  staged (PSEUDOCODE 12.4; `_run_core`; two tests in
+  `test_imago_api.py`), so the misleading success can no longer
+  be produced through the script. The engine is unchanged:
+  `forces.F90` is to be replaced under VISION Goal 10, and the
+  refusal is removed then (TODO F12 in
+  `todo/forces-and-stress.md`). Note that the second bullet
+  above also holds for 109: `computeForceIntg`, which allocates
+  the matrices that `computeForce` multiplies, is called from
+  nowhere, so `-scfforce` never produced a force either.
 
 **CANDIDATE E -- ACCEPTED as BUG-024 and FIXED 2026-08-16 (ledger
 entry) -- `-mtop` = BUG-011, no longer silent: SIGSEGV in

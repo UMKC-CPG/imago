@@ -466,3 +466,42 @@ def test_run_prepared_missing_dir_raises():
     with pytest.raises(ImagoError):
         imago.run_prepared("/no/such/run/dir/at/all",
                            settings=_settings())
+
+
+# --------------------------------------------------------------
+#  Refusal of the force jobs (PSEUDOCODE 12.4)
+# --------------------------------------------------------------
+
+@pytest.mark.parametrize("job_name, job_id", [
+    ("scf+force", 109), ("pscf+force", 209)])
+def test_force_jobs_are_refused(tmp_path, monkeypatch,
+                                job_name, job_id):
+    """The engine cannot compute forces, so a run that asks for
+    them is refused with a plain message before anything is
+    staged: the run directory stays empty and no scratch
+    directory is made."""
+    scratch = tmp_path / "scratch"
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    monkeypatch.setenv("IMAGO_TEMP", str(scratch))
+    monkeypatch.setenv("IMAGO_BIN", str(tmp_path / "bin"))
+    with pytest.raises(ImagoError, match="cannot compute forces"):
+        imago.run_prepared(str(run_dir), settings=_settings(
+            job_name=job_name, job_id=job_id))
+    assert list(run_dir.iterdir()) == []
+    assert not scratch.exists()
+
+
+def test_other_jobs_are_not_refused_as_force_jobs(
+        tmp_path, monkeypatch):
+    """The refusal reads the kind of job from the last two digits
+    of the job ID. A job of another kind passes that check and
+    fails later for its own reason: here, an empty run directory
+    with no input file."""
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    monkeypatch.setenv("IMAGO_TEMP", str(tmp_path / "scratch"))
+    monkeypatch.setenv("IMAGO_BIN", str(tmp_path / "bin"))
+    with pytest.raises(ImagoError, match="holds no"):
+        imago.run_prepared(str(run_dir), settings=_settings(
+            job_name="pscf+sybd", job_id=208))
