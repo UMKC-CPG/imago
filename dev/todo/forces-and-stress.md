@@ -13,6 +13,7 @@ topic by topic in `dev/notes/`:
 - `forces-energy-hamiltonian-pair-2026-12-27.md` (topic 1)
 - `forces-integral-terms-2026-12-29.md` (topic 2)
 - `forces-fitted-charge-terms-2026-12-29.md` (topic 3)
+- `forces-core-orthogonalization-2026-12-29.md` (topic 4)
 
 Nothing is coded until the governing PSEUDOCODE section exists.
 
@@ -26,9 +27,32 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   compared for speed and correctness: adding the matching term to
   the SCF potential, or leaving the potential alone and adding
   terms to the force.
-- [ ] F2. Finish the theory discussion: topic 4 (core
-  orthogonalization), topic 5 (stress, metals, symmetry). One
-  note for each in `dev/notes/`. Topic 3 (derivatives of the
+- [ ] F2. Finish the theory discussion: topic 5 (stress, metals,
+  symmetry). One note for each topic in `dev/notes/`. Topic 4
+  (core orthogonalization) was worked through 2026-12-29: the
+  force over all the basis functions gains one term, the
+  coupling of the valence functions to the core times the
+  derivative of the core-valence overlap; the algebra is checked
+  on random matrices and the size of the term in a real system
+  is not known. Ruled on the same day (topic 4 note, section 9):
+  the three-term formulation; the core blocks of the Hamiltonian
+  from one pass with the converged coefficients; a short printed
+  summary of the valence-core coupling; the random-matrix check
+  into the tests if it stays fast.
+- [ ] F16. Rough and accurate forces. The programmer expects the
+  user to choose between a fast, rough force and an expensive,
+  accurate one, or to have the change made automatically as a
+  relaxation proceeds (ruled 2026-12-29; VISION Goal 10, "The
+  user chooses the precision"). Candidates found so far, each to
+  be measured for error and for time before it is offered:
+  the mesh term with the mesh treated as exact (topic 3 note,
+  section 6, form 2); leaving out the term from the moving
+  core coefficients (topic 4 note, section 4); a looser SCF
+  convergence; a coarser exchange-correlation mesh (F14). Every
+  rough force is named in the output and has its error measured
+  against the exact one, as the goal requires. The design of the
+  choice, and of the automatic change, belongs in the forces
+  ARCHITECTURE section (F3). Topic 3 (derivatives of the
   electrostatic operators between fitted charges; the
   exchange-correlation mesh term) was worked through 2026-12-29
   and ruled on the same day (topic 3 note, section 7): the
