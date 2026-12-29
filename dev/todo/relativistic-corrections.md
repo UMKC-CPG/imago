@@ -500,7 +500,7 @@ that follows, each needing its own design before any code.
   negligible height (a change to DESIGN 26.4 and 26.10).
   Bends in 20 bound d functions of the minimal basis have no
   known cause. Only the Schroedinger equation was surveyed.
-- [ ] R38. One module of exchange-correlation functionals that
+- [x] R38. One module of exchange-correlation functionals that
   the engine and `atomRSCF` both compile, in place of the two
   codings that ARCHITECTURE 17.6 allows for now. Means taking
   the routines out of `potentialUpdate.F90`; a large change to
@@ -553,9 +553,10 @@ that follows, each needing its own design before any code.
   38.10). Not installed; the engine and `xc_code.dat` are
   installed together. `pbe` followed by 2026-12-29 (R44;
   DESIGN 39.10), so every functional of the engine is in
-  the module and nothing of R38 is left but installing;
-  step 7 of ARCHITECTURE 19.6 is unblocked. Seen and not
-  opened:
+  the module. Installed by the programmer 2026-12-29;
+  R38 is done. The one choice among the functionals, in
+  the module, is step 7 of ARCHITECTURE 19.6 (R43; DESIGN
+  40). Seen and not opened:
   ARCHITECTURE 2 and 3 do not yet name the step modules of
   ARCHITECTURE 19 (`O_SCFExchCorrPot` and the others);
   only the lines about the functionals were corrected.
@@ -710,11 +711,17 @@ that follows, each needing its own design before any code.
   `jobs/claude/makescfpot_step6/`). `potentialUpdate.F90` is
   756 lines and holds `makeSCFPot` alone. Not installed.
   Steps 1 to 6 of 19.6 are now done. NEXT: step 7 (the one
-  call of the functional), which waits on R38 and R44. Left
+  call of the functional). R38 and R44, which it waited on,
+  were done and installed by 2026-12-29. DESIGN 40 is
+  drafted for it (2026-12-29) and ruled on the same day:
+  the six items of 40.11 as proposed, with spin
+  polarization for the functional of the gradient kept
+  open (40.12; R59). No PSEUDOCODE yet, nothing coded.
+  Left
   open by step 6, and small: the 0.02 s that the stage gained
   on KNbO3 (DESIGN 37.12 item 8), whose cause was not looked
   for.
-- [ ] R44. Two things noticed in the `pbe` part of
+- [x] R44. Two things noticed in the `pbe` part of
   `makeSCFPot` while reading for R42, neither examined
   (PSEUDOCODE 53.8). The call of `pbe96` for the core density
   passes `exchCorrRho(10,j)` where `exchCorrRhoCore(10,j)`
@@ -765,11 +772,13 @@ that follows, each needing its own design before any code.
   print finite energies where they printed NaN; the 19
   other reference runs are the same byte for byte; the
   helium atom gives -2.89157 Hartree against a published
-  -2.8929. NOT INSTALLED. Still to do before this box is
-  ticked: install (engine and `xc_code.dat` together, his
-  word); then the three runs of `runs_check6` become the
-  baselines for those runs. Two figures of 39.10 (helium,
-  and the silicon atom) are from memory and want checking
+  -2.8929. Installed by the programmer 2026-12-29, the
+  engine and `xc_code.dat` both; the three runs of
+  `jobs/claude/r44_pbe/runs_check6` are the baselines for
+  the `pbe` reference runs from here on. Left open, and
+  small enough not to hold the box: two figures of 39.10
+  (helium, and the silicon atom) are from memory and want
+  checking
   against a paper in hand. Not followed up: why the
   frozen-core total of silicon is higher with `pbe` than
   with Ceperley-Alder while the all-electron total is
@@ -1116,5 +1125,10 @@ Open questions that are not increments:
   the gradient of each spin direction's density and of the
   spin fraction, which is more than the three numbers of
   ARCHITECTURE 18.2, so the contract is extended first. It
-  would be new rows of `xc_code.dat` (spin 2, GGA 1). Not
-  asked for; recorded 2026-12-27. Enters at ARCHITECTURE.
+  would be new rows of `xc_code.dat` (spin 2, GGA 1).
+  Recorded 2026-12-27 as not asked for. The programmer on
+  2026-12-29: "I definitely will be adding spin differences
+  in the relatively near future so we do not want to design
+  that out." DESIGN 40.12 lists what the one call of the
+  functional leaves open for it and the places R59 will
+  change. Enters at ARCHITECTURE.
