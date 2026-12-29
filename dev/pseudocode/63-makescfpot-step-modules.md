@@ -383,7 +383,7 @@ functionals listed below as moved into this file, `vonBarthHedin`,
 `oldEXCORR`, `g1` and `g2` are deleted from it; `pbe96` and `GCOR2`
 remain.*
 
-*Amended by PSEUDOCODE 65.4 (2026-12-27, not yet coded): `pbe96`
+*Amended by PSEUDOCODE 65.4 (2026-12-27, coded 2026-12-28): `pbe96`
 and `GCOR2` are deleted too, `formMeshDensities` forms the
 derivatives of the density differently, and the density arrays
 have four rows where they had ten.*

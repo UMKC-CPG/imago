@@ -275,7 +275,7 @@ its test 6.*
 the program accepts `von-barth-hedin` as well, and the test file of
 53.6 gains its tests.*
 
-*Amended by PSEUDOCODE 65.5 and 65.6 (2026-12-27, not yet coded):
+*Amended by PSEUDOCODE 65.5 and 65.6 (2026-12-27, coded that day):
 the program gains a third form of input, for the functional of the
 gradient (`pbe`, `pbe-exchange`, `pbe-correlation`), and the test
 file of 53.6 gains its tests.*

@@ -237,17 +237,20 @@ Modules directly affected by the current development:
   that makes a basis and the solid that uses it are held to
   one coding (section 18). It holds `ceperleyAlder`,
   `vonBarthHedin`, `wigner` and `hedinLundqvist` (the last
-  two for equal spin populations only, 18.8), and for the
-  atom `exchangeUnpol` and `exchangeRelCorrection`. Each
-  routine takes the density and the spin difference at one
-  point and returns an energy and the potentials of the two
-  spin directions, in Hartree; it keeps no state and uses
-  only `O_Kinds` and `O_Constants`. In the engine its one
-  caller is `makeExchCorrPot` of `scfExchCorrPot.F90` (the
-  step of `makeSCFPot` that section 19 moved there), for
-  codes 100, 101, 102, 150, 151 and their relativistic
-  counterparts 300, 301, 302, 350, 351; `pbe` is still coded
-  inside that file until it is moved (sections 18.5, 18.9).
+  two for equal spin populations only, 18.8), `pbe` with
+  its two parts `pbeExchange` and `pbeCorrelation` (a
+  functional of the gradient, coded for equal spin
+  populations only), and for the atom `exchangeUnpol` and
+  `exchangeRelCorrection`. Each routine takes the density
+  and the spin difference at one point (and `pbe` the three
+  numbers of 18.2 besides) and returns an energy and the
+  potentials of the two spin directions, in Hartree; it
+  keeps no state and uses only `O_Kinds` and `O_Constants`.
+  In the engine its one caller is `makeExchCorrPot` of
+  `scfExchCorrPot.F90` (the step of `makeSCFPot` that
+  section 19 moved there), for every code of
+  `xc_code.dat`; no functional is coded anywhere else in
+  the engine.
   The test program `xcFunctionalTest`
   (`src/imago/auxiliary/`) links it alone.
 

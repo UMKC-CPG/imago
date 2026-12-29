@@ -241,7 +241,8 @@ Each step leaves a working engine, and is small enough to review.
    *Ruled 2026-12-27 (18.9): that is when `pbe` has moved, and
    `pbe96` is repaired now so that it can. von Barth-Hedin
    moves first (DESIGN 38), then `pbe96` is repaired (R44) and
-   moved.*
+   moved.* *Both done by 2026-12-29 (DESIGN 38.10, 39.10): this
+   step waits on nothing but its own DESIGN and PSEUDOCODE.*
 
 Steps 1 to 4 give most of what the programmer asked for and can
 stop there if the rest proves not worth its risk.

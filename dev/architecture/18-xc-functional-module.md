@@ -264,7 +264,10 @@ million.
 RULED 2026-12-26 and 2026-12-27, three rulings on what is left of
 R38. DESIGN 38 is the design of the first two, and they were
 carried out on 2026-12-27 (PSEUDOCODE 64; results in DESIGN 38.10).
-DESIGN 39 is the design of the third.
+DESIGN 39 is the design of the third, carried out from 2026-12-27
+to 2026-12-29 (PSEUDOCODE 65; results in DESIGN 39.10). With it
+every functional of the engine is in the module, and step 7 of
+19.6 waits on nothing.
 
 **von Barth-Hedin moves next,** by the steps of 18.5, as one routine
 of the module to the contract of 18.2. It is the first functional
@@ -302,9 +305,9 @@ then step 7. This sets aside, for this functional only, the
 ruling of 19.14 that the gradient functional is carried through
 the division unrepaired. The +U code is still carried as it is.
 
-**What the engine holds after this step.** Six branches, five of
-which (Wigner, Ceperley-Alder without and with spin,
-Hedin-Lundqvist, von Barth-Hedin) call a routine of the module
-twice and differ in its name and in whether the spin difference is
-passed; and the branch of `pbe96`, with `pbe96` and `GCOR2` the
-only functional routines still in `scfExchCorrPot.F90`.
+**What the engine holds after these steps.** Six branches, each
+of which calls a routine of the module twice (at the total density
+and at the core density). They differ in the routine's name, in
+whether the spin difference is passed, and, for `pbe`, in the
+three numbers of the gradient that are passed besides.
+`scfExchCorrPot.F90` holds no functional.

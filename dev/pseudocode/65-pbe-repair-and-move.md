@@ -3,7 +3,14 @@
 
 *Drafted 2026-12-27 on the programmer's rulings of DESIGN 39.11,
 and accepted by him the same day with the two rulings of 65.8.
-Coding is under way in the order of 65.7.*
+Coded from 2026-12-27 to 2026-12-29, steps 1 to 11 of 65.7; the
+results of the checks are in DESIGN 39.10. Step 12, installing,
+waits for him. Three things came out differently from what is
+written below, none of them in the engine: the derivative test
+uses 15,001 radial points (65.6); the script of step 5 needed its
+leading step error removed before it could judge six figures; and
+a ninth check, silicon with no frozen core, was added (DESIGN
+39.10).*
 
 ### 65.1 What this codes
 

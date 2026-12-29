@@ -59,9 +59,8 @@ imago.F90 (top-level dispatcher)
   +-- O_PotentialUpdate (potentialUpdate.F90: makeSCFPot)
         +-- O_XCFunctionals (src/xcFunctionals.f90:
               wigner, ceperleyAlder, hedinLundqvist,
-              vonBarthHedin, for codes 100, 101, 102,
-              150, 151 and 300, 301, 302, 350, 351;
-              section 18; reached through
+              vonBarthHedin, pbe, for every code of
+              xc_code.dat; section 18; reached through
               O_SCFExchCorrPot, section 19)
 
 xcFunctionalTest (src/imago/auxiliary; test program)

@@ -1,8 +1,9 @@
 ## 39. `pbe` Repaired and Moved to the Functional Module
 
 *Drafted 2026-12-27 for the programmer's review, on his ruling of
-that day that `pbe96` is repaired now (ARCHITECTURE 18.9). Nothing
-here is coded and there is no PSEUDOCODE for it yet. Parent:
+that day that `pbe96` is repaired now (ARCHITECTURE 18.9). Coded
+2026-12-27 to 2026-12-29 by PSEUDOCODE 65; the results of the
+checks are in 39.10. Not installed. Parent:
 ARCHITECTURE 18 (the contract of 18.2 for a functional of the
 gradient). Carries out TODO R44 and the last move of R38. The six
 things put to him in 39.11 were ruled on the same day.*
@@ -423,6 +424,114 @@ judged by files of `src/tests/`; the others are runs under
    down; it is costed before it is run.
 8. **The full test suite,** and the 80-character check on every
    file touched.
+9. **Silicon with no frozen core,** codes 101 and 200. Added
+   2026-12-29, at the programmer's suggestion of `makeinput.py
+   -nocore`, because check 6 left a question open (see its
+   result).
+
+**Results, 2026-12-27 to 2026-12-29,** all under
+`jobs/claude/r44_pbe/`, coded by PSEUDOCODE 65.
+
+- *Check 1:* passed. For exchange, correlation and their sum, and
+  for added Gaussians of exponent 1.5 and 0.3, the two sides agree
+  to 6 parts in 10^11 or better (the test asks for 1e-7), on
+  15,001 radial points; four times as many points agree no
+  better. The numbers are those of the table of 39.2. A copy of
+  the module with the term `u_c H2` left out of the correlation
+  potential (`spoiled/`) fails this test for the correlation and
+  for the sum, and passes the other 33 tests.
+- *Check 2:* passed. (a) To 1e-13; the correlation at r_s = 2 is
+  -0.0448. (b) -0.3059 to four places. (c) The factor runs from 1
+  to below 1.804 and never falls as s grows.
+- *Check 3* (`check3/check3.py`, `check3/result_good.out`): passed
+  at all 4,356 points of the first site's mesh. Largest difference
+  between the engine and the script, as a fraction:
+
+  | quantity | total density | core density |
+  | --- | --- | --- |
+  | density | 7e-14 | 1e-11 |
+  | g | 3e-11 | 1e-11 |
+  | L | 8e-9 | 7e-9 |
+  | q | 2e-9 | 9e-10 |
+
+  The script takes q from its definition, the gradient dotted
+  with the gradient of g, by differences of g along the gradient,
+  so it uses no matrix of second derivatives. Its step is 5e-4 of
+  the distance to the nearest site, in extended precision, and
+  the leading error of the differences is removed by combining
+  the step with half the step. A first pass without that
+  (step 2e-3) disagreed with the engine by up to 1e-3, exactly
+  one third of the script's own change on halving the step, which
+  is the mark of the script's error and not the engine's. L and q
+  pass through zero, so each is measured against a size that does
+  not: for L the larger of |L| and g over the distance to the
+  nearest site, for q the larger of |q| and g times that.
+- *Check 4* (`check3/result_spoiled.out`, every tenth point):
+  with row 2 accumulated in the old form, g is wrong by up to a
+  factor of 17 and q by 16, while the density and L, which do not
+  use that row, still agree. The check fails as it should. That
+  one row alone moves the total energy of silicon from -7.7616 to
+  -7.7344 Hartree. The print and the old form were taken out by
+  visible edits; `git status` then showed no file of `src/`
+  changed, and the rebuilt engine repeated the run of step 3 byte
+  for byte.
+- *Check 5* (`runs_check5/`, `rerun_check5.log`): all 19 runs the
+  same byte for byte in the three data files and the main output,
+  against `jobs/claude/r38_vbh/runs_check5/`.
+- *Check 6* (`runs_check6/`): all three print a finite total
+  energy in every iteration, where the old path printed NaN, and
+  converge in as many iterations as before.
+
+  | run | iterations | total energy | same structure, other code |
+  | --- | --- | --- | --- |
+  | `04_silicon_200` | 5 | -7.76157825 | -7.80415179 (101) |
+  | `15b_knbo3_400` | 16 | -104.26348268 | -104.00046369 (300) |
+  | `15c_quartz_400` | 10 | -109.08171023 | -108.59637674 (300) |
+
+  The comparison this check intended is not all there. The
+  reference set has a run with Ceperley-Alder for silicon only;
+  KNbO3 and quartz have Wigner (300), so their differences mix
+  two things. And a total energy of a run with a frozen core
+  leaves the core out, so none of the three can be set beside a
+  published energy. In silicon the functional of the gradient
+  comes out 0.043 Hartree HIGHER than Ceperley-Alder. Checks 7
+  and 9 were used to find out whether that is a fault.
+- *Check 7* (`helium/`): one helium atom, which has no core, in a
+  cubic box, with codes 101 and 200.
+
+  | box edge | code 101 | code 200 | 200 less 101 |
+  | --- | --- | --- | --- |
+  | 8 Angstrom | -2.83386527 | -2.89156710 | -0.05770 |
+  | 12 Angstrom | -2.83386511 | -2.89156701 | -0.05770 |
+
+  Each run takes under half a second and converges in 5
+  iterations; the box changes the energy by 2e-7. Published total
+  energies of the helium atom are about -2.835 in the local
+  density approximation and -2.893 with this functional, a
+  difference of about -0.058. **Those two figures are from memory
+  and have not been checked against a paper in hand** (39.12);
+  the agreement is to the third decimal until they are.
+- *Check 8:* 2,105 tests pass; one fails
+  (`test_element_data.py`, `test_silicon_coeffs`), as before this
+  work and for a reason that has nothing to do with it. No line
+  of a file touched is over 80 characters.
+- *Check 9* (`silicon_nocore/`): the structure and k-points of
+  the reference runs, made with `makeinput.py -nocore`.
+
+  | run | code 101 | code 200 | 200 less 101 |
+  | --- | --- | --- | --- |
+  | frozen core | -7.80415179 | -7.76157825 | +0.043 |
+  | no frozen core | -576.78596207 | -578.77502556 | -1.989 |
+
+  With every electron counted the functional of the gradient is
+  lower by 0.995 Hartree for each atom; for the free silicon atom
+  the published difference is about 1.04 (from memory, as above).
+  So the sign of check 6 is not a fault of the functional. What
+  fits both rows is that each frozen-core total has the core's
+  own exchange-correlation energy taken out, and that this piece
+  is much the larger under the functional of the gradient. The
+  subtraction has not been followed term by term; that
+  explanation is the one that fits, and is not proved here.
 
 ### 39.11 The Programmer's Rulings
 

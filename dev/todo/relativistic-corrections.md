@@ -551,8 +551,11 @@ that follows, each needing its own design before any code.
   and 352 are gone, 21 reference runs are the same byte for
   byte and `11_iron_151` is within 3.9e-6 Hartree (DESIGN
   38.10). Not installed; the engine and `xc_code.dat` are
-  installed together. Left of R38: `pbe` (DESIGN 39), then
-  step 7 of ARCHITECTURE 19.6. Seen and not opened:
+  installed together. `pbe` followed by 2026-12-29 (R44;
+  DESIGN 39.10), so every functional of the engine is in
+  the module and nothing of R38 is left but installing;
+  step 7 of ARCHITECTURE 19.6 is unblocked. Seen and not
+  opened:
   ARCHITECTURE 2 and 3 do not yet name the step modules of
   ARCHITECTURE 19 (`O_SCFExchCorrPot` and the others);
   only the lines about the functionals were corrected.
@@ -756,8 +759,21 @@ that follows, each needing its own design before any code.
   (39.11). Nothing is done about setup files made before
   the change: such runs are made again from the start (his
   ruling, 39.11). PSEUDOCODE 65 is written and accepted
-  (2026-12-27), with two rulings (65.8); its order of work
-  is 65.7, and coding is under way there.
+  (2026-12-27), with two rulings (65.8). Coded 2026-12-27
+  to 2026-12-29, steps 1 to 11 of 65.7, and all nine
+  checks of DESIGN 39.10 passed: the three runs with `pbe`
+  print finite energies where they printed NaN; the 19
+  other reference runs are the same byte for byte; the
+  helium atom gives -2.89157 Hartree against a published
+  -2.8929. NOT INSTALLED. Still to do before this box is
+  ticked: install (engine and `xc_code.dat` together, his
+  word); then the three runs of `runs_check6` become the
+  baselines for those runs. Two figures of 39.10 (helium,
+  and the silicon atom) are from memory and want checking
+  against a paper in hand. Not followed up: why the
+  frozen-core total of silicon is higher with `pbe` than
+  with Ceperley-Alder while the all-electron total is
+  lower (39.10, check 9, gives the explanation that fits).
 - [ ] R45. The functional of Vosko, Wilk and Nusair in the
   engine. The programmer's intention, stated 2026-12-23.
   `atomRSCF` codes it as a reference functional that no
