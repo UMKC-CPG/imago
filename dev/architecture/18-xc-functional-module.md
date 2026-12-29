@@ -462,6 +462,13 @@ each program:
   so the agreement the programmer asks for along the chain is
   agreement of the two programs that do.
 
+*Shown 2026-12-29, and the answer is that it does not hold
+exactly: DESIGN 41.2. The engine's sums are a least-squares fit
+on weighted sample points and not integrals (TODO R60), so
+wherever this section calls them integrals, read sums of a fit.
+The programmer ruled to go by parts on condition of seeing the
+energies both ways first (DESIGN 41.11).*
+
 **One thing to be shown, not assumed.** Integration by parts is
 exact over all space. On the engine's meshes, which are sets of
 points about each site with weights, it is exact only as far as

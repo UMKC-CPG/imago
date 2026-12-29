@@ -734,9 +734,16 @@ that follows, each needing its own design before any code.
   ARCHITECTURE 18.10 (ruled 2026-12-29) then changed the
   form of a functional of the gradient and made the one
   call take a whole mesh, so DESIGN 40 is to be revised
-  before its PSEUDOCODE, and it comes AFTER a DESIGN, not
-  yet written, for the new form of `pbe` and the engine's
-  fit by parts. NEXT: that DESIGN. Left
+  before its PSEUDOCODE, and it comes AFTER the DESIGN for
+  the new form of `pbe` and the engine's fit by parts.
+  That is DESIGN 41, drafted 2026-12-29. Its first test
+  found that by parts is not exact on the engine's sample
+  points, because the engine fits there and does not
+  integrate (41.2; R60). The programmer ruled the same day
+  to go by parts on condition of seeing the energies both
+  ways before the old path is removed (41.11). NEXT: the
+  PSEUDOCODE for DESIGN 41, which begins with that
+  comparison. Left
   open by step 6, and small: the 0.02 s that the stage gained
   on KNbO3 (DESIGN 37.12 item 8), whose cause was not looked
   for.
@@ -1151,3 +1158,25 @@ Open questions that are not increments:
   that out." DESIGN 40.12 lists what the one call of the
   functional leaves open for it and the places R59 will
   change. Enters at ARCHITECTURE.
+- [ ] R60. The exchange-correlation step is a fit on
+  weighted sample points and not an integration. Found
+  2026-12-29 while testing integration by parts for DESIGN
+  41 (41.2; `jobs/claude/pbe_form/`). `exchCorrOverlap` is
+  the sum over the sample points of Gaussian times
+  Gaussian, so `makeExchCorrPot` solves a least-squares
+  fit of the potential's values at the points; the weights
+  are fitting weights, and the points of neighbouring sites
+  lie over one another. Two things follow. (1) The fitted
+  potential misses the values it is fitted to by a
+  weighted root mean square of 0.04 to 0.19 Hartree in the
+  four runs measured (helium, silicon, quartz, KNbO3), for
+  a functional of the density alone as much as for `pbe`;
+  what that costs in energies and bands has not been
+  examined. (2) Anything that needs true integrals over
+  the points, as integration by parts does, is only
+  approximate there. To be explored: sample points and
+  weights that are a rule of integration (course (c) of
+  DESIGN 41.11), which would make by parts exact and would
+  change every calculation with every functional. The
+  programmer, 2026-12-29: "I would definitely like to
+  explore (c) at a later point." Enters at DESIGN.

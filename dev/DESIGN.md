@@ -56,6 +56,7 @@ governs this file and its directory is stated once, in `README.md`.
 | 38 | [von Barth-Hedin in the Functional Module][38] |
 | 39 | [`pbe` Repaired and Moved to the Functional Module][39] |
 | 40 | [Dividing `makeSCFPot`, Step 7: One Call of the Functional][40] |
+| 41 | [`pbe` in the Form of `libxc`; the Engine's Fit by Parts][41] |
 | — | [References][references] |
 
 [1]: design/01-lat-kpoint-integration.md
@@ -98,6 +99,7 @@ governs this file and its directory is stated once, in `README.md`.
 [38]: design/38-von-barth-hedin-functional.md
 [39]: design/39-pbe-repair-and-move.md
 [40]: design/40-one-call-of-the-functional.md
+[41]: design/41-pbe-in-the-form-of-libxc.md
 [references]: design/references.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates
