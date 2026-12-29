@@ -566,6 +566,20 @@ that follows, each needing its own design before any code.
   The programmer's intention, stated 2026-12-23; enters at
   VISION. `atomRSCF` is built with its functional behind one
   interface so that this needs no change to the rest of it.
+  2026-12-29: the programmer ruled that a functional of the
+  gradient takes the library's form now (derivatives of the
+  energy out, the caller builds the potential), that the
+  library must not preclude functionals of Imago's own, and
+  that its functionality and efficiency are wanted.
+  ARCHITECTURE 18.10 is written on that and ruled by him
+  the same day: the choice of functional is made at run
+  time; the library is linked statically where it is found
+  at build time, and Imago builds without it. 18.10 gives
+  the order of work; the library is its last step and
+  begins with installing it (neither compiler environment
+  holds it). What 18.10 says of the library is from memory
+  and is to be checked against the library's manual before
+  a DESIGN rests on it.
 - [ ] R40. The Wigner functional in the engine (`wignerXC`,
   `wignerXCEnergy`) has its constants rounded to three
   figures: 0.738 for 0.738559 and 0.984 for 0.984745 in the
@@ -717,7 +731,12 @@ that follows, each needing its own design before any code.
   the six items of 40.11 as proposed, with spin
   polarization for the functional of the gradient kept
   open (40.12; R59). No PSEUDOCODE yet, nothing coded.
-  Left
+  ARCHITECTURE 18.10 (ruled 2026-12-29) then changed the
+  form of a functional of the gradient and made the one
+  call take a whole mesh, so DESIGN 40 is to be revised
+  before its PSEUDOCODE, and it comes AFTER a DESIGN, not
+  yet written, for the new form of `pbe` and the engine's
+  fit by parts. NEXT: that DESIGN. Left
   open by step 6, and small: the 0.02 s that the stage gained
   on KNbO3 (DESIGN 37.12 item 8), whose cause was not looked
   for.
