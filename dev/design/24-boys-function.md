@@ -461,6 +461,8 @@ times the nuclear one.
 
 What this does not cover: forces (`dnuclear3CIntgCB`, exercised
 by no run), larger cells, and runs of more than one process.
+(2026-12-29: the routine's values, though not its cost, have since
+been checked; see 24.7.)
 
 ### 24.7 What Changes in the Results
 
@@ -476,6 +478,17 @@ before the repair is accepted.
 
 The forces are not exercised by any recorded run (BUG-014), so
 the repair of the eighth order has no result to be compared with.
+
+Verified 2026-12-29 by another route. A stand-alone program
+compares `dnuclear3CIntgCB`, the one routine that reads the eighth
+order, with finite differences of `nuclear3CIntg` at displaced
+centres, for every pair of angular momenta up to f-f and with
+arguments of the Boys function from zero to a few hundred. The two
+agree to about 1e-10 of the largest derivative, which is the
+accuracy of the difference itself. The program and its output are
+in `jobs/claude/force_derivative_integrals/`, and
+`dev/notes/forces-integral-terms-2026-12-29.md`, section 2, gives
+the figures.
 
 ### 24.8 Regenerating the Whole File
 

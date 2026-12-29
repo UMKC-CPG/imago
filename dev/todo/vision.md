@@ -50,7 +50,15 @@
   layer leaves the forces untouched; DESIGN 9.6 and PSEUDOCODE
   29 and 36, which keep a force-computing iteration on the
   serial path; candidate D in `dev/campaigns/debug.md`
-  (`-force` runs and computes nothing).
+  (`-force` runs and computes nothing). Each of those sections
+  now has its own task in `forces-and-stress.md` (F3, F9, F10,
+  F12), and the work below the goal is tracked there. Ruled
+  2026-12-29 after a `/refine` of the force work: the goal
+  points to Goal 4 for molecular dynamics, which stays with ASE
+  for now, relaxation being the nearer need; and its paragraph
+  on cost was reworded to claim only what is known. Both edits
+  are in the draft. A sentence on the electron-count correction
+  waits for F1.
 
 ---
 

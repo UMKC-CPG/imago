@@ -441,12 +441,20 @@
    output so that no result can be mistaken for one of higher
    precision.
 
-   **The cost is that of a small part of the calculation it
-   follows.** The force is computed once, after the electronic
-   structure has converged, from quantities that calculation
-   already holds. It uses the same integral machinery and the
-   same distribution of work across processes as the rest of
-   the engine (Goal 7), not a second copy of either.
+   **The force is computed once for each arrangement of the
+   atoms.** It follows the converged electronic structure and
+   is made from quantities that calculation already holds; it
+   is never repeated inside the self-consistent cycle. It uses
+   the same integral machinery and the same distribution of
+   work across processes as the rest of the engine (Goal 7),
+   not a second copy of either. Its cost beside the calculation
+   it follows is to be measured and stated, not assumed small.
+
+   **Relaxation comes first among the uses.** Moving the atoms
+   from one arrangement to the next is the work of the ASE
+   layer of Goal 4, whose optimizers and integrators take the
+   forces and the stress from Imago. Molecular dynamics is
+   reached the same way and is developed later.
 
    **The force covers every term of the energy, or the run says
    which it does not.** The relativistic layers of Goal 9 and

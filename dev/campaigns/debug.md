@@ -2129,7 +2129,15 @@ Ordered by severity (S1 first).
             programmer wishes it repaired with BUG-034; DESIGN
             24 / PSEUDOCODE 50 return eight orders from `boys`
             and let the generator's `do m = 1, 8` stand. Not
-            yet reviewed; no code written.
+            yet reviewed; no code written. 2026-12-29: with
+            the regenerated file in place, `dnuclear3CIntgCB`
+            was compared with finite differences of
+            `nuclear3CIntg` for every pair of angular momenta
+            up to f-f, the branch of switch 136 included, and
+            agrees to about 1e-10 of the largest derivative
+            (`jobs/claude/force_derivative_integrals/`;
+            `dev/notes/forces-integral-terms-2026-12-29.md`,
+            section 2).
 - Evidence: the single semantic difference the BUG-013
             statement-level comparison found in 58,876
             statements: the artifact initializes the Boys-order
