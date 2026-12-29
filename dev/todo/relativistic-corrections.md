@@ -749,12 +749,18 @@ that follows, each needing its own design before any code.
   he ruled: "Accept by parts with a 0.9 default for
   gradient functionals (and 0.8 for non-gradient
   functionals)." (DESIGN 41.13, which has the results of
-  every check; R61.) Coded and checked, NOT committed, NOT
-  installed: the module, the engine's three files, the
-  test program and its tests. Not yet coded: the default
-  spacing in `makeinput.py` (PSEUDOCODE 66.10), which
-  awaits his ruling on three items of DESIGN 41.13; then
-  the new baselines of the runs with `pbe`. Left
+  every check; R61.) Coded and checked, NOT installed:
+  the module, the engine's three files, the
+  test program and its tests (committed `99ca950`). The
+  default spacing in `makeinput.py` (PSEUDOCODE 66.10) was
+  then ruled on, coded and tested, and the new baselines
+  of the runs with `pbe` made
+  (`jobs/claude/pbe_form/runs_baseline/`). What is left of
+  DESIGN 41 is the install, on his word: the engine and
+  `makeinput.py` with `makeinputrc.py` go together, and a
+  copy of `makeinputrc.py` that a user keeps is covered by
+  the fall-back. Then, in the order of ARCHITECTURE 18.10:
+  the revision of DESIGN 40 to whole meshes. Left
   open by step 6, and small: the 0.02 s that the stage gained
   on KNbO3 (DESIGN 37.12 item 8), whose cause was not looked
   for.

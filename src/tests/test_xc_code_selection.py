@@ -14,7 +14,9 @@ separate option for any single one.  Four things are pinned here:
 * ``makeinput.read_xc_table`` and the check of ``-xccode`` -- a code in
   the table is accepted and changes nothing else about the run; a code
   that is not in the table is refused, and the refusal shows the user
-  the whole table.
+  the whole table.  The default radial spacing of the sample points of
+  the exchange-correlation mesh is the one thing that follows the code:
+  it is finer for a functional that uses the gradient of the density.
 * ``imago.xc_code_spin`` -- reads the spin count of a code.  It must
   match the code against the code column exactly, not against any text
   in the row.
@@ -65,6 +67,11 @@ EXPECTED_ROWS = {
     351: ("von-barth-hedin", 2, 1, 0),
     400: ("pbe", 1, 1, 1),
 }
+
+# The codes whose functional uses the gradient of the density as well as
+#   the density (1 in the column GGA), in the order of the table.
+#   Written out by hand as the rows above are.
+GRADIENT_CODES = [200, 400]
 
 # Two codes that the table held until an older coding of the von
 #   Barth-Hedin functional was retired (DESIGN 38).  A deck that still
@@ -164,7 +171,7 @@ def test_rows_are_where_the_fortran_program_reads_them():
 def test_codes_are_unique():
     """A code names one row.  The codes are counted from the list that
     read_xc_table returns, which keeps a repeated code visible."""
-    _, codes_in_table = read_xc_table(SOURCE_TABLE)
+    _, codes_in_table, _ = read_xc_table(SOURCE_TABLE)
     assert len(codes_in_table) == len(set(codes_in_table))
     assert sorted(codes_in_table) == sorted(EXPECTED_ROWS)
 
@@ -203,9 +210,18 @@ def test_explanation_lines_are_not_taken_for_rows():
 # ---------------------------------------------------------------------------
 
 def test_read_xc_table_returns_the_file_whole_and_its_codes():
-    table_text, codes_in_table = read_xc_table(SOURCE_TABLE)
+    table_text, codes_in_table, gradient_codes = read_xc_table(SOURCE_TABLE)
     assert table_text == _source_table_text()
     assert all(type(code) is int for code in codes_in_table)
+    assert all(type(code) is int for code in gradient_codes)
+
+
+def test_read_xc_table_names_the_codes_that_use_the_gradient():
+    """The codes whose row has 1 in the column GGA are exactly the two
+    codes of the functional of Perdew, Burke and Ernzerhof.  makeinput
+    chooses the default spacing of the sample points from this list."""
+    _, _, gradient_codes = read_xc_table(SOURCE_TABLE)
+    assert gradient_codes == GRADIENT_CODES
 
 
 def test_read_xc_table_keeps_a_repeated_code_visible(tmp_path):
@@ -213,8 +229,9 @@ def test_read_xc_table_keeps_a_repeated_code_visible(tmp_path):
         "wigner  100  1  0  0",
         "pbe     100  1  0  1",
     ])
-    _, codes_in_table = read_xc_table(table_path)
+    _, codes_in_table, gradient_codes = read_xc_table(table_path)
     assert codes_in_table == [100, 100]
+    assert gradient_codes == [100]
 
 
 def test_read_xc_table_missing_file_raises(tmp_path):
@@ -280,14 +297,89 @@ def test_xccode_without_imago_data_raises(monkeypatch):
         makeinput.ScriptSettings.from_options({"xccode": 100})
 
 
-def test_default_code_does_not_open_the_table(monkeypatch):
-    """Without -xccode the rc file's code is used as it stands, and the
-    table is not needed: $IMAGO_DATA may even be unset."""
-    monkeypatch.delenv("IMAGO_DATA", raising=False)
+def test_default_code_is_checked_against_the_table(tmp_path, monkeypatch):
+    """Without -xccode the rc file's code is used, and it too is looked
+    up in the table: the table says whether the code's functional uses
+    the gradient of the density, which the default spacing of the
+    sample points depends on."""
+    _stage_data_directory(tmp_path, monkeypatch)
     settings = makeinput.ScriptSettings.from_options({})
     rc_default_code = makeinputrc.parameters_and_defaults()["xc_code"]
     assert settings.xc_code == rc_default_code
     assert settings.num_iter_main == RC_ITERATION_LIMIT
+
+
+def test_default_code_without_imago_data_raises(monkeypatch):
+    monkeypatch.delenv("IMAGO_DATA", raising=False)
+    with pytest.raises(MakeinputError, match="IMAGO_DATA"):
+        makeinput.ScriptSettings.from_options({})
+
+
+def test_default_code_missing_from_the_table_is_refused(tmp_path,
+                                                        monkeypatch):
+    """A table without the rc file's default code refuses a run that
+    names no code, as it would refuse that code given with -xccode."""
+    data_dir = tmp_path / "share"
+    data_dir.mkdir()
+    _write_table(data_dir, ["pbe  200  1  0  1"])
+    monkeypatch.setenv("IMAGO_DATA", str(data_dir))
+    rc_default_code = makeinputrc.parameters_and_defaults()["xc_code"]
+    with pytest.raises(MakeinputError) as refusal:
+        makeinput.ScriptSettings.from_options({})
+    assert str(rc_default_code) in str(refusal.value)
+
+
+# ---------------------------------------------------------------------------
+# The default radial spacing of the sample points follows the functional
+# ---------------------------------------------------------------------------
+#
+# Along each ray of the exchange-correlation mesh every radius is the one
+# before it times a spacing, so a spacing nearer 1 gives more points.  A
+# functional that uses the gradient of the density is given a finer
+# default than one that uses the density alone, because the fit of its
+# potential is more sensitive to the spacing.
+
+@pytest.mark.parametrize("code", sorted(EXPECTED_ROWS))
+def test_default_spacing_follows_the_functional(tmp_path, monkeypatch,
+                                                code):
+    _stage_data_directory(tmp_path, monkeypatch)
+    rc_defaults = makeinputrc.parameters_and_defaults()
+    settings = makeinput.ScriptSettings.from_options({"xccode": code})
+    if code in GRADIENT_CODES:
+        assert settings.xc_spacing_samp == 0.9
+        assert settings.xc_spacing_samp == \
+            rc_defaults["xc_spacing_samp_gradient"]
+    else:
+        assert settings.xc_spacing_samp == 0.8
+        assert settings.xc_spacing_samp == rc_defaults["xc_spacing_samp"]
+    # Nothing else of the mesh depends on the functional.
+    assert settings.xc_in_samp == rc_defaults["xc_in_samp"]
+    assert settings.xc_out_samp == rc_defaults["xc_out_samp"]
+    assert settings.num_samp_vectors == rc_defaults["num_samp_vectors"]
+
+
+@pytest.mark.parametrize("code", [100, 200])
+def test_spacing_given_by_the_user_is_used_for_either_kind(
+        tmp_path, monkeypatch, code):
+    _stage_data_directory(tmp_path, monkeypatch)
+    settings = makeinput.ScriptSettings.from_options(
+        {"xccode": code, "samp": [0.1, 3.5, 0.7]})
+    assert settings.xc_in_samp == 0.1
+    assert settings.xc_out_samp == 3.5
+    assert settings.xc_spacing_samp == 0.7
+
+
+def test_rc_file_without_the_gradient_spacing_gets_the_fall_back(
+        tmp_path, monkeypatch):
+    """A makeinputrc.py written before the entry existed still works,
+    and a functional of the gradient still gets the finer spacing."""
+    _stage_data_directory(tmp_path, monkeypatch)
+    older_rc = makeinputrc.parameters_and_defaults()
+    del older_rc["xc_spacing_samp_gradient"]
+    monkeypatch.setattr(makeinput.ScriptSettings, "_load_rc",
+                        staticmethod(lambda: older_rc))
+    settings = makeinput.ScriptSettings.from_options({"xccode": 200})
+    assert settings.xc_spacing_samp == 0.9
 
 
 def test_there_is_no_rel_option():

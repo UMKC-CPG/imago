@@ -49,7 +49,20 @@ def parameters_and_defaults():
         "xc_out_weight":    0.5,
         "xc_in_samp":       0.1,
         "xc_out_samp":      3.5,
-        "xc_spacing_samp":  0.8,
+        # The radial spacing of the sample points.  Along each ray
+        #   from an atom, each radius is the one before it times this
+        #   number, so a number nearer 1 gives more points (0.9 gives
+        #   about twice as many as 0.8).  There are two defaults, and
+        #   the functional decides which is used.  The first is for a
+        #   functional of the density alone.  The second is for a
+        #   functional that also uses the gradient of the density
+        #   (column GGA of xc_code.dat is 1): the fit of such a
+        #   functional's potential is more sensitive to the spacing,
+        #   and 0.8 was measured to be too coarse for it.  A spacing
+        #   given with makeinput's -samp option is used in place of
+        #   either.
+        "xc_spacing_samp":          0.8,
+        "xc_spacing_samp_gradient": 0.9,
         "num_samp_vectors": 100,
 
         # ---- DOS defaults ----

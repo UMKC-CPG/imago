@@ -154,6 +154,14 @@ def read_xc_table(table_path):
     is returned is a value constructed here and not text passed through
     from a file (ARCHITECTURE 13).
 
+    The last column, GGA, says whether the functional of a row uses the
+    gradient of the density as well as the density (1) or the density
+    alone (0).  The codes of the rows that have 1 there are returned as
+    a list of their own.  The field is only compared with the text "1";
+    nothing of it is passed on.  makeinput needs to know this because
+    the default spacing of the exchange-correlation sample points is
+    finer for a functional that uses the gradient (see -xcmesh).
+
     Parameters
     ----------
     table_path : str
@@ -167,6 +175,9 @@ def read_xc_table(table_path):
     codes_in_table : list of int
         The code of every row, in the order of the file.  A list and not
         a set, so that a code which the file repeats can be seen.
+    gradient_codes : list of int
+        The codes of the rows whose functional uses the gradient of the
+        density (1 in the column GGA), in the order of the file.
 
     Raises
     ------
@@ -182,6 +193,7 @@ def read_xc_table(table_path):
             f"{table_path}: {read_error}")
 
     codes_in_table = []
+    gradient_codes = []
     for line in table_text.splitlines():
         fields = line.split()
         if len(fields) < 5:
@@ -191,8 +203,10 @@ def read_xc_table(table_path):
         except ValueError:
             continue
         codes_in_table.append(row_code)
+        if fields[4] == "1":
+            gradient_codes.append(row_code)
 
-    return table_text, codes_in_table
+    return table_text, codes_in_table, gradient_codes
 
 
 # ---------------------------------------------------------------------------
@@ -381,6 +395,15 @@ class ScriptSettings:
         self.xc_in_samp = rc["xc_in_samp"]
         self.xc_out_samp = rc["xc_out_samp"]
         self.xc_spacing_samp = rc["xc_spacing_samp"]
+        # The default radial spacing for a functional that uses the
+        #   gradient of the density; reconcile() puts it in place of
+        #   xc_spacing_samp when the code in use is such a functional
+        #   and -samp was not given.  Read with a fall-back so that a
+        #   makeinputrc.py written before this entry existed still
+        #   works; the same number is the entry's value in the
+        #   makeinputrc.py that is shipped.
+        self.xc_spacing_samp_gradient = rc.get(
+            "xc_spacing_samp_gradient", 0.9)
         self.num_samp_vectors = rc["num_samp_vectors"]
 
         # DOS.
@@ -791,7 +814,14 @@ OPTIONS EXPLANATIONS
               -numvect    Number of radial sample vector directions.
               -weight     Weighting of points within/outside a radial cutoff.
               -samp       Distribution of points along the vector directions:
-                          in-sampling, out-sampling, and spacing.
+                          in-sampling, out-sampling, and spacing.  Each
+                          radius along a direction is the one before it
+                          times the spacing, so a spacing nearer 1 gives
+                          more points.  The default spacing is 0.8 for a
+                          functional of the density alone and 0.9 for a
+                          functional that also uses the gradient of the
+                          density (see -xccode); a spacing given here is
+                          used for either.
 
 -target     Consider a point given either by an x,y,z location (-atxyz), an
             a,b,c location (-atabc), or an atom number (-atom).  Then the
@@ -925,7 +955,8 @@ DEFAULTS
   -xccode:       100 (Wigner interpolation method, not spin polarized,
                    not relativistic).
   -xcmesh:       numvect=100, weights=0.5/0.5, in_samp=0.1, out_samp=3.5,
-                   spacing=0.8.
+                   spacing=0.8 for a functional of the density alone and
+                   0.9 for one that also uses the gradient of the density.
   -statefactor:  2.5
   -pdb:          No PDB file generated.
   -cif:          No CIF file generated.
@@ -1233,11 +1264,18 @@ Defaults are given in ./makeinputrc.py or $IMAGO_RC/makeinputrc.py.
                                  "cutoff.  Default: 0.5 0.5.")
         # The -samp sub-option defines the distribution of XC mesh points
         # along the vector directions: in-sampling, out-sampling, spacing.
-        # Defaults: 0.1, 3.5, 0.8.
+        # Defaults: 0.1, 3.5, and a spacing of 0.8 for a functional of
+        # the density alone or 0.9 for a functional that also uses the
+        # gradient of the density (reconcile() makes the choice from
+        # the table of codes).
         parser.add_argument("-samp", dest="samp", nargs=3, type=float,
                             metavar=("IN", "OUT", "SPACING"), default=None,
                             help="XC mesh sampling: in-rate, out-rate, "
-                                 "spacing.  Default: 0.1 3.5 0.8.")
+                                 "spacing.  Default: 0.1 3.5 0.8 for a "
+                                 "functional of the density alone; "
+                                 "0.1 3.5 0.9 for a functional that "
+                                 "also uses the gradient of the "
+                                 "density.")
 
         # ---- SCF execution ----
         # The -converg option pins the SCF convergence limit for
@@ -1660,39 +1698,52 @@ Defaults are given in ./makeinputrc.py or $IMAGO_RC/makeinputrc.py.
                 f"{args.kpshift[2]}")
 
         # Exchange correlation.
-        # A code given with -xccode is checked against the table of
-        #   codes before it is accepted.  The table lists every permitted
-        #   combination of functional, spin polarization and relativistic
-        #   corrections, so a code that is not in it asks for something
-        #   the Fortran program cannot do; the user is shown the whole
-        #   table so that the right code can be picked from it.  When
-        #   -xccode is not given, the default code from the rc file is
-        #   used as it stands and the table is not opened.
+        # The code in use -- the one given with -xccode, or else the
+        #   default code of the rc file -- is checked against the table
+        #   of codes before it is accepted.  The table lists every
+        #   permitted combination of functional, spin polarization and
+        #   relativistic corrections, so a code that is not in it asks
+        #   for something the Fortran program cannot do; the user is
+        #   shown the whole table so that the right code can be picked
+        #   from it.  The table is opened in every run, because it also
+        #   says whether the code's functional uses the gradient of the
+        #   density, and the default spacing of the sample points
+        #   depends on that (below).
+        imago_data = os.getenv("IMAGO_DATA", "")
+        if not imago_data:
+            raise MakeinputError(
+                "The exchange-correlation code is checked against the "
+                "table of codes, but $IMAGO_DATA is not set.")
+        xc_table_path = os.path.join(imago_data, "xc_code.dat")
+        xc_table_text, codes_in_table, gradient_codes = read_xc_table(
+            xc_table_path)
         if args.xccode is not None:
-            imago_data = os.getenv("IMAGO_DATA", "")
-            if not imago_data:
-                raise MakeinputError(
-                    "-xccode is checked against the table of "
-                    "exchange-correlation codes, but $IMAGO_DATA is not "
-                    "set.")
-            xc_table_path = os.path.join(imago_data, "xc_code.dat")
-            xc_table_text, codes_in_table = read_xc_table(xc_table_path)
             wanted_code = int(args.xccode)
-            if wanted_code not in codes_in_table:
-                raise MakeinputError(
-                    f"Exchange-correlation code {wanted_code} is not in "
-                    f"{xc_table_path}. The codes available are:\n\n"
-                    f"{xc_table_text}")
-            self.xc_code = wanted_code
+        else:
+            wanted_code = int(self.xc_code)
+        if wanted_code not in codes_in_table:
+            raise MakeinputError(
+                f"Exchange-correlation code {wanted_code} is not in "
+                f"{xc_table_path}. The codes available are:\n\n"
+                f"{xc_table_text}")
+        self.xc_code = wanted_code
         if args.numvect is not None:
             self.num_samp_vectors = args.numvect
         if args.weight is not None:
             self.xc_in_weight = args.weight[0]
             self.xc_out_weight = args.weight[1]
+        # The radial spacing of the sample points.  Three numbers given
+        #   with -samp are used as given, whatever the functional.
+        #   Otherwise the spacing is the rc file's default, of which
+        #   there are two: a functional that uses the gradient of the
+        #   density takes the finer one, because the fit of its
+        #   potential is more sensitive to the spacing.
         if args.samp is not None:
             self.xc_in_samp = args.samp[0]
             self.xc_out_samp = args.samp[1]
             self.xc_spacing_samp = args.samp[2]
+        elif wanted_code in gradient_codes:
+            self.xc_spacing_samp = self.xc_spacing_samp_gradient
 
         # SCF execution.  A supplied -converg pins the SCF
         # convergence limit for this run, overriding the rc-sourced

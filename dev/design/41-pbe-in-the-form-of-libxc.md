@@ -574,6 +574,30 @@ Three consequences of that inventory:
   way with the installed data and is no part of this work. No
   line of the six changed source files passes 80 characters.
 
+**Results of checks 10 and 11** (2026-12-29).
+
+- Check 10: `test_xc_code_selection.py`, 66 tests pass; the full
+  suite has the one failure of check 9 and no other. Decks made
+  for silicon by the `makeinput.py` of the source
+  (`jobs/claude/pbe_form/makeinput_check/`) carry 0.8 for code
+  100 and for no code given, 0.9 for codes 200 and 400, and 0.7
+  for code 200 with `-samp 0.1 3.5 0.7`.
+- Check 11, the baselines (`jobs/claude/pbe_form/runs_baseline/`;
+  new engine, 0.9 written into copies of the decks, the decks'
+  own convergence limits; iteration counts as before):
+
+  | Run | Total energy (Hartree) | Iterations |
+  |-----|------------------------|------------|
+  | `he_8A_200` | -2.89158942 | 5 |
+  | `he_12A_200` | -2.89158933 | 5 |
+  | `04_silicon_200` | -7.76180696 | 5 |
+  | `15c_quartz_400` | -109.08184057 | 10 |
+  | `15b_knbo3_400` | -104.26382840 | 16 |
+
+  The runs of the present engine at 0.8 stay where they are
+  (`jobs/claude/r44_pbe/runs_check6/`, `r44_pbe/helium/`) as the
+  record of the old way.
+
 **For the programmer's ruling.** RULED 2026-12-29: "I approve
 all three items".
 
