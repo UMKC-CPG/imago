@@ -217,7 +217,7 @@ the three components of the gradient of the total density and of
 the core density, as it does now, and no second derivative. It
 keeps the three components of the total (the fit needs the
 vector) and the sigma of each. The eighteen scalars `SX` to
-`SZZC` become six.
+`SZZC` go; what replaces them is named in PSEUDOCODE 66.4.
 
 **`evaluateFunctionalOnMesh`**, in the branch of `pbe`, for each
 point j and each Gaussian i with exponent a_i:
@@ -336,8 +336,14 @@ which are removed; and `hdf5SCFExco.f90`.
    density, for helium and silicon: the right-hand sides agree to
    rounding.
 6. **The 19 reference runs without `pbe`,** byte for byte.
-7. **A spoiled copy fails check 2 and check 5:** the factor 2
-   left out of the term by parts.
+7. **Spoiled copies fail.** Two, because the module and the
+   engine are tested by different checks: the module with the
+   term -(7/6) t^2 H1 left out of the correlation's f_rho is to
+   fail checks 1 and 2; the engine with the factor 2 left out of
+   the term by parts is to fail check 5. (As first written this
+   item had one spoiled copy failing checks 2 and 5, which no
+   single change can do: check 2 never runs the engine. Corrected
+   2026-12-29 while PSEUDOCODE 66 was written.)
 8. **The time of the stage and of the setup** on KNbO3, before
    and after, and how the stage's time divides between the
    functional and the sums.

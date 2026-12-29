@@ -741,9 +741,11 @@ that follows, each needing its own design before any code.
   points, because the engine fits there and does not
   integrate (41.2; R60). The programmer ruled the same day
   to go by parts on condition of seeing the energies both
-  ways before the old path is removed (41.11). NEXT: the
-  PSEUDOCODE for DESIGN 41, which begins with that
-  comparison. Left
+  ways before the old path is removed (41.11). PSEUDOCODE
+  66 is drafted for it (2026-12-29) and awaits his review,
+  with four things put to him (66.8); its order of work
+  stops at step 4, the comparison, for his ruling. Nothing
+  coded. Left
   open by step 6, and small: the 0.02 s that the stage gained
   on KNbO3 (DESIGN 37.12 item 8), whose cause was not looked
   for.
