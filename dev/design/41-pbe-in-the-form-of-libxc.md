@@ -408,3 +408,183 @@ would definitely like to explore (c) at a later point.)"
   Johnson, "Kohn-Sham density-functional theory within a finite
   basis set", Chem. Phys. Lett. 199, 557 (1992). Cited from
   memory; to be confirmed against the paper.
+
+### 41.13 Check 4, and the Spacing of the Sample Points
+
+RULED 2026-12-29, on the numbers below: "Accept by parts with a
+0.9 default for gradient functionals (and 0.8 for non-gradient
+functionals)."
+
+**What was run.** Check 4 as 41.10 has it
+(`jobs/claude/pbe_form/runs_check4/`), and then, because quartz
+stood out, every system both ways with the convergence limit at
+1e-7 and four radial spacings of the sample points
+(`jobs/claude/pbe_form/quartz/`, `jobs/claude/pbe_form/mesh/`).
+"Old" is the engine installed on 2026-12-29 (the potential at
+each point, from second derivatives); "new" is by parts. The
+radial spacing is the third number of
+`RADIAL_SAMPLE-IN_OUT_SPACING` in `imago.dat`: each radius along
+a ray is the one before it times this number, so a number nearer
+1 gives more points.
+
+New minus old, total energy of the cell, in millihartree:
+
+| Spacing | Helium | Silicon | KNbO3 | Quartz |
+|---------|--------|---------|-------|--------|
+| 0.8 | +0.0006 | +0.032 | -0.073 | +2.82 |
+| 0.9 | +0.0005 | +0.004 | +0.003 | -0.23 |
+| 0.95 | +0.0005 | +0.010 | +0.003 | -0.04 |
+| 0.975 | +0.0005 | +0.012 | +0.003 | -0.16 |
+
+How far the total energy moves from spacing 0.8 to 0.975, in
+millihartree:
+
+| System | Old | New |
+|--------|-----|-----|
+| Helium | -0.029 | -0.029 |
+| Silicon | -0.33 | -0.35 |
+| KNbO3 | -0.59 | -0.52 |
+| Quartz | -0.65 | -3.62 |
+
+**What they show.**
+
+- The two ways approach the same energies as the spacing is
+  refined. The formulas and the code of by parts are not in
+  doubt.
+- At the spacing every run has used until now (0.8), by parts is
+  as good as the old way for helium, silicon and KNbO3 and is
+  clearly worse for quartz. At 0.9 the two agree within 0.23
+  millihartree for the cell in all four.
+- Doubling the number of rays moves quartz by 0.05 to 0.1
+  millihartree in either way: the radial spacing is what
+  matters, not the angular sampling.
+- BOTH ways move by 0.3 to 0.65 millihartree between 0.8 and
+  0.975, and the highest occupied level of KNbO3 by about 0.07
+  eV. The spacing 0.8 is not converged for this functional
+  whichever way the potential is fitted. Whether the functionals
+  of the density alone move as much has not been measured (TODO
+  R61).
+
+**Not explained.** Why quartz is so much more sensitive than the
+other three. And why raising the outer radius number from 3.5 to
+5.0 left the quartz energies the same to every printed digit
+(TODO R61).
+
+**What the ruling adds to this section.** The default radial
+spacing becomes 0.9 for a functional of the gradient and stays
+0.8 for a functional of the density alone. The cost is about
+twice the points on each ray (ln 0.8 / ln 0.9 = 2.1), so about
+twice the size of the setup file's exchange-correlation group
+and about twice the time of the exchange-correlation step, for
+runs with `pbe` only. Against that, 41.6 took the stored rows
+from ten to four.
+
+**Where the default lives.** Not in the engine: the engine reads
+the three numbers from `imago.dat` and has no default of its
+own. `makeinput.py` writes them, from its resource-control file
+or from its option `-samp`. So the change is to `makeinput.py`
+and its resource-control file alone, and the engine's files of
+41.5 are as they were coded.
+
+**How `makeinput.py` chooses.** The functional is named by its
+code, and the table of codes (`xc_code.dat`, DESIGN 38) has a
+column that says whether a code uses the gradient. `makeinput.py`
+looks the code in use up in the table and takes the spacing from
+one of two entries of the resource-control file: the existing
+`xc_spacing_samp` (0.8), or a new `xc_spacing_samp_gradient`
+(0.9). A spacing given with `-samp` is used as given, whatever
+the functional. Nothing else of the mesh depends on the
+functional.
+
+**Seam inventory for this addition.**
+
+| Quantity | Comes from | Read or set by | When |
+|----------|------------|----------------|------|
+| the code in use | `xc_code` of the resource-control file, or `-xccode` | `ScriptSettings` of `makeinput.py` | options are read |
+| whether the code uses the gradient | column `GGA` of `$IMAGO_DATA/xc_code.dat` | `read_xc_table` of `makeinput.py`, which today returns the codes only and is opened only when `-xccode` is given | options are read; from now on in every run |
+| the two default spacings | `makeinputrc.py` (`src/scripts/`; the user's copy is in `$IMAGO_RC`) | `assign_rc_defaults` | before the options |
+| a spacing given by the user | `-samp` | where the options are applied | after the defaults |
+| the spacing written | `settings.xc_spacing_samp` | the writer of `imago.dat` (unchanged) | the deck is written |
+| the spacing used | `RADIAL_SAMPLE-IN_OUT_SPACING` of `imago.dat` | `readExchCorrMeshParameters` of `exchCorr.f90` (unchanged) | setup |
+
+Three consequences of that inventory:
+
+- `makeinput.py` will open the table in every run, not only when
+  `-xccode` is given, and so needs `$IMAGO_DATA` in every run. It
+  already needs it for the databases of basis functions and
+  potentials unless both are named by option.
+- A user's resource-control file written before this change has
+  no `xc_spacing_samp_gradient`. For the ruling (item 1 below).
+- A deck that exists keeps the spacing written in it. The decks
+  of the reference runs carry 0.8; those with `pbe` are given 0.9
+  when their baselines are made again.
+
+**Checks added.**
+
+10. `makeinput.py` writes 0.9 for codes 200 and 400 and 0.8 for
+    every other code of the table; `-samp` is written as given
+    for a code of either kind; a code whose row is missing from
+    the table stops with a message.
+11. The three reference runs with `pbe` and helium, with the new
+    engine and spacing 0.9 in their decks, at the decks' own
+    convergence limits: these become the baselines.
+12. Check 8 (time and size) compares the present engine at 0.8
+    with the new one at 0.9, since that is what a user will see.
+
+**Results of checks 1 to 9** (2026-12-29; everything under
+`jobs/claude/pbe_form/`; decks at spacing 0.8).
+
+- Checks 1 to 3 (the module): the derivatives agree with
+  differences of the energy to 1e-8; the four earlier reference
+  values of the potential are reproduced by parts to 1e-7; 39
+  tests pass. A copy of the module without -(7/6) t^2 H1 fails
+  four of them.
+- Check 4: the tables above.
+- Check 5: the engine's sums by parts agree with a separate
+  calculation (`engine_sum_check.py`: the setup file's four rows,
+  the coefficients the engine printed, derivatives of a second
+  coding of the energy) to 6e-11 of their size for helium and
+  2e-10 for silicon. This is not the 1e-14 of rounding; the
+  cause is taken to be cancellation among large terms near the
+  nucleus and has not been proved. With the factor -4 made -2
+  the difference is 0.92 (check 7), while the total energy of
+  silicon moves by only 5.5e-6 Hartree: the energy alone would
+  not have caught that error.
+- Check 6: the 19 reference runs without `pbe` are the same byte
+  for byte in their three data files, and the same in their main
+  output apart from the lines that differ between any two runs
+  (`runs_check7/`, `rerun_check7.log`).
+- Check 8, on `15b_knbo3_400`, serial:
+
+  | Engine, spacing | "Make SCF Potential", mean | Setup file |
+  |-----------------|----------------------------|------------|
+  | present, 0.8 | 0.61 s | 46.3 MB |
+  | new, 0.8 | 0.26 s | 24.5 MB |
+  | present, 0.9 | 1.32 s | 85.0 MB |
+  | new, 0.9 | 0.51 s | 40.2 MB |
+
+  So the new way at 0.9 costs less in time and in space than the
+  present way at 0.8. The time of the setup stage that makes the
+  mesh was not separated out.
+- Check 9: the full suite, 2112 passed, 1 failed, 1 expected
+  failure. The failure is
+  `test_element_data.py::TestLJPairCoeffs::test_silicon_coeffs`,
+  which expects 0.03 and 2.5 where `elements.dat` has held other
+  numbers for silicon since commit `6b61c29`; it fails the same
+  way with the installed data and is no part of this work. No
+  line of the six changed source files passes 80 characters.
+
+**For the programmer's ruling.** RULED 2026-12-29: "I approve
+all three items".
+
+1. **A resource-control file without the new entry.** Proposed:
+   as was done for the three convergence limits, read it with a
+   fall-back written in `makeinput.py` (0.9), so that an older
+   file of a user keeps working and gets the finer mesh for
+   `pbe`. The cost is the number 0.9 written in two places. The
+   alternative is to stop with a message telling the user to add
+   the entry.
+2. **The name** `xc_spacing_samp_gradient`.
+3. **The baselines of the runs with `pbe`** are made again with
+   0.9 in the decks (check 11), and the existing ones are kept
+   beside them as the record of the old way.

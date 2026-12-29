@@ -90,13 +90,16 @@ subroutine initSCFExchCorrHDF5 (scf_fid,attribInt_dsid,attribIntDims,&
    ! Initialize data structure dimensions.
    potPoints(1)    = potDim
    potPoints(2)    = maxNumRayPoints
-   ! For nonGGA only the rho op value is stored. For GGA the first and second
-   !   derivatives, as well as the rho op value are stored. Thus, for GGA 10
-   !   indices are required instead of 1.
+   ! For nonGGA only the rho op value is stored. For GGA what the three
+   !   first derivatives are built from is stored as well as the rho op
+   !   value. Thus, for GGA 4 indices are required instead of 1. (The
+   !   same number is set where the group is opened, below, and in
+   !   exchCorr.f90 and scfExchCorrPot.F90, which fill and read the
+   !   dataset.)
    if (GGA == 0) then
       potPoints(3) = 1
    else
-      potPoints(3) = 10
+      potPoints(3) = 4
    endif
    potPot(1)       = potDim
    potPot(2)       = potDim
@@ -273,10 +276,12 @@ subroutine accessSCFExchCorrHDF5 (scf_fid)
    ! Define the dimensions of the remaining HDF5 stored matrices.
    potPoints(1) = potDim
    potPoints(2) = tempMaxNumRayPoints
+   ! One value for each Gaussian at each point, or four for a functional
+   !   of the gradient (see where the group is made, above).
    if (GGA == 0) then
       potPoints(3) = 1
    else
-      potPoints(3) = 10
+      potPoints(3) = 4
    endif
    points(1)    = tempMaxNumRayPoints
 

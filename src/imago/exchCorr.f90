@@ -573,24 +573,19 @@ subroutine makeECMeshAndOverlap
    real (kind=double) :: radialmagnitude
    real (kind=double) :: currentAlphaMagnitude
 
-   ! These are the different distances that will be needed for the
-   ! first and second derivatives of rho.
+   ! The three components of the vector from a potential site to a mesh
+   !   point. They are what the first derivatives of a Gaussian centred on
+   !   the site are built from (GGA only).
    real (kind=double) :: xdistance
    real (kind=double) :: ydistance
    real (kind=double) :: zdistance
-   real (kind=double) :: xxdistance
-   real (kind=double) :: xydistance
-   real (kind=double) :: xzdistance
-   real (kind=double) :: yydistance
-   real (kind=double) :: yzdistance
-   real (kind=double) :: zzdistance
 
    ! Value of one Gaussian of one site at one mesh point (GGA only).
    real (kind=double) :: gaussValue
 
    ! We need to know the size of the last dimension in the exchRhoOp matrix.
    !   This value is determined by whether or not we are doing an LDA (1) or a
-   !   GGA (10) based calculation.
+   !   GGA (4) based calculation.
    integer :: numOpValues
 
    ! Start making the exchange correlation matrices and mesh points.
@@ -615,12 +610,6 @@ subroutine makeECMeshAndOverlap
    xdistance = 0.0_double
    ydistance = 0.0_double
    zdistance = 0.0_double
-   xxdistance = 0.0_double
-   xydistance = 0.0_double
-   xzdistance = 0.0_double
-   yydistance = 0.0_double
-   yzdistance = 0.0_double
-   zzdistance = 0.0_double
 
    ! Pull variables out of the large data structures and assign local values
    !   to them.
@@ -631,14 +620,16 @@ subroutine makeECMeshAndOverlap
    allocate (radialWeight(maxNumRayPoints))
 
    ! When GGA=0 only space for the rho operator is allocated. When GGA=1 space
-   !   is also allocated for first and second derivatives of the rho operator.
+   !   is also allocated for what the three first derivatives of the rho
+   !   operator are built from. (No second derivative is stored: a
+   !   functional of the gradient is used in a form that needs none. See
+   !   the comment on the four rows below.)
    if (GGA == 0) then ! Doing LDA
       numOpValues = 1
-      allocate (exchRhoOp(potDim,maxNumRayPoints,1))
    else ! Doing GGA
-      numOpValues = 10
-      allocate (exchRhoOp(potDim,maxNumRayPoints,10))
+      numOpValues = 4
    endif
+   allocate (exchRhoOp(potDim,maxNumRayPoints,numOpValues))
    allocate (exchCorrOverlap(potDim,potDim))
 
 
@@ -879,20 +870,13 @@ subroutine makeECMeshAndOverlap
                   if (radialMagnitude > currentNegligLimit) cycle
 
                   ! These are the distances used when calculating the first
-                  ! derivatives (xdistance,ydistance,zdistance) and the second
-                  ! derivatives (xxdistance,xydistance,xzdistance,yydistance
-                  ! yzdistance,zzdistane) for the exchange rho op value as
-                  ! a gaussian function.
+                  ! derivatives (xdistance,ydistance,zdistance) for the
+                  ! exchange rho op value as a gaussian function: the
+                  ! components of the vector from the site to the point.
                   if (GGA == 1) then
                      xdistance = latticeOffset(1)-cellDimsReal(1,m)
                      ydistance = latticeOffset(2)-cellDimsReal(2,m)
                      zdistance = latticeOffset(3)-cellDimsReal(3,m)
-                     xxdistance = xdistance * xdistance
-                     xydistance = xdistance * ydistance
-                     xzdistance = xdistance * zdistance
-                     yydistance = ydistance * ydistance
-                     yzdistance = ydistance * zdistance
-                     zzdistance = zdistance * zdistance
                   endif
 
                   do n = 1, currentNumPotAlphas
@@ -911,42 +895,50 @@ subroutine makeECMeshAndOverlap
 
                      ! Save the exchange rho op value for this point and alpha.
                      !   If we are doing a GGA calculation then we also need to
-                     !   save what the first (x,y,z) derivatives and the second
-                     !   (xx, xy, xz, yy, yz, zz) derivatives are built from.
+                     !   save what the first (x,y,z) derivatives are built
+                     !   from.
                      if (GGA == 0) then
                         ! Save just this point.
                         exchRhoOp(currentPotAlphaIndex,k,1) = &
                               & exchRhoOp(currentPotAlphaIndex,k,1) + &
                               & exp(-currentAlphaMagnitude)
                      else
-                        ! WHAT THE TEN ROWS HOLD. Each row is a plain sum,
+                        ! WHAT THE FOUR ROWS HOLD. Each row is a plain sum,
                         !   over the sites of this potential type and their
                         !   periodic images, of the Gaussian exp(-alpha d^2)
-                        !   times a product of components of d, the vector
+                        !   alone or times one component of d, the vector
                         !   from the site to the mesh point:
                         !
                         !!   row 1          the Gaussian itself
                         !!   rows 2 to 4    times d_x, d_y, d_z
-                        !!   rows 5 to 10   times d_x d_x, d_x d_y, d_x d_z,
-                        !!                  d_y d_y, d_y d_z, d_z d_z
                         !
-                        ! NO EXPONENT IS IN THE ROWS. The derivatives of a
-                        !   Gaussian are
+                        ! NO EXPONENT IS IN THE ROWS. The first derivatives
+                        !   of a Gaussian are
                         !
                         !!   d/dx       exp(-alpha d^2)
                         !!      = -2 alpha d_x exp(-alpha d^2)
-                        !!   d2/dx dy   exp(-alpha d^2)
-                        !!      = (4 alpha^2 d_x d_y - 2 alpha delta_xy)
-                        !!        exp(-alpha d^2)
                         !
-                        !   with delta_xy equal to 1 when the two directions
-                        !   are the same and 0 otherwise. The factors of
-                        !   alpha are applied where the rows are used, in
-                        !   formMeshDensities of scfExchCorrPot.F90, which
-                        !   has the exponent of every Gaussian (potAlphas)
-                        !   beside its charge coefficient. Keeping them out
-                        !   of the sum is what lets one stored row serve
-                        !   both terms of a second derivative.
+                        !   so the gradient of the Gaussian at the point is
+                        !   -2 alpha times rows 2 to 4. The factor is
+                        !   applied where the rows are used, in
+                        !   scfExchCorrPot.F90, which has the exponent of
+                        !   every Gaussian (potAlphas).
+                        !
+                        ! THE ROWS ARE USED TWICE THERE. Multiplied by the
+                        !   charge coefficients and summed over the
+                        !   Gaussians, they give the gradient of a density
+                        !   at the point (formMeshDensities). Taken one
+                        !   Gaussian at a time, they give the gradient of
+                        !   that Gaussian, which the fit of the potential
+                        !   of a functional of the gradient needs
+                        !   (evaluateFunctionalOnMesh).
+                        !
+                        ! NO SECOND DERIVATIVE IS STORED. The potential of
+                        !   such a functional contains second derivatives
+                        !   of the density, but the fit is made in a form
+                        !   that moves one derivative onto the Gaussian
+                        !   being fitted with, so that none is needed (see
+                        !   the head of ../xcFunctionals.f90).
                         gaussValue = exp(-currentAlphaMagnitude)
                         exchRhoOp(currentPotAlphaIndex,k,1) = &
                               & exchRhoOp(currentPotAlphaIndex,k,1) + &
@@ -960,24 +952,6 @@ subroutine makeECMeshAndOverlap
                         exchRhoOp(currentPotAlphaIndex,k,4) = &
                               & exchRhoOp(currentPotAlphaIndex,k,4) + &
                               & zdistance * gaussValue
-                        exchRhoOp(currentPotAlphaIndex,k,5) = &
-                              & exchRhoOp(currentPotAlphaIndex,k,5) + &
-                              & xxdistance * gaussValue
-                        exchRhoOp(currentPotAlphaIndex,k,6) = &
-                              & exchRhoOp(currentPotAlphaIndex,k,6) + &
-                              & xydistance * gaussValue
-                        exchRhoOp(currentPotAlphaIndex,k,7) = &
-                              & exchRhoOp(currentPotAlphaIndex,k,7) + &
-                              & xzdistance * gaussValue
-                        exchRhoOp(currentPotAlphaIndex,k,8) = &
-                              & exchRhoOp(currentPotAlphaIndex,k,8) + &
-                              & yydistance * gaussValue
-                        exchRhoOp(currentPotAlphaIndex,k,9) = &
-                              & exchRhoOp(currentPotAlphaIndex,k,9) + &
-                              & yzdistance * gaussValue
-                        exchRhoOp(currentPotAlphaIndex,k,10) = &
-                              & exchRhoOp(currentPotAlphaIndex,k,10) + &
-                              & zzdistance * gaussValue
                      endif
                   enddo ! n, currentNumPotAlphas
                enddo ! m, numCellsReal

@@ -377,3 +377,134 @@ RULED 2026-12-29: "I approve all four items".
   four places. A single source for it belongs with the revision
   of DESIGN 40.
 - The fit itself: TODO R60.
+
+### 66.10 Added after step 4: the default radial spacing (DESIGN 41.13)
+
+Step 4 was run and ruled on 2026-12-29: by parts is accepted,
+with a default radial spacing of 0.9 for a functional of the
+gradient and 0.8 otherwise (DESIGN 41.13 has the numbers). The
+engine files of 66.3 and 66.4 stand as coded. What is added is
+in `makeinput.py`, its resource-control file and its tests.
+
+**`src/scripts/makeinputrc.py`**, in the block "Exchange
+correlation mesh":
+
+```
+"xc_spacing_samp":          0.8,
+"xc_spacing_samp_gradient": 0.9,
+```
+
+with a comment that says: the number is the ratio of each radius
+along a ray to the one before it, so nearer 1 is finer; the
+first is used for a functional of the density alone and the
+second for a functional that also uses the gradient of the
+density (column GGA of `xc_code.dat`), because the fit of such a
+functional's potential is more sensitive to the spacing; and
+`-samp` overrides either.
+
+**`read_xc_table (table_path)`** returns a third value:
+
+```
+table_text, codes_in_table, gradient_codes
+
+gradient_codes : list of int
+    The codes whose row has 1 in the fifth field (column GGA).
+for each row (a line of at least five fields whose second
+      field is a whole number, as now):
+   row_code = int(fields[1])            # as now
+   append row_code to codes_in_table    # as now
+   if fields[4] == "1": append row_code to gradient_codes
+```
+
+The fifth field is compared with the text "1" and nothing from
+the file is passed on: what is returned is the code rebuilt with
+`int()`, as now (ARCHITECTURE 13). The docstring gains the third
+value and names the column.
+
+**`assign_rc_defaults`**:
+
+```
+self.xc_spacing_samp = rc["xc_spacing_samp"]          # as now
+self.xc_spacing_samp_gradient =
+      rc.get("xc_spacing_samp_gradient", 0.9)          # 41.13 item 1
+```
+
+The fall-back 0.9 was ruled on 2026-12-29 (DESIGN 41.13 item 1,
+with the name and the baselines: "I approve all three items").
+The comment beside it says that it serves a resource-control
+file written before the entry existed, and that the number is
+also in `makeinputrc.py`.
+
+**Where the options are applied** (the block "Exchange
+correlation"). The table is now read whether or not `-xccode`
+was given:
+
+```
+imago_data = $IMAGO_DATA; if empty: stop, with the message of
+      today reworded to say that the code in use is checked
+      against the table (no longer "-xccode is checked")
+table_text, codes_in_table, gradient_codes =
+      read_xc_table (imago_data/xc_code.dat)
+if -xccode was given: wanted_code = int(args.xccode)
+else:                 wanted_code = int(self.xc_code)
+if wanted_code not in codes_in_table:
+   stop, with today's message and the whole table
+self.xc_code = wanted_code
+... -numvect and -weight as now ...
+if -samp was given:
+   the three numbers as given                         # as now
+else if wanted_code in gradient_codes:
+   self.xc_spacing_samp = self.xc_spacing_samp_gradient
+```
+
+One thing changes for a user who gives no `-xccode`: the default
+code of the resource-control file is now checked against the
+table as well, where before it was written unexamined.
+
+The writer of `imago.dat` is not changed: it writes
+`settings.xc_spacing_samp`.
+
+**Help and documentation in `makeinput.py`**, every place that
+states the default spacing: the description of `-xcmesh` in the
+module docstring, the list of defaults ("spacing=0.8"), the
+comment and `help` of `-samp` ("Default: 0.1 3.5 0.8"), and the
+comment above the check of `-xccode`. Each is to say 0.8 for a
+functional of the density alone and 0.9 for one that uses the
+gradient, and that `-samp` sets it for either. No reference to a
+chain document in a string a user sees.
+
+**Tests** (`src/tests/test_xc_code_selection.py`): the three
+existing tests of `read_xc_table` take the third value; new
+tests for check 10 of DESIGN 41.13:
+
+- `gradient_codes` of the shipped table is exactly [200, 400];
+- a deck made for each code of the table carries 0.9 for those
+  two and 0.8 for the rest (by whatever means the file's
+  existing tests build a `ScriptSettings`; if none does, the
+  choice is tested where the options are applied);
+- `-samp 0.1 3.5 0.7` is written as given for code 100 and for
+  code 200;
+- a resource-control dictionary without the new entry gives the
+  fall-back.
+
+**Order of work from here.** Steps 5 to 9 of 66.7 are unchanged
+and come first, with the decks' spacing as it stands (0.8):
+they test the engine against itself and the script, and the 19
+other runs must be the same byte for byte at 0.8. Then:
+
+- 9a. `makeinputrc.py`, `makeinput.py` and the tests above; the
+  full suite again.
+- 9b. Check 11: helium (8 A, 12 A) and the three reference runs
+  with `pbe`, new engine, 0.9 written into copies of their
+  decks, under `jobs/claude/pbe_form/runs_baseline/`.
+- Step 8's comparison is made as check 12 has it: present engine
+  at 0.8 against new engine at 0.9.
+- Step 11's baselines are the runs of 9b, not those of step 4.
+
+**Seam.** The seam inventory is in DESIGN 41.13. Read for this
+section: `read_xc_table`, `assign_rc_defaults`, the block that
+applies the options, and the writer of the mesh lines in
+`makeinput.py`; `makeinputrc.py`; and `xc_code.dat`. The tracked
+`.imago/` directory holds no `makeinputrc.py`. `reference_runs.py`
+reaches the functional through `makeinput.py`'s `-xccode` and
+needs no change.

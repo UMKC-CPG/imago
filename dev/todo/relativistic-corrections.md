@@ -742,10 +742,19 @@ that follows, each needing its own design before any code.
   integrate (41.2; R60). The programmer ruled the same day
   to go by parts on condition of seeing the energies both
   ways before the old path is removed (41.11). PSEUDOCODE
-  66 is drafted for it (2026-12-29) and awaits his review,
-  with four things put to him (66.8); its order of work
-  stops at step 4, the comparison, for his ruling. Nothing
-  coded. Left
+  66 was approved and coded through its step 9 the same
+  day. The comparison of step 4 showed quartz 2.8
+  millihartree apart at the default radial spacing of the
+  sample points and the two ways together at a finer one;
+  he ruled: "Accept by parts with a 0.9 default for
+  gradient functionals (and 0.8 for non-gradient
+  functionals)." (DESIGN 41.13, which has the results of
+  every check; R61.) Coded and checked, NOT committed, NOT
+  installed: the module, the engine's three files, the
+  test program and its tests. Not yet coded: the default
+  spacing in `makeinput.py` (PSEUDOCODE 66.10), which
+  awaits his ruling on three items of DESIGN 41.13; then
+  the new baselines of the runs with `pbe`. Left
   open by step 6, and small: the 0.02 s that the stage gained
   on KNbO3 (DESIGN 37.12 item 8), whose cause was not looked
   for.
@@ -1182,3 +1191,20 @@ Open questions that are not increments:
   change every calculation with every functional. The
   programmer, 2026-12-29: "I would definitely like to
   explore (c) at a later point." Enters at DESIGN.
+- [ ] R61. The radial spacing of the exchange-correlation
+  sample points is not converged at its default. Found
+  2026-12-29 (DESIGN 41.13; `jobs/claude/pbe_form/mesh/`,
+  `jobs/claude/pbe_form/quartz/`). With `pbe`, the total
+  energy moves by 0.3 to 0.65 millihartree for the cell
+  between spacing 0.8 and 0.975 in silicon, KNbO3 and
+  quartz, whichever way the potential is fitted, and the
+  highest occupied level of KNbO3 by about 0.07 eV. The
+  default for a functional of the gradient was made 0.9
+  for the sake of by parts; the default for the others
+  stays 0.8. Open: (1) whether the functionals of the
+  density alone move as much, which nobody has measured;
+  (2) why quartz is far more sensitive than the other
+  three under by parts; (3) why raising the outer radius
+  number from 3.5 to 5.0 changed no digit of the quartz
+  energies, which suggests something else limits the
+  mesh's outer radius. Related to R60. Enters at DESIGN.

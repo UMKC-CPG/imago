@@ -4,9 +4,9 @@
 !****************************************************************************
 !
 ! Exercise the module of exchange-correlation functionals, O_XCFunctionals
-!   (PSEUDOCODE 53.5, 55.5, 64.5 and 65.5; DESIGN 29.9 checks 1 to 4 and
-!   9; DESIGN 30.9 check 1; DESIGN 38.10 checks 1, 3 and 4; DESIGN 39.10
-!   checks 1 and 2).
+!   (PSEUDOCODE 53.5, 55.5, 64.5, 65.5 and 66.5; DESIGN 29.9 checks 1 to
+!   4 and 9; DESIGN 30.9 check 1; DESIGN 38.10 checks 1, 3 and 4; DESIGN
+!   39.10 check 2; DESIGN 41.10 checks 1 to 3).
 !
 ! Inside the engine a functional is evaluated in the middle of the
 !   self-consistent cycle, at the points of a mesh, from densities that
@@ -61,25 +61,34 @@
 ! Form 3, the functional of the gradient (Perdew, Burke and Ernzerhof) or
 !   one of its two parts. The first word is "pbe", "pbe-exchange" or
 !   "pbe-correlation". Besides the two densities each point carries the
-!   three numbers that describe how the density changes around it (see
-!   the contract at the head of ../../xcFunctionals.f90): the size of the
-!   gradient, the Laplacian, and the gradient of the density dotted with
-!   the gradient of that size.
+!   three numbers made from the gradients of the density and of the spin
+!   difference (see the contract at the head of ../../xcFunctionals.f90):
+!   the gradient of the density dotted with itself, that gradient dotted
+!   with the gradient of the spin difference, and the gradient of the
+!   spin difference dotted with itself.
 !
 !!   word
 !!   numPoints
-!!   totalRho  spinDiffRho  gradSize  laplacian  gradDotGradOfSize
+!!   totalRho  spinDiffRho  gradSqTotal  gradTotalDotSpin  gradSqSpin
 !!                                  numPoints lines
 !
-!   OUTPUT: one line for each point. For "pbe",
+!   OUTPUT: one line for each point. For "pbe", the energy for each
+!   electron, the derivative of the energy in a unit volume with respect
+!   to the density of each spin direction, and its derivative with
+!   respect to each of the three numbers, in their order:
 !
-!!   exchCorrEnergy  potUp  potDown
+!!   exchCorrEnergy  potUp  potDown  energyByGradSqTotal
+!!        energyByGradTotalDotSpin  energyByGradSqSpin      (one line)
 !
-!   and for either part, the energy and the potential of that part alone
-!   (the spin difference on the line is read and not used; a part has no
-!   spin argument):
+!   and for either part, the energy and the two derivatives of that part
+!   alone (the spin difference and the last two numbers on the line are
+!   read and not used; a part has no spin argument):
 !
-!!   energy  potential
+!!   energy  potential  byGradSq
+!
+!   NO FINISHED POTENTIAL IS PRINTED, because the module returns none for
+!   a functional of the gradient. A test that wants one builds it from
+!   these, as a caller does.
 !
 !   "pbe" given a spin difference that is not zero stops the program from
 !   inside the module, with a message and a status that is not zero.
@@ -110,10 +119,12 @@ program xcFunctionalTest
    real (kind=double) :: totalRho    ! Density of all electrons.
    real (kind=double) :: spinDiffRho ! Spin up less spin down.
    real (kind=double) :: lightSpeed  ! In atomic units (form 2 only).
-   real (kind=double) :: gradSize    ! |grad rho| (form 3 only).
-   real (kind=double) :: laplacian   ! Laplacian of rho (form 3 only).
-   real (kind=double) :: gradDotGradOfSize ! (grad rho) dot (grad
-         ! |grad rho|) (form 3 only).
+   ! Form 3 only: the three numbers of the gradient (see above).
+   real (kind=double) :: gradSqTotal      ! (grad rho) dot (grad rho).
+   real (kind=double) :: gradTotalDotSpin ! (grad rho) dot (grad of the
+         ! spin difference).
+   real (kind=double) :: gradSqSpin       ! (grad of the spin difference)
+         ! dot itself.
 
    ! What a functional returns.
    real (kind=double) :: exchCorrEnergy ! Energy for each electron.
@@ -126,9 +137,17 @@ program xcFunctionalTest
    real (kind=double) :: exchEnergy
    real (kind=double) :: exchPot
 
+   ! What the functional of the gradient returns besides the three above:
+   !   the derivative of the energy in a unit volume with respect to each
+   !   of the three numbers of the gradient.
+   real (kind=double) :: energyByGradSqTotal
+   real (kind=double) :: energyByGradTotalDotSpin
+   real (kind=double) :: energyByGradSqSpin
+
    ! What one part of the functional of the gradient returns.
    real (kind=double) :: partEnergy
    real (kind=double) :: partPot
+   real (kind=double) :: partByGradSq
 
    ! Loop index.
    integer :: point
@@ -179,21 +198,25 @@ program xcFunctionalTest
 
       read (5,*) numPoints
       do point = 1, numPoints
-         read (5,*) totalRho, spinDiffRho, gradSize, laplacian, &
-               & gradDotGradOfSize
+         read (5,*) totalRho, spinDiffRho, gradSqTotal, gradTotalDotSpin, &
+               & gradSqSpin
          select case (trim(firstWord))
          case ("pbe")
-            call pbe (totalRho, spinDiffRho, gradSize, laplacian, &
-                  & gradDotGradOfSize, exchCorrEnergy, potUp, potDown)
-            write (6,fmt="(3es26.16e3)") exchCorrEnergy, potUp, potDown
+            call pbe (totalRho, spinDiffRho, gradSqTotal, &
+                  & gradTotalDotSpin, gradSqSpin, exchCorrEnergy, potUp, &
+                  & potDown, energyByGradSqTotal, &
+                  & energyByGradTotalDotSpin, energyByGradSqSpin)
+            write (6,fmt="(6es26.16e3)") exchCorrEnergy, potUp, potDown, &
+                  & energyByGradSqTotal, energyByGradTotalDotSpin, &
+                  & energyByGradSqSpin
          case ("pbe-exchange")
-            call pbeExchange (totalRho, gradSize, laplacian, &
-                  & gradDotGradOfSize, partEnergy, partPot)
-            write (6,fmt="(2es26.16e3)") partEnergy, partPot
+            call pbeExchange (totalRho, gradSqTotal, partEnergy, partPot, &
+                  & partByGradSq)
+            write (6,fmt="(3es26.16e3)") partEnergy, partPot, partByGradSq
          case default
-            call pbeCorrelation (totalRho, gradSize, laplacian, &
-                  & gradDotGradOfSize, partEnergy, partPot)
-            write (6,fmt="(2es26.16e3)") partEnergy, partPot
+            call pbeCorrelation (totalRho, gradSqTotal, partEnergy, &
+                  & partPot, partByGradSq)
+            write (6,fmt="(3es26.16e3)") partEnergy, partPot, partByGradSq
          end select
       enddo
 

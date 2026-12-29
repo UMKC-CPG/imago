@@ -99,6 +99,8 @@ contains
 !!    fitWork             The right-hand sides given to the linear solver
 !!                        and, on return, its solutions.
 !!    exchCorrRho, exchCorrRhoCore, exchCorrRhoSpin   Densities on a mesh.
+!!    gradRho, gradSqRho, gradSqRhoCore   Gradients of densities on a
+!!                        mesh (a functional of the gradient only).
 !!    exchCorrOverlap     Overlap matrix of the potential's Gaussians as
 !!                        the meshes integrate it; the solver destroys it.
 !!                        (It is an array of O_ExchangeCorrelation.)
@@ -158,50 +160,37 @@ subroutine makeExchCorrPot (charges, exchCorr)
    integer :: hdferr ! Status that each HDF5 read returns.
    integer :: info   ! Status that the linear solver returns.
    integer :: numOpValues ! Number of values the setup file holds for each
-         ! Gaussian at each mesh point: 1 (the value), or 10 (the value and
-         ! what nine derivatives are built from) for a functional that uses
-         ! the gradient.
-   integer :: numDensityValues ! Number of values held for each density at
-         ! each mesh point: 1 (the density), or 4 (the density and the
-         ! three numbers that describe how it changes around the point)
-         ! for a functional that uses the gradient.
+         ! Gaussian at each mesh point: 1 (the value), or 4 (the value and
+         ! what its three first derivatives are built from) for a
+         ! functional that uses the gradient.
    integer :: currentType ! Potential type of the current site.
    real (kind=double) :: coreSum     ! Core density at one mesh point.
    real (kind=double) :: totalSum    ! Total density at one mesh point.
    real (kind=double) :: spinDiffSum ! Spin difference at one mesh point.
-   ! Derivatives of the densities at one mesh point, for a functional that
-   !   uses the gradient (GGA == 1): the three first and the six second
-   !   derivatives of the total density and of the core density. S stands
-   !   for a sum over the Gaussians; the letters after it say which
-   !   derivative (X, Y, Z: first; XX to ZZ: second). A closing C marks the
-   !   core density; no closing letter marks the total density.
-   real (kind=double) :: SX
-   real (kind=double) :: SY
-   real (kind=double) :: SZ
-   real (kind=double) :: SXX
-   real (kind=double) :: SXY
-   real (kind=double) :: SXZ
-   real (kind=double) :: SYY
-   real (kind=double) :: SYZ
-   real (kind=double) :: SZZ
-   real (kind=double) :: SXC
-   real (kind=double) :: SYC
-   real (kind=double) :: SZC
-   real (kind=double) :: SXXC
-   real (kind=double) :: SXYC
-   real (kind=double) :: SXZC
-   real (kind=double) :: SYYC
-   real (kind=double) :: SYZC
-   real (kind=double) :: SZZC
+   ! The gradient of the core density at the mesh point in hand (its x, y
+   !   and z components), for a functional that uses the gradient
+   !   (GGA == 1). Only its square is kept, in gradSqRhoCore.
+   real (kind=double), dimension (3) :: gradRhoCorePoint
    real (kind=double), dimension (4) :: currentExchCorrPot
+   ! What a functional of the gradient returns besides its energy and
+   !   potentials: the derivative of the exchange-correlation energy in a
+   !   unit volume with respect to the square of the gradient of the
+   !   density, at the total density of the point in hand.
+   real (kind=double) :: energyByGradSq
    ! A functional of O_XCFunctionals returns an energy and the potentials
-   !   of the two spin directions. Where only the energy is wanted (at the
-   !   core density) the potentials are received by these two and never
-   !   read. They are two variables and not one because Fortran does not
-   !   allow one variable to be given to a routine in two places when the
-   !   routine assigns to both.
+   !   of the two spin directions, and a functional of the gradient
+   !   returns three derivatives besides. Where only some of these are
+   !   wanted the rest are received by the variables below and never read:
+   !   at the core density only the energy is wanted; and of the three
+   !   derivatives two belong to the gradient of the spin difference,
+   !   which is not coded. They are separate variables and not one because
+   !   Fortran does not allow one variable to be given to a routine in two
+   !   places when the routine assigns to both.
    real (kind=double) :: unusedPotUp
    real (kind=double) :: unusedPotDown
+   real (kind=double) :: unusedByGradSq
+   real (kind=double) :: unusedByGradDot
+   real (kind=double) :: unusedByGradSqSpin
    ! Work space of the fit. A linear solver takes its right-hand sides side
    !   by side as the columns of one matrix and returns its solutions in the
    !   same columns; fitWork is that matrix.
@@ -217,6 +206,14 @@ subroutine makeExchCorrPot (charges, exchCorr)
    real (kind=double), allocatable, dimension (:,:) :: exchCorrRho
    real (kind=double), allocatable, dimension (:,:) :: exchCorrRhoCore
    real (kind=double), allocatable, dimension (:,:) :: exchCorrRhoSpin
+   ! For a functional that uses the gradient (GGA == 1; not allocated
+   !   otherwise), at each point of the current site's mesh:
+   real (kind=double), allocatable, dimension (:,:) :: gradRho ! The
+         ! gradient of the total density: (x, y or z; mesh point).
+   real (kind=double), allocatable, dimension (:) :: gradSqRho ! That
+         ! gradient dotted with itself.
+   real (kind=double), allocatable, dimension (:) :: gradSqRhoCore ! The
+         ! gradient of the core density dotted with itself.
 
    ! Begin the exchange-correlation potential fitting
 
@@ -230,19 +227,19 @@ subroutine makeExchCorrPot (charges, exchCorr)
    !   correlation energy and potential (total and core), exchange
    !   correlation radial weights, potential Matrix Operator, and the
    !   resultant potential (and energy).
-   ! If running GGA calculation space is allocated for what the first and
-   !   second derivatives of the exchange potential operator are built
-   !   from, and for the three numbers that formMeshDensities reduces the
-   !   derivatives of each density to.
+   ! If running GGA calculation space is allocated for what the first
+   !   derivatives of the exchange potential operator are built from, and
+   !   for the gradients that formMeshDensities forms from them.
    if (GGA == 0) then
       numOpValues = 1
-      numDensityValues = 1
    else
-      numOpValues = 10
-      numDensityValues = 4
+      numOpValues = 4
+      allocate (gradRho       (3,maxNumRayPoints))
+      allocate (gradSqRho     (maxNumRayPoints))
+      allocate (gradSqRhoCore (maxNumRayPoints))
    endif
-   allocate (exchCorrRho     (numDensityValues,maxNumRayPoints))
-   allocate (exchCorrRhoCore (numDensityValues,maxNumRayPoints))
+   allocate (exchCorrRho     (1,maxNumRayPoints))
+   allocate (exchCorrRhoCore (1,maxNumRayPoints))
    allocate (radialWeight    (maxNumRayPoints))
    allocate (exchRhoOp       (potDim,maxNumRayPoints,numOpValues))
    allocate (exchCorrIntegrals%potential   (potDim,spin))
@@ -336,6 +333,11 @@ subroutine makeExchCorrPot (charges, exchCorr)
    deallocate (exchCorrRho)
    deallocate (exchCorrRhoCore)
    deallocate (exchCorrRhoSpin)
+   if (GGA == 1) then
+      deallocate (gradRho)
+      deallocate (gradSqRho)
+      deallocate (gradSqRhoCore)
+   endif
    deallocate (exchCorrOverlap)
 
 contains
@@ -356,30 +358,25 @@ contains
 !
 ! A functional that uses the gradient of the density (GGA == 1) also needs
 !   to know how the total density, and the core density, change around
-!   each point. The derivatives of a density are built as the density is,
+!   each point. The gradient of a density is built as the density is,
 !   Gaussian by Gaussian. The setup file holds, in exchRhoOp(:,point,2) to
-!   (:,point,10), each Gaussian times the components of the vector d from
-!   its site to the point (d_x, d_y, d_z, then the six products d_x d_x to
-!   d_z d_z), summed over the sites of its type. With c the coefficient
-!   and alpha the exponent of a Gaussian (potAlphas), and a sum over the
-!   Gaussians understood:
+!   (:,point,4), each Gaussian times the components of the vector d from
+!   its site to the point (d_x, d_y, d_z), summed over the sites of its
+!   type. With c the coefficient and alpha the exponent of a Gaussian
+!   (potAlphas), and a sum over the Gaussians understood:
 !
 !!   d(rho)/dx      = c (-2 alpha) [d_x row]
-!!   d2(rho)/dx dy  = c (4 alpha^2) [d_x d_y row]
-!!   d2(rho)/dx dx  = c { (4 alpha^2) [d_x d_x row] - (2 alpha) [row 1] }
 !
-!   and the same for the other axes. The functional does not want the
-!   nine derivatives themselves. With G the gradient (three numbers) and M
-!   the matrix of second derivatives (three by three), it wants
-!
-!!   g = |G|                  the size of the gradient
-!!   L = M_xx + M_yy + M_zz   the Laplacian
-!!   q = (G . M G) / g        the gradient dotted with the gradient of g
-!
-!   Three numbers are enough because the energy cannot depend on how the
-!   x, y and z axes are chosen, and these three do not. q is set to zero
-!   where g is exactly zero: there the gradient it is dotted with is zero.
-!   No derivative is forced to a least value; a derivative may have either
+!   and the same for the other axes. These are exact derivatives of the
+!   fitted density; nothing is differenced. The functional itself wants
+!   one number, the gradient dotted with itself, which does not depend on
+!   how the x, y and z axes are chosen. It is formed for the total
+!   density and for the core density. For the total density the three
+!   components are kept as well, because the fit of the potential needs
+!   the gradient as a vector (see evaluateFunctionalOnMesh); for the core
+!   density only an energy is wanted, and an energy needs the square
+!   alone. No second derivative of a density is formed anywhere. No
+!   derivative is forced to a least value; a derivative may have either
 !   sign and may be zero.
 !
 !! Reads:
@@ -394,8 +391,13 @@ contains
 !!    exchCorrRho(1,j)        Total density.
 !!    exchCorrRhoCore(1,j)    Core density.
 !!    exchCorrRhoSpin(1,j)    Spin difference density.
-!!    exchCorrRho(2:4,j), exchCorrRhoCore(2:4,j)   The three numbers g, L
-!!                            and q of each density (GGA == 1 only).
+!!    gradRho(1:3,j)          Gradient of the total density (GGA == 1 only,
+!!                            as are the next two).
+!!    gradSqRho(j)            That gradient dotted with itself.
+!!    gradSqRhoCore(j)        The gradient of the core density dotted with
+!!                            itself.
+!!    gradRhoCorePoint        Work space: the gradient of the core density
+!!                            at one point.
 subroutine formMeshDensities
 
    ! Make sure that no funny variables are defined.
@@ -433,93 +435,26 @@ subroutine formMeshDensities
 
       if (GGA == 1) then
 
-         ! The first derivatives of the total density: for each Gaussian,
-         !   (coefficient) (-2 alpha) (stored row).
-         SX = -2.0_double * sum(potAlphas(:potDim) &
+         ! The gradient of the total density: for each Gaussian,
+         !   (coefficient) (-2 alpha) (stored row), along x, y and z. The
+         !   three components are kept, and their sum of squares.
+         gradRho(1,j) = -2.0_double * sum(potAlphas(:potDim) &
                & * charges%total(:potDim) * exchRhoOp(:potDim,j,2))
-         SY = -2.0_double * sum(potAlphas(:potDim) &
+         gradRho(2,j) = -2.0_double * sum(potAlphas(:potDim) &
                & * charges%total(:potDim) * exchRhoOp(:potDim,j,3))
-         SZ = -2.0_double * sum(potAlphas(:potDim) &
+         gradRho(3,j) = -2.0_double * sum(potAlphas(:potDim) &
                & * charges%total(:potDim) * exchRhoOp(:potDim,j,4))
+         gradSqRho(j) = sum(gradRho(:,j)**2)
 
-         ! The second derivatives along one axis twice: for each Gaussian,
-         !   (coefficient) (4 alpha^2 (stored row) - 2 alpha (row 1)).
-         SXX = sum(charges%total(:potDim) &
-               & * (4.0_double * potAlphas(:potDim)**2 &
-               & * exchRhoOp(:potDim,j,5) &
-               & - 2.0_double * potAlphas(:potDim) * exchRhoOp(:potDim,j,1)))
-         SYY = sum(charges%total(:potDim) &
-               & * (4.0_double * potAlphas(:potDim)**2 &
-               & * exchRhoOp(:potDim,j,8) &
-               & - 2.0_double * potAlphas(:potDim) * exchRhoOp(:potDim,j,1)))
-         SZZ = sum(charges%total(:potDim) &
-               & * (4.0_double * potAlphas(:potDim)**2 &
-               & * exchRhoOp(:potDim,j,10) &
-               & - 2.0_double * potAlphas(:potDim) * exchRhoOp(:potDim,j,1)))
-
-         ! The second derivatives along two different axes: for each
-         !   Gaussian, (coefficient) (4 alpha^2) (stored row).
-         SXY = 4.0_double * sum(charges%total(:potDim) &
-               & * potAlphas(:potDim)**2 * exchRhoOp(:potDim,j,6))
-         SXZ = 4.0_double * sum(charges%total(:potDim) &
-               & * potAlphas(:potDim)**2 * exchRhoOp(:potDim,j,7))
-         SYZ = 4.0_double * sum(charges%total(:potDim) &
-               & * potAlphas(:potDim)**2 * exchRhoOp(:potDim,j,9))
-
-         ! The three numbers of the total density. The third divides by
-         !   the size of the gradient; where the gradient is exactly zero
-         !   it is zero, because it is the gradient dotted with something.
-         exchCorrRho(2,j) = sqrt(SX**2 + SY**2 + SZ**2)
-         exchCorrRho(3,j) = SXX + SYY + SZZ
-         if (exchCorrRho(2,j) > 0.0_double) then
-            exchCorrRho(4,j) = &
-                  & (SX * (SXX * SX + SXY * SY + SXZ * SZ) &
-                  & + SY * (SXY * SX + SYY * SY + SYZ * SZ) &
-                  & + SZ * (SXZ * SX + SYZ * SY + SZZ * SZ)) &
-                  & / exchCorrRho(2,j)
-         else
-            exchCorrRho(4,j) = 0.0_double
-         endif
-
-         ! The same for the core density, with the core coefficients.
-         SXC = -2.0_double * sum(potAlphas(:potDim) &
+         ! The same for the core density, with the core coefficients. Only
+         !   the sum of squares is kept.
+         gradRhoCorePoint(1) = -2.0_double * sum(potAlphas(:potDim) &
                & * charges%core(:potDim) * exchRhoOp(:potDim,j,2))
-         SYC = -2.0_double * sum(potAlphas(:potDim) &
+         gradRhoCorePoint(2) = -2.0_double * sum(potAlphas(:potDim) &
                & * charges%core(:potDim) * exchRhoOp(:potDim,j,3))
-         SZC = -2.0_double * sum(potAlphas(:potDim) &
+         gradRhoCorePoint(3) = -2.0_double * sum(potAlphas(:potDim) &
                & * charges%core(:potDim) * exchRhoOp(:potDim,j,4))
-
-         SXXC = sum(charges%core(:potDim) &
-               & * (4.0_double * potAlphas(:potDim)**2 &
-               & * exchRhoOp(:potDim,j,5) &
-               & - 2.0_double * potAlphas(:potDim) * exchRhoOp(:potDim,j,1)))
-         SYYC = sum(charges%core(:potDim) &
-               & * (4.0_double * potAlphas(:potDim)**2 &
-               & * exchRhoOp(:potDim,j,8) &
-               & - 2.0_double * potAlphas(:potDim) * exchRhoOp(:potDim,j,1)))
-         SZZC = sum(charges%core(:potDim) &
-               & * (4.0_double * potAlphas(:potDim)**2 &
-               & * exchRhoOp(:potDim,j,10) &
-               & - 2.0_double * potAlphas(:potDim) * exchRhoOp(:potDim,j,1)))
-
-         SXYC = 4.0_double * sum(charges%core(:potDim) &
-               & * potAlphas(:potDim)**2 * exchRhoOp(:potDim,j,6))
-         SXZC = 4.0_double * sum(charges%core(:potDim) &
-               & * potAlphas(:potDim)**2 * exchRhoOp(:potDim,j,7))
-         SYZC = 4.0_double * sum(charges%core(:potDim) &
-               & * potAlphas(:potDim)**2 * exchRhoOp(:potDim,j,9))
-
-         exchCorrRhoCore(2,j) = sqrt(SXC**2 + SYC**2 + SZC**2)
-         exchCorrRhoCore(3,j) = SXXC + SYYC + SZZC
-         if (exchCorrRhoCore(2,j) > 0.0_double) then
-            exchCorrRhoCore(4,j) = &
-                  & (SXC * (SXXC * SXC + SXYC * SYC + SXZC * SZC) &
-                  & + SYC * (SXYC * SXC + SYYC * SYC + SYZC * SZC) &
-                  & + SZC * (SXZC * SXC + SYZC * SYC + SZZC * SZC)) &
-                  & / exchCorrRhoCore(2,j)
-         else
-            exchCorrRhoCore(4,j) = 0.0_double
-         endif
+         gradSqRhoCore(j) = sum(gradRhoCorePoint(:)**2)
 
       endif
    enddo ! j = 1, numRayPoints
@@ -561,9 +496,19 @@ end subroutine formMeshDensities
 !!    radialWeight        Weight of each mesh point in an integral.
 !!    exchRhoOp(:,j,1)    Value of every potential Gaussian at point j.
 !!    xcCode              Which functional to use.
+!!    For a functional of the gradient only (see its branch):
+!!    gradRho, gradSqRho, gradSqRhoCore   The gradient of the total
+!!                        density and its square, and the square of the
+!!                        gradient of the core density, at the mesh
+!!                        points, from formMeshDensities.
+!!    exchRhoOp(:,j,2:4)  What the gradient of every potential Gaussian
+!!                        at point j is built from.
+!!    potAlphas           The exponent of every Gaussian.
 !! Sets:
 !!    exchCorrIntegrals   Running integrals (added to, never reset here).
 !!    currentExchCorrPot  Work space: the functional's answers at one point.
+!!    energyByGradSq      Work space: one more answer of a functional of
+!!                        the gradient at one point.
 subroutine evaluateFunctionalOnMesh
 
    ! Make sure that no funny variables are defined.
@@ -741,30 +686,68 @@ subroutine evaluateFunctionalOnMesh
    elseif ((xcCode == 200) .or. (xcCode == 400)) then
          ! Perdew, Burke and Ernzerhof Exchange-Correlation (GGA). A
          !   functional of the gradient: besides the density it is
-         !   given the three numbers that formMeshDensities formed
-         !   from the derivatives of the density (rows 2 to 4). It is
-         !   coded for equal spin populations only, so it is called
-         !   with a spin difference of zero, as the Wigner functional
-         !   is above: (1) the potential and (2) the energy for each
-         !   electron at the total density, (3) the energy for each
-         !   electron at the core density.
+         !   given the square of the gradient of the density, which
+         !   formMeshDensities formed. It is coded for equal spin
+         !   populations only, so it is called with a spin difference
+         !   of zero, as the Wigner functional is above, and with
+         !   zeros for the two numbers that belong to the gradient of
+         !   the spin difference: (1) the potential and (2) the energy
+         !   for each electron at the total density, (3) the energy
+         !   for each electron at the core density.
+         !
+         ! THE POTENTIAL OF THIS FUNCTIONAL IS NEVER FORMED AT A POINT.
+         !   What pbe returns in place (1) is only the first part of
+         !   it, f_rho: the derivative of the energy in a unit volume
+         !   with respect to the density. The whole potential is
+         !
+         !!   v = f_rho - 2 div( f_sigma grad rho )
+         !
+         !   with f_sigma (energyByGradSq) the derivative with respect
+         !   to the square of the gradient. The second part holds
+         !   second derivatives of the density. But the fit needs v
+         !   only multiplied by each Gaussian G and integrated, and in
+         !   that integral the derivative can be moved from the
+         !   density onto the Gaussian (integration by parts):
+         !
+         !!   integral of v G
+         !!      = integral of [ f_rho G + 2 f_sigma (grad rho).(grad G) ]
+         !
+         !   The gradient of Gaussian i at point j is -2 alpha_i times
+         !   rows 2 to 4 of exchRhoOp, so the second term is -4 f_sigma
+         !   alpha_i times the gradient of the density dotted with
+         !   those rows. That is the second line of the first
+         !   accumulation below.
+         !
+         ! THE TWO SIDES ARE EQUAL AS INTEGRALS OVER ALL SPACE. The
+         !   sums made here are not such integrals: the points and
+         !   weights of the mesh are those of a least-squares fit, and
+         !   the meshes of neighbouring sites lie over one another. So
+         !   on these points the equality holds only approximately,
+         !   and what is fitted differs a little from a fit of the
+         !   potential's values (DESIGN 41.2 measures it). An energy
+         !   has no such second part, and is accumulated as for every
+         !   other functional.
          do j = 1, numRayPoints
-            call pbe (exchCorrRho(1,j), 0.0_double, exchCorrRho(2,j), &
-                  & exchCorrRho(3,j), exchCorrRho(4,j), &
-                  & currentExchCorrPot(2), currentExchCorrPot(1), &
-                  & unusedPotDown)
-            ! The core density is given its own three numbers: the
-            !   energy of the core alone depends on how the core
-            !   density changes in space, and not on how the total
-            !   density does.
+            call pbe (exchCorrRho(1,j), 0.0_double, gradSqRho(j), &
+                  & 0.0_double, 0.0_double, currentExchCorrPot(2), &
+                  & currentExchCorrPot(1), unusedPotDown, &
+                  & energyByGradSq, unusedByGradDot, unusedByGradSqSpin)
+            ! The core density is given the square of its own
+            !   gradient: the energy of the core alone depends on how
+            !   the core density changes in space, and not on how the
+            !   total density does.
             call pbe (exchCorrRhoCore(1,j), 0.0_double, &
-                  & exchCorrRhoCore(2,j), exchCorrRhoCore(3,j), &
-                  & exchCorrRhoCore(4,j), currentExchCorrPot(3), &
-                  & unusedPotUp, unusedPotDown)
+                  & gradSqRhoCore(j), 0.0_double, 0.0_double, &
+                  & currentExchCorrPot(3), unusedPotUp, unusedPotDown, &
+                  & unusedByGradSq, unusedByGradDot, unusedByGradSqSpin)
             exchCorrIntegrals%potential(:,1) = &
                   & exchCorrIntegrals%potential(:,1) + &
-                  & radialWeight(j) * currentExchCorrPot(1) * &
-                  & exchRhoOp(:potDim,j,1)
+                  & radialWeight(j) * (currentExchCorrPot(1) * &
+                  & exchRhoOp(:potDim,j,1) &
+                  & - 4.0_double * energyByGradSq * potAlphas(:potDim) * &
+                  & (gradRho(1,j) * exchRhoOp(:potDim,j,2) &
+                  & + gradRho(2,j) * exchRhoOp(:potDim,j,3) &
+                  & + gradRho(3,j) * exchRhoOp(:potDim,j,4)))
             exchCorrIntegrals%energyTotal(:) = &
                   & exchCorrIntegrals%energyTotal(:) + &
                   & radialWeight(j) * currentExchCorrPot(2) * &

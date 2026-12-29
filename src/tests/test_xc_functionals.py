@@ -3,17 +3,18 @@
 
 """Tests for the module of exchange-correlation functionals,
 O_XCFunctionals (DESIGN 29.9 checks 1 to 4 and 9, DESIGN 30.9 check
-1, DESIGN 38.10 checks 1, 3 and 4, and DESIGN 39.10 checks 1 and 2;
-PSEUDOCODE 53.6, 55.6, 64.6 and 65.6).
+1, DESIGN 38.10 checks 1, 3 and 4, DESIGN 39.10 check 2, and DESIGN
+41.10 checks 1 to 3; PSEUDOCODE 53.6, 55.6, 64.6, 65.6 and 66.6).
 
 The module holds five functionals: Ceperley-Alder and von Barth-Hedin,
 each for any degree of spin polarization; Wigner and Hedin-Lundqvist,
 which are defined for equal spin populations only; and the functional
 of Perdew, Burke and Ernzerhof, which is coded for equal spin
 populations only.  The last is a functional of the gradient: besides
-the density at a point it takes three numbers that say how the
-density changes around the point.  They are described, with its
-tests, in the block of this file that carries its name.
+the density at a point it takes numbers made from the gradient of the
+density, and it returns derivatives of the energy in place of a
+finished potential.  Both are described, with its tests, in the block
+of this file that carries its name.
 
 What is being tested
 --------------------
@@ -730,24 +731,36 @@ def test_von_barth_hedin_spin_symmetry(xc_program, tmp_path):
 #        The functional of Perdew, Burke and Ernzerhof (PBE)          #
 # ------------------------------------------------------------------ #
 #
-# A functional of the gradient.  Besides the density it is given three
-#   numbers that say how the density changes around the point:
+# A functional of the gradient.  Besides the density rho and the spin
+#   difference it is given three numbers made from their gradients:
 #
-##    g = |grad rho|                    the size of the gradient
-##    L = Laplacian of rho              the sum of the three second
-##                                      derivatives
-##    q = (grad rho) . (grad g)         how fast the size of the
-##                                      gradient grows along its own
-##                                      direction, times g
+##    sigma = (grad rho) . (grad rho)   the square of the size of the
+##                                      gradient of the density
+##    (grad rho) . (grad of the spin difference)
+##    (grad of the spin difference) . itself
 #
-#   The module codes it for equal spin populations (DESIGN 39), in two
-#   parts that can be called alone, exchange and correlation.
+#   The module codes it for equal spin populations (DESIGN 39 and 41),
+#   in two parts that can be called alone, exchange and correlation.
+#   The last two numbers are then zero and are not read.
 #
-# The tests work with densities that depend on the distance r from one
-#   point only, because for those the three numbers are simple.  With a
-#   prime for a derivative with respect to r:
+# WHAT IT RETURNS IS NOT A FINISHED POTENTIAL.  With f = rho e the
+#   energy in a unit volume, the module returns e and two derivatives:
 #
-##    g = |rho'|        L = rho'' + 2 rho' / r        q = |rho'| rho''
+##    f_rho   = df/d(rho)   at a fixed sigma   (printed as a potential)
+##    f_sigma = df/d(sigma) at a fixed rho
+#
+#   The potential itself is  v = f_rho - 2 div(f_sigma grad rho), and it
+#   contains second derivatives of the density.  A caller that needs
+#   the integral of v times some function b never forms v.  It moves
+#   the derivative onto b (integration by parts):
+#
+##    integral of v b
+##       = integral of [ f_rho b + 2 f_sigma (grad rho) . (grad b) ]
+#
+#   The tests below do the same.  They work with densities that depend
+#   on the distance r from one point only; with a prime for a
+#   derivative with respect to r, sigma is rho'^2 and the dot product
+#   of the two gradients is rho' b'.
 
 # The words of input for the whole functional and for its two parts.
 PBE = "pbe"
@@ -786,30 +799,74 @@ TEST_GAUSSIANS = ((2.0, 3.0), (0.5, 0.6), (0.05, 0.12))
 ADDED_EXPONENTS = (1.5, 0.3)
 ADDED_COEFFICIENT = 1.0e-5
 
+# What the derivative test gave for this density when the functional
+#   was first coded, with a finished potential (DESIGN 39.2), keyed by
+#   the word of the part and the added exponent.  The new form, which
+#   reaches the same numbers by another route, is held to them.
+EARLIER_VALUES = {
+    ("pbe-exchange", 1.5): -2.6156441400,
+    ("pbe-correlation", 1.5): -0.1547089266,
+    ("pbe-exchange", 0.3): -16.0632841489,
+    ("pbe-correlation", 0.3): -1.6661712875,
+}
+
+# The test of the two derivatives by differences
+#   (test_pbe_derivatives_by_differences).  The density and the square
+#   of the gradient are each moved by this fraction of a natural size
+#   and by half of it, and the two differences are combined so that the
+#   leading error of each cancels.  With these the two sides agree to 1
+#   part in 10^8 everywhere and not to 1 part in 10^9, measured when
+#   the test was written.  The worst case is the gradient of zero,
+#   where the difference has to be taken on one side and is less
+#   accurate; away from it the agreement is about 3 parts in 10^11.
+#   The tolerance leaves a factor of ten.
+DIFFERENCE_FRACTION = 1.0e-3
+DIFFERENCE_TOLERANCE = 1.0e-7
+DIFFERENCE_GRADIENTS = (0.0, 0.1, 0.5, 1.0, 3.0, 10.0)
+
+# The columns that the program prints for one part of the functional,
+#   and for the whole functional (the last two derivatives are the two
+#   that belong to the gradient of the spin difference).
+PART_ENERGY, PART_POTENTIAL, PART_BY_GRAD_SQ = 0, 1, 2
+(WHOLE_ENERGY, WHOLE_POT_UP, WHOLE_POT_DOWN, WHOLE_BY_GRAD_SQ,
+ WHOLE_BY_GRAD_DOT_SPIN, WHOLE_BY_GRAD_SQ_SPIN) = range(6)
+
+
+def by_grad_sq_column(word):
+    """Which printed column holds the derivative with respect to the
+    square of the gradient: it differs between the whole functional
+    and a part."""
+    return WHOLE_BY_GRAD_SQ if word == PBE else PART_BY_GRAD_SQ
+
 
 def run_gradient_functional(program_path, work_directory, word,
-                            total_rho, grad_size, laplacian, grad_dot,
-                            spin_diff_rho=None):
+                            total_rho, grad_sq, spin_diff_rho=None,
+                            grad_dot_spin=None, grad_sq_spin=None):
     """Evaluate the functional of the gradient, or one of its parts,
     at a list of points.
 
-    word is one of PBE_WORDS.  total_rho, grad_size, laplacian and
-    grad_dot are arrays of the same length: the density and the three
-    numbers g, L and q described above.  spin_diff_rho is zero at every
-    point when it is not given.  Returns the columns the program
-    printed, as a tuple of arrays: energy, spin-up potential and
-    spin-down potential for the whole functional; energy and potential
-    for a part."""
+    word is one of PBE_WORDS.  total_rho and grad_sq are arrays of the
+    same length: the density and the gradient of the density dotted
+    with itself.  spin_diff_rho and the two numbers that belong to the
+    gradient of the spin difference are zero at every point when they
+    are not given.  Returns the columns the program printed, as a tuple
+    of arrays: for the whole functional the energy, the two potentials
+    and the three derivatives (see the WHOLE_ names above); for a part
+    the energy, the potential and the one derivative (PART_)."""
     if word not in PBE_WORDS:
         raise ValueError(f"{word!r} is not a word of the functional")
     total_rho = np.atleast_1d(np.asarray(total_rho, dtype=float))
     if spin_diff_rho is None:
         spin_diff_rho = np.zeros_like(total_rho)
+    if grad_dot_spin is None:
+        grad_dot_spin = np.zeros_like(total_rho)
+    if grad_sq_spin is None:
+        grad_sq_spin = np.zeros_like(total_rho)
     columns = [total_rho,
                np.atleast_1d(np.asarray(spin_diff_rho, dtype=float)),
-               np.atleast_1d(np.asarray(grad_size, dtype=float)),
-               np.atleast_1d(np.asarray(laplacian, dtype=float)),
-               np.atleast_1d(np.asarray(grad_dot, dtype=float))]
+               np.atleast_1d(np.asarray(grad_sq, dtype=float)),
+               np.atleast_1d(np.asarray(grad_dot_spin, dtype=float)),
+               np.atleast_1d(np.asarray(grad_sq_spin, dtype=float))]
     input_lines = [word + "\n", f"{int(len(total_rho))}\n"]
     for point_values in zip(*columns):
         input_lines.append(_number_line(point_values))
@@ -855,23 +912,20 @@ def second_coding_pbe_correlation(total_rho, grad_size):
 
 
 def radial_density(radius, gaussians):
-    """A density that is a sum of Gaussians about one centre, and its
-    three numbers, at an array of distances from the centre.
+    """A density that is a sum of Gaussians about one centre, at an
+    array of distances from the centre.
 
     gaussians is a sequence of (coefficient, exponent).  Returns the
-    density, the size of its gradient, its Laplacian, and its gradient
-    dotted with the gradient of that size."""
+    density and its derivative along the radius, rho'.  The gradient
+    of such a density points along the radius and has the size
+    |rho'|, so the square of the gradient is rho'^2."""
     density = np.zeros_like(radius)
     first = np.zeros_like(radius)    # rho'
-    second = np.zeros_like(radius)   # rho''
     for coefficient, exponent in gaussians:
         value = coefficient * np.exp(-exponent * radius ** 2)
         density += value
         first += -2.0 * exponent * radius * value
-        second += (4.0 * exponent ** 2 * radius ** 2
-                   - 2.0 * exponent) * value
-    return (density, np.abs(first), second + 2.0 * first / radius,
-            np.abs(first) * second)
+    return density, first
 
 
 def test_pbe_zero_gradient_is_the_uniform_gas(xc_program, tmp_path):
@@ -886,16 +940,16 @@ def test_pbe_zero_gradient_is_the_uniform_gas(xc_program, tmp_path):
     zeros = np.zeros_like(rho)
     work = str(tmp_path)
 
-    energy, potential = run_gradient_functional(
-        xc_program, work, PBE_EXCHANGE, rho, zeros, zeros, zeros)
+    energy, potential, _ = run_gradient_functional(
+        xc_program, work, PBE_EXCHANGE, rho, zeros)
     k_f = (3.0 * math.pi ** 2 * rho) ** (1.0 / 3.0)
     uniform_exchange = -3.0 * k_f / (4.0 * math.pi)
     assert energy == pytest.approx(uniform_exchange, rel=1.0e-13)
     assert potential == pytest.approx(
         4.0 * uniform_exchange / 3.0, rel=1.0e-13)
 
-    energy, _ = run_gradient_functional(
-        xc_program, work, PBE_CORRELATION, rho, zeros, zeros, zeros)
+    energy = run_gradient_functional(
+        xc_program, work, PBE_CORRELATION, rho, zeros)[PART_ENERGY]
     assert energy == pytest.approx(
         second_coding_uniform_correlation(density_param), rel=1.0e-13)
     assert energy[2] == pytest.approx(-0.0448, abs=5.0e-5)
@@ -909,57 +963,166 @@ def test_pbe_energy_against_second_coding(xc_program, tmp_path):
     density_param = density_params()
     rho = density_of(density_param)
     k_f = (3.0 * math.pi ** 2 * rho) ** (1.0 / 3.0)
-    zeros = np.zeros_like(rho)
     for scaled_gradient in (0.1, 0.5, 1.0, 3.0, 10.0):
         grad_size = scaled_gradient * 2.0 * k_f * rho
-        energy, _ = run_gradient_functional(
-            xc_program, work, PBE_EXCHANGE, rho, grad_size, zeros, zeros)
+        energy = run_gradient_functional(
+            xc_program, work, PBE_EXCHANGE, rho,
+            grad_size ** 2)[PART_ENERGY]
         assert energy == pytest.approx(
             second_coding_pbe_exchange(rho, grad_size), rel=1.0e-12)
-        energy, _ = run_gradient_functional(
-            xc_program, work, PBE_CORRELATION, rho, grad_size, zeros,
-            zeros)
+        energy = run_gradient_functional(
+            xc_program, work, PBE_CORRELATION, rho,
+            grad_size ** 2)[PART_ENERGY]
         assert energy == pytest.approx(
             second_coding_pbe_correlation(rho, grad_size), rel=1.0e-12)
+
+
+def _combined(whole_step, half_step):
+    """Two estimates of a derivative, made with a step and with half
+    of it, combined so that the leading error of each cancels (the
+    error of each goes as the square of its step)."""
+    return (4.0 * half_step - whole_step) / 3.0
+
+
+@pytest.mark.parametrize("word", PBE_WORDS)
+def test_pbe_derivatives_by_differences(xc_program, tmp_path, word):
+    """What the module returns as derivatives must be derivatives of
+    the energy it returns (DESIGN 41.10 check 1).
+
+    The energy in a unit volume is f = rho e.  The test moves the
+    density a little with the square of the gradient held fixed, and
+    then the square of the gradient with the density held fixed, and
+    compares the change of f for each unit moved with what the program
+    printed.  Everything comes from the program; no formula of the
+    functional is written here, so the same test serves any functional
+    of the gradient.
+
+    HOW THE TWO SIDES ARE COMPARED.  Not by their ratio.  At a gradient
+    of zero the derivative with respect to the square of the gradient
+    is exactly zero for the whole functional, because the functional
+    was built so that exchange and correlation cancel there (see
+    test_pbe_gradient_terms_cancel_at_zero_gradient).  So each
+    difference is measured against a size that cannot vanish: the
+    exchange potential of the uniform gas for the first derivative,
+    and the size of the exchange part of the second derivative at a
+    gradient of zero, 3 mu / (16 pi k_F rho), for the second.
+
+    At a gradient of zero its square cannot be moved down, so there the
+    difference is taken on one side, from three points."""
+    work = str(tmp_path)
+    density_param = density_params()
+    rho = density_of(density_param)
+    k_f = (3.0 * math.pi ** 2 * rho) ** (1.0 / 3.0)
+    # The size of sigma over which the functional changes: the smaller
+    #   of sigma at s = 1 (the measure of exchange) and sigma at t = 1
+    #   (the measure of correlation; see the module for s and t).  At
+    #   high density the second is far the smaller, and a step sized by
+    #   the first alone is too coarse for the correlation.
+    k_s = np.sqrt(4.0 * k_f / math.pi)
+    natural_grad_sq = np.minimum((2.0 * k_f * rho) ** 2,
+                                 (2.0 * k_s * rho) ** 2)
+    exchange_grad_sq = (2.0 * k_f * rho) ** 2    # sigma at s = 1.
+    potential_scale = k_f / math.pi
+    by_grad_sq_scale = 3.0 * PBE_MU / (16.0 * math.pi * k_f * rho)
+
+    def unit_volume_energy(density, grad_sq):
+        energy = run_gradient_functional(
+            xc_program, work, word, density, grad_sq)[0]
+        return density * energy
+
+    for scaled_gradient in DIFFERENCE_GRADIENTS:
+        grad_sq = scaled_gradient ** 2 * exchange_grad_sq
+        found = run_gradient_functional(
+            xc_program, work, word, rho, grad_sq)
+        potential = found[1]
+        by_grad_sq = found[by_grad_sq_column(word)]
+
+        # The density moved up and down.
+        estimates = []
+        for fraction in (DIFFERENCE_FRACTION, 0.5 * DIFFERENCE_FRACTION):
+            step = fraction * rho
+            estimates.append(
+                (unit_volume_energy(rho + step, grad_sq)
+                 - unit_volume_energy(rho - step, grad_sq))
+                / (2.0 * step))
+        slope = _combined(*estimates)
+        assert np.all(np.abs(slope - potential)
+                      < DIFFERENCE_TOLERANCE * potential_scale), (
+            f"{word}, potential, s = {scaled_gradient}")
+
+        # The square of the gradient moved.
+        estimates = []
+        for fraction in (DIFFERENCE_FRACTION, 0.5 * DIFFERENCE_FRACTION):
+            step = fraction * (grad_sq + natural_grad_sq)
+            if scaled_gradient > 0.0:
+                estimates.append(
+                    (unit_volume_energy(rho, grad_sq + step)
+                     - unit_volume_energy(rho, grad_sq - step))
+                    / (2.0 * step))
+            else:
+                estimates.append(
+                    (-3.0 * unit_volume_energy(rho, grad_sq)
+                     + 4.0 * unit_volume_energy(rho, grad_sq + step)
+                     - unit_volume_energy(rho, grad_sq + 2.0 * step))
+                    / (2.0 * step))
+        slope = _combined(*estimates)
+        assert np.all(np.abs(slope - by_grad_sq)
+                      < DIFFERENCE_TOLERANCE * by_grad_sq_scale), (
+            f"{word}, by the square of the gradient, "
+            f"s = {scaled_gradient}")
 
 
 @pytest.mark.parametrize("word", PBE_WORDS)
 def test_pbe_potential_is_derivative_of_energy(xc_program, tmp_path,
                                                word):
-    """The potential must be the derivative of the energy (DESIGN
-    39.10 check 1).
+    """The two derivatives, put together as a caller puts them
+    together, must give the change of the energy of a whole density
+    (DESIGN 41.10 check 2).
 
-    For a functional of the gradient "derivative" means this: add a
-    little density everywhere, in the shape of some function b(r), and
-    the energy of the whole density changes by the integral of the
-    potential times b.  So the test takes a density made of three
-    Gaussians, adds and removes a small Gaussian b, and compares
+    Add a little density everywhere, in the shape of some function
+    b(r), and the energy of the whole density changes by the integral
+    of the potential times b.  The module returns no finished
+    potential, so that integral is formed by parts, as the engine
+    forms it (see the head of this block):
+
+        integral of [ f_rho b + 2 f_sigma rho' b' ]
+
+    The test takes a density made of three Gaussians, adds and removes
+    a small Gaussian b, and compares
 
         [E(rho + c b) - E(rho - c b)] / (2 c)
 
-    with the integral of v b, where E is the integral of rho e and
-    everything (e and v) comes from the program.  No formula for the
-    potential is written here.  It is done for two shapes b, one
-    narrow and one wide.
+    with that integral, where E is the integral of rho e and
+    everything (e, f_rho and f_sigma) comes from the program.  It is
+    done for two shapes b, one narrow and one wide.
 
-    A potential with a term missing or with a wrong coefficient fails
-    this; so does a potential that belongs to a different energy."""
+    On a radial grid the sums ARE a rule of integration, so the two
+    sides agree to the accuracy of the grid.  (On the sample points of
+    the engine they agree only approximately; DESIGN 41.2.)
+
+    The four values that the left side takes for exchange and for
+    correlation were found for the functional when it was first coded
+    with a finished potential (DESIGN 39.2), and they are checked here
+    too, so that the new form is held to the old one.
+
+    A derivative with a term missing or with a wrong coefficient fails
+    this; so does a factor of 2 lost from the second term."""
     work = str(tmp_path)
     radius = np.linspace(RADIAL_GRID_START, RADIAL_GRID_END,
                          RADIAL_GRID_POINTS)
     volume = 4.0 * math.pi * radius ** 2 * (radius[1] - radius[0])
 
     def total_energy(gaussians):
-        density, grad_size, laplacian, grad_dot = radial_density(
-            radius, gaussians)
+        density, first = radial_density(radius, gaussians)
         energy = run_gradient_functional(
-            xc_program, work, word, density, grad_size, laplacian,
-            grad_dot)[0]
+            xc_program, work, word, density, first ** 2)[0]
         return np.sum(volume * density * energy)
 
-    potential = run_gradient_functional(
-        xc_program, work, word,
-        *radial_density(radius, TEST_GAUSSIANS))[1]
+    density, first = radial_density(radius, TEST_GAUSSIANS)
+    found = run_gradient_functional(
+        xc_program, work, word, density, first ** 2)
+    potential = found[1]
+    by_grad_sq = found[by_grad_sq_column(word)]
 
     for added_exponent in ADDED_EXPONENTS:
         more = TEST_GAUSSIANS + ((ADDED_COEFFICIENT, added_exponent),)
@@ -967,10 +1130,45 @@ def test_pbe_potential_is_derivative_of_energy(xc_program, tmp_path,
         numerical = ((total_energy(more) - total_energy(less))
                      / (2.0 * ADDED_COEFFICIENT))
         added_shape = np.exp(-added_exponent * radius ** 2)
-        from_potential = np.sum(volume * potential * added_shape)
-        assert from_potential == pytest.approx(
+        added_slope = -2.0 * added_exponent * radius * added_shape
+        by_parts = np.sum(volume * (potential * added_shape
+                                    + 2.0 * by_grad_sq * first
+                                    * added_slope))
+        assert by_parts == pytest.approx(
             numerical, rel=DERIVATIVE_TOLERANCE), (
             f"{word}, added exponent {added_exponent}")
+        expected = EARLIER_VALUES.get((word, added_exponent))
+        if expected is not None:
+            assert by_parts == pytest.approx(
+                expected, rel=DERIVATIVE_TOLERANCE), (
+                f"{word}, added exponent {added_exponent}, against "
+                "the value of the earlier form")
+
+
+def test_pbe_gradient_terms_cancel_at_zero_gradient(xc_program,
+                                                    tmp_path):
+    """Where the density does not change from place to place, the
+    derivative of the exchange energy with respect to the square of
+    the gradient and that of the correlation energy are equal and
+    opposite.
+
+    This is a property the functional was built to have (Perdew, Burke
+    and Ernzerhof, the text after their equation 12): the constant mu
+    of exchange was set to beta pi^2 / 3 so that the first correction
+    for a slowly changing density vanishes, as in the local density
+    approximation.  It is also the reason no test of this derivative
+    may divide by it."""
+    work = str(tmp_path)
+    rho = density_of(density_params())
+    zeros = np.zeros_like(rho)
+    exchange = run_gradient_functional(
+        xc_program, work, PBE_EXCHANGE, rho, zeros)[PART_BY_GRAD_SQ]
+    correlation = run_gradient_functional(
+        xc_program, work, PBE_CORRELATION, rho, zeros)[PART_BY_GRAD_SQ]
+    assert np.all(exchange < 0.0)
+    assert np.all(correlation > 0.0)
+    assert np.all(np.abs(exchange + correlation)
+                  < 1.0e-12 * np.abs(exchange))
 
 
 def test_pbe_hydrogen_exchange_energy(xc_program, tmp_path):
@@ -987,16 +1185,12 @@ def test_pbe_hydrogen_exchange_energy(xc_program, tmp_path):
     twice the atom's, and halves the result."""
     radius = np.linspace(1.0e-5, 25.0, 50001)
     # The hydrogen density is an exponential and not a Gaussian, so
-    #   its three numbers are written out here.
+    #   its derivative along the radius is written out here.
     density = 2.0 * np.exp(-2.0 * radius) / math.pi
     first = -2.0 * density
-    second = 4.0 * density
-    grad_size = np.abs(first)
-    laplacian = second + 2.0 * first / radius
-    grad_dot = np.abs(first) * second
-    energy, _ = run_gradient_functional(
-        xc_program, str(tmp_path), PBE_EXCHANGE, density, grad_size,
-        laplacian, grad_dot)
+    energy = run_gradient_functional(
+        xc_program, str(tmp_path), PBE_EXCHANGE, density,
+        first ** 2)[PART_ENERGY]
     integrand = 4.0 * math.pi * radius ** 2 * density * energy
     doubled_atom = np.sum(
         0.5 * (integrand[1:] + integrand[:-1]) * np.diff(radius))
@@ -1012,10 +1206,9 @@ def test_pbe_exchange_enhancement_is_bounded(xc_program, tmp_path):
         ([0.0], np.logspace(-3.0, 2.0, 60)))
     rho = np.full_like(scaled_gradient, density_of(2.0))
     k_f = (3.0 * math.pi ** 2 * rho) ** (1.0 / 3.0)
-    zeros = np.zeros_like(rho)
-    energy, _ = run_gradient_functional(
+    energy = run_gradient_functional(
         xc_program, str(tmp_path), PBE_EXCHANGE, rho,
-        scaled_gradient * 2.0 * k_f * rho, zeros, zeros)
+        (scaled_gradient * 2.0 * k_f * rho) ** 2)[PART_ENERGY]
     enhancement = energy / (-3.0 * k_f / (4.0 * math.pi))
     assert enhancement[0] == pytest.approx(1.0, rel=1.0e-14)
     assert np.all(enhancement >= 1.0 - 1.0e-14)
@@ -1029,7 +1222,7 @@ def test_pbe_density_below_threshold_is_zero(xc_program, tmp_path, word):
     its parts return zeros, whatever the gradient is said to be."""
     found = run_gradient_functional(
         xc_program, str(tmp_path), word, [0.1 * SMALL_DENSITY],
-        [1.0e-9], [1.0e-9], [1.0e-9])
+        [1.0e-9])
     for column in found:
         assert column[0] == 0.0
 
@@ -1049,27 +1242,39 @@ def test_pbe_refuses_a_spin_difference(xc_program, tmp_path):
     assert "spin difference" in completed.stderr + completed.stdout
     assert not completed.stdout.strip()
 
-    energy, pot_up, pot_down = run_gradient_functional(
-        xc_program, str(tmp_path), PBE, [rho], [0.0], [0.0], [0.0])
-    assert energy[0] < 0.0
-    assert pot_up[0] == pot_down[0]
+    found = run_gradient_functional(
+        xc_program, str(tmp_path), PBE, [rho], [0.0])
+    assert found[WHOLE_ENERGY][0] < 0.0
+    assert found[WHOLE_POT_UP][0] == found[WHOLE_POT_DOWN][0]
 
 
 def test_pbe_is_the_sum_of_its_parts(xc_program, tmp_path):
     """The whole functional is its exchange plus its correlation,
-    exactly, and returns one potential for both spin directions."""
+    exactly, in the energy and in both derivatives.  It returns one
+    potential for both spin directions, and zero for the two
+    derivatives that belong to the gradient of the spin difference,
+    which is not coded."""
     radius = np.linspace(0.2, 4.0, 10)
-    numbers = radial_density(radius, TEST_GAUSSIANS)
+    density, first = radial_density(radius, TEST_GAUSSIANS)
     work = str(tmp_path)
-    energy, pot_up, pot_down = run_gradient_functional(
-        xc_program, work, PBE, *numbers)
-    exch_energy, exch_pot = run_gradient_functional(
-        xc_program, work, PBE_EXCHANGE, *numbers)
-    corr_energy, corr_pot = run_gradient_functional(
-        xc_program, work, PBE_CORRELATION, *numbers)
-    assert np.array_equal(energy, exch_energy + corr_energy)
-    assert np.array_equal(pot_up, exch_pot + corr_pot)
-    assert np.array_equal(pot_up, pot_down)
+    whole = run_gradient_functional(
+        xc_program, work, PBE, density, first ** 2)
+    exchange = run_gradient_functional(
+        xc_program, work, PBE_EXCHANGE, density, first ** 2)
+    correlation = run_gradient_functional(
+        xc_program, work, PBE_CORRELATION, density, first ** 2)
+    assert np.array_equal(
+        whole[WHOLE_ENERGY],
+        exchange[PART_ENERGY] + correlation[PART_ENERGY])
+    assert np.array_equal(
+        whole[WHOLE_POT_UP],
+        exchange[PART_POTENTIAL] + correlation[PART_POTENTIAL])
+    assert np.array_equal(whole[WHOLE_POT_UP], whole[WHOLE_POT_DOWN])
+    assert np.array_equal(
+        whole[WHOLE_BY_GRAD_SQ],
+        exchange[PART_BY_GRAD_SQ] + correlation[PART_BY_GRAD_SQ])
+    assert np.all(whole[WHOLE_BY_GRAD_DOT_SPIN] == 0.0)
+    assert np.all(whole[WHOLE_BY_GRAD_SQ_SPIN] == 0.0)
 
 
 # ------------------------------------------------------------------ #
