@@ -210,10 +210,30 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   reduces to which potential the Hamiltonian is built from;
   checked on random matrices. The residual-charge sums (42.10)
   and the two seams that were marked to be read (42.15) were
-  finished 2026-12-30. STILL TO BE DONE before PSEUDOCODE:
-  (a) DESIGN 44, the exchange-correlation mesh term in both
-  forms, which waits for the other work now changing
-  `exchCorr.f90` to land. `gaussOverlapHamPSCF`, the intended
+  finished 2026-12-30. DESIGN 44, the exchange-correlation mesh
+  term in both forms, was DRAFTED 2026-12-30 after the other
+  work on `exchCorr.f90` had landed. Both forms were checked on
+  a model outside the engine
+  (`jobs/claude/force_mesh_term/mesh_derivative_check.py`): the
+  first against a finite difference to ten digits, the second
+  exactly where the fit is exact. Two findings: the mesh weights
+  are those of a fit and not of an integral, so the second form
+  is the fitted potential against the overlap derivative and
+  needs no mesh derivative; and the force stage makes the fits
+  again itself, so `makeSCFPot` hands over nothing more for this
+  term. Ruled 2026-12-30 (DESIGN 44.14): that second form is
+  accepted for now; the setup routines are changed to call
+  shared mesh routines; and the lists the cycle fits are HELD
+  for the force and not made again, their release moving to the
+  last step of `makeSCFPot` (this replaces the finding above
+  that nothing more is handed over). The term a functional of
+  the gradient adds was compared with the gradient functional
+  as it now stands and checked on the model: one term, from
+  numbers the one call already returns; ruled 2026-12-30 that
+  the first version includes it and that it is tested second.
+  NOTHING REMAINS TO BE DECIDED before the PSEUDOCODE of the
+  plain case, which is the next step. `gaussOverlapHamPSCF`, the
+  intended
   model for the pass that forms the core blocks, turned out to
   have no DESIGN or PSEUDOCODE section of its own, so the pass
   is specified without it and carries its own test (42.9).
@@ -250,6 +270,21 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   another functional, is finite. Find out which engine built
   that run and whether today's reproduces it, then enter it in
   `campaigns/debug.md` if it does.
+- [ ] F25. BUG-038 (`campaigns/debug.md`): two arrays of the
+  exchange-correlation mesh are left allocated on worker
+  processes and on a restart, and worker processes search for
+  the rays without using the result. Harmless today; a second
+  setup in one process would stop on it. Found 2026-12-30 by
+  reading, while writing DESIGN 44.12. REPAIRED IN THE SOURCE
+  2026-12-30 with the shared mesh routines that DESIGN 44.8
+  asked for: DESIGN 45 and PSEUDOCODE 69. The two arrays are
+  gone, the rule for the rays and the rule for the points of a
+  ray are each one routine, and only the root process counts
+  the mesh. All four tests of DESIGN 45.5 pass, the 24 reference
+  runs byte for byte among them
+  (`jobs/claude/xc_mesh_one_rule/`). Still open: commit and
+  install. For the force PSEUDOCODE: `gatherRayBounds` is still
+  to return the site and the fraction of each dividing plane.
 - [ ] F21. Measure the fixed cost of a step (ARCHITECTURE 20.14,
   item 3; ruled 2026-12-29). Once relaxation runs with one
   engine run for each step, measure what each step costs beyond

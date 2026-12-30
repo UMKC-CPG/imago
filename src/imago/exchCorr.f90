@@ -47,15 +47,29 @@ module O_ExchangeCorrelation
    integer :: maxNumRayPoints ! Max number of ray points of all the potential
                               !   sites in the system.
 
-   ! A couple of intermediate data sets that are retained from the calculation
-   !   of certain mesh parameters so that they don't have to be recalculated
-   !   again when the actual mesh and overlap values are calculated.
-   real (kind=double), allocatable, dimension (:,:) :: siteSampleMaxRadius !
-         !   This stores the maximum distance for each angular sample
-         !   vector for each potential site.
-   real (kind=double), allocatable, dimension (:,:) :: potLatticeSep ! This
-         !   set of vectors stored the difference between the current
-         !   potential site and the lattice vector closest to it.
+   ! HOW THE MESH IS LAID OUT, AND BY WHOM (DESIGN 45, PSEUDOCODE 69).
+   !   Around every potential site lies a set of sample points. They are
+   !   arranged on rays: straight lines that leave the site along a fixed
+   !   set of directions (angSampleVectors), each carrying a row of points
+   !   that crowd together toward the site. Two rules define the mesh, and
+   !   each is written in exactly one routine of this module:
+   !
+   !!   findRayLengths   How long each ray of a site is: it stops where the
+   !!                    territory of a neighbouring atom begins, or at a
+   !!                    largest radius.
+   !!   layOutRay        Where the points lie on a ray of a given length,
+   !!                    and what weight each has.
+   !
+   !   Three users call those two routines for one site at a time:
+   !   getECMeshParameters, which only counts the points so that the setup
+   !   file can be given its dimensions; makeECMeshAndOverlap, which places
+   !   the points and sums the Gaussians on them; and the calculation of
+   !   forces, which must lay out again the very mesh the energy was summed
+   !   on (DESIGN 44.8). Because each user asks for what it needs when it
+   !   needs it, this module keeps no ray length and no site position from
+   !   one routine to the next: there is nothing to release afterwards and
+   !   nothing that a second setup in the same program could find already
+   !   allocated.
 
    !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
    ! Begin list of module subroutines.!
@@ -63,12 +77,33 @@ module O_ExchangeCorrelation
    contains
 
 
+! Count the sample points of the exchange-correlation mesh (DESIGN 45,
+!   PSEUDOCODE 69.5).
+!
+! The setup file holds, for every potential site, one number for each
+!   potential Gaussian at each sample point of the site. Before that file
+!   can be created its dimensions must be known, and so the largest number
+!   of points that any one site has. This routine finds it
+!   (maxNumRayPoints). It places no point and keeps nothing else: for each
+!   site it asks for the lengths of the rays (findRayLengths) and for the
+!   number of points on each (layOutRay), and adds them up.
+!   makeECMeshAndOverlap, which runs next, asks the same two routines again
+!   and then places the points.
+!
+! When the input asks for the mesh to be printed (PRINT_XC_MESH), this is
+!   also the routine that writes it, to unit 200: the number of sites and
+!   of directions, the position of every site, and then for each ray of
+!   each site its direction and length, the radius of each further point
+!   on it, and the word END.
+!
+! This routine is called by the root process alone (setupSCF of imago.F90).
+!   Only the root creates the setup file and lays out the mesh, so no other
+!   process has a use for the count.
 subroutine getECMeshParameters
 
    ! Include the modules we need.
    use O_Kinds
    use O_Constants, only: dim3, smallThresh
-   use O_Lattice, only: findLatticeVector
    use O_PotSites, only: numPotSites, potSites
    use O_PotTypes, only: minPotAlpha, potTypes
    use O_TimeStamps
@@ -82,40 +117,44 @@ subroutine getECMeshParameters
    ! Local boundary parameters to be assigned from the passed structures.
    real (kind=double) :: currentCovRadiusHalf
 
-   ! Local locational vectors and distance variables
-   real (kind=double), dimension (dim3) :: latticeVector ! This vector points
-         ! to the lattice point that is closest to the position vector of each
-         ! potential site in the system cell.
-   real (kind=double), dimension (dim3) :: currentAngleVector ! This vector
-         ! is the current angular sample vector in the loop over sample vectors.
-   real (kind=double) :: siteAngleDot ! This is the dot product of the vector
-         ! to a dividing plane (see boundVectors) and the angular sample
-         ! vector of the current loop iteration.
-
    ! The dividing planes that can end a ray of the current potential site
    !   (PSEUDOCODE 49.2).  A ray of a site must stop where the territory of
    !   another atom begins.  The territory of each periodic image of each
    !   site is marked off by a plane, and each plane is described here by
    !   the vector from the current site to the point of that plane nearest
-   !   to the site.  The set is gathered once for a site by gatherRayBounds
-   !   and then used for every ray of that site.
+   !   to the site.  The set is gathered once for a site (by gatherRayBounds,
+   !   which findRayLengths calls) and then used for every ray of that site.
+   !   This routine owns the two arrays and lends them to findRayLengths as
+   !   work space, so that they are allocated once and not once a site.
    real (kind=double), allocatable, dimension (:,:) :: boundVectors ! The
          ! vector to each dividing plane.  Index 1 = x,y,z; index 2 = plane.
    real (kind=double), allocatable, dimension (:) :: boundDistSqrd ! The
          ! squared length of each of those vectors.
-   integer :: numBounds ! The number of dividing planes held for this site.
+
+   ! What findRayLengths returns for the current potential site.
+   real (kind=double), allocatable, dimension (:) :: rayLength ! The length
+         ! of each ray of the site, one for each angular sample vector.
+   integer, allocatable, dimension (:) :: rayEndPlane ! The dividing plane
+         ! that ends each ray (0 = none). Not used by this routine.
 
    ! Local boundary parameters.
    real (kind=double) :: maxRadius
    real (kind=double) :: maxRadiusSqrd
    real (kind=double) :: minRadius
-   real (kind=double) :: currentMaxRadius
-   real (kind=double) :: currentPointRadius
+   real (kind=double) :: weightFactor ! The factor that the radial spacing
+         ! of the points puts in every weight (see layOutRay). The weights
+         ! are not wanted here, but layOutRay takes the factor all the same.
 
    ! Local variable counters or index reference numbers
    integer, dimension (2) :: currentPotType
    integer :: currentNumRayPoints
-   integer :: weightingIndex
+   integer :: numPointsOnRay   ! Number of points on the current ray.
+   integer :: numOrdinaryOnRay ! The same without the closing point.
+
+   ! The radius and weight of every point of one ray. Wanted only when the
+   !   mesh is printed, and allocated then for one ray at a time.
+   real (kind=double), allocatable, dimension (:) :: printRadius
+   real (kind=double), allocatable, dimension (:) :: printWeight
 
 
    ! Start collecting the exchange correlation mesh point counts.
@@ -128,41 +167,23 @@ subroutine getECMeshParameters
    allocate(boundVectors (dim3,64))
    allocate(boundDistSqrd (64))
 
-   ! Allocate space for local arrays that will be pointed to later by globally
-   !   accessable data structures.
-   allocate(potLatticeSep       (dim3,numPotSites))
-   allocate(siteSampleMaxRadius (numSampleVectors,numPotSites))
+   ! Allocate space for the lengths of the rays of one potential site, and
+   !   for the plane that ends each.
+   allocate(rayLength   (numSampleVectors))
+   allocate(rayEndPlane (numSampleVectors))
 
    ! In the event that someone wants the exchange correlation mesh printed
    !   for visualization, then this is where that starts.
    if (printXCMesh == 1) then
       write (200,*) numPotSites
       write (200,*) numSampleVectors
-   endif
 
-   ! For every potential site record its position as seen from the lattice
-   !   point nearest to it.  The sample points of the site are placed about
-   !   that position when the mesh is made (makeECMeshAndOverlap).
-   do i = 1, numPotSites
-
-      ! If requested, print the position of the potential site for plotting of
-      !   the XC mesh.
-      if (printXCMesh == 1) then
+      ! Print the position of every potential site for plotting of the XC
+      !   mesh.
+      do i = 1, numPotSites
          write (200,*) potSites(i)%cartPos(:)
-      endif
-
-      ! Determine if this potential site contributes to the exchange
-      !   correlation potential.  If not, then skip this site.
-      if (potTypes(potSites(i)%potTypeAssn)%covalentRadius < smallThresh) cycle
-
-      ! Determine the lattice vector closest to the position of this
-      !   potential site.
-      call findLatticeVector(potSites(i)%cartPos,latticeVector)
-
-      ! Store the difference in distance between the nearest lattice
-      !   vector, and the potential site vector.
-      potLatticeSep(:,i) = potSites(i)%cartPos(:) - latticeVector(:)
-   enddo
+      enddo
+   endif
 
    ! Initialize the current guess for the number of points needed for each ray.
    numRayPoints = 0
@@ -172,6 +193,10 @@ subroutine getECMeshParameters
    !   are treated to initially have the same maximum radius.
    maxRadius = sqrt(rSampleOut/minPotAlpha)
    maxRadiusSqrd = maxRadius**2
+
+   ! The factor that the radial spacing puts in the weight of every point
+   !   (see layOutRay).
+   weightFactor = (1.0_double - rSampleSpace) / sqrt(rSampleSpace)
 
 
    do i = 1, numPotSites
@@ -197,94 +222,49 @@ subroutine getECMeshParameters
       minRadius = sqrt(rSampleIn / potTypes(currentPotType(1))%alphas&
             & (potTypes(currentPotType(1))%numAlphas))
 
-      ! Gather the dividing planes that can end a ray of site i: one for
-      !   every periodic image of every potential site (the images of site
-      !   i itself included) that is near enough to matter.
-      call gatherRayBounds (i,maxRadius,maxRadiusSqrd,boundVectors,&
-            & boundDistSqrd,numBounds)
+      ! Find the length of every ray of site i. Each ray stops at the nearest
+      !   of the planes that divide the territory of site i from that of a
+      !   neighbouring atom, or at maxRadius if it meets none.
+      call findRayLengths (i,maxRadius,maxRadiusSqrd,boundVectors,&
+            & boundDistSqrd,rayLength,rayEndPlane)
 
       ! Begin a loop over each of the angular sample vectors at site i.
       do j = 1, numSampleVectors
 
-         ! Store the value of the current angular sample vector.
-         currentAngleVector(:) = angSampleVectors(:,j)
+         ! Count the points on this ray.
+         call layOutRay (rayLength(j),minRadius,currentCovRadiusHalf,&
+               & weightFactor,numPointsOnRay,numOrdinaryOnRay)
 
-         ! Initialize the value for the maximum length of the current ray.
-         currentMaxRadius = maxRadius
+         ! Add them to the number of points for this site's mesh.
+         currentNumRayPoints = currentNumRayPoints + numPointsOnRay
 
-         ! Begin a loop over the dividing planes gathered for site i.
-         do k = 1, numBounds
-
-            ! Get the dot product of the vector to this dividing plane and
-            !   the current angular sample vector.  This is the projection
-            !   of the vector to the plane on the direction of the ray.
-            siteAngleDot = sum(boundVectors(:,k) * currentAngleVector(:))
-
-            ! If these two vectors are perpendicular, or the ray points
-            !   away from the plane, then the ray never meets the plane and
-            !   the plane does not help estimate the maximum ray length.
-            if (siteAngleDot <= smallThresh) cycle
-
-            ! Redetermine the value for the maximum length of the current
-            !   ray.  A ray along the unit vector u meets the plane through
-            !   the point b, perpendicular to b, at the length |b|^2/(b.u).
-            currentMaxRadius = min(boundDistSqrd(k)/siteAngleDot,&
-                  & currentMaxRadius)
-         enddo ! k, numBounds
-
-         ! Save the maximum radius obtained for this angular sample vector
-         !   for this potential site.
-         siteSampleMaxRadius(j,i) = currentMaxRadius
-
-         ! Initialize the radius of the first sample point on this ray
-         currentPointRadius = currentMaxRadius
-
-         ! If requested, print the unit vector describing the current ray
-         !   direction and the radius of that ray.  (For XCMesh)
+         ! If requested, print the ray. (For XCMesh)
          if (printXCMesh == 1) then
-            write (200,*) currentAngleVector(:), currentPointRadius
-         endif
 
-         ! Initialize the choice of weighting factor
-         weightingIndex = 2
+            ! The radii of the points are wanted now, so the ray is laid
+            !   out a second time with room for them.
+            allocate (printRadius(numPointsOnRay))
+            allocate (printWeight(numPointsOnRay))
+            call layOutRay (rayLength(j),minRadius,currentCovRadiusHalf,&
+                  & weightFactor,numPointsOnRay,numOrdinaryOnRay,&
+                  & printRadius,printWeight)
 
-         do while (.true.)
+            ! Print the unit vector describing the current ray direction
+            !   and the radius of that ray, which is also the radius of its
+            !   first point.
+            write (200,*) angSampleVectors(:,j), rayLength(j)
 
-            ! Increment the number of points for this ray.
-            currentNumRayPoints = currentNumRayPoints + 1
+            ! Print the radius of each further point on the ray. The closing
+            !   point, the one nearest the site, is not printed.
+            do k = 2, numOrdinaryOnRay
+               write (200,*) printRadius(k)
+            enddo
 
-            ! Determine the zone in which the current point exists.  If it is
-            !   in the zone below either test parameter then the weighting
-            !   factor is changed.
-            if (currentPointRadius < currentCovRadiusHalf .or. &
-              & currentPointRadius < minRadius) weightingIndex = 1
-
-            ! If the weighting factor for the current zone is too small then
-            !   we exit the loop.
-            if (angSampleWeights(weightingIndex) < smallThresh) exit
-
-            ! If the radius is less than the minRadius then we record one
-            !   more point and exit.  I am not sure how to make these three
-            !   if statements work better or be more understandable.  I will
-            !   have to spend some time to puzzle it out.
-            if (currentPointRadius < minRadius) then
-               currentNumRayPoints = currentNumRayPoints + 1
-               exit
-            endif
-
-            ! Multiply the radius by a factor to reduce its distance.
-            currentPointRadius = currentPointRadius * rSampleSpace
-
-            ! If requested, print the radius of the current point on the ray.
-            if (printXCMesh == 1) then
-               write (200,*) currentPointRadius
-            endif
-         enddo
-
-         ! If the request to print the XCMesh is true, then we are done doing
-         !   it for this ray and we print "END" to signify that.
-         if (printXCMesh == 1) then
+            ! We are done with this ray and we print "END" to signify that.
             write (200,*) "END"
+
+            deallocate (printRadius)
+            deallocate (printWeight)
          endif
       enddo ! j, numSampleVectors
 
@@ -310,14 +290,323 @@ subroutine getECMeshParameters
    !   exchange correlation data structures.
    maxNumRayPoints = numRayPoints
 
-   ! Deallocate arrays and matrices that will not be used later.
+   ! Deallocate everything this routine allocated. Nothing but the count
+   !   (maxNumRayPoints) is kept.
    deallocate(boundVectors)
    deallocate(boundDistSqrd)
+   deallocate(rayLength)
+   deallocate(rayEndPlane)
 
    ! Log the date and time we end.
    call timeStampEnd(5)
 
 end subroutine getECMeshParameters
+
+
+! Find the length of every ray of one potential site, and the dividing plane
+!   that ends each (DESIGN 45.2, PSEUDOCODE 69.3).
+!
+! A ray leaves the site along one of the fixed directions (angSampleVectors)
+!   and must stop where the territory of another atom begins. Each
+!   neighbouring atom, and each periodic image of one, marks off its
+!   territory by a plane; gatherRayBounds collects those planes for the
+!   site, each described by the vector b from the site to the nearest point
+!   of the plane. A ray along the unit vector u meets the plane through the
+!   point b, perpendicular to b, at the length
+!
+!!   |b|^2 / (b . u)
+!
+!   provided b . u is positive; otherwise the ray points away from the plane
+!   and never meets it. The ray ends at the nearest such meeting, or at
+!   maxRadius if every meeting is farther than that or there is none.
+!
+! This is the one statement of that rule. The count of the points
+!   (getECMeshParameters), the placing of the points (makeECMeshAndOverlap)
+!   and the calculation of forces all take the lengths of the rays from
+!   here, so that they cannot disagree about where a ray ends.
+!
+!! Arguments (in):
+!!    siteIndex       The potential site whose rays are wanted.
+!!    maxRadius       The greatest length that any ray may have.
+!!    maxRadiusSqrd   The square of it.
+!! Arguments (work space, lent by the caller):
+!!    boundVectors    The vector to each dividing plane of the site.
+!!    boundDistSqrd   The squared length of each of those vectors.
+!!                    gatherRayBounds fills the two arrays, and makes them
+!!                    longer when a site needs more room than they have. On
+!!                    return they hold the planes of this site, which is how
+!!                    a caller can look up the plane that ended a ray.
+!! Arguments (out):
+!!    rayLength       The length of each ray, one for each direction.
+!!    rayEndPlane     For each ray, the number (second index of
+!!                    boundVectors) of the plane that ends it, or 0 for a
+!!                    ray that reaches maxRadius. The force on the atoms
+!!                    needs it: a ray changes length when the atom behind
+!!                    that plane moves (DESIGN 44.4, part C). When two
+!!                    planes meet a ray at exactly the same length the
+!!                    first of them is named.
+subroutine findRayLengths (siteIndex,maxRadius,maxRadiusSqrd,boundVectors,&
+      & boundDistSqrd,rayLength,rayEndPlane)
+
+   ! Include the modules we need.
+   use O_Kinds
+   use O_Constants, only: smallThresh
+
+   ! Make certain that no implicit variables are accidently declared.
+   implicit none
+
+   ! Define the dummy variables passed to this subroutine.
+   integer, intent(in) :: siteIndex
+   real (kind=double), intent(in) :: maxRadius
+   real (kind=double), intent(in) :: maxRadiusSqrd
+   real (kind=double), allocatable, dimension (:,:), intent(inout) :: &
+         & boundVectors
+   real (kind=double), allocatable, dimension (:), intent(inout) :: &
+         & boundDistSqrd
+   real (kind=double), dimension (:), intent(out) :: rayLength
+   integer, dimension (:), intent(out) :: rayEndPlane
+
+   ! Define the local variables used in this subroutine.
+   integer :: sampleVector ! Loop index over the directions of the rays.
+   integer :: plane        ! Loop index over the dividing planes.
+   integer :: numBounds    ! The number of dividing planes of this site.
+   integer :: nearestPlane ! The plane that ends the current ray so far.
+   real (kind=double) :: siteAngleDot ! This is the dot product of the vector
+         ! to a dividing plane (see boundVectors) and the angular sample
+         ! vector of the current loop iteration.
+   real (kind=double) :: planeCrossing ! The length at which the current ray
+         ! meets the current plane.
+   real (kind=double) :: currentMaxRadius ! The length of the current ray as
+         ! far as the planes looked at so far allow.
+
+   ! Gather the dividing planes that can end a ray of this site: one for
+   !   every periodic image of every potential site (the images of the site
+   !   itself included) that is near enough to matter.
+   call gatherRayBounds (siteIndex,maxRadius,maxRadiusSqrd,boundVectors,&
+         & boundDistSqrd,numBounds)
+
+   ! Begin a loop over each of the angular sample vectors at this site.
+   do sampleVector = 1, numSampleVectors
+
+      ! Initialize the value for the maximum length of the current ray, and
+      !   record that no plane has ended it yet.
+      currentMaxRadius = maxRadius
+      nearestPlane = 0
+
+      ! Begin a loop over the dividing planes gathered for this site.
+      do plane = 1, numBounds
+
+         ! Get the dot product of the vector to this dividing plane and
+         !   the current angular sample vector.  This is the projection
+         !   of the vector to the plane on the direction of the ray.
+         siteAngleDot = sum(boundVectors(:,plane) * &
+               & angSampleVectors(:,sampleVector))
+
+         ! If these two vectors are perpendicular, or the ray points
+         !   away from the plane, then the ray never meets the plane and
+         !   the plane does not help estimate the maximum ray length.
+         if (siteAngleDot <= smallThresh) cycle
+
+         ! Redetermine the value for the maximum length of the current
+         !   ray.  A ray along the unit vector u meets the plane through
+         !   the point b, perpendicular to b, at the length |b|^2/(b.u).
+         planeCrossing = boundDistSqrd(plane)/siteAngleDot
+         if (planeCrossing < currentMaxRadius) then
+            currentMaxRadius = planeCrossing
+            nearestPlane = plane
+         endif
+      enddo ! plane, numBounds
+
+      ! Save the maximum radius obtained for this angular sample vector, and
+      !   the plane that set it.
+      rayLength(sampleVector)   = currentMaxRadius
+      rayEndPlane(sampleVector) = nearestPlane
+   enddo ! sampleVector, numSampleVectors
+
+end subroutine findRayLengths
+
+
+! Lay out the sample points of one ray: how many there are and, if the
+!   caller wants them, how far each is from the site and what weight it has
+!   (DESIGN 45.2 and 45.3, PSEUDOCODE 69.4).
+!
+! THE RULE. The first point is at the far end of the ray, at the distance
+!   rayLength from the site. Each further point is nearer the site by the
+!   constant factor rSampleSpace (0.8 in the usual input), so that the points
+!   crowd together toward the nucleus, where the charge density changes most
+!   quickly:
+!
+!!   rayLength,  rayLength * s,  rayLength * s^2,  ...       (s = rSampleSpace)
+!
+!   The row ends with the first point that lies inside minRadius, the radius
+!   below which the sharpest Gaussian of the site has stopped changing. One
+!   CLOSING POINT is then added, nearer the site still, which stands for all
+!   the space between that last point and the nucleus.
+!
+! THE WEIGHTS. Points spaced by a constant factor stand each for a shell
+!   whose thickness is proportional to its radius r, and the volume that a
+!   direction sweeps out in such a shell is proportional to r^3. So the
+!   weight of an ordinary point is
+!
+!!   (weight of the direction) * weightFactor * r^3
+!!   weightFactor = (1 - s) / sqrt(s)
+!
+!   halved for the first point, which sits on the edge of the site's
+!   territory and so stands for half a shell. The closing point, which
+!   stands for a whole small sphere, has the weight
+!
+!!   (weight of the direction) * r'^3 / 3       r' = sqrt(s) * (last radius)
+!
+!   and is placed at 0.75 r'. The weight of the direction is
+!   angSampleWeights, which may differ between two zones: (2) outside half
+!   the covalent radius of the site and outside minRadius, (1) inside
+!   either. The usual input gives both zones the same weight.
+!
+! THESE WEIGHTS ARE THOSE OF A FIT, NOT OF AN INTEGRAL. The mesh is used to
+!   fit functions to the potential's Gaussians by least squares, and a
+!   common factor in every weight cancels from such a fit. Nothing here
+!   makes the weights add up to a volume.
+!
+! THREE DETAILS OF THE RULE THAT ARE EASY TO MISS, all kept as they have
+!   always been because every stored energy depends on them:
+!
+!!   1. The weight of a point is formed BEFORE the zone of that point is
+!!      tested. A point therefore takes the weight of the zone that the
+!!      point outside it was found in.
+!!   2. If the weight of the zone just entered is zero, the row ends at
+!!      once, with no closing point.
+!!   3. The radius of each point is reached by multiplying the one before
+!!      it by rSampleSpace, once a step, and each weight is formed by the
+!!      expressions below exactly as written. A different order of the same
+!!      arithmetic would change the last bit of a weight, and with it the
+!!      last digits of every energy the program has ever reported.
+!
+! This is the one statement of that rule (see findRayLengths for who uses
+!   it). A caller that only wants to know the number of points leaves out
+!   the two arrays.
+!
+!! Arguments (in):
+!!    rayLength       The length of the ray, from findRayLengths.
+!!    minRadius       The radius inside which the row of points ends:
+!!                    sqrt(rSampleIn / largest exponent of the site's type).
+!!    covRadiusHalf   Half the covalent radius of the site's type.
+!!    weightFactor    (1 - rSampleSpace) / sqrt(rSampleSpace).
+!! Arguments (out):
+!!    numPoints       The number of points on the ray, the closing point
+!!                    included.
+!!    numOrdinary     The number of points before the closing point (equal
+!!                    to numPoints when the row ended without one).
+!! Arguments (out, optional; give both or neither):
+!!    pointRadius     The distance of each point from the site, starting
+!!                    with the outermost. For the closing point it is the
+!!                    distance at which the point is placed, 0.75 r'.
+!!    pointWeight     The weight of each point.
+subroutine layOutRay (rayLength,minRadius,covRadiusHalf,weightFactor,&
+      & numPoints,numOrdinary,pointRadius,pointWeight)
+
+   ! Include the modules we need.
+   use O_Kinds
+   use O_Constants, only: smallThresh
+
+   ! Make certain that no implicit variables are accidently declared.
+   implicit none
+
+   ! Define the dummy variables passed to this subroutine.
+   real (kind=double), intent(in) :: rayLength
+   real (kind=double), intent(in) :: minRadius
+   real (kind=double), intent(in) :: covRadiusHalf
+   real (kind=double), intent(in) :: weightFactor
+   integer, intent(out) :: numPoints
+   integer, intent(out) :: numOrdinary
+   real (kind=double), dimension (:), intent(out), optional :: pointRadius
+   real (kind=double), dimension (:), intent(out), optional :: pointWeight
+
+   ! Define the local variables used in this subroutine.
+   logical :: wantPoints ! The caller gave the two arrays.
+   integer :: weightingIndex ! Which of the two zone weights is in force.
+   real (kind=double) :: currentPointRadius ! Radius of the point in hand.
+   real (kind=double) :: endPointFactor ! A factor that reduces the weight of
+         ! the first point treated (that is the point farthest from the
+         ! potential site) by a factor of two.  After the first point is
+         ! processed, this factor is changed to 1.0 so it has no later
+         ! effect.
+   real (kind=double) :: rSampleSpaceSqrt ! Square root of rSampleSpace.
+
+   ! The two arrays are given together or not at all.
+   wantPoints = present(pointRadius)
+   if (present(pointWeight) .neqv. wantPoints) then
+      stop "layOutRay: pointRadius and pointWeight are given together."
+   endif
+
+   rSampleSpaceSqrt = sqrt(rSampleSpace)
+
+   ! Initialize the radius of the first sample point on this ray, the choice
+   !   of weighting factor, the end point factor, and the count.
+   currentPointRadius = rayLength
+   weightingIndex = 2
+   endPointFactor = 0.5_double
+   numPoints = 0
+
+   do while (.true.)
+
+      ! Increment the number of points for this ray.
+      numPoints = numPoints + 1
+
+      ! Store the radius of this point and the weighting factor for it.
+      if (wantPoints) then
+         pointRadius(numPoints) = currentPointRadius
+         pointWeight(numPoints) = angSampleWeights(weightingIndex) * &
+               & weightFactor * endPointFactor * currentPointRadius**3
+      endif
+
+      ! Switch the value of the endPointFactor to 1.0 so it has no more
+      !   effect on the weighting of points.
+      endPointFactor = 1.0_double
+
+      ! Determine the zone in which the current point exists.  If it is
+      !   in the zone below either test parameter then the weighting
+      !   factor is changed.
+      if (currentPointRadius < covRadiusHalf .or. &
+            & currentPointRadius < minRadius) weightingIndex = 1
+
+      ! If the weighting factor for the current zone is too small then
+      !   we exit the loop. The row has no closing point.
+      if (angSampleWeights(weightingIndex) < smallThresh) then
+         numOrdinary = numPoints
+         exit
+      endif
+
+      ! If the radius is less than the minRadius then we record one
+      !   more point, the closing point, and exit.
+      if (currentPointRadius < minRadius) then
+
+         numOrdinary = numPoints
+
+         ! Increment the number of points for this ray.
+         numPoints = numPoints + 1
+
+         ! Update the position of the current point radius as usual,
+         !   except with a slightly larger spacing due to the sqrt.
+         currentPointRadius = currentPointRadius * rSampleSpaceSqrt
+
+         ! Store the radius at which this point is placed (note the
+         !   factor 0.75) and its weighting factor, which is formed in a
+         !   bit different way than before and from the radius without
+         !   the 0.75.
+         if (wantPoints) then
+            pointRadius(numPoints) = 0.75_double * currentPointRadius
+            pointWeight(numPoints) = angSampleWeights(1) * &
+                  & (currentPointRadius**3) / 3.0_double
+         endif
+
+         exit
+      endif
+
+      ! Multiply the radius by a spacing factor to reduce its distance.
+      currentPointRadius = currentPointRadius * rSampleSpace
+   enddo ! while true
+
+end subroutine layOutRay
 
 
 ! Gather the dividing planes that can end a ray of one potential site
@@ -505,7 +794,7 @@ subroutine makeECMeshAndOverlap
    use O_Lattice, only: logElecThresh, numCellsReal, cellSizesReal, &
          & cellDimsReal, findLatticeVector
    use O_PotSites, only: potSites, numPotSites
-   use O_PotTypes, only: potTypes, maxNumPotAlphas
+   use O_PotTypes, only: potTypes, maxNumPotAlphas, minPotAlpha
    use O_Potential, only: potDim, GGA
    use O_TimeStamps
 
@@ -551,11 +840,29 @@ subroutine makeECMeshAndOverlap
 
    ! Local boundary parameters.
    real (kind=double) :: minRadius
-   real (kind=double) :: currentPointRadius
+   real (kind=double) :: maxRadius     ! The greatest length of any ray.
+   real (kind=double) :: maxRadiusSqrd ! The square of it.
+
+   ! The dividing planes of the current potential site, as work space lent
+   !   to findRayLengths (see getECMeshParameters for what they are), and
+   !   what that routine returns for the site.
+   real (kind=double), allocatable, dimension (:,:) :: boundVectors
+   real (kind=double), allocatable, dimension (:) :: boundDistSqrd
+   real (kind=double), allocatable, dimension (:) :: rayLength ! The length
+         ! of each ray of the site, one for each angular sample vector.
+   integer, allocatable, dimension (:) :: rayEndPlane ! The dividing plane
+         ! that ends each ray (0 = none). Not used by this routine.
+
+   ! What layOutRay returns for the current ray.
+   real (kind=double), allocatable, dimension (:) :: rayPointRadius ! The
+         ! distance of each point of the ray from the potential site.
+   real (kind=double), allocatable, dimension (:) :: rayPointWeight ! The
+         ! weight of each point of the ray.
+   integer :: numOrdinaryOnRay ! The number of points of the ray before its
+         ! closing point. Not used by this routine.
 
    ! Local variable counters and indices
    integer :: currentNumRayPoints
-   integer :: weightingIndex
    integer :: initPotAlphaIndex
    integer :: finPotAlphaIndex
    integer :: currentPotAlphaIndex
@@ -567,7 +874,6 @@ subroutine makeECMeshAndOverlap
    real (kind=double) :: covalentRadiusHalf
    real (kind=double) :: currentNegligLimit
    real (kind=double) :: weightFactor
-   real (kind=double) :: endPointFactor
    real (kind=double) :: latticeOffsetMagSqrd
    real (kind=double) :: currentNegligLimitPlus
    real (kind=double) :: radialmagnitude
@@ -637,6 +943,24 @@ subroutine makeECMeshAndOverlap
    allocate (currentPotAlphas (maxNumPotAlphas))
    allocate (exchangePointRadius(dim3,maxNumRayPoints))
 
+   ! Allocate space for the dividing planes of one potential site (a first
+   !   size only: gatherRayBounds makes the two arrays longer when a site
+   !   needs more), for the lengths of the rays of one site, and for the
+   !   points of one ray. maxNumRayPoints is the largest number of points
+   !   of any one SITE, which no single ray can exceed.
+   allocate (boundVectors (dim3,64))
+   allocate (boundDistSqrd (64))
+   allocate (rayLength   (numSampleVectors))
+   allocate (rayEndPlane (numSampleVectors))
+   allocate (rayPointRadius (maxNumRayPoints))
+   allocate (rayPointWeight (maxNumRayPoints))
+
+   ! Determine the maximum radius that any ray should extend.  Use the smallest
+   !   (i.e. most broad) to define this external radius.  Note that all atoms
+   !   are treated to initially have the same maximum radius.
+   maxRadius = sqrt(rSampleOut/minPotAlpha)
+   maxRadiusSqrd = maxRadius**2
+
    ! Initialize the exchCorrOverlap matrix to zero since it will later be
    !   created through cumulative summation.
    exchCorrOverlap(:,:) = 0.0_double
@@ -674,13 +998,22 @@ subroutine makeECMeshAndOverlap
       ! Initialize the weighting factor
       weightFactor = (1.0_double - rSampleSpace) / rSampleSpaceSqrt
 
-      ! Record the potential lattice seperation for this point.
-      currentPotLatticeSep(:) = potLatticeSep(:,i)
+      ! Record the position of this potential site as seen from the lattice
+      !   point nearest to it.  The sample points of the site are placed
+      !   about that position.
+      call findLatticeVector(potSites(i)%cartPos,latticeVector)
+      currentPotLatticeSep(:) = potSites(i)%cartPos(:) - latticeVector(:)
 
       ! Determine the minimum radius that any point should be located at for
       !   this potential site.
       minRadius = sqrt(rSampleIn / potTypes(currentPotType(1))% &
             & alphas(potTypes(currentPotType(1))%numAlphas))
+
+      ! Find the length of every ray of this site: each stops at the nearest
+      !   of the planes that divide the territory of the site from that of a
+      !   neighbouring atom, or at maxRadius if it meets none.
+      call findRayLengths (i,maxRadius,maxRadiusSqrd,boundVectors,&
+            & boundDistSqrd,rayLength,rayEndPlane)
 
 
       do j = 1, numSampleVectors
@@ -688,86 +1021,24 @@ subroutine makeECMeshAndOverlap
          ! Store the value of the current angular sample vector.
          currentAngleVector(:) = angSampleVectors(:,j)
 
-         ! Store a local variable of the current maximum distance for the
-         !   current ray of the current potential site.
-         currentPointRadius = siteSampleMaxRadius(j,i)
+         ! Lay out the points of this ray: the number of points ON THIS RAY,
+         !   and the distance from the site and the weight of each. (The
+         !   rule for them is in layOutRay.)
+         call layOutRay (rayLength(j),minRadius,covalentRadiusHalf,&
+               & weightFactor,currentNumRayPoints,numOrdinaryOnRay,&
+               & rayPointRadius,rayPointWeight)
 
-         ! Store the current weighting index number
-         weightingIndex = 2
-
-         ! Initialize a counter to index the total number of point ON THIS RAY.
-         currentNumRayPoints = 0
-
-         ! Initialize a factor that will reduce the weight of the first point
-         !   treated (that is the point farthest from the potential site) by
-         !   a factor of two.  After the first point is processed, this factor
-         !   is changed to 1.0 so it has no later effect.
-         endPointFactor = 0.5_double
-
-
-         do while (.true.)
-
-            ! Increment the total number of ray points, and the number of
-            !   ray points for this ray.
-            numRayPoints = numRayPoints + 1
-            currentNumRayPoints = currentNumRayPoints + 1
-
-            ! Store the position of this ray point plus the exchange position
-            !   constant.
-            exchangePointRadius(:,numRayPoints) = currentPointRadius * &
+         ! Store the position of each point of the ray plus the exchange
+         !   position constant, and its weighting factor, after the points
+         !   of the rays already done for this site.
+         do k = 1, currentNumRayPoints
+            exchangePointRadius(:,numRayPoints+k) = rayPointRadius(k) * &
                   & currentAngleVector(:) + currentPotLatticeSep(:)
+            radialWeight(numRayPoints+k) = rayPointWeight(k)
+         enddo
 
-            ! Store the weighting factor for this point.
-            radialWeight(numRayPoints) = angSampleWeights(weightingIndex) * &
-                  & weightFactor * endPointFactor * currentPointRadius**3
-
-            ! Switch the value of the endPointFactor to 1.0 so it has no more
-            !   effect on the weighting of points.
-            endPointFactor = 1.0_double
-
-            ! Determine the zone in which the current point exists.  If it is
-            !   in the zone below either test parameter then the weighting
-            !   factor is changed.
-            if (currentPointRadius < covalentRadiusHalf .or. &
-                  & currentPointRadius < minRadius) weightingIndex = 1
-
-            ! If the weighting factor for the current zone is too small then
-            !   we exit the loop.
-            if (angSampleWeights(weightingIndex) < smallThresh) exit
-
-            ! If the radius is less than the minRadius then we record one
-            !   more point and exit.  I am not sure how to make these three
-            !   'if' statements work better or be more understandable.  I will
-            !   have to spend some time to puzzle it out later.
-            if (currentPointRadius < minRadius) then
-
-               ! Increment the total number of ray points, and the number of
-               !   ray points for this ray.
-               numRayPoints = numRayPoints + 1
-               currentNumRayPoints = currentNumRayPoints + 1
-
-               ! Update the position of the current point radius as usual,
-               !   except with a slightly larger spacing due to the sqrt.
-               currentPointRadius = currentPointRadius * rSampleSpaceSqrt
-
-               ! Store the position of this ray point plus the exchange position
-               !   constant.  Note the addition of a factor 0.75 in front of
-               !   the vector definition.
-               exchangePointRadius(:,numRayPoints) = 0.75_double * &
-                     & currentPointRadius * currentAngleVector(:) + &
-                     & currentPotLatticeSep(:)
-
-               ! Store the weighting factor for this point in a bit different
-               !   way than before.
-               radialWeight(numRayPoints) = angSampleWeights(1) * &
-                     & (currentPointRadius**3) / 3.0_double
-
-               exit
-            endif
-
-            ! Multiply the radius by a spacing factor to reduce its distance.
-            currentPointRadius = currentPointRadius * rSampleSpace
-         enddo ! while true
+         ! Increment the total number of ray points of this site.
+         numRayPoints = numRayPoints + currentNumRayPoints
 
 
          ! Initiate a loop over the points for this ray.
@@ -1013,8 +1284,12 @@ subroutine makeECMeshAndOverlap
    ! Deallocate space for matrices and arrays that are used only locally.
    deallocate (currentPotAlphas)
    deallocate (exchangePointRadius)
-   deallocate (potLatticeSep)
-   deallocate (siteSampleMaxRadius)
+   deallocate (boundVectors)
+   deallocate (boundDistSqrd)
+   deallocate (rayLength)
+   deallocate (rayEndPlane)
+   deallocate (rayPointRadius)
+   deallocate (rayPointWeight)
    deallocate (radialWeight)
    deallocate (exchRhoOp)
    deallocate (exchCorrOverlap)

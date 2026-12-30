@@ -59,6 +59,8 @@ governs this file and its directory is stated once, in `README.md`.
 | 41 | [`pbe` in the Form of `libxc`; the Engine's Fit by Parts][41] |
 | 42 | [The Force on the Atoms: the Plain Case][42] |
 | 43 | [The Real-Space Sum of the Residual-Charge Potential][43] |
+| 44 | [The Force on the Atoms: the Exchange-Correlation Mesh Term][44] |
+| 45 | [The Exchange-Correlation Mesh: One Rule for Rays and Points][45] |
 | — | [References][references] |
 
 [1]: design/01-lat-kpoint-integration.md
@@ -104,6 +106,8 @@ governs this file and its directory is stated once, in `README.md`.
 [41]: design/41-pbe-in-the-form-of-libxc.md
 [42]: design/42-force-plain-case.md
 [43]: design/43-residual-sum-loop-exit.md
+[44]: design/44-force-exchange-correlation-mesh.md
+[45]: design/45-xc-mesh-one-rule.md
 [references]: design/references.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates

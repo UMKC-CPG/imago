@@ -41,6 +41,14 @@ before.
 
 ### 49.3 getECMeshParameters
 
+**The body of this routine is now governed by PSEUDOCODE 69.5.**
+The loop below over the dividing planes of a site is the routine
+`findRayLengths` there (69.3), the count of the points on a ray
+is `layOutRay` (69.4), and the two arrays `potLatticeSep` and
+`siteSampleMaxRadius` no longer exist (DESIGN 45). What this
+subsection says of the planes and of the lengths they give is
+unchanged; 49.4, `gatherRayBounds`, stands as it is.
+
 ```
 getECMeshParameters:
   timeStampStart(5)

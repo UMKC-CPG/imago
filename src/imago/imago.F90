@@ -352,10 +352,6 @@ subroutine setupSCF
    call renormalizeBasis
 
 
-   ! Determine the parameters for the exchange correlation mesh.
-   call getECMeshParameters
-
-
    ! Now, the dimensions of the system are known.  Set the integral
    !   dataset dimensions on EVERY rank: only root shapes the file
    !   with them, but every rank sizes its term-stage compute buffers
@@ -372,7 +368,18 @@ subroutine setupSCF
    !   they join back in at the distributed term stage below, and a
    !   term is written there by whichever rank computed it, under the
    !   file lock, with root's view of the file suspended.
+   !
+   ! THE EXCHANGE-CORRELATION MESH IS ROOT'S ALONE, ITS COUNT
+   !   INCLUDED (DESIGN 45, PSEUDOCODE 69.7). The count of the mesh
+   !   points (maxNumRayPoints) is wanted only to give the file its
+   !   dimensions, and only root makes the file and lays out the
+   !   mesh. So the count is made here, by root, and no other rank
+   !   searches for the rays of the mesh or prints it.
    if (mpiRank == 0) then
+
+      ! Determine the parameters for the exchange correlation mesh.
+      call getECMeshParameters
+
       call initHDF5_SCF (maxNumRayPoints, numStates)
 
       ! Construct the exchange correlation overlap matrix, and

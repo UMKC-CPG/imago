@@ -3485,6 +3485,77 @@ underflow really does reach exactly zero.
             and +3.97e-4 (`15d_quartz_300`). `runs_repaired` is
             the baseline for comparisons from here on.
 
+### BUG-038 -- two arrays of the exchange-correlation mesh are
+### left allocated on worker processes and on a restart, and
+### worker processes do the ray search for nothing
+- File:     `src/imago/exchCorr.f90` (`getECMeshParameters`,
+            `makeECMeshAndOverlap`); `src/imago/imago.F90`
+            (`setupSCF`, the two calls)
+- Variant:  [BOTH]
+- Category: LEAK
+- Severity: S4 today -- no wrong number, about a megabyte on a
+            large cell. It becomes a crash the first time the
+            setup runs twice in one process.
+- Status:   FIXED 2026-12-30 in the source, on the programmer's
+            instruction of the same day; not yet committed and
+            not installed. Found 2026-12-30 by reading, while
+            writing DESIGN 44.12; never reproduced by a run.
+            Repaired as DESIGN 45 / PSEUDOCODE 69, task F25.
+- Evidence: reading only. `getECMeshParameters` allocates the
+            module arrays `potLatticeSep` (3 by the number of
+            potential sites) and `siteSampleMaxRadius` (number
+            of directions by number of sites) and fills them.
+            `makeECMeshAndOverlap` reads them and releases them
+            in its last lines. Two paths miss that release.
+            (1) `setupSCF` calls `getECMeshParameters` on every
+            process and `makeECMeshAndOverlap` under
+            `mpiRank == 0` only, so a worker process allocates
+            and fills both arrays and never releases them.
+            (2) When the setup file already holds the mesh,
+            `makeECMeshAndOverlap` returns at its test of the
+            group's status, before the release, so the root
+            process keeps them too.
+- Analysis: the only thing `getECMeshParameters` leaves for
+            another routine, besides those two arrays, is
+            `maxNumRayPoints`, and its only reader in the setup
+            is `initHDF5_SCF`, which the root alone calls. So a
+            worker's whole search for the planes and lengths of
+            every ray is unused work, and on a restart so is
+            the root's, apart from the one number. Nothing is
+            wrong in any result. Three consequences are worth
+            the repair. A second setup in the same process
+            would stop at the `allocate` of an array that is
+            already allocated; ARCHITECTURE 20.14 (item 3) asks
+            that new force code be able to run again in one
+            process, and a later engine that stays running
+            across ionic steps would meet this at its second
+            step. The routine also writes to unit 200 when the
+            deck asks for the mesh to be printed
+            (`PRINT_XC_MESH`), and it would do so on every
+            process at once; that has not been tried. And the
+            force (DESIGN 44) needs the ray lengths again after
+            they have been released, which is the other face of
+            the same thing: the two arrays have no stated owner
+            and no stated lifetime.
+- Fix:      the two arrays no longer exist. The rule for the
+            length of a site's rays and the rule for the points
+            of a ray are each one routine of the module
+            (`findRayLengths`, `layOutRay`), and each of the two
+            setup routines asks them for one site at a time, so
+            nothing is carried from one to the other and nothing
+            is left to release. `setupSCF` calls
+            `getECMeshParameters` on the root process only.
+            Tested under `jobs/claude/xc_mesh_one_rule/` (DESIGN
+            45.5): all 24 reference runs the same byte for byte
+            as the baselines of commit `825c3a2`; the stored
+            mesh of five runs identical by `h5diff`; the printed
+            mesh of one run identical; a run repeated in place
+            takes the restart path and writes the same files as
+            with the engine before the change. The tests show
+            that no number changed. That a worker process no
+            longer searches or allocates follows from the moved
+            call and was not measured.
+
 <!-- Template -- copy for each new finding:
 
 ### BUG-001 -- <short title>

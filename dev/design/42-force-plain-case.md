@@ -2,7 +2,7 @@
 
 **Status: drafted 2026-12-29; its four points for ruling were
 decided 2026-12-30 (42.17). One part of the force is not here: the
-exchange-correlation mesh term, which is to be DESIGN 44.** No
+exchange-correlation mesh term, which is DESIGN 44.** No
 PSEUDOCODE exists for this section and nothing is coded.
 
 Parent: ARCHITECTURE 20 (forces and stress), which serves VISION
@@ -577,12 +577,12 @@ sums of the energy for each electron against each term
 fixed coefficients, in two forms (ruled 2026-12-29): following the
 mesh as it moves, and treating the mesh as exact.
 
-Its design is DESIGN 44, not yet written. It needs the routines
-that build the mesh (`exchCorr.f90`) read line by line, and that
-file is being changed by other work at the time of writing. Until
-DESIGN 44 exists, the force of this section is terms 1 to 6, and
-the total cannot be compared with a finite difference of the
-energy; each term can be (42.14).
+Its design is DESIGN 44. Two things there reach into this
+section. Both forms put further weights on the overlap derivative
+of the pair loop of 42.10 (DESIGN 44.4, part A; DESIGN 44.6). And
+the lists of coefficients those weights are made from are the
+ones the cycle fits in every iteration, which 42.12 therefore
+hands to the force with the charges (ruled 2026-12-30).
 
 ### 42.12 What the Cycle Hands to the Force, and When
 
@@ -607,8 +607,12 @@ of a run that asked for a force:
 - `vhat`, formed there from `outputPot`, n and S: solve `S u = n`
   and set `vhat = v - u (n.v)/(n.u)`;
 - the average `(n.v)/(n.u)` itself, for the output;
-- for term 7, the fitted coefficients of the exchange-correlation
-  energy for each electron (to be fixed by DESIGN 44).
+- for term 7, three lists the cycle has fitted: the
+  exchange-correlation energy for each electron at the total and
+  at the core density, and the exchange-correlation potential
+  (`exchCorr%energyTotal`, `%energyCore`, `%potential`). Step 9
+  releases them today; their release moves to the last step so
+  that this step can copy them (DESIGN 44.7, 44.12).
 
 The variable belongs to `mainSCF`, which passes it to `makeSCFPot`
 to fill and to the force stage to read. No module holds it, so a
@@ -680,7 +684,7 @@ task F15.
    matrices (ruled 2026-12-29), and item 4 repeated with oxygen
    moved, since only oxygen has a core function in water.
 6. **The sum of the forces.**
-7. **The total,** once DESIGN 44 supplies term 7: against the
+7. **The total,** with term 7 from DESIGN 44: against the
    finite difference of the energy, +0.10641. It is expected to
    fall short by the piece of 42.4. Note 1 puts an upper estimate
    of 0.021 on the whole electron-count effect; how much of that
@@ -788,6 +792,6 @@ For the programmer:
    changing `exchCorr.f90` has landed, and the mesh code is read
    then, not before.
 
-Still to be done before PSEUDOCODE:
-
-- DESIGN 44, the exchange-correlation mesh term.
+Nothing remains to be decided before PSEUDOCODE. DESIGN 44 (the
+exchange-correlation mesh term) had its four points ruled on
+2026-12-30, and the shared mesh routines it needs are DESIGN 45.
