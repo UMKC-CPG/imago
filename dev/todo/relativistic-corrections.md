@@ -759,8 +759,12 @@ that follows, each needing its own design before any code.
   DESIGN 41 is the install, on his word: the engine and
   `makeinput.py` with `makeinputrc.py` go together, and a
   copy of `makeinputrc.py` that a user keeps is covered by
-  the fall-back. Then, in the order of ARCHITECTURE 18.10:
-  the revision of DESIGN 40 to whole meshes. Left
+  the fall-back. Installed by the programmer 2026-12-29.
+  Then, in the order of ARCHITECTURE 18.10: DESIGN 40 was
+  revised to whole meshes and ruled on 2026-12-30 (40.13:
+  the running sums stay loops, on a measurement; R62), and
+  PSEUDOCODE 67 is drafted for it and awaits his review,
+  with four things put to him (67.9). Nothing coded. Left
   open by step 6, and small: the 0.02 s that the stage gained
   on KNbO3 (DESIGN 37.12 item 8), whose cause was not looked
   for.
@@ -1214,3 +1218,21 @@ Open questions that are not increments:
   number from 3.5 to 5.0 changed no digit of the quartz
   energies, which suggests something else limits the
   mesh's outer radius. Related to R60. Enters at DESIGN.
+- [ ] R62. Where the time of the stage "Make SCF Potential"
+  goes. Measured 2026-12-29 for DESIGN 40.13
+  (`jobs/claude/whole_mesh/`): on `15b_knbo3_400` with
+  `pbe` at spacing 0.9 the stage takes 510 ms an
+  iteration, of which forming the densities, calling the
+  functional and adding the running sums are about 55 ms.
+  The other nine tenths have not been measured. Known:
+  the meshes of every site (97 MB for that run) are read
+  from the setup file twice in each iteration, by
+  `makeExchCorrPot` and by `measureConvergence`. To do:
+  measure the division before anything in the stage is
+  made faster. Held over from DESIGN 40.13 item 2 (the
+  programmer, 2026-12-30: "Fine to leave in this step,
+  but in the future we may change"): forming the
+  densities as products of the stored operator with the
+  coefficients would halve its 4 ms a site and would
+  change the last bits of every result. Enters at
+  DESIGN.

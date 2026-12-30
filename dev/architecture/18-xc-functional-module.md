@@ -502,6 +502,14 @@ the engine already links. How the step's time divides between the
 functional and these sums has not been measured; the DESIGN that
 follows is to measure it.
 
+*Measured 2026-12-29 (DESIGN 40.13) and ruled 2026-12-30: the
+sums stay loops over the points. As products they were slower at
+the sizes of a real run, and they changed the last bits of the
+sums, which would have cost the test that every reference run
+stays the same byte for byte. The one call still takes whole
+meshes. The functional and its sums together are about a tenth of
+the stage's time (TODO R62).*
+
 #### Functionals of Imago's own, and the library
 
 **Both stand behind the one call, and the call is the only thing

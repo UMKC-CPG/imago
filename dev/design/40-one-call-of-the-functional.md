@@ -1,10 +1,14 @@
 ## 40. Dividing `makeSCFPot`, Step 7: the One Call of the Functional
 
 *Drafted 2026-12-29 and ruled on by the programmer the same day
-(40.11, with 40.12). Nothing here is coded and there is no
+(40.11, with 40.12). Revised later that day to ARCHITECTURE 18.10
+(the one call takes the arrays of a whole mesh; a functional of
+the gradient has the form of `libxc`, coded by DESIGN 41): 40.13
+says what the revision changed, what it measured, and what it
+puts to the programmer. Nothing here is coded and there is no
 PSEUDOCODE for it yet. Parent: ARCHITECTURE 19.4 ("The functional
-is chosen in one place") and 19.6 step 7; ARCHITECTURE 18.5 and
-18.8, which waited for it. Part of TODO R43.*
+is chosen in one place") and 19.6 step 7; ARCHITECTURE 18.5, 18.8
+and 18.10. Part of TODO R43.*
 
 ### 40.1 The Problem
 
@@ -19,8 +23,9 @@ calls one functional twice and adds the results to the running
 integrals. The six branches are 190 lines, and they differ in
 three things only: the name of the routine called, whether the
 spin difference is passed and a second potential accumulated, and
-whether the three numbers of the gradient are passed. The loop
-and the accumulations are written six times.
+whether the square of the gradient is passed and the term by
+parts added (DESIGN 41.5). The loop and the accumulations are
+written six times.
 
 Because the chain tests code numbers, the table `xc_code.dat` is
 not the authority it looks like. A new row of the table (say, a
@@ -60,11 +65,13 @@ keeps the answer:
 functionalIndex (functionalName)  ->  an integer
 ```
 
-The integer is one of five public constants of the module, or the
-constant `functionalUnknown` (zero) for a word that is the name
-of no functional there. The numbers themselves mean nothing
-outside the module and are written nowhere; a caller compares
-with the constants and never with a literal number.
+The integer is one of five constants of the module, or the
+public constant `functionalUnknown` (zero) for a word that is
+the name of no functional there. The five are private (ruled
+with PSEUDOCODE 67.9): the numbers mean nothing outside the
+module and are written nowhere, and a caller compares its index
+with `functionalUnknown` only and asks the two questions below
+for everything else.
 
 **Two questions a caller may ask about a functional,** both pure
 functions of the index:
@@ -80,20 +87,50 @@ looked at. The second says whether the functional has a form for
 unequal spin populations as it is coded here (18.8; `pbe` has one
 in the literature and not in the module, R59).
 
-**The one routine that evaluates:**
+**The one routine that evaluates** takes the points of a whole
+mesh at once (ARCHITECTURE 18.10, ruling 3). Every argument but
+the first two is an array with one value for each point:
 
 ```
-evaluateFunctional (index, totalRho, spinDiffRho, gradSize,
-                    laplacian, gradDotGradOfSize,
-                    exchCorrEnergy, potUp, potDown)
+evaluateFunctional (index, numPoints,
+      in:   totalRho, spinDiffRho,
+            [gradSqTotal, gradTotalDotSpin, gradSqSpin]
+      out:  exchCorrEnergy,
+            [potUp, potDown],
+            [energyByGradSqTotal, energyByGradTotalDotSpin,
+             energyByGradSqSpin])
 ```
 
-It is the contract of ARCHITECTURE 18.2 with the choice in front.
-Every functional is called through the same argument list; a
-functional of the density alone is simply not given the three
-numbers of the gradient, and a caller that has none passes
-zeros. Inside is one `select case` on the index, each case one
-call of the routine that exists today. No formula is in it.
+It is the contract of ARCHITECTURE 18.2 and 18.10 with the choice
+in front, and the names are those of `pbe` (DESIGN 41.4). The
+three groups in brackets are OPTIONAL arguments, each given whole
+or not at all:
+
+- *The three numbers of the gradient* are given when the
+  functional uses the gradient. A functional of the density alone
+  never looks at them, and a caller that has formed none gives
+  none.
+- *The two potentials* are left out by a caller that wants the
+  energy alone, as the engine does at the core density.
+- *The three derivatives with respect to the gradient numbers*
+  are left out in the same case, and always for a functional of
+  the density alone.
+
+The density and the spin difference are always given, the spin
+difference as zeros by a caller without spin (40.12 item 2), and
+the energy is always returned.
+
+Inside, the routine chooses ONCE for the mesh, by a `select case`
+on the index, and each case is a loop over the points that calls
+the one-point routine that exists today and stores what the
+caller asked for. No formula is in it. A functional written here
+stays a routine for one point (18.10); when the library stands
+behind the module (R39), its case hands the arrays over whole,
+and no caller changes.
+
+Two more stops belong to it, each with a message: a functional
+that uses the gradient called without the three numbers; and the
+three derivatives asked of a functional that has none.
 
 The five routines stay public. The test of a functional against
 its paper calls the functional, and so do `pbeExchange` and
@@ -107,48 +144,85 @@ what `evaluateXC` does today.
 
 ### 40.3 The Engine's Loop Is Written Once
 
-`evaluateFunctionalOnMesh` becomes one loop in place of six.
+`evaluateFunctionalOnMesh` becomes two calls and one loop in
+place of six loops with two calls in each.
 
 ```
-for each point j of the site's mesh:
+the functional, at every point of the site's mesh at once:
+
    if the functional uses the gradient:
-      take g, L, q of the total and of the core density from
-      rows 2 to 4 of exchCorrRho and exchCorrRhoCore
+      evaluateFunctional (index, numRayPoints,
+            total density, spin difference,
+            gradSqRho, zeros, zeros
+            ->  energy, potUp, potDown,
+                energyByGradSq, unused, unused)
+      evaluateFunctional (index, numRayPoints,
+            core density, zeros, gradSqRhoCore, zeros, zeros
+            ->  core energy)
    else:
-      they are zero
+      evaluateFunctional (index, numRayPoints,
+            total density, spin difference
+            ->  energy, potUp, potDown)
+      evaluateFunctional (index, numRayPoints,
+            core density, zeros  ->  core energy)
 
-   evaluateFunctional (index, total density, spin difference,
-                       g, L, q  ->  energy, potUp, potDown)
-   evaluateFunctional (index, core density, 0,
-                       core g, L, q  ->  core energy, unused, unused)
+the running integrals, for each point j:
 
-   add weight * potUp   * (every Gaussian at j) to potential(:,1)
+   if the functional uses the gradient:
+      add weight * ( potUp(j) * (every Gaussian at j)
+            - 4 energyByGradSq(j) * alpha * (gradRho(:,j) dotted
+              with rows 2 to 4 at j) )      to potential(:,1)
+   else:
+      add weight * potUp(j) * (every Gaussian at j)
+                                            to potential(:,1)
    if spin polarized:
-      add weight * potDown * (every Gaussian at j) to potential(:,2)
-   add weight * energy      * (...) to energyTotal
-   add weight * core energy * (...) to energyCore
+      add weight * potDown(j) * (every Gaussian at j)
+                                            to potential(:,2)
+   add weight * energy(j)      * (...)      to energyTotal
+   add weight * core energy(j) * (...)      to energyCore
 ```
 
-Three things make the six branches one, and each is already true
+Each line that adds is the expression the code has today, term
+for term and in the same order, so that every sum is made of the
+same numbers added in the same sequence (40.7). The term by parts
+is DESIGN 41.5 and its comment moves here whole.
+
+Four things make the six branches one, and each is already true
 of the code:
 
 - **The spin difference.** `formMeshDensities` sets
-  `exchCorrRhoSpin(1,j)` to zero at every point when the
-  calculation is not spin polarized. The branches without spin
-  pass a literal zero today; passing that array element is the
-  same number.
+  `exchCorrRhoSpin` to zero at every point when the calculation
+  is not spin polarized. The branches without spin pass a literal
+  zero today; passing that array is the same numbers.
 - **The second potential.** `exchCorrIntegrals%potential` has one
   column without spin and two with. The loop adds to the second
   only when it exists.
-- **The three numbers.** Rows 2 to 4 of the density arrays exist
-  only when `GGA == 1`, so they are read only then.
+- **The gradient.** `gradRho`, `gradSqRho` and `gradSqRhoCore`
+  exist only when `GGA == 1`, so they are given and read only
+  then.
+- **A functional of the gradient with spin** is a combination no
+  row of the table has, and 40.4 refuses one at input, so the
+  loop needs no line for it. R59 adds it here (40.12).
 
-The work array `currentExchCorrPot(4)`, whose four places mean
-different things with and without spin, is replaced by five
-scalars with names (`pointEnergy`, `pointPotUp`, `pointPotDown`,
-`pointCoreEnergy`, and the two unused results that exist
-already). The paragraph of the routine's comment that explains
-which place holds what goes with the array.
+**The engine's arrays.** What a functional returns is now held
+for a whole mesh, so the work array `currentExchCorrPot(4)`,
+whose four places mean different things with and without spin,
+is replaced by arrays with names, each of the length of the
+longest mesh, allocated and released where the density arrays
+are: `meshEnergy`, `meshPotUp`, `meshPotDown`, `meshCoreEnergy`,
+and for a functional of the gradient `meshEnergyByGradSq` and two
+that receive the derivatives nothing reads until R59. One more,
+`meshZeros`, holds zeros: it is the spin difference of the core
+density, and the two gradient numbers of the spin difference. The
+five scalars that DESIGN 41 added for results nothing reads go,
+because the core density's call asks for the energy alone. The
+paragraph of the routine's comment that explains which place of
+`currentExchCorrPot` holds what goes with the array.
+
+**The density arrays lose a dimension of one.** `exchCorrRho`,
+`exchCorrRhoCore` and `exchCorrRhoSpin` are `(1, point)` since
+DESIGN 41 took rows 2 to 4 away. They become `(point)`, which is
+what the one call takes (item 3 of 40.13).
 
 The list of code numbers in the routine's comment goes too. The
 table is `xc_code.dat`, and the comment points at it.
@@ -172,10 +246,10 @@ names the row, before any integral is made:
 1. the name in the row is not a functional of the module;
 2. the GGA column disagrees with `functionalUsesGradient`. The
    column decides how many rows of the mesh operator are stored
-   and whether the three numbers are formed; a row that said 0
-   for `pbe` would hand it zeros in place of gradients, and one
-   that said 1 for `wigner` would make and store nine rows that
-   nothing reads;
+   and whether the gradients are formed; a row that said 0 for
+   `pbe` would leave it without gradients, and one that said 1
+   for `wigner` would make and store three rows that nothing
+   reads;
 3. the spin column is 2 and `functionalAllowsSpin` is false. The
    run would otherwise have two spin directions and one
    potential.
@@ -188,15 +262,23 @@ today it is accepted and then silently not done.
 
 ### 40.5 `atomRSCF`
 
-`evaluateXC` keeps its argument list and its place, because it
-does two things the module's routine does not: it offers the
-reference functional of Vosko, Wilk and Nusair, which is not in
-the module, and it adds the relativistic correction to exchange.
-Its body changes:
+`evaluateXC` keeps its place, because it does two things the
+module's routine does not: it offers the reference functional of
+Vosko, Wilk and Nusair, which is not in the module, and it adds
+the relativistic correction to exchange. Like the module's
+routine it now takes every point at once: `electronPotential` of
+`atomPotential.f90` calls it for each radial point in a loop
+today (points 2 to the last; point 1 takes the value of point 2),
+and will form the density in a unit volume at those points as an
+array and call it once. Its body changes:
 
-- for the reference functional it calls its own routine, as now;
-- for any other name it calls `evaluateFunctional` with a spin
-  difference and three numbers of zero;
+- for the reference functional it loops over the points with its
+  own routine;
+- for any other name it calls `evaluateFunctional` once, with an
+  array of zeros for the spin difference and no gradient
+  arguments;
+- the relativistic correction, when asked for, is added in a
+  loop over the points after either;
 - the three name constants that duplicate the module's are
   dropped and the module's are used;
 - `isKnownFunctional` becomes "the module knows it, and it does
@@ -226,24 +308,28 @@ does not know and that is not one of the program's own words
 refused as now.
 
 For `pbe` given through this form the three numbers come from
-the input line, as now.
+the input line, as now. The program reads all its points and
+then makes one call, so the test goes through the same path as
+the engine.
 
 ### 40.7 The Size of the Change
 
-**No number changes.** The same routines are called with the
-same arguments in the same order; only the path to them is
-different. Every one of the 22 reference runs is expected to be
-the same byte for byte, in the three data files and in the main
-output. That is the acceptance test, and it is a strict one.
+**No number changes.** The same one-point routines are given the
+same numbers, and every running integral is the same terms added
+in the same order; only the path is different. Every one of the
+22 reference runs is expected to be the same byte for byte, in
+the three data files and in the main output. That is the
+acceptance test, and it is a strict one. It holds because the
+sums stay as loops over the points: 40.13 says why they are not
+turned into products of a matrix and a vector.
 
-**The cost** is one more call and one `select case` on an integer
-for each evaluation, two evaluations for each point. It is to be
-measured and not assumed: the time of the stage "Make SCF
-Potential" on KNbO3, as steps 3 and 6 measured it (DESIGN 37.12
-item 8), before and after.
+**The cost** is expected to fall slightly: the choice is made
+once for a mesh where it is made at every point today. It is to
+be measured and not assumed: the time of the stage "Make SCF
+Potential" on KNbO3, before and after.
 
 **The size in lines.** `scfExchCorrPot.F90` loses about 150 of its
-784 lines. The module gains about 120, most of them comment.
+lines. The module gains about 200, most of them comment.
 
 ### 40.8 What This Section Does Not Do
 
@@ -283,11 +369,27 @@ who allocates it, who loads it, and when. Read from the source on
 - **`xcCode`, `spin`, `GGA`.** Unchanged. `GGA` is also read by
   `exchCorr.f90` (the stored rows) and `hdf5SCFExco.f90` (the
   shape of the dataset); neither changes.
-- **`exchCorrRho`, `exchCorrRhoCore`** (rows 1, or 1 to 4) and
-  **`exchCorrRhoSpin`** (row 1). Allocated by `makeExchCorrPot`,
-  set for each site by `formMeshDensities`, read by
-  `evaluateFunctionalOnMesh`. The spin difference is zero at
-  every point when `spin == 1`.
+- **`exchCorrRho`, `exchCorrRhoCore`, `exchCorrRhoSpin`.**
+  Allocated by `makeExchCorrPot` as `(1, maxNumRayPoints)`, set
+  for each site by `formMeshDensities` at points 1 to
+  `numRayPoints`, read by `evaluateFunctionalOnMesh`. The spin
+  difference is zero at every point when `spin == 1`. Points past
+  `numRayPoints` hold what an earlier site left and are never
+  given to the functional: the one call is given `numRayPoints`.
+- **`gradRho`, `gradSqRho`, `gradSqRhoCore`** (DESIGN 41).
+  Allocated by `makeExchCorrPot` only when `GGA == 1`, set by
+  `formMeshDensities`. An array that is not allocated may not be
+  passed to the one call, which is one reason the gradient
+  arguments are optional and the engine's two calls are written
+  in two forms.
+- **The new arrays of a mesh** (`meshEnergy` and the others of
+  40.3). Declared in `makeExchCorrPot`, allocated and released
+  beside the density arrays, the gradient ones only when
+  `GGA == 1`; `meshZeros` set to zero once, when allocated.
+- **`potAlphas`.** Of `O_Potential`, already used by both
+  helpers.
+- **`numRayPoints`.** Of `O_ExchangeCorrelation`, read from the
+  setup file for each site by `makeExchCorrPot`.
 - **`exchCorrIntegrals`.** Allocated and set to zero by
   `makeExchCorrPot`; `potential` is `(potDim, spin)`. Added to by
   `evaluateFunctionalOnMesh`, never reset there.
@@ -295,29 +397,41 @@ who allocates it, who loads it, and when. Read from the source on
   file for each site by `makeExchCorrPot` before the two helpers
   are called.
 - **The rule for an internal routine** (DESIGN 32): it declares
-  nothing but its own loop index variables. The five new scalars
-  are therefore declared in `makeExchCorrPot`, where
+  nothing but its own loop index variables. The new arrays are
+  therefore declared in `makeExchCorrPot`, where
   `currentExchCorrPot` is declared now.
 - **`atomRSCF`.** `functionalName` is read by `atomInput.f90` and
-  checked there with `isKnownFunctional`; `evaluateXC` is called
-  for each radial point by `atomPotential.f90`, with the name.
-  Whether the atomic program should also turn the name into an
-  index once is a question for the PSEUDOCODE; its grid is a few
-  thousand points and the cost is not felt.
+  checked there with `isKnownFunctional`. `evaluateXC` has two
+  callers: `electronPotential` of `atomPotential.f90`, in its
+  loop over radial points 2 to the last, where the density in a
+  unit volume is formed as a scalar from `density(i,1)` and
+  `radialPoints(i)` and the results go to `xcEnergy(i)` and
+  `xcPot(i,1)`; and `atomXCTest.f90`, for each point it reads.
+  `isReferenceOnly` is read by `atomOutput.f90` and does not
+  change. With one call for the grid the name is turned into an
+  index once in that call, and nothing need be kept.
+- **The test programs.** `xcFunctionalTest.f90` reads one point
+  and prints one line at a time, with a `select case` on the
+  word for each point; `atomXCTest.f90` likewise. Each will read
+  its points into arrays first.
 
 **Not yet read, and to be read before the PSEUDOCODE is
-written:** `atomXCTest.f90` (the atomic program's own test of
-`evaluateXC`) and the tests of `src/tests/` that name
-functionals, for what they assume about the list of names.
+written:** the tests of `src/tests/` that name functionals
+(eight files do), for what they assume about the list of names
+that `atomRSCF` accepts.
 
 ### 40.10 Checks
 
 Each is a test that the code could fail.
 
-1. **Every functional through the chooser equals the functional
-   called directly,** exactly, over the range of density and at
-   several spin fractions; `pbe` with gradients. In
-   `src/tests/`, by way of the test program.
+1. **Every functional through the chooser passes the tests that
+   hold it to its own published numbers,** which exist in
+   `src/tests/` and reach the functional by way of the test
+   program, and so through the chooser once the program uses it.
+   Five different functionals cannot pass through one another's
+   code. (As first written this check compared the chooser with a
+   direct call; the test program keeps no direct call to compare
+   with. Ruled with PSEUDOCODE 67.9.)
 2. **The helpers.** `functionalIndex` of each of the five names
    is a different constant; of another word, and of a name with
    different capitals, it is `functionalUnknown`.
@@ -325,8 +439,9 @@ Each is a test that the code could fail.
    `functionalAllowsSpin` for the two.
 3. **The 22 reference runs,** byte for byte, against
    `jobs/claude/r38_vbh/runs_check5/` (19 runs) and
-   `jobs/claude/r44_pbe/runs_check6/` (the three with `pbe`). A
-   run that differs stops the work.
+   `jobs/claude/pbe_form/runs_baseline/` (the three with `pbe`,
+   and helium beside them; DESIGN 41.13). A run that differs
+   stops the work.
 4. **A row the engine cannot carry out is refused,** three decks
    each run against a copy of the table edited for it: a name the
    module does not know; `pbe` with GGA 0; `wigner` with spin 2.
@@ -434,3 +549,104 @@ best added now as arguments that every caller passes as zero is
 NOT proposed. It would fix the form of an extension to the
 contract that ARCHITECTURE 18.2 has not yet made, and R59 enters
 at ARCHITECTURE.
+
+*Since then ARCHITECTURE 18.10 has made that extension, and the
+programmer ruled it: the one call of 40.2 carries the three
+gradient numbers and the three derivatives that a spin polarized
+functional of the gradient needs. What R59 has left to do is in
+the list above, less its first item.*
+
+### 40.13 The Revision to Whole Meshes: What Was Measured, and Rulings
+
+*Added 2026-12-29, after DESIGN 41 was coded and installed.*
+
+**What the revision changed in the sections above.** The one
+call takes the arrays of a mesh (40.2). The engine's helper is
+two calls and one loop (40.3). The gradient arguments are those
+of DESIGN 41. `atomRSCF` and the two test programs make one call
+for all their points (40.5, 40.6). The rulings of 40.11 and
+40.12 stand; nothing in them is reopened.
+
+**What was measured.** ARCHITECTURE 18.10 supposed that with
+whole meshes the engine's sums would become products of the
+stored operator (a matrix) with a vector, handed to the linear
+algebra library, and said that how the step's time divides had
+not been measured and that this DESIGN was to measure it. It was
+measured with a stand-alone program
+(`jobs/claude/whole_mesh/mesh_timing.f90`) on arrays of the size
+of one site of `15b_knbo3_400` at spacing 0.9 (62 Gaussians, 9000
+points, four stored rows), with made-up numbers in them, built
+with the engine's compiler and options and linked to the same
+library. Milliseconds for one site:
+
+| Piece of work | Loop over points, as now | As products |
+|---------------|--------------------------|-------------|
+| densities and gradients | 4.2 | 2.2 |
+| the functional, `pbe` (two calls a point) | 5.9 | - |
+| the functional, `wigner` | 2.2 | - |
+| the running integrals | 1.0 | 1.5 |
+
+Three things follow.
+
+- **The running integrals are not faster as products; they are
+  slower.** The loop over points is one the compiler already
+  turns into fast code, and with 62 Gaussians the library has
+  little to work with.
+- **The products do not give the same bits.** They differ from
+  the loop in the fifteenth figure, because the library adds in
+  another order. Through the cycle that reaches the last printed
+  figures, so the test "every reference run the same byte for
+  byte" could not be used for this step.
+- **The whole of this is a tenth of the stage.** Five sites cost
+  about 55 ms; the stage "Make SCF Potential" on that run takes
+  510 ms an iteration (DESIGN 41.13). Where the other nine
+  tenths go has not been measured. One thing is known: the
+  meshes of all sites (97 MB for that run) are read from the
+  setup file twice in every iteration, once by `makeExchCorrPot`
+  and once by `measureConvergence`.
+
+So the products are NOT proposed for the running integrals (item
+1 below). The whole-mesh call is still made, because it is the
+contract of the library and because it is what makes the loop
+single. For the densities the products would save about 2 ms a
+site and would also change the last bits; that is left for a
+step of its own, if it is ever wanted (item 2).
+
+**For the programmer's ruling.** RULED 2026-12-30, all six as
+proposed: "1. Yes, running sums as loops. 2. Fine to leave in
+this step, but in the future we may change. 3. Agreed. 4. Agreed,
+optional arguments are fine. 5. Agreed. 6. Agreed." Item 2 is
+kept open in TODO R62.
+
+1. **The running integrals stay loops over the points,** in the
+   present order, and are not handed to the linear algebra
+   library. This departs from what ARCHITECTURE 18.10 described
+   under "Many points in one call"; on the measurement above it
+   buys nothing and costs the strict test. Proposed. If ruled, a
+   note goes into 18.10 beside the passage.
+2. **`formMeshDensities` is left as it is** in this step. The
+   products would halve its 4 ms a site and change last bits.
+   Proposed: not now; recorded in TODO with the larger question
+   of where the stage's time goes (item 5).
+3. **The density arrays become one-dimensional** (40.3). It
+   touches every line of `formMeshDensities` that names them.
+   Proposed, because the alternative is to pass `(1, point)`
+   arrays to a routine that takes `(point)` and rely on their
+   storage being the same.
+4. **Optional arguments at the one call** (40.2): the three
+   gradient numbers, the two potentials, the three derivatives,
+   each group whole or absent. The alternative is every argument
+   always given, with callers holding arrays for results nothing
+   reads (five more arrays in the engine) and arrays of zeros
+   for gradients a functional never looks at. Proposed: optional.
+   The spin difference is NOT made optional (40.12 item 2).
+5. **A TODO entry for the time of the stage:** that nine tenths
+   of "Make SCF Potential" is not the functional or its sums,
+   that the meshes are read from the file twice an iteration,
+   and that the division should be measured before anything in
+   the stage is made faster.
+6. **`atomRSCF` calls once for its whole radial grid** (40.5).
+   The alternative is to leave its loop over points and have it
+   call the module with arrays of one point, which keeps
+   `evaluateXC` as it is and makes the choice at every point.
+   Proposed: once for the grid.
