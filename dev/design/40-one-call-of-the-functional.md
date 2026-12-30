@@ -746,8 +746,34 @@ the comparison needs. That repair changes the energies of quartz
 and KNbO3, so the baselines of those runs in
 `jobs/claude/r38_vbh/runs_check5/` and
 `jobs/claude/pbe_form/runs_baseline/` no longer describe an
-engine built from the present source, and the next piece of work
-that compares against them must make them again first.
+engine built from the present source.
+
+**The baselines for the next piece of work** were therefore made
+again the same day, with an engine built from commit `825c3a2`
+(this section and the repair together; the file `BUILT_FROM`
+beside them records it): all 24 runs, in
+`jobs/claude/one_call/runs_baseline/`, with the summary in
+`rerun_baseline.log`. Sixteen runs are the same as before byte
+for byte (silicon, gold, iron, water, helium). Eight moved, all
+with the iteration counts they had:
+
+```
+run                      energy before     energy now      change
+05b_knbo3_100_depth0    -103.51851643    -103.51851978    -3.4e-6
+06b_knbo3_100_depth1    -103.51851644    -103.51851980    -3.4e-6
+07_knbo3_100            -103.51851635    -103.51851971    -3.4e-6
+08_knbo3_300            -104.00046369    -104.00046714    -3.5e-6
+18_knbo3_300_mpi2       -104.00046369    -104.00046714    -3.5e-6
+15b_knbo3_400           -104.26382840    -104.26383196    -3.6e-6
+15d_quartz_300          -108.59637674    -108.59597980    +4.0e-4
+15c_quartz_400          -109.08184057    -109.08139815    +4.4e-4
+```
+
+(Hartree.) These are the sizes the repair's own record gives
+(commit `15d1dfa`: quartz +4.0e-4, KNbO3 -3.4e-6, water and
+silicon unchanged; DESIGN 43). The serial and the MPI run of
+KNbO3 with code 300 still agree byte for byte in their energy
+files.
 
 **One thing noticed and not changed.** `setPotControlParameters`
 holds the path of the table in 100 characters, as it did before
