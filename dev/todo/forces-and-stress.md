@@ -3,11 +3,16 @@
 Tasks of the campaign that carries VISION Goal 10 (forces on the
 atoms and stress on the cell as exact derivatives of the reported
 energy) from VISION down to code. Tag: F. The programmer accepted
-the goal on 2026-12-29 (entry V5 of `vision.md`). No chain section
-below VISION exists for forces yet, so the entries cite the
-notes; each is to cite its section once that is written.
+the goal on 2026-12-29 (entry V5 of `vision.md`).
 
-The discussion that precedes the ARCHITECTURE section is recorded
+The chain for the plain case: ARCHITECTURE 20; DESIGN 42 (terms 1
+to 6 and the core term) and 44 (the exchange-correlation mesh
+term); PSEUDOCODE 70 (the frame of the stage), 71 (the fitted
+charges), 72 (the mesh) and 73 (the basis functions). Two repairs
+found on the way have their own sections: DESIGN 43 with
+PSEUDOCODE 68, and DESIGN 45 with PSEUDOCODE 69.
+
+The discussion that preceded the ARCHITECTURE section is recorded
 topic by topic in `dev/notes/`:
 
 - `forces-energy-hamiltonian-pair-2026-12-27.md` (topic 1)
@@ -20,7 +25,8 @@ Nothing is coded until the governing PSEUDOCODE section exists.
 
 ## Open
 
-- [ ] F1. Electron-count correction of the charge fit. The
+- [ ] F1. Electron-count correction of the charge fit (DESIGN
+  42.4; ARCHITECTURE 20.4). The
   potential in the Hamiltonian lacks the term that would make it
   the exact derivative of the reported energy; in water this is
   worth about 20% of a force (topic 1 note, section 6). The
@@ -28,13 +34,20 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   compared for speed and correctness: adding the matching term to
   the SCF potential, or leaving the potential alone and adding
   terms to the force.
-- [ ] F2. Finish the theory discussion. One note for each topic
-  in `dev/notes/`. Topic 5 (partial occupations, symmetry,
+- [x] F2. Finish the theory discussion. One note for each topic
+  in `dev/notes/`. CLOSED 2026-12-30: all five notes are written
+  and ruled on, and their rulings are carried by ARCHITECTURE 20.
+  Topic 5 (partial occupations, symmetry,
   stress) was worked through 2026-12-29 from the code and the
   earlier topics, with nothing run, and ruled on the same day
-  (topic 5 note, section 4). All five topics are now done; what
-  is left of this entry is to carry the rulings of the five
-  notes into the ARCHITECTURE section (F3). Topic 4
+  (topic 5 note, section 4). Topic 3 (derivatives of the
+  electrostatic operators between fitted charges; the
+  exchange-correlation mesh term) was worked through 2026-12-29
+  and ruled on the same day (topic 3 note, section 7): the
+  electrostatic term as its own loop over pairs of sites; the
+  mesh term coded in both forms, to compare accuracy and cost;
+  mesh convergence set aside as F14; and the starting settings
+  of the standing finite-difference test (item 4 there). Topic 4
   (core orthogonalization) was worked through 2026-12-29: the
   force over all the basis functions gains one term, the
   coupling of the valence functions to the core times the
@@ -57,19 +70,15 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   convergence; a coarser exchange-correlation mesh (F14). Every
   rough force is named in the output and has its error measured
   against the exact one, as the goal requires. The design of the
-  choice, and of the automatic change, belongs in the forces
-  ARCHITECTURE section (F3). Topic 3 (derivatives of the
-  electrostatic operators between fitted charges; the
-  exchange-correlation mesh term) was worked through 2026-12-29
-  and ruled on the same day (topic 3 note, section 7): the
-  electrostatic term as its own loop over pairs of sites; the
-  mesh term coded in both forms, to compare accuracy and cost;
-  mesh convergence set aside as F14; and the starting settings
-  of the standing finite-difference test (item 4 there).
-- [ ] F3. ARCHITECTURE section for forces and stress. DRAFTED
-  2026-12-29 as ARCHITECTURE 20, after V5 was accepted and the
-  five topics were ruled on; it awaits the programmer's review,
-  and four decisions it makes for the first time await rulings
+  choice is ARCHITECTURE 20.7: one named level for each call of
+  the engine, with the rule for changing level in the Python
+  layer (20.9).
+- [x] F3. ARCHITECTURE section for forces and stress. CLOSED
+  2026-12-30: it is ARCHITECTURE 20, its four decisions are all
+  ruled on (20.14), and it was checked against DESIGN 42 and 44
+  by `/refine` on 2026-12-30 and corrected in three places.
+  DRAFTED 2026-12-29, after V5 was accepted and the five topics
+  were ruled on, with four decisions it made for the first time
   (ARCHITECTURE 20.14): one force job in place of two; the
   derivative of a term lives in the module that makes the term;
   the engine computes one named level of precision and the rule
@@ -78,8 +87,7 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   derivative beside the term; the order of work; and one engine
   run for each step under ASE built first, with an engine that
   stays running as the later route to efficiency (20.14,
-  item 3; F21). All four are ruled on, so DESIGN for the plain
-  case (ARCHITECTURE 20.12, step 2) is the next work. The brief
+  item 3; F21). The brief
   the section was drafted to follows. It must settle
   who owns the loop over geometries (topic 2 note, section 5,
   item 2). The starting position is VISION Goal 4 and
@@ -91,7 +99,10 @@ Nothing is coded until the governing PSEUDOCODE section exists.
 - [ ] F4. Generator: add a separately named routine for the
   derivative of the overlap with the sign convention of the other
   derivative routines; `momentum2CIntg` stays for the optical
-  code (ruled 2026-12-29). Waits for its PSEUDOCODE section.
+  code (ruled 2026-12-29). PSEUDOCODE 73.9 states what the
+  routine must return and nothing about how the generator makes
+  it. Its pseudocode is still to be written, from the generator's
+  source, and term 2 of the force cannot be coded before it.
 - [ ] F5. Generator, later, for speed only: one routine that
   returns the derivatives with respect to both basis-function
   centres, checked and timed against two calls of the existing
@@ -124,13 +135,18 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   matrix. Under the ruling of 2026-12-29 (topic 2 note, section
   3) the force no longer consumes it that way, and the
   energy-weighted density matrix is to be accumulated on the
-  dealt path as well. Change the four sections when the force
-  DESIGN exists.
+  dealt path as well. First half: PSEUDOCODE 70.9 removes the
+  force conditions from `makeValenceRho`, so that the density
+  build is dealt in a force run, and the four sections lose their
+  remarks in the commit that codes it. Second half, forming the
+  force's own density matrices where the eigenvectors are
+  distributed, goes with the dealing of the force loops (F26).
 - [ ] F11. `saveFull` and the two `...SavingFull` routines of
   `intgSaving.F90` are kept by PSEUDOCODE 41 only because
   `forces.F90:799` calls them. With the stored force matrices
   gone they lose their last user. Remove them, and the two
-  remarks in PSEUDOCODE 41, when `forces.F90` is replaced.
+  remarks in PSEUDOCODE 41, when `forces.F90` is replaced
+  (PSEUDOCODE 70.9).
 - [ ] F12. The `-force` and `-scfforce` options of `imago.py`
   (jobs 209 and 109; PSEUDOCODE 12, job 9). `-force` reports
   success and computes nothing: candidate D of
@@ -159,7 +175,8 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   and 4): term 6 gives +0.031559, term 7 gives -0.064260, the
   total by finite difference is +0.10641. Carry them, with the
   scripts that produced them, into the tests when the terms are
-  coded.
+  coded: PSEUDOCODE 71.8 (term 6), 72.6 (term 7) and 73.11 (the
+  total).
 - [ ] F17. Partial occupations (topic 5 note, sections 1 and 4).
   (a) Compute the entropy of the smeared occupations and report
   the free energy beside the energy; the force is its
@@ -192,8 +209,13 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   derivatives of the integrals from the generator), what it
   would cost beside differences, and whether it is worth
   building. Nothing in the first work is to close it off.
-- [ ] F22. DESIGN for the plain case (ARCHITECTURE 20.12,
-  step 2). DRAFTED 2026-12-29 as DESIGN 42; its four points
+- [x] F22. DESIGN for the plain case (ARCHITECTURE 20.12,
+  step 2). CLOSED 2026-12-30: it is DESIGN 42 and 44, every
+  point of both is ruled on (42.17, 44.14), and their PSEUDOCODE
+  is sections 70 to 73 (F28). The comment in `readDataSCF` named
+  at the end of this entry is corrected with the code of
+  PSEUDOCODE 70.7, which reads the eigenvectors in that build.
+  DRAFTED 2026-12-29 as DESIGN 42; its four points
   were ruled on 2026-12-30 (42.17): spin polarization left out
   but built for; the modified potential in every explicit term;
   the force computed before the solve that follows the cycle;
@@ -231,9 +253,7 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   as it now stands and checked on the model: one term, from
   numbers the one call already returns; ruled 2026-12-30 that
   the first version includes it and that it is tested second.
-  NOTHING REMAINS TO BE DECIDED before the PSEUDOCODE of the
-  plain case, which is the next step. `gaussOverlapHamPSCF`, the
-  intended
+  `gaussOverlapHamPSCF`, the intended
   model for the pass that forms the core blocks, turned out to
   have no DESIGN or PSEUDOCODE section of its own, so the pass
   is specified without it and carries its own test (42.9).
@@ -257,8 +277,9 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   the same day: sixteen unchanged byte for byte, the six KNbO3
   runs lower by about 3.4e-6 Hartree and the two quartz runs
   higher by about 4e-4; the new baseline is
-  `jobs/claude/residual_exit_fix/runs_repaired`. Still open:
-  install, and time the electrostatic stage on a large cell.
+  `jobs/claude/residual_exit_fix/runs_repaired`. Installed by
+  the programmer 2026-12-30. Still open: time the electrostatic
+  stage on a large cell.
 - [ ] F24. FOLLOW UP LATER (the programmer's instruction,
   2026-12-30): the reference run `15c_quartz_400` under
   `jobs/claude/makescfpot_step6/runs_6f` ends with a total
@@ -270,7 +291,7 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   another functional, is finite. Find out which engine built
   that run and whether today's reproduces it, then enter it in
   `campaigns/debug.md` if it does.
-- [ ] F25. BUG-038 (`campaigns/debug.md`): two arrays of the
+- [x] F25. BUG-038 (`campaigns/debug.md`): two arrays of the
   exchange-correlation mesh are left allocated on worker
   processes and on a restart, and worker processes search for
   the rays without using the result. Harmless today; a second
@@ -283,22 +304,34 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   the mesh. All four tests of DESIGN 45.5 pass, the 24 reference
   runs byte for byte among them
   (`jobs/claude/xc_mesh_one_rule/`). Committed as `4c25018`.
-  Still open: install. `gatherRayBounds` returning the site and
+  Installed by the programmer 2026-12-30, which closes this
+  entry. `gatherRayBounds` returning the site and
   the fraction of each dividing plane is PSEUDOCODE 72.3.
-- [ ] F26. Deal the force loops among the processes. The first
+- [ ] F26. Deal the force loops among the processes. REQUIRED
+  SOON AFTER the plain case passes its tests, and before any
+  large system is run (the programmer, 2026-12-30). The first
   version runs them on the root process (PSEUDOCODE 71.5, 72.2,
-  73.10 item 2), because during the cycle the other processes
-  wait in `solveServerLoop` and dealing needs a new task there
+  73.10 item 2) only so that correctness is verified first, on
+  systems of modest size; during the cycle the other processes
+  wait in `solveServerLoop`, so dealing needs a new task there
   and the sending of the density matrices. The routines already
   take a range of sites or pairs. Needs a pseudocode section of
-  its own before any large run; ARCHITECTURE 20.6 and DESIGN
-  42.7 say what it must do.
+  its own; ARCHITECTURE 20.6 and DESIGN 42.7 say what it must
+  do. That section also changes PSEUDOCODE 73.3, under which
+  only the root keeps the range tables, the basis and
+  `coreValeOL` through the cycle.
 - [ ] F27. One walk over the cells and primitives of a pair of
   atoms for the setup stages and the force (PSEUDOCODE 73.4).
   The force has its own statement of the walk and the four
   setup stages each keep theirs. Not needed for the plain case.
 - [ ] F28. The force PSEUDOCODE (sections 70 to 73, drafted
-  2026-12-30) awaits review. The three points of 73.10 were
+  2026-12-30). Checked by `/refine` on 2026-12-30 against
+  ARCHITECTURE 20 and DESIGN 42 and 44, and corrected: the
+  release of what the setup keeps for the force (70.6, 73.3),
+  the comparison of the sum of occupied eigenvalues with the
+  cycle's (70.4, 70.7), the names of the nine parts of the force
+  (70.8), and the older sections each change makes out of date
+  (70.4, 71.1, 72.3). The three points of 73.10 were
   ruled on 2026-12-30, all as recommended: the range tables, the
   basis and `coreValeOL` are kept through the cycle in a force
   run (the code releases them at the end of the setup, which

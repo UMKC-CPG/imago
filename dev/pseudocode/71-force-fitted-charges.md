@@ -26,6 +26,17 @@ Lengths are in bohr and energies in hartree throughout.
 - **Changed:** `residualQ` no longer releases the reciprocal
   lattice vectors (71.6; ruled 2026-12-30, DESIGN 42.10).
 
+**The older sections that govern the two setup routines.**
+PSEUDOCODE 28 governs how their loops over the first site are
+dealt among the processes; neither change here touches the deal,
+the loop over sites, or what a process sends back. PSEUDOCODE 68
+governs the walk over the lattice vectors in `residualQ`, which
+is not changed. The walk over pairs of Gaussians in
+`neutralAndNuclearQPot` has had no section until this one.
+Nothing in PSEUDOCODE 28 or 68 needs correcting when this
+section is coded: neither mentions the release of the reciprocal
+lattice vectors that 71.6 removes.
+
 ### 71.2 What the Section Takes from the Running Program
 
 Read from the code on 2026-12-30 at commit `4c25018`:

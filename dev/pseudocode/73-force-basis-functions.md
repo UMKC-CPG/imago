@@ -180,19 +180,32 @@ returning `sh (16, 16, 3)`, the derivative with respect to B
 ### 73.3 The Change to `setupSCF`
 
 ```
-if doForce_SCF /= 1:
+keepForForce = (doForce_SCF == 1) and (mpiRank == 0)
+
+if not keepForForce:
    call secondCleanUpIntegrals
    call cleanUpGaussRelations
-if (doField_SCF /= 1) and (doForce_SCF /= 1):
+if (doField_SCF /= 1) and (not keepForForce):
    call cleanUpBasis
 ```
 
-and the stage releases all three when it has finished
-(`computeForce`, step 8), by the same three calls, on every
-path on which it ran or declined to run. The comment says what
-is kept and why: the force is made of the same integrals as the
-matrices, with the same ranges and the same contraction, after
-the cycle. A run without a force is unchanged.
+**Only the root process keeps them,** because only the root runs
+the stage in the first version (73.10, item 2). A worker process
+releases all three at the end of the setup as it does today, so
+nothing is left allocated on a process that has no stage to
+release it. When the loops are dealt (task F26) the workers will
+need the three sets too, and the condition and the release change
+together in that section.
+
+The root releases all three in `computeForce`, by the same three
+calls (`cleanUpBasis` only if `doField_SCF /= 1`, as in the
+setup), on both paths by which the stage can end: its last step,
+and the early return of a run whose cycle did not converge
+(PSEUDOCODE 70.6, steps 1 and 8). A refusal stops the run and
+releases nothing. The comment in `setupSCF` says what is kept and
+why: the force is made of the same integrals as the matrices,
+with the same ranges and the same contraction, after the cycle.
+A run without a force is unchanged.
 
 The memory this keeps through the cycle is one matrix of
 `coreDim` by `valeDim` for each k-point and the four range

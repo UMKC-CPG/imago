@@ -82,7 +82,10 @@ be added to it without changing its shape.
 The section is written for any number of processes: every loop
 that carries cost adds into a small set of numbers for each atom,
 and those are summed over processes at the end (ARCHITECTURE 20.6).
-What each process must be given before the loop starts is in 42.7.
+What each process must be given before the loop starts is in 42.7,
+which also records that the first coded version runs on the root
+process alone, to verify correctness, and that the dealing must
+follow soon after.
 
 ### 42.2 Notation
 
@@ -324,6 +327,25 @@ others before the loop. Forming them where the eigenvectors are
 distributed is not part of the plain case; DESIGN 9.6 already
 keeps a force-computing iteration whole on the root, and that is
 left as it is here (task F10).
+
+**The first coded version does not deal anything: every loop of
+the force runs on the root process alone** (ruled 2026-12-30;
+PSEUDOCODE 73.10, item 2). The reason is the order of work, which
+puts correctness first: the terms are verified against finite
+differences on systems of modest size, where the cost on one
+process is small, before anything about the stage is distributed.
+This is a stage of the work and not the design. The loop of 42.8
+costs about what all the integral stages of the setup cost
+together, so a large system would wait long for its force on one
+process, and the dealing described in this subsection and in
+ARCHITECTURE 20.6 must follow soon after the plain case passes
+its tests, and before any large system is run. It needs a
+PSEUDOCODE section of its own (task F26): during the cycle the
+other processes wait in `solveServerLoop`, so dealing the force
+needs a new task there as well as the sending of the two
+matrices. The routines of PSEUDOCODE 71 and 73 already take a
+range of sites or of pairs, so that dealing changes how they are
+called and nothing inside them.
 
 ### 42.8 The Loop over Pairs of Atoms (Terms 1 to 4)
 
@@ -633,7 +655,11 @@ case the occupations are whole, so recomputing them cannot give a
 different answer from the one the cycle used unless two levels at
 the Fermi energy are degenerate; the stage checks that the number
 of electrons and the sum of occupied eigenvalues it finds equal
-the cycle's.
+the cycle's. The cycle keeps the first (`chargeDensityTrace`) and
+only prints the second (as "Electron Sum", the trace of the
+density matrix with the Hamiltonian the iteration solved), so the
+step that hands over the charges forms both and hands them over
+with the rest.
 
 ### 42.13 Finishing and Output
 
@@ -656,8 +682,25 @@ the cycle's.
   for the force job (`_manage_force_output`); to be settled in
   PSEUDOCODE against that routine.
 - **The terms are also written separately** when the run is asked
-  for them, one column for each of terms 1 to 6, because the tests
-  of 42.14 compare term by term.
+  for them, because the tests of 42.14 compare term by term. The
+  force is held in nine parts, each with a name that the output
+  uses wherever it lists terms. They are not the terms of 42.5
+  one for one, so the output gives names and never numbers:
+
+      kinetic        term 1
+      overlap        term 2, with term 8 folded in (42.6)
+      nuclear        term 3
+      potential      term 4
+      fit-overlap    term 5
+      electrostatic  term 6
+      xc-overlap     term 7, form 1, part A (DESIGN 44.4)
+      xc-mesh        term 7, form 1, parts B and C (DESIGN 44.4)
+      xc-exact       term 7, form 2 (DESIGN 44.6)
+
+  The total is the first eight. `xc-exact` is the alternative to
+  `xc-overlap` and `xc-mesh` together and is printed beside the
+  total, never added to it, until the two forms have been compared
+  (DESIGN 44.1).
 
 ### 42.14 Tests
 
@@ -735,9 +778,10 @@ Read from the code on 2026-12-29 unless marked otherwise.
   lattice vectors and the phases are held until `cleanUpSCF`.
   CORRECTED 2026-12-30: the ranges and the basis-function data
   are not; `setupSCF` releases them too (`cleanUpGaussRelations`,
-  `cleanUpBasis`). PSEUDOCODE 73.3 keeps all three sets in a run
-  that asked for a force, which is for the programmer's ruling
-  (PSEUDOCODE 73.10).
+  `cleanUpBasis`). DECIDED (2026-12-30; PSEUDOCODE 73.10, item
+  1): in a run that asked for a force the setup keeps all three
+  sets through the cycle, on the process that runs the stage,
+  and the stage releases them (PSEUDOCODE 73.3).
 - **The deal of pairs:** `dealPairRange`.
 - **The derivative routines:** `gaussIntegrals.f90`, generated.
   Interfaces `(a1, a2, A, B, l1l2switch, result)` for two centres

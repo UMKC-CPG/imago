@@ -1,8 +1,10 @@
 ## 20. Forces on the Atoms and Stress on the Cell
 
 **Status: drafted 2026-12-29; the four decisions it made for the
-first time were ruled on the same day (20.14).** Nothing below is
-coded, and no DESIGN section exists for it. The section describes
+first time were ruled on the same day (20.14).** Its DESIGN for
+the plain case is sections 42 and 44, with 43 and 45 for two
+repairs found on the way; the PSEUDOCODE of the force is sections
+70 to 73. No force code is written yet. The section describes
 the arrangement that is built first: one run of the engine for
 each arrangement of the atoms, with ASE moving them. An engine
 that stays running from one step to the next is the intended later
@@ -103,25 +105,29 @@ and each lattice cell, the derivative integrals are computed and
 contracted at once with the density matrices, which are first
 taken from their form at each k-point to their form for each
 cell. Nothing the size of a matrix is stored for the force. This
-gives terms 1 to 5 and the term of stage 2:
+gives terms 1 to 4 and the term of stage 2:
 
 - the kinetic energy derivative with P;
 - the overlap derivative with W, and with G for core-valence
   pairs;
 - the three-centre derivative of the nuclear attraction with P;
-- the three-centre derivative of the fitted potential with P;
-- the derivative of the overlap between fitting Gaussians.
+- the three-centre derivative of the fitted potential with P.
 
 The force on each of the three centres of a three-centre integral
 is credited to its own atom. The same derivatives, multiplied by
 the vector between the centres, accumulate the stress.
 
-**Stage 4. Electrostatics between the fitted charges** (term 6).
-Its own loop over pairs of atoms, because the engine stores the
-corresponding energy operators summed by type, from which the
-force on a single atom cannot be recovered (ruled 2026-12-29). It
-has a part summed in real space and a part summed over the
-reciprocal lattice.
+**Stage 4. Electrostatics between the fitted charges** (term 6),
+**and the derivative of the overlap between fitting Gaussians**
+(term 5). Its own loop over pairs of atoms, because the engine
+stores the corresponding energy operators summed by type, from
+which the force on a single atom cannot be recovered (ruled
+2026-12-29). It has a part summed in real space and a part summed
+over the reciprocal lattice. Term 5 is here and not in stage 3
+because the overlap of the fitting Gaussians is built in this
+same loop of the electrostatics, and the derivative of a term
+lives beside the term (20.5; DESIGN 42.10). The same overlap
+derivative carries part of stage 5 under other weights.
 
 **Stage 5. The exchange-correlation mesh** (term 7). Offered in
 two forms (ruled 2026-12-29), to be compared for accuracy and
@@ -338,8 +344,11 @@ now, and what the force needs of it.
 - **P'.** Formed by `makeValenceRho` for each k-point and spin and
   consumed there. Stage 1 needs it kept or formed again.
 - **W'.** Not formed.
-- **The core-valence overlap** (`coreValeOL`), each k-point. Left
-  in memory by the setup; also on the integral file.
+- **The core-valence overlap** (`coreValeOL`), each k-point. In
+  memory through the integral stages of the setup, which releases
+  it when they are done; also on the integral file. In a run that
+  asked for a force the setup keeps it for stage 2 (PSEUDOCODE
+  73.3).
 - **The core blocks of the Hamiltonian.** Formed for one potential
   term at a time during the setup (`ortho`) and released before
   any coefficient exists. Not available; stage 2 forms them.

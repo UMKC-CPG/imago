@@ -160,6 +160,14 @@ the same way. `findRayLengths` gains the same two optional
 arguments and passes them on. A caller that gives one gives
 both; the routine stops with a message otherwise.
 
+**Older sections that this change adds to,** to be brought up to
+date in the commit that codes it: PSEUDOCODE 49.4, which governs
+`gatherRayBounds` (DESIGN 23), and PSEUDOCODE 69.3, which governs
+`findRayLengths`. Each gains the two optional arguments in its
+interface and a sentence that they are for the force. Which
+images bound a ray, the subject of both sections, is not
+changed.
+
 ### 72.4 `exchCorrMeshForce`
 
 ```
@@ -227,7 +235,7 @@ covalent radius (`>= smallThresh`):
           laidOutWeight (p)  = rayPointWeight (m)
           lengthFraction (p) = rayPointRadius (m) / rayLength (j)
        numSitePoints += numOnRay
-    lastPointOfRay (j) = numSitePoints
+       lastPointOfRay (j) = numSitePoints
 
 3b. Read the stored mesh of the site: numRayPoints, radialWeight,
     exchRhoOp. Check the mesh laid out against it (DESIGN 44.8):

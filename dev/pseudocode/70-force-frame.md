@@ -88,6 +88,17 @@ and when.
   `chargeDensityTrace (spin)` of `O_ValeCharge`: `Tr(P' S')`
   summed over k-points, set by `makeValenceRho`, released by
   `releaseUpdateArrays`.
+- **The sum of the occupied eigenvalues as the cycle has it.**
+  Held nowhere as a variable. `makeValenceRho` forms it as a
+  local, `sum (potCoeffs (:, 1) * potRho (:, 1)) +
+  kineticEnergyTrace (1) + nucPotTrace (1)` with `rel == 0`, and
+  prints it as "Electron Sum". Its three ingredients (`potRho`,
+  `kineticEnergyTrace`, `nucPotTrace` of `O_ValeCharge`) are
+  released by `releaseUpdateArrays` (step 16), and the potential
+  it was formed with is `usedPot (potDim, spin)` of `makeSCFPot`
+  from step 9 onward (`formOutputPot` copies `potCoeffs` into it
+  before the mixing of step 12 replaces `potCoeffs`; released by
+  step 16). So the hand-over step can form the same number.
 - **Eigenvalues.** On the setup file, one dataset for each
   k-point and spin (`eigenValues_did (kPoint, spin)` of
   `O_SCFEigValHDF5`, dimensions `states`), written by each
@@ -191,6 +202,9 @@ type scfForceInputs
    -- numbers for the checks and the output
    real :: electronDiff          ! electrons the uncorrected fit missed
    real :: electronCount         ! chargeDensityTrace (1)
+   real :: occupiedEnergy        ! Tr(P' H') with the potential the
+                                 ! iteration solved with: the sum of
+                                 ! its occupied eigenvalues
    real :: totalEnergy
 end type scfForceInputs
 ```
@@ -255,6 +269,14 @@ subroutine handOverToForce        (contained in makeSCFPot)
    forceInputs%electronCount  = chargeDensityTrace (1)
    forceInputs%totalEnergy    = totalEnergy
 
+   -- The sum of the occupied eigenvalues as the cycle has it: the
+   --   trace of the density matrix with the Hamiltonian that this
+   --   iteration solved. It is the number makeValenceRho prints
+   --   as "Electron Sum", formed here with usedPot because
+   --   potCoeffs has been mixed forward by step 12.
+   forceInputs%occupiedEnergy = sum (usedPot (:, 1) * potRho (:, 1))
+         + kineticEnergyTrace (1) + nucPotTrace (1)
+
    -- vhat (DESIGN 42.4). u is the fit of a constant: S u = n.
    --   The solver is given the upper triangle of a copy of S, as
    --   fitValenceCharge gives it, and returns u in place of n.
@@ -281,6 +303,14 @@ DESIGN 42.4.
 The step is a contained routine of `makeSCFPot` like the steps
 beside it, with nothing added inside an existing step, which is
 the shape ARCHITECTURE 19 gave the routine.
+
+**Older sections that this change makes out of date,** to be
+corrected in the commit that codes it. DESIGN 36 (the line "
+`exchCorrPot` ... released by `formOutputPot`") and PSEUDOCODE
+62.6 ("`formOutputPot` ... becomes the release of the members of
+`exchCorr`") record the release at step 9; each gains a sentence
+that PSEUDOCODE 70.4 moved it to step 16 for the force. The list
+of sixteen steps in the header of `makeSCFPot` gains step 15a.
 
 ### 70.5 `mainSCF`: Where the Stage Is Called
 
@@ -355,6 +385,7 @@ subroutine computeForce (forceInputs)
          write to unit 20:
             "No force was computed: the self-consistent cycle did
              not converge."
+         call releaseKeptSetupData                         (below)
          call timeStampEnd (35); return
 
    2. call refuseOutsidePlainCase         (below; stops the run)
@@ -377,9 +408,27 @@ subroutine computeForce (forceInputs)
 
    8. release forceByTerm, valeRho, valeEnergyRho, and the
       members of forceInputs; forceInputs%filled = .false.
+      call releaseKeptSetupData
 
    call timeStampEnd (35)
 ```
+
+```
+subroutine releaseKeptSetupData
+   -- What setupSCF kept on the root process for this stage
+   --   (PSEUDOCODE 73.3), released by the calls the setup makes
+   --   in every other run:
+   call secondCleanUpIntegrals        (coreValeOL)
+   call cleanUpGaussRelations         (the four range tables)
+   if doField_SCF /= 1: call cleanUpBasis
+```
+
+The routine is called on both paths by which the stage ends, so
+that a run that asked for a force holds nothing more at the end
+of `mainSCF` than a run that did not. The routine and its two
+calls are one change with the change to `setupSCF` of PSEUDOCODE
+73.3 and enter the code with it, not before: until then the
+setup has already released the three sets.
 
 The order within step 6 is fixed by two dependencies only: the
 routine of PSEUDOCODE 72 returns the fit at the core density,
@@ -503,13 +552,14 @@ subroutine formValenceDensityMatrices (forceInputs)
    call cleanUpPopulation
    deallocate energyEigenValues, valeVale   (cleanUpSecularEqn)
 
-   -- Four numbers that must agree in pairs, and one with the
-   --   cycle. Each failure stops the run with both numbers.
-   electronsFound   against numElectrons              (1e-8)
-   electronsByTrace against electronsFound            (1e-8)
-   electronsByTrace against forceInputs%electronCount (1e-8)
-   energyByTrace    against occupiedEnergySum         (1e-8)
-   write the four numbers to unit 20
+   -- Four numbers that must agree in pairs, and each pair with
+   --   the cycle. Each failure stops the run with both numbers.
+   electronsFound    against numElectrons               (1e-8)
+   electronsByTrace  against electronsFound             (1e-8)
+   electronsByTrace  against forceInputs%electronCount  (1e-8)
+   energyByTrace     against occupiedEnergySum          (1e-8)
+   occupiedEnergySum against forceInputs%occupiedEnergy (1e-8)
+   write the four numbers, and the two of the cycle, to unit 20
 ```
 
 The sums over states are written above one state at a time. The
@@ -577,11 +627,19 @@ subroutine writeForce (forceInputs)
 
    to unit 98, opened here as 'fort.98', formatted:
       line 1:  "# force  units=hartree/bohr  level=exact
-                terms=<present terms, by number>  atoms=<count>"
+                terms=<present terms, by name>  atoms=<count>"
       then for each atom one line:
          atom number, element, three components (es24.16)
       close the unit
 ```
+
+**The names of the terms,** in the heading of the main output and
+in the header of the file, are those of DESIGN 42.13: `kinetic`,
+`overlap`, `nuclear`, `potential`, `fit-overlap`,
+`electrostatic`, `xc-overlap`, `xc-mesh`, `xc-exact`, in the
+order of the nine slots of `forceByTerm`. Names and not numbers,
+because the slots are not the terms of DESIGN 42.5 one for one:
+term 7 has three slots and term 8 is inside the slot of term 2.
 
 A force with terms absent is written with `level=partial` in
 place of `level=exact`, so that no program reading the file can
