@@ -31,6 +31,7 @@ def parameters_and_defaults():
             "2CDM" : False, # T (F) = do (!do) two-center dipole moment
             "2CKOL" : False, # T (F) = do (!do) two-center K overlap
             "2CDKE" : False, # T (F) = do (!do) two-center derivative KE
+            "2CDOL" : False, # T (F) = do (!do) two-center deriv. overlap
             "3CDNPCB" : False, # T (F) = do (!do) three-center deriv. NP-CB
             "3CDNPBB" : False, # T (F) = do (!do) three-center deriv. NP-BB
             "3CDNPBC" : False, # T (F) = do (!do) three-center deriv. NP-BC

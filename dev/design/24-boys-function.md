@@ -513,7 +513,7 @@ ruled, changes four things besides `boys`:
 
 The invocation is the explicit list of BUG-013, never `-a`:
 
-    osrecurintg.py -p -o -k -e -n -m -mv -d -dk -dncb -decb -ko
+    osrecurintg.py -p -o -k -e -n -m -mv -d -dk -dncb -decb -ko -do
 
 The `-a` path of the generator stays broken (BUG-013) and is not
 part of this repair.

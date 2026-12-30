@@ -245,7 +245,7 @@ def add_kinetic_overlap_terms(a, b, i, minus_idx, plus_idx, triads, do_a,
 
 
 # Used specifically by the momentum recursive formula.
-def add_momentum_overlap_terms(a, b, do_a, vectorize):
+def add_momentum_overlap_terms(a, b, do_a, vectorize, reverse_sign=False):
 
     # If we need to vectorize, then add (:) or :, in the appropriate places.
     if (vectorize):
@@ -255,11 +255,16 @@ def add_momentum_overlap_terms(a, b, do_a, vectorize):
         vec_tag = ""
         vec_tag_comma = ""
 
-    # Add the appropriate prefix term.
+    # Add the appropriate prefix term. With reverse_sign the two signs are
+    #   exchanged: that is the form for the derivative of the overlap with
+    #   respect to the position of the second center, which is minus the
+    #   momentum integral (see the comment on the momentum function).
     if (do_a):
-        temp_string = f" - zeta_b_zeta{vec_tag}*"
+        sign = " + " if reverse_sign else " - "
+        temp_string = f"{sign}zeta_b_zeta{vec_tag}*"
     else:
-        temp_string = f" + zeta_a_zeta{vec_tag}*"
+        sign = " - " if reverse_sign else " + "
+        temp_string = f"{sign}zeta_a_zeta{vec_tag}*"
 
     # Add the overlap term (which is the same regardless of a or b.
     if (a+1 == 1 and b+1 == 1):
@@ -1142,7 +1147,24 @@ def nuclear(triads, add_matrix_tag, m, vectorize):
     return soln_mtx_np
 
 
-def momentum(triads, vectorize):
+# The recurrence for the momentum integral, <a| d/dr |b> (the factor
+#   -i*hbar is left out).
+#
+# The same recurrence serves the derivative of the overlap with respect to
+#   the position of the second center (reverse_sign = True). A basis function
+#   centered on B depends on the electron's position r only through (r - B),
+#   so d/dB of it is minus d/dr of it, and
+#
+##   d<a|b>/dB = - <a| d/dr |b>
+#
+#   The recurrence has three kinds of term: the starting element for two s
+#   functions (preFactorMM, set by the routine that is printed); terms that
+#   multiply lower elements of the same matrix, which keep their form when
+#   the whole matrix changes sign; and one term that brings in an element of
+#   the overlap. So the reversed matrix is obtained by reversing the starting
+#   element (done where the routine is printed, print_production_doverlap)
+#   and the sign of the overlap term (done here), and nothing else.
+def momentum(triads, vectorize, reverse_sign=False):
 
     # If we need to vectorize, then add (:) or :, in the appropriate places.
     if (vectorize):
@@ -1232,7 +1254,7 @@ def momentum(triads, vectorize):
                     #   and that explicity contains an overlap integral.
                     if (xyz == i):
                         temp_string += add_momentum_overlap_terms(a, b, True,
-                                vectorize)
+                                vectorize, reverse_sign)
     
                     soln_mtx_mm[a_plus_idx][b][xyz] = temp_string
     
@@ -1287,7 +1309,7 @@ def momentum(triads, vectorize):
                     #   and that explicity contains an overlap integral.
                     if (xyz == i):
                         temp_string += add_momentum_overlap_terms(a, b, False,
-                                vectorize)
+                                vectorize, reverse_sign)
     
                     soln_mtx_mm[a][b_plus_idx][xyz] = temp_string
 
@@ -3061,6 +3083,88 @@ def print_production_dipole(conversion, triads, matrix_dm, matrix_ol,
     f.write(foot)
 
 
+# Relies on the overlap solutions, and on the momentum recurrence made with
+#   reverse_sign = True (see the comment on the momentum function).
+def print_production_doverlap(conversion, triads, matrix_dol, matrix_ol,
+                              lam_sh_list, lam_pc_list, f):
+
+    head = """
+   ! The derivative of the overlap integral <a|b> with respect to the
+   !   position B of the second function: sh(:,:,1), (:,:,2), (:,:,3) are
+   !   the derivatives along x, y and z. The force on the atoms needs it,
+   !   because the overlap matrix changes when an atom moves. The sign
+   !   convention is that of the other derivative routines (dkinetic2CIntg):
+   !   the derivative is with respect to B. The derivative with respect to A
+   !   is minus this, since the overlap depends only on A - B.
+   !
+   ! How it is computed. A function centered on B depends on the electron's
+   !   position r only through (r - B), so its derivative with respect to B
+   !   is minus its derivative with respect to r. The integral of one
+   !   function against the r-derivative of another is what momentum2CIntg
+   !   returns, so this routine is that recurrence with every sign reversed:
+   !   the starting element (preFactorMM) and the terms that bring in an
+   !   overlap element have the opposite sign here.
+   subroutine doverlap2CIntg(a1,a2,A,B,l1l2switch,sh)
+
+   use O_Kinds
+   use O_Constants, only: pi
+
+   implicit none
+
+   ! sh(16,16,:): 1,s; 2,x; 3,y; 4,z; 5,xy; 6,xz; 7,yz; 8,xx-yy;
+   ! 9,2zz-xx-yy; 10,xyz; 11,xxz-yyz; 12,xxx-3yyx; 13,3xxy-yyy;
+   ! 14,2zzz-3xxz-3yyz; 15,4zzx-xxx-yyx; 16,4zzy-xxy-yyy
+
+   ! pc(20,20,:): 1,s; 2,x; 3,y; 4,z; 5,xx; 6,yy; 7,zz; 8,xy; 9,xz;
+   ! 10,yz; 11,xyz; 12,xxy; 13,xxz; 14,yyx; 15,yyz; 16,zzx; 17,zzy
+   ! 18,xxx; 19,yyy; 20,zzz
+
+   ! Define the dummy variables passed to this subroutine.
+   real (kind=double), intent (in) :: a1, a2
+   real (kind=double), dimension (3), intent (in) :: A, B
+   integer, intent (in) :: l1l2switch
+   real (kind=double), dimension (""" \
+           +f"{len(conversion)},{len(conversion)},3), intent(out) :: sh" + """
+
+   ! Define local variables
+   real (kind=double), dimension (""" \
+           + f"{len(triads)},{len(triads)}) :: pc_ol" + """
+   real (kind=double), dimension (""" \
+           + f"{len(triads)},{len(triads)},3) :: pc" + """
+   real (kind=double), dimension (3) :: P, PA, PB, d, preFactorMM
+   real (kind=double) :: zeta, inv_2zeta, xi, preFactorOL
+   real (kind=double) :: zeta_a_zeta, zeta_b_zeta
+
+   ! Initialize local variables.
+   zeta = a1 + a2
+   zeta_a_zeta = a1/zeta
+   zeta_b_zeta = a2/zeta
+   inv_2zeta = 1.0d0 / (2.0d0 * zeta)
+   xi = a1 * a2 / zeta
+   P = (a1*A + a2*B) / zeta
+   PA = P - A
+   PB = P - B
+   d = A - B
+   preFactorOL = ((pi/zeta)**1.5)*exp(-xi*sum(d*d))
+   ! The starting elements: minus those of momentum2CIntg.
+   preFactorMM(1) = -preFactorOL*2.0d0*a1*PA(1)
+   preFactorMM(2) = -preFactorOL*2.0d0*a1*PA(2)
+   preFactorMM(3) = -preFactorOL*2.0d0*a1*PA(3)
+
+"""
+    f.write(head)
+
+    # Print the pc and sh Gaussian terms.
+    lib.print_production_pc_sh(conversion, triads, f, [matrix_ol, matrix_dol],
+                               [[1, 1, "_ol"], [6, 3, ""]],
+                               lam_sh_list, lam_pc_list, False)
+
+    foot = """
+   end subroutine doverlap2CIntg
+"""
+    f.write(foot)
+
+
 def print_production_dkinetic(conversion, triads, matrix_dk, matrix_ke,
                               matrix_ol, lam_sh_list, lam_pc_list, f):
 
@@ -4469,11 +4573,26 @@ def print_boys_series(f, max_lam):
 """)
 
 
-def print_test_momentum_ana(conversion, triads, matrix_mm, matrix_ol, f):
+def print_test_momentum_ana(conversion, triads, matrix_mm, matrix_ol, f,
+                            reverse_sign=False):
+
+    # With reverse_sign this prints the analytic test routine for the
+    #   derivative of the overlap with respect to the position of the
+    #   second center, doverlap2CIntgAna, in place of momentum2CIntgAna.
+    #   The caller then passes as matrix_mm the momentum recurrence made
+    #   with reverse_sign (see momentum), and the three starting elements
+    #   (preFactorMM) are given the opposite sign here. Everything else in
+    #   the routine is the same text.
+    if (reverse_sign):
+        routine_name = "doverlap2CIntgAna"
+        start_sign = "-"
+    else:
+        routine_name = "momentum2CIntgAna"
+        start_sign = ""
 
     # Print the subroutine header for the analytical portion.
     head = """
-   subroutine momentum2CIntgAna(a1,a2,A,B,pc,sh)
+   subroutine """ + routine_name + """(a1,a2,A,B,pc,sh)
 
    use O_Kinds
    use O_Constants, only: pi
@@ -4515,9 +4634,12 @@ def print_test_momentum_ana(conversion, triads, matrix_mm, matrix_ol, f):
    PB = P - B
    d = A - B
    preFactorOL = ((pi/zeta)**1.5)*exp(-xi*sum(d**2))
-   preFactorMM(1) = preFactorOL*2.0d0*a1*PA(1) ! a or b arbitrary"
-   preFactorMM(2) = preFactorOL*2.0d0*a1*PA(2) ! a or b arbitrary"
-   preFactorMM(3) = preFactorOL*2.0d0*a1*PA(3) ! a or b arbitrary"
+   preFactorMM(1) = """ + start_sign \
+           + """preFactorOL*2.0d0*a1*PA(1) ! a or b arbitrary"
+   preFactorMM(2) = """ + start_sign \
+           + """preFactorOL*2.0d0*a1*PA(2) ! a or b arbitrary"
+   preFactorMM(3) = """ + start_sign \
+           + """preFactorOL*2.0d0*a1*PA(3) ! a or b arbitrary"
 
 """
     f.write(head)
@@ -4529,7 +4651,7 @@ def print_test_momentum_ana(conversion, triads, matrix_mm, matrix_ol, f):
 
     # Print the subroutine foot.
     foot = """
-   end subroutine momentum2CIntgAna
+   end subroutine """ + routine_name + """
 """
     f.write(foot)
 

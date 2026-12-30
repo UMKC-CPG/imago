@@ -92349,6 +92349,16051 @@ end if
 
    end subroutine dkinetic2CIntg
 
+   ! The derivative of the overlap integral <a|b> with respect to the
+   !   position B of the second function: sh(:,:,1), (:,:,2), (:,:,3) are
+   !   the derivatives along x, y and z. The force on the atoms needs it,
+   !   because the overlap matrix changes when an atom moves. The sign
+   !   convention is that of the other derivative routines (dkinetic2CIntg):
+   !   the derivative is with respect to B. The derivative with respect to A
+   !   is minus this, since the overlap depends only on A - B.
+   !
+   ! How it is computed. A function centered on B depends on the electron's
+   !   position r only through (r - B), so its derivative with respect to B
+   !   is minus its derivative with respect to r. The integral of one
+   !   function against the r-derivative of another is what momentum2CIntg
+   !   returns, so this routine is that recurrence with every sign reversed:
+   !   the starting element (preFactorMM) and the terms that bring in an
+   !   overlap element have the opposite sign here.
+   subroutine doverlap2CIntg(a1,a2,A,B,l1l2switch,sh)
+
+   use O_Kinds
+   use O_Constants, only: pi
+
+   implicit none
+
+   ! sh(16,16,:): 1,s; 2,x; 3,y; 4,z; 5,xy; 6,xz; 7,yz; 8,xx-yy;
+   ! 9,2zz-xx-yy; 10,xyz; 11,xxz-yyz; 12,xxx-3yyx; 13,3xxy-yyy;
+   ! 14,2zzz-3xxz-3yyz; 15,4zzx-xxx-yyx; 16,4zzy-xxy-yyy
+
+   ! pc(20,20,:): 1,s; 2,x; 3,y; 4,z; 5,xx; 6,yy; 7,zz; 8,xy; 9,xz;
+   ! 10,yz; 11,xyz; 12,xxy; 13,xxz; 14,yyx; 15,yyz; 16,zzx; 17,zzy
+   ! 18,xxx; 19,yyy; 20,zzz
+
+   ! Define the dummy variables passed to this subroutine.
+   real (kind=double), intent (in) :: a1, a2
+   real (kind=double), dimension (3), intent (in) :: A, B
+   integer, intent (in) :: l1l2switch
+   real (kind=double), dimension (16,16,3), intent(out) :: sh
+
+   ! Define local variables
+   real (kind=double), dimension (20,20) :: pc_ol
+   real (kind=double), dimension (20,20,3) :: pc
+   real (kind=double), dimension (3) :: P, PA, PB, d, preFactorMM
+   real (kind=double) :: zeta, inv_2zeta, xi, preFactorOL
+   real (kind=double) :: zeta_a_zeta, zeta_b_zeta
+
+   ! Initialize local variables.
+   zeta = a1 + a2
+   zeta_a_zeta = a1/zeta
+   zeta_b_zeta = a2/zeta
+   inv_2zeta = 1.0d0 / (2.0d0 * zeta)
+   xi = a1 * a2 / zeta
+   P = (a1*A + a2*B) / zeta
+   PA = P - A
+   PB = P - B
+   d = A - B
+   preFactorOL = ((pi/zeta)**1.5)*exp(-xi*sum(d*d))
+   ! The starting elements: minus those of momentum2CIntg.
+   preFactorMM(1) = -preFactorOL*2.0d0*a1*PA(1)
+   preFactorMM(2) = -preFactorOL*2.0d0*a1*PA(2)
+   preFactorMM(3) = -preFactorOL*2.0d0*a1*PA(3)
+
+! 0000 0000 = 128,64,32,16  8,4,2,1 for b, a
+
+
+if (l1l2switch .eq. 34) then ! 0010 0010
+
+pc_ol(1,1) = preFactorOL
+
+pc_ol(2,1) = PA(1)*preFactorOL
+
+pc_ol(3,1) = PA(2)*preFactorOL
+
+pc_ol(4,1) = PA(3)*preFactorOL
+
+pc_ol(1,2) = PB(1)*preFactorOL
+
+pc_ol(2,2) = PA(1)*pc_ol(1,2) + inv_2zeta*(preFactorOL)
+
+pc_ol(3,2) = PA(2)*pc_ol(1,2)
+
+pc_ol(4,2) = PA(3)*pc_ol(1,2)
+
+pc_ol(1,3) = PB(2)*preFactorOL
+
+pc_ol(2,3) = PA(1)*pc_ol(1,3)
+
+pc_ol(3,3) = PA(2)*pc_ol(1,3) + inv_2zeta*(preFactorOL)
+
+pc_ol(4,3) = PA(3)*pc_ol(1,3)
+
+pc_ol(1,4) = PB(3)*preFactorOL
+
+pc_ol(2,4) = PA(1)*pc_ol(1,4)
+
+pc_ol(3,4) = PA(2)*pc_ol(1,4)
+
+pc_ol(4,4) = PA(3)*pc_ol(1,4) + inv_2zeta*(preFactorOL)
+
+pc(1,1,1) = preFactorMM(1)
+
+pc(2,1,1) = PA(1)*preFactorMM(1) + zeta_b_zeta*preFactorOL
+
+pc(3,1,1) = PA(2)*preFactorMM(1)
+
+pc(4,1,1) = PA(3)*preFactorMM(1)
+
+pc(1,2,1) = PB(1)*preFactorMM(1) - zeta_a_zeta*preFactorOL
+
+pc(2,2,1) = PA(1)*pc(1,2,1) + inv_2zeta*(preFactorMM(1)) + zeta_b_zeta*pc_ol(1&
+&,2)
+
+pc(3,2,1) = PA(2)*pc(1,2,1)
+
+pc(4,2,1) = PA(3)*pc(1,2,1)
+
+pc(1,3,1) = PB(2)*preFactorMM(1)
+
+pc(2,3,1) = PA(1)*pc(1,3,1) + zeta_b_zeta*pc_ol(1,3)
+
+pc(3,3,1) = PA(2)*pc(1,3,1) + inv_2zeta*(preFactorMM(1))
+
+pc(4,3,1) = PA(3)*pc(1,3,1)
+
+pc(1,4,1) = PB(3)*preFactorMM(1)
+
+pc(2,4,1) = PA(1)*pc(1,4,1) + zeta_b_zeta*pc_ol(1,4)
+
+pc(3,4,1) = PA(2)*pc(1,4,1)
+
+pc(4,4,1) = PA(3)*pc(1,4,1) + inv_2zeta*(preFactorMM(1))
+
+pc(1,1,2) = preFactorMM(2)
+
+pc(2,1,2) = PA(1)*preFactorMM(2)
+
+pc(3,1,2) = PA(2)*preFactorMM(2) + zeta_b_zeta*preFactorOL
+
+pc(4,1,2) = PA(3)*preFactorMM(2)
+
+pc(1,2,2) = PB(1)*preFactorMM(2)
+
+pc(2,2,2) = PA(1)*pc(1,2,2) + inv_2zeta*(preFactorMM(2))
+
+pc(3,2,2) = PA(2)*pc(1,2,2) + zeta_b_zeta*pc_ol(1,2)
+
+pc(4,2,2) = PA(3)*pc(1,2,2)
+
+pc(1,3,2) = PB(2)*preFactorMM(2) - zeta_a_zeta*preFactorOL
+
+pc(2,3,2) = PA(1)*pc(1,3,2)
+
+pc(3,3,2) = PA(2)*pc(1,3,2) + inv_2zeta*(preFactorMM(2)) + zeta_b_zeta*pc_ol(1&
+&,3)
+
+pc(4,3,2) = PA(3)*pc(1,3,2)
+
+pc(1,4,2) = PB(3)*preFactorMM(2)
+
+pc(2,4,2) = PA(1)*pc(1,4,2)
+
+pc(3,4,2) = PA(2)*pc(1,4,2) + zeta_b_zeta*pc_ol(1,4)
+
+pc(4,4,2) = PA(3)*pc(1,4,2) + inv_2zeta*(preFactorMM(2))
+
+pc(1,1,3) = preFactorMM(3)
+
+pc(2,1,3) = PA(1)*preFactorMM(3)
+
+pc(3,1,3) = PA(2)*preFactorMM(3)
+
+pc(4,1,3) = PA(3)*preFactorMM(3) + zeta_b_zeta*preFactorOL
+
+pc(1,2,3) = PB(1)*preFactorMM(3)
+
+pc(2,2,3) = PA(1)*pc(1,2,3) + inv_2zeta*(preFactorMM(3))
+
+pc(3,2,3) = PA(2)*pc(1,2,3)
+
+pc(4,2,3) = PA(3)*pc(1,2,3) + zeta_b_zeta*pc_ol(1,2)
+
+pc(1,3,3) = PB(2)*preFactorMM(3)
+
+pc(2,3,3) = PA(1)*pc(1,3,3)
+
+pc(3,3,3) = PA(2)*pc(1,3,3) + inv_2zeta*(preFactorMM(3))
+
+pc(4,3,3) = PA(3)*pc(1,3,3) + zeta_b_zeta*pc_ol(1,3)
+
+pc(1,4,3) = PB(3)*preFactorMM(3) - zeta_a_zeta*preFactorOL
+
+pc(2,4,3) = PA(1)*pc(1,4,3)
+
+pc(3,4,3) = PA(2)*pc(1,4,3)
+
+pc(4,4,3) = PA(3)*pc(1,4,3) + inv_2zeta*(preFactorMM(3)) + zeta_b_zeta*pc_ol(1&
+&,4)
+
+sh(1,1,1) = pc(1,1,1)
+
+sh(2,1,1) = pc(2,1,1)
+
+sh(3,1,1) = pc(3,1,1)
+
+sh(4,1,1) = pc(4,1,1)
+
+sh(1,2,1) = pc(1,2,1)
+
+sh(2,2,1) = pc(2,2,1)
+
+sh(3,2,1) = pc(3,2,1)
+
+sh(4,2,1) = pc(4,2,1)
+
+sh(1,3,1) = pc(1,3,1)
+
+sh(2,3,1) = pc(2,3,1)
+
+sh(3,3,1) = pc(3,3,1)
+
+sh(4,3,1) = pc(4,3,1)
+
+sh(1,4,1) = pc(1,4,1)
+
+sh(2,4,1) = pc(2,4,1)
+
+sh(3,4,1) = pc(3,4,1)
+
+sh(4,4,1) = pc(4,4,1)
+
+sh(1,1,2) = pc(1,1,2)
+
+sh(2,1,2) = pc(2,1,2)
+
+sh(3,1,2) = pc(3,1,2)
+
+sh(4,1,2) = pc(4,1,2)
+
+sh(1,2,2) = pc(1,2,2)
+
+sh(2,2,2) = pc(2,2,2)
+
+sh(3,2,2) = pc(3,2,2)
+
+sh(4,2,2) = pc(4,2,2)
+
+sh(1,3,2) = pc(1,3,2)
+
+sh(2,3,2) = pc(2,3,2)
+
+sh(3,3,2) = pc(3,3,2)
+
+sh(4,3,2) = pc(4,3,2)
+
+sh(1,4,2) = pc(1,4,2)
+
+sh(2,4,2) = pc(2,4,2)
+
+sh(3,4,2) = pc(3,4,2)
+
+sh(4,4,2) = pc(4,4,2)
+
+sh(1,1,3) = pc(1,1,3)
+
+sh(2,1,3) = pc(2,1,3)
+
+sh(3,1,3) = pc(3,1,3)
+
+sh(4,1,3) = pc(4,1,3)
+
+sh(1,2,3) = pc(1,2,3)
+
+sh(2,2,3) = pc(2,2,3)
+
+sh(3,2,3) = pc(3,2,3)
+
+sh(4,2,3) = pc(4,2,3)
+
+sh(1,3,3) = pc(1,3,3)
+
+sh(2,3,3) = pc(2,3,3)
+
+sh(3,3,3) = pc(3,3,3)
+
+sh(4,3,3) = pc(4,3,3)
+
+sh(1,4,3) = pc(1,4,3)
+
+sh(2,4,3) = pc(2,4,3)
+
+sh(3,4,3) = pc(3,4,3)
+
+sh(4,4,3) = pc(4,4,3)
+
+
+else if (l1l2switch .eq. 17) then ! 0001 0001
+
+pc_ol(1,1) = preFactorOL
+
+pc(1,1,1) = preFactorMM(1)
+
+pc(1,1,2) = preFactorMM(2)
+
+pc(1,1,3) = preFactorMM(3)
+
+sh(1,1,1) = pc(1,1,1)
+
+sh(1,1,2) = pc(1,1,2)
+
+sh(1,1,3) = pc(1,1,3)
+
+
+else if (l1l2switch .eq. 33) then ! 0010 0001
+
+pc_ol(1,1) = preFactorOL
+
+pc_ol(1,2) = PB(1)*preFactorOL
+
+pc_ol(1,3) = PB(2)*preFactorOL
+
+pc_ol(1,4) = PB(3)*preFactorOL
+
+pc(1,1,1) = preFactorMM(1)
+
+pc(1,2,1) = PB(1)*preFactorMM(1) - zeta_a_zeta*preFactorOL
+
+pc(1,3,1) = PB(2)*preFactorMM(1)
+
+pc(1,4,1) = PB(3)*preFactorMM(1)
+
+pc(1,1,2) = preFactorMM(2)
+
+pc(1,2,2) = PB(1)*preFactorMM(2)
+
+pc(1,3,2) = PB(2)*preFactorMM(2) - zeta_a_zeta*preFactorOL
+
+pc(1,4,2) = PB(3)*preFactorMM(2)
+
+pc(1,1,3) = preFactorMM(3)
+
+pc(1,2,3) = PB(1)*preFactorMM(3)
+
+pc(1,3,3) = PB(2)*preFactorMM(3)
+
+pc(1,4,3) = PB(3)*preFactorMM(3) - zeta_a_zeta*preFactorOL
+
+sh(1,1,1) = pc(1,1,1)
+
+sh(1,2,1) = pc(1,2,1)
+
+sh(1,3,1) = pc(1,3,1)
+
+sh(1,4,1) = pc(1,4,1)
+
+sh(1,1,2) = pc(1,1,2)
+
+sh(1,2,2) = pc(1,2,2)
+
+sh(1,3,2) = pc(1,3,2)
+
+sh(1,4,2) = pc(1,4,2)
+
+sh(1,1,3) = pc(1,1,3)
+
+sh(1,2,3) = pc(1,2,3)
+
+sh(1,3,3) = pc(1,3,3)
+
+sh(1,4,3) = pc(1,4,3)
+
+
+else if (l1l2switch .eq. 65) then ! 0100 0001
+
+pc_ol(1,1) = preFactorOL
+
+pc_ol(1,2) = PB(1)*preFactorOL
+
+pc_ol(1,3) = PB(2)*preFactorOL
+
+pc_ol(1,4) = PB(3)*preFactorOL
+
+pc_ol(1,5) = PB(1)*pc_ol(1,2) + inv_2zeta*(preFactorOL)
+
+pc_ol(1,6) = PB(2)*pc_ol(1,3) + inv_2zeta*(preFactorOL)
+
+pc_ol(1,7) = PB(3)*pc_ol(1,4) + inv_2zeta*(preFactorOL)
+
+pc_ol(1,8) = PB(2)*pc_ol(1,2)
+
+pc_ol(1,9) = PB(3)*pc_ol(1,2)
+
+pc_ol(1,10) = PB(3)*pc_ol(1,3)
+
+pc(1,1,1) = preFactorMM(1)
+
+pc(1,2,1) = PB(1)*preFactorMM(1) - zeta_a_zeta*preFactorOL
+
+pc(1,3,1) = PB(2)*preFactorMM(1)
+
+pc(1,4,1) = PB(3)*preFactorMM(1)
+
+pc(1,5,1) = PB(1)*pc(1,2,1) + inv_2zeta*(preFactorMM(1)) - zeta_a_zeta*pc_ol(1&
+&,2)
+
+pc(1,6,1) = PB(2)*pc(1,3,1) + inv_2zeta*(preFactorMM(1))
+
+pc(1,7,1) = PB(3)*pc(1,4,1) + inv_2zeta*(preFactorMM(1))
+
+pc(1,8,1) = PB(2)*pc(1,2,1)
+
+pc(1,9,1) = PB(3)*pc(1,2,1)
+
+pc(1,10,1) = PB(3)*pc(1,3,1)
+
+pc(1,1,2) = preFactorMM(2)
+
+pc(1,2,2) = PB(1)*preFactorMM(2)
+
+pc(1,3,2) = PB(2)*preFactorMM(2) - zeta_a_zeta*preFactorOL
+
+pc(1,4,2) = PB(3)*preFactorMM(2)
+
+pc(1,5,2) = PB(1)*pc(1,2,2) + inv_2zeta*(preFactorMM(2))
+
+pc(1,6,2) = PB(2)*pc(1,3,2) + inv_2zeta*(preFactorMM(2)) - zeta_a_zeta*pc_ol(1&
+&,3)
+
+pc(1,7,2) = PB(3)*pc(1,4,2) + inv_2zeta*(preFactorMM(2))
+
+pc(1,8,2) = PB(2)*pc(1,2,2) - zeta_a_zeta*pc_ol(1,2)
+
+pc(1,9,2) = PB(3)*pc(1,2,2)
+
+pc(1,10,2) = PB(3)*pc(1,3,2)
+
+pc(1,1,3) = preFactorMM(3)
+
+pc(1,2,3) = PB(1)*preFactorMM(3)
+
+pc(1,3,3) = PB(2)*preFactorMM(3)
+
+pc(1,4,3) = PB(3)*preFactorMM(3) - zeta_a_zeta*preFactorOL
+
+pc(1,5,3) = PB(1)*pc(1,2,3) + inv_2zeta*(preFactorMM(3))
+
+pc(1,6,3) = PB(2)*pc(1,3,3) + inv_2zeta*(preFactorMM(3))
+
+pc(1,7,3) = PB(3)*pc(1,4,3) + inv_2zeta*(preFactorMM(3)) - zeta_a_zeta*pc_ol(1&
+&,4)
+
+pc(1,8,3) = PB(2)*pc(1,2,3)
+
+pc(1,9,3) = PB(3)*pc(1,2,3) - zeta_a_zeta*pc_ol(1,2)
+
+pc(1,10,3) = PB(3)*pc(1,3,3) - zeta_a_zeta*pc_ol(1,3)
+
+sh(1,1,1) = pc(1,1,1)
+
+sh(1,2,1) = pc(1,2,1)
+
+sh(1,3,1) = pc(1,3,1)
+
+sh(1,4,1) = pc(1,4,1)
+
+sh(1,5,1) = pc(1,8,1)
+
+sh(1,6,1) = pc(1,9,1)
+
+sh(1,7,1) = pc(1,10,1)
+
+sh(1,8,1) = pc(1,5,1) - pc(1,6,1)
+
+sh(1,9,1) = 2*pc(1,7,1) - pc(1,5,1) - pc(1,6,1)
+
+sh(1,1,2) = pc(1,1,2)
+
+sh(1,2,2) = pc(1,2,2)
+
+sh(1,3,2) = pc(1,3,2)
+
+sh(1,4,2) = pc(1,4,2)
+
+sh(1,5,2) = pc(1,8,2)
+
+sh(1,6,2) = pc(1,9,2)
+
+sh(1,7,2) = pc(1,10,2)
+
+sh(1,8,2) = pc(1,5,2) - pc(1,6,2)
+
+sh(1,9,2) = 2*pc(1,7,2) - pc(1,5,2) - pc(1,6,2)
+
+sh(1,1,3) = pc(1,1,3)
+
+sh(1,2,3) = pc(1,2,3)
+
+sh(1,3,3) = pc(1,3,3)
+
+sh(1,4,3) = pc(1,4,3)
+
+sh(1,5,3) = pc(1,8,3)
+
+sh(1,6,3) = pc(1,9,3)
+
+sh(1,7,3) = pc(1,10,3)
+
+sh(1,8,3) = pc(1,5,3) - pc(1,6,3)
+
+sh(1,9,3) = 2*pc(1,7,3) - pc(1,5,3) - pc(1,6,3)
+
+
+else if (l1l2switch .eq. 129) then ! 1000 0001
+
+pc_ol(1,1) = preFactorOL
+
+pc_ol(1,2) = PB(1)*preFactorOL
+
+pc_ol(1,3) = PB(2)*preFactorOL
+
+pc_ol(1,4) = PB(3)*preFactorOL
+
+pc_ol(1,5) = PB(1)*pc_ol(1,2) + inv_2zeta*(preFactorOL)
+
+pc_ol(1,6) = PB(2)*pc_ol(1,3) + inv_2zeta*(preFactorOL)
+
+pc_ol(1,7) = PB(3)*pc_ol(1,4) + inv_2zeta*(preFactorOL)
+
+pc_ol(1,8) = PB(2)*pc_ol(1,2)
+
+pc_ol(1,9) = PB(3)*pc_ol(1,2)
+
+pc_ol(1,10) = PB(3)*pc_ol(1,3)
+
+pc_ol(1,11) = PB(3)*pc_ol(1,8)
+
+pc_ol(1,12) = PB(2)*pc_ol(1,5)
+
+pc_ol(1,13) = PB(3)*pc_ol(1,5)
+
+pc_ol(1,14) = PB(1)*pc_ol(1,6)
+
+pc_ol(1,15) = PB(3)*pc_ol(1,6)
+
+pc_ol(1,16) = PB(1)*pc_ol(1,7)
+
+pc_ol(1,17) = PB(2)*pc_ol(1,7)
+
+pc_ol(1,18) = PB(1)*pc_ol(1,5) + inv_2zeta*(2*pc_ol(1,2))
+
+pc_ol(1,19) = PB(2)*pc_ol(1,6) + inv_2zeta*(2*pc_ol(1,3))
+
+pc_ol(1,20) = PB(3)*pc_ol(1,7) + inv_2zeta*(2*pc_ol(1,4))
+
+pc(1,1,1) = preFactorMM(1)
+
+pc(1,2,1) = PB(1)*preFactorMM(1) - zeta_a_zeta*preFactorOL
+
+pc(1,3,1) = PB(2)*preFactorMM(1)
+
+pc(1,4,1) = PB(3)*preFactorMM(1)
+
+pc(1,5,1) = PB(1)*pc(1,2,1) + inv_2zeta*(preFactorMM(1)) - zeta_a_zeta*pc_ol(1&
+&,2)
+
+pc(1,6,1) = PB(2)*pc(1,3,1) + inv_2zeta*(preFactorMM(1))
+
+pc(1,7,1) = PB(3)*pc(1,4,1) + inv_2zeta*(preFactorMM(1))
+
+pc(1,8,1) = PB(2)*pc(1,2,1)
+
+pc(1,9,1) = PB(3)*pc(1,2,1)
+
+pc(1,10,1) = PB(3)*pc(1,3,1)
+
+pc(1,11,1) = PB(3)*pc(1,8,1)
+
+pc(1,12,1) = PB(2)*pc(1,5,1)
+
+pc(1,13,1) = PB(3)*pc(1,5,1)
+
+pc(1,14,1) = PB(1)*pc(1,6,1) - zeta_a_zeta*pc_ol(1,6)
+
+pc(1,15,1) = PB(3)*pc(1,6,1)
+
+pc(1,16,1) = PB(1)*pc(1,7,1) - zeta_a_zeta*pc_ol(1,7)
+
+pc(1,17,1) = PB(2)*pc(1,7,1)
+
+pc(1,18,1) = PB(1)*pc(1,5,1) + inv_2zeta*(2*pc(1,2,1)) - zeta_a_zeta*pc_ol(1,5&
+&)
+
+pc(1,19,1) = PB(2)*pc(1,6,1) + inv_2zeta*(2*pc(1,3,1))
+
+pc(1,20,1) = PB(3)*pc(1,7,1) + inv_2zeta*(2*pc(1,4,1))
+
+pc(1,1,2) = preFactorMM(2)
+
+pc(1,2,2) = PB(1)*preFactorMM(2)
+
+pc(1,3,2) = PB(2)*preFactorMM(2) - zeta_a_zeta*preFactorOL
+
+pc(1,4,2) = PB(3)*preFactorMM(2)
+
+pc(1,5,2) = PB(1)*pc(1,2,2) + inv_2zeta*(preFactorMM(2))
+
+pc(1,6,2) = PB(2)*pc(1,3,2) + inv_2zeta*(preFactorMM(2)) - zeta_a_zeta*pc_ol(1&
+&,3)
+
+pc(1,7,2) = PB(3)*pc(1,4,2) + inv_2zeta*(preFactorMM(2))
+
+pc(1,8,2) = PB(2)*pc(1,2,2) - zeta_a_zeta*pc_ol(1,2)
+
+pc(1,9,2) = PB(3)*pc(1,2,2)
+
+pc(1,10,2) = PB(3)*pc(1,3,2)
+
+pc(1,11,2) = PB(3)*pc(1,8,2)
+
+pc(1,12,2) = PB(2)*pc(1,5,2) - zeta_a_zeta*pc_ol(1,5)
+
+pc(1,13,2) = PB(3)*pc(1,5,2)
+
+pc(1,14,2) = PB(1)*pc(1,6,2)
+
+pc(1,15,2) = PB(3)*pc(1,6,2)
+
+pc(1,16,2) = PB(1)*pc(1,7,2)
+
+pc(1,17,2) = PB(2)*pc(1,7,2) - zeta_a_zeta*pc_ol(1,7)
+
+pc(1,18,2) = PB(1)*pc(1,5,2) + inv_2zeta*(2*pc(1,2,2))
+
+pc(1,19,2) = PB(2)*pc(1,6,2) + inv_2zeta*(2*pc(1,3,2)) - zeta_a_zeta*pc_ol(1,6&
+&)
+
+pc(1,20,2) = PB(3)*pc(1,7,2) + inv_2zeta*(2*pc(1,4,2))
+
+pc(1,1,3) = preFactorMM(3)
+
+pc(1,2,3) = PB(1)*preFactorMM(3)
+
+pc(1,3,3) = PB(2)*preFactorMM(3)
+
+pc(1,4,3) = PB(3)*preFactorMM(3) - zeta_a_zeta*preFactorOL
+
+pc(1,5,3) = PB(1)*pc(1,2,3) + inv_2zeta*(preFactorMM(3))
+
+pc(1,6,3) = PB(2)*pc(1,3,3) + inv_2zeta*(preFactorMM(3))
+
+pc(1,7,3) = PB(3)*pc(1,4,3) + inv_2zeta*(preFactorMM(3)) - zeta_a_zeta*pc_ol(1&
+&,4)
+
+pc(1,8,3) = PB(2)*pc(1,2,3)
+
+pc(1,9,3) = PB(3)*pc(1,2,3) - zeta_a_zeta*pc_ol(1,2)
+
+pc(1,10,3) = PB(3)*pc(1,3,3) - zeta_a_zeta*pc_ol(1,3)
+
+pc(1,11,3) = PB(3)*pc(1,8,3) - zeta_a_zeta*pc_ol(1,8)
+
+pc(1,12,3) = PB(2)*pc(1,5,3)
+
+pc(1,13,3) = PB(3)*pc(1,5,3) - zeta_a_zeta*pc_ol(1,5)
+
+pc(1,14,3) = PB(1)*pc(1,6,3)
+
+pc(1,15,3) = PB(3)*pc(1,6,3) - zeta_a_zeta*pc_ol(1,6)
+
+pc(1,16,3) = PB(1)*pc(1,7,3)
+
+pc(1,17,3) = PB(2)*pc(1,7,3)
+
+pc(1,18,3) = PB(1)*pc(1,5,3) + inv_2zeta*(2*pc(1,2,3))
+
+pc(1,19,3) = PB(2)*pc(1,6,3) + inv_2zeta*(2*pc(1,3,3))
+
+pc(1,20,3) = PB(3)*pc(1,7,3) + inv_2zeta*(2*pc(1,4,3)) - zeta_a_zeta*pc_ol(1,7&
+&)
+
+sh(1,1,1) = pc(1,1,1)
+
+sh(1,2,1) = pc(1,2,1)
+
+sh(1,3,1) = pc(1,3,1)
+
+sh(1,4,1) = pc(1,4,1)
+
+sh(1,5,1) = pc(1,8,1)
+
+sh(1,6,1) = pc(1,9,1)
+
+sh(1,7,1) = pc(1,10,1)
+
+sh(1,8,1) = pc(1,5,1) - pc(1,6,1)
+
+sh(1,9,1) = 2*pc(1,7,1) - pc(1,5,1) - pc(1,6,1)
+
+sh(1,10,1) = pc(1,11,1)
+
+sh(1,11,1) = pc(1,13,1) - pc(1,15,1)
+
+sh(1,12,1) = pc(1,18,1) - 3*pc(1,14,1)
+
+sh(1,13,1) = 3*pc(1,12,1) - pc(1,19,1)
+
+sh(1,14,1) = 2*pc(1,20,1) - 3*pc(1,13,1) - 3*pc(1,15,1)
+
+sh(1,15,1) = 4*pc(1,16,1) - pc(1,18,1) - pc(1,14,1)
+
+sh(1,16,1) = 4*pc(1,17,1) - pc(1,12,1) - pc(1,19,1)
+
+sh(1,1,2) = pc(1,1,2)
+
+sh(1,2,2) = pc(1,2,2)
+
+sh(1,3,2) = pc(1,3,2)
+
+sh(1,4,2) = pc(1,4,2)
+
+sh(1,5,2) = pc(1,8,2)
+
+sh(1,6,2) = pc(1,9,2)
+
+sh(1,7,2) = pc(1,10,2)
+
+sh(1,8,2) = pc(1,5,2) - pc(1,6,2)
+
+sh(1,9,2) = 2*pc(1,7,2) - pc(1,5,2) - pc(1,6,2)
+
+sh(1,10,2) = pc(1,11,2)
+
+sh(1,11,2) = pc(1,13,2) - pc(1,15,2)
+
+sh(1,12,2) = pc(1,18,2) - 3*pc(1,14,2)
+
+sh(1,13,2) = 3*pc(1,12,2) - pc(1,19,2)
+
+sh(1,14,2) = 2*pc(1,20,2) - 3*pc(1,13,2) - 3*pc(1,15,2)
+
+sh(1,15,2) = 4*pc(1,16,2) - pc(1,18,2) - pc(1,14,2)
+
+sh(1,16,2) = 4*pc(1,17,2) - pc(1,12,2) - pc(1,19,2)
+
+sh(1,1,3) = pc(1,1,3)
+
+sh(1,2,3) = pc(1,2,3)
+
+sh(1,3,3) = pc(1,3,3)
+
+sh(1,4,3) = pc(1,4,3)
+
+sh(1,5,3) = pc(1,8,3)
+
+sh(1,6,3) = pc(1,9,3)
+
+sh(1,7,3) = pc(1,10,3)
+
+sh(1,8,3) = pc(1,5,3) - pc(1,6,3)
+
+sh(1,9,3) = 2*pc(1,7,3) - pc(1,5,3) - pc(1,6,3)
+
+sh(1,10,3) = pc(1,11,3)
+
+sh(1,11,3) = pc(1,13,3) - pc(1,15,3)
+
+sh(1,12,3) = pc(1,18,3) - 3*pc(1,14,3)
+
+sh(1,13,3) = 3*pc(1,12,3) - pc(1,19,3)
+
+sh(1,14,3) = 2*pc(1,20,3) - 3*pc(1,13,3) - 3*pc(1,15,3)
+
+sh(1,15,3) = 4*pc(1,16,3) - pc(1,18,3) - pc(1,14,3)
+
+sh(1,16,3) = 4*pc(1,17,3) - pc(1,12,3) - pc(1,19,3)
+
+
+else if (l1l2switch .eq. 18) then ! 0001 0010
+
+pc_ol(1,1) = preFactorOL
+
+pc_ol(2,1) = PA(1)*preFactorOL
+
+pc_ol(3,1) = PA(2)*preFactorOL
+
+pc_ol(4,1) = PA(3)*preFactorOL
+
+pc(1,1,1) = preFactorMM(1)
+
+pc(2,1,1) = PA(1)*preFactorMM(1) + zeta_b_zeta*preFactorOL
+
+pc(3,1,1) = PA(2)*preFactorMM(1)
+
+pc(4,1,1) = PA(3)*preFactorMM(1)
+
+pc(1,1,2) = preFactorMM(2)
+
+pc(2,1,2) = PA(1)*preFactorMM(2)
+
+pc(3,1,2) = PA(2)*preFactorMM(2) + zeta_b_zeta*preFactorOL
+
+pc(4,1,2) = PA(3)*preFactorMM(2)
+
+pc(1,1,3) = preFactorMM(3)
+
+pc(2,1,3) = PA(1)*preFactorMM(3)
+
+pc(3,1,3) = PA(2)*preFactorMM(3)
+
+pc(4,1,3) = PA(3)*preFactorMM(3) + zeta_b_zeta*preFactorOL
+
+sh(1,1,1) = pc(1,1,1)
+
+sh(2,1,1) = pc(2,1,1)
+
+sh(3,1,1) = pc(3,1,1)
+
+sh(4,1,1) = pc(4,1,1)
+
+sh(1,1,2) = pc(1,1,2)
+
+sh(2,1,2) = pc(2,1,2)
+
+sh(3,1,2) = pc(3,1,2)
+
+sh(4,1,2) = pc(4,1,2)
+
+sh(1,1,3) = pc(1,1,3)
+
+sh(2,1,3) = pc(2,1,3)
+
+sh(3,1,3) = pc(3,1,3)
+
+sh(4,1,3) = pc(4,1,3)
+
+
+else if (l1l2switch .eq. 66) then ! 0100 0010
+
+pc_ol(1,1) = preFactorOL
+
+pc_ol(2,1) = PA(1)*preFactorOL
+
+pc_ol(3,1) = PA(2)*preFactorOL
+
+pc_ol(4,1) = PA(3)*preFactorOL
+
+pc_ol(1,2) = PB(1)*preFactorOL
+
+pc_ol(2,2) = PA(1)*pc_ol(1,2) + inv_2zeta*(preFactorOL)
+
+pc_ol(3,2) = PA(2)*pc_ol(1,2)
+
+pc_ol(4,2) = PA(3)*pc_ol(1,2)
+
+pc_ol(1,3) = PB(2)*preFactorOL
+
+pc_ol(2,3) = PA(1)*pc_ol(1,3)
+
+pc_ol(3,3) = PA(2)*pc_ol(1,3) + inv_2zeta*(preFactorOL)
+
+pc_ol(4,3) = PA(3)*pc_ol(1,3)
+
+pc_ol(1,4) = PB(3)*preFactorOL
+
+pc_ol(2,4) = PA(1)*pc_ol(1,4)
+
+pc_ol(3,4) = PA(2)*pc_ol(1,4)
+
+pc_ol(4,4) = PA(3)*pc_ol(1,4) + inv_2zeta*(preFactorOL)
+
+pc_ol(1,5) = PB(1)*pc_ol(1,2) + inv_2zeta*(preFactorOL)
+
+pc_ol(2,5) = PA(1)*pc_ol(1,5) + inv_2zeta*(2*pc_ol(1,2))
+
+pc_ol(3,5) = PA(2)*pc_ol(1,5)
+
+pc_ol(4,5) = PA(3)*pc_ol(1,5)
+
+pc_ol(1,6) = PB(2)*pc_ol(1,3) + inv_2zeta*(preFactorOL)
+
+pc_ol(2,6) = PA(1)*pc_ol(1,6)
+
+pc_ol(3,6) = PA(2)*pc_ol(1,6) + inv_2zeta*(2*pc_ol(1,3))
+
+pc_ol(4,6) = PA(3)*pc_ol(1,6)
+
+pc_ol(1,7) = PB(3)*pc_ol(1,4) + inv_2zeta*(preFactorOL)
+
+pc_ol(2,7) = PA(1)*pc_ol(1,7)
+
+pc_ol(3,7) = PA(2)*pc_ol(1,7)
+
+pc_ol(4,7) = PA(3)*pc_ol(1,7) + inv_2zeta*(2*pc_ol(1,4))
+
+pc_ol(1,8) = PB(2)*pc_ol(1,2)
+
+pc_ol(2,8) = PA(1)*pc_ol(1,8) + inv_2zeta*(pc_ol(1,3))
+
+pc_ol(3,8) = PA(2)*pc_ol(1,8) + inv_2zeta*(pc_ol(1,2))
+
+pc_ol(4,8) = PA(3)*pc_ol(1,8)
+
+pc_ol(1,9) = PB(3)*pc_ol(1,2)
+
+pc_ol(2,9) = PA(1)*pc_ol(1,9) + inv_2zeta*(pc_ol(1,4))
+
+pc_ol(3,9) = PA(2)*pc_ol(1,9)
+
+pc_ol(4,9) = PA(3)*pc_ol(1,9) + inv_2zeta*(pc_ol(1,2))
+
+pc_ol(1,10) = PB(3)*pc_ol(1,3)
+
+pc_ol(2,10) = PA(1)*pc_ol(1,10)
+
+pc_ol(3,10) = PA(2)*pc_ol(1,10) + inv_2zeta*(pc_ol(1,4))
+
+pc_ol(4,10) = PA(3)*pc_ol(1,10) + inv_2zeta*(pc_ol(1,3))
+
+pc(1,1,1) = preFactorMM(1)
+
+pc(2,1,1) = PA(1)*preFactorMM(1) + zeta_b_zeta*preFactorOL
+
+pc(3,1,1) = PA(2)*preFactorMM(1)
+
+pc(4,1,1) = PA(3)*preFactorMM(1)
+
+pc(1,2,1) = PB(1)*preFactorMM(1) - zeta_a_zeta*preFactorOL
+
+pc(2,2,1) = PA(1)*pc(1,2,1) + inv_2zeta*(preFactorMM(1)) + zeta_b_zeta*pc_ol(1&
+&,2)
+
+pc(3,2,1) = PA(2)*pc(1,2,1)
+
+pc(4,2,1) = PA(3)*pc(1,2,1)
+
+pc(1,3,1) = PB(2)*preFactorMM(1)
+
+pc(2,3,1) = PA(1)*pc(1,3,1) + zeta_b_zeta*pc_ol(1,3)
+
+pc(3,3,1) = PA(2)*pc(1,3,1) + inv_2zeta*(preFactorMM(1))
+
+pc(4,3,1) = PA(3)*pc(1,3,1)
+
+pc(1,4,1) = PB(3)*preFactorMM(1)
+
+pc(2,4,1) = PA(1)*pc(1,4,1) + zeta_b_zeta*pc_ol(1,4)
+
+pc(3,4,1) = PA(2)*pc(1,4,1)
+
+pc(4,4,1) = PA(3)*pc(1,4,1) + inv_2zeta*(preFactorMM(1))
+
+pc(1,5,1) = PB(1)*pc(1,2,1) + inv_2zeta*(preFactorMM(1)) - zeta_a_zeta*pc_ol(1&
+&,2)
+
+pc(2,5,1) = PA(1)*pc(1,5,1) + inv_2zeta*(2*pc(1,2,1)) + zeta_b_zeta*pc_ol(1,5)
+
+pc(3,5,1) = PA(2)*pc(1,5,1)
+
+pc(4,5,1) = PA(3)*pc(1,5,1)
+
+pc(1,6,1) = PB(2)*pc(1,3,1) + inv_2zeta*(preFactorMM(1))
+
+pc(2,6,1) = PA(1)*pc(1,6,1) + zeta_b_zeta*pc_ol(1,6)
+
+pc(3,6,1) = PA(2)*pc(1,6,1) + inv_2zeta*(2*pc(1,3,1))
+
+pc(4,6,1) = PA(3)*pc(1,6,1)
+
+pc(1,7,1) = PB(3)*pc(1,4,1) + inv_2zeta*(preFactorMM(1))
+
+pc(2,7,1) = PA(1)*pc(1,7,1) + zeta_b_zeta*pc_ol(1,7)
+
+pc(3,7,1) = PA(2)*pc(1,7,1)
+
+pc(4,7,1) = PA(3)*pc(1,7,1) + inv_2zeta*(2*pc(1,4,1))
+
+pc(1,8,1) = PB(2)*pc(1,2,1)
+
+pc(2,8,1) = PA(1)*pc(1,8,1) + inv_2zeta*(pc(1,3,1)) + zeta_b_zeta*pc_ol(1,8)
+
+pc(3,8,1) = PA(2)*pc(1,8,1) + inv_2zeta*(pc(1,2,1))
+
+pc(4,8,1) = PA(3)*pc(1,8,1)
+
+pc(1,9,1) = PB(3)*pc(1,2,1)
+
+pc(2,9,1) = PA(1)*pc(1,9,1) + inv_2zeta*(pc(1,4,1)) + zeta_b_zeta*pc_ol(1,9)
+
+pc(3,9,1) = PA(2)*pc(1,9,1)
+
+pc(4,9,1) = PA(3)*pc(1,9,1) + inv_2zeta*(pc(1,2,1))
+
+pc(1,10,1) = PB(3)*pc(1,3,1)
+
+pc(2,10,1) = PA(1)*pc(1,10,1) + zeta_b_zeta*pc_ol(1,10)
+
+pc(3,10,1) = PA(2)*pc(1,10,1) + inv_2zeta*(pc(1,4,1))
+
+pc(4,10,1) = PA(3)*pc(1,10,1) + inv_2zeta*(pc(1,3,1))
+
+pc(1,1,2) = preFactorMM(2)
+
+pc(2,1,2) = PA(1)*preFactorMM(2)
+
+pc(3,1,2) = PA(2)*preFactorMM(2) + zeta_b_zeta*preFactorOL
+
+pc(4,1,2) = PA(3)*preFactorMM(2)
+
+pc(1,2,2) = PB(1)*preFactorMM(2)
+
+pc(2,2,2) = PA(1)*pc(1,2,2) + inv_2zeta*(preFactorMM(2))
+
+pc(3,2,2) = PA(2)*pc(1,2,2) + zeta_b_zeta*pc_ol(1,2)
+
+pc(4,2,2) = PA(3)*pc(1,2,2)
+
+pc(1,3,2) = PB(2)*preFactorMM(2) - zeta_a_zeta*preFactorOL
+
+pc(2,3,2) = PA(1)*pc(1,3,2)
+
+pc(3,3,2) = PA(2)*pc(1,3,2) + inv_2zeta*(preFactorMM(2)) + zeta_b_zeta*pc_ol(1&
+&,3)
+
+pc(4,3,2) = PA(3)*pc(1,3,2)
+
+pc(1,4,2) = PB(3)*preFactorMM(2)
+
+pc(2,4,2) = PA(1)*pc(1,4,2)
+
+pc(3,4,2) = PA(2)*pc(1,4,2) + zeta_b_zeta*pc_ol(1,4)
+
+pc(4,4,2) = PA(3)*pc(1,4,2) + inv_2zeta*(preFactorMM(2))
+
+pc(1,5,2) = PB(1)*pc(1,2,2) + inv_2zeta*(preFactorMM(2))
+
+pc(2,5,2) = PA(1)*pc(1,5,2) + inv_2zeta*(2*pc(1,2,2))
+
+pc(3,5,2) = PA(2)*pc(1,5,2) + zeta_b_zeta*pc_ol(1,5)
+
+pc(4,5,2) = PA(3)*pc(1,5,2)
+
+pc(1,6,2) = PB(2)*pc(1,3,2) + inv_2zeta*(preFactorMM(2)) - zeta_a_zeta*pc_ol(1&
+&,3)
+
+pc(2,6,2) = PA(1)*pc(1,6,2)
+
+pc(3,6,2) = PA(2)*pc(1,6,2) + inv_2zeta*(2*pc(1,3,2)) + zeta_b_zeta*pc_ol(1,6)
+
+pc(4,6,2) = PA(3)*pc(1,6,2)
+
+pc(1,7,2) = PB(3)*pc(1,4,2) + inv_2zeta*(preFactorMM(2))
+
+pc(2,7,2) = PA(1)*pc(1,7,2)
+
+pc(3,7,2) = PA(2)*pc(1,7,2) + zeta_b_zeta*pc_ol(1,7)
+
+pc(4,7,2) = PA(3)*pc(1,7,2) + inv_2zeta*(2*pc(1,4,2))
+
+pc(1,8,2) = PB(2)*pc(1,2,2) - zeta_a_zeta*pc_ol(1,2)
+
+pc(2,8,2) = PA(1)*pc(1,8,2) + inv_2zeta*(pc(1,3,2))
+
+pc(3,8,2) = PA(2)*pc(1,8,2) + inv_2zeta*(pc(1,2,2)) + zeta_b_zeta*pc_ol(1,8)
+
+pc(4,8,2) = PA(3)*pc(1,8,2)
+
+pc(1,9,2) = PB(3)*pc(1,2,2)
+
+pc(2,9,2) = PA(1)*pc(1,9,2) + inv_2zeta*(pc(1,4,2))
+
+pc(3,9,2) = PA(2)*pc(1,9,2) + zeta_b_zeta*pc_ol(1,9)
+
+pc(4,9,2) = PA(3)*pc(1,9,2) + inv_2zeta*(pc(1,2,2))
+
+pc(1,10,2) = PB(3)*pc(1,3,2)
+
+pc(2,10,2) = PA(1)*pc(1,10,2)
+
+pc(3,10,2) = PA(2)*pc(1,10,2) + inv_2zeta*(pc(1,4,2)) + zeta_b_zeta*pc_ol(1,10&
+&)
+
+pc(4,10,2) = PA(3)*pc(1,10,2) + inv_2zeta*(pc(1,3,2))
+
+pc(1,1,3) = preFactorMM(3)
+
+pc(2,1,3) = PA(1)*preFactorMM(3)
+
+pc(3,1,3) = PA(2)*preFactorMM(3)
+
+pc(4,1,3) = PA(3)*preFactorMM(3) + zeta_b_zeta*preFactorOL
+
+pc(1,2,3) = PB(1)*preFactorMM(3)
+
+pc(2,2,3) = PA(1)*pc(1,2,3) + inv_2zeta*(preFactorMM(3))
+
+pc(3,2,3) = PA(2)*pc(1,2,3)
+
+pc(4,2,3) = PA(3)*pc(1,2,3) + zeta_b_zeta*pc_ol(1,2)
+
+pc(1,3,3) = PB(2)*preFactorMM(3)
+
+pc(2,3,3) = PA(1)*pc(1,3,3)
+
+pc(3,3,3) = PA(2)*pc(1,3,3) + inv_2zeta*(preFactorMM(3))
+
+pc(4,3,3) = PA(3)*pc(1,3,3) + zeta_b_zeta*pc_ol(1,3)
+
+pc(1,4,3) = PB(3)*preFactorMM(3) - zeta_a_zeta*preFactorOL
+
+pc(2,4,3) = PA(1)*pc(1,4,3)
+
+pc(3,4,3) = PA(2)*pc(1,4,3)
+
+pc(4,4,3) = PA(3)*pc(1,4,3) + inv_2zeta*(preFactorMM(3)) + zeta_b_zeta*pc_ol(1&
+&,4)
+
+pc(1,5,3) = PB(1)*pc(1,2,3) + inv_2zeta*(preFactorMM(3))
+
+pc(2,5,3) = PA(1)*pc(1,5,3) + inv_2zeta*(2*pc(1,2,3))
+
+pc(3,5,3) = PA(2)*pc(1,5,3)
+
+pc(4,5,3) = PA(3)*pc(1,5,3) + zeta_b_zeta*pc_ol(1,5)
+
+pc(1,6,3) = PB(2)*pc(1,3,3) + inv_2zeta*(preFactorMM(3))
+
+pc(2,6,3) = PA(1)*pc(1,6,3)
+
+pc(3,6,3) = PA(2)*pc(1,6,3) + inv_2zeta*(2*pc(1,3,3))
+
+pc(4,6,3) = PA(3)*pc(1,6,3) + zeta_b_zeta*pc_ol(1,6)
+
+pc(1,7,3) = PB(3)*pc(1,4,3) + inv_2zeta*(preFactorMM(3)) - zeta_a_zeta*pc_ol(1&
+&,4)
+
+pc(2,7,3) = PA(1)*pc(1,7,3)
+
+pc(3,7,3) = PA(2)*pc(1,7,3)
+
+pc(4,7,3) = PA(3)*pc(1,7,3) + inv_2zeta*(2*pc(1,4,3)) + zeta_b_zeta*pc_ol(1,7)
+
+pc(1,8,3) = PB(2)*pc(1,2,3)
+
+pc(2,8,3) = PA(1)*pc(1,8,3) + inv_2zeta*(pc(1,3,3))
+
+pc(3,8,3) = PA(2)*pc(1,8,3) + inv_2zeta*(pc(1,2,3))
+
+pc(4,8,3) = PA(3)*pc(1,8,3) + zeta_b_zeta*pc_ol(1,8)
+
+pc(1,9,3) = PB(3)*pc(1,2,3) - zeta_a_zeta*pc_ol(1,2)
+
+pc(2,9,3) = PA(1)*pc(1,9,3) + inv_2zeta*(pc(1,4,3))
+
+pc(3,9,3) = PA(2)*pc(1,9,3)
+
+pc(4,9,3) = PA(3)*pc(1,9,3) + inv_2zeta*(pc(1,2,3)) + zeta_b_zeta*pc_ol(1,9)
+
+pc(1,10,3) = PB(3)*pc(1,3,3) - zeta_a_zeta*pc_ol(1,3)
+
+pc(2,10,3) = PA(1)*pc(1,10,3)
+
+pc(3,10,3) = PA(2)*pc(1,10,3) + inv_2zeta*(pc(1,4,3))
+
+pc(4,10,3) = PA(3)*pc(1,10,3) + inv_2zeta*(pc(1,3,3)) + zeta_b_zeta*pc_ol(1,10&
+&)
+
+sh(1,1,1) = pc(1,1,1)
+
+sh(2,1,1) = pc(2,1,1)
+
+sh(3,1,1) = pc(3,1,1)
+
+sh(4,1,1) = pc(4,1,1)
+
+sh(1,2,1) = pc(1,2,1)
+
+sh(2,2,1) = pc(2,2,1)
+
+sh(3,2,1) = pc(3,2,1)
+
+sh(4,2,1) = pc(4,2,1)
+
+sh(1,3,1) = pc(1,3,1)
+
+sh(2,3,1) = pc(2,3,1)
+
+sh(3,3,1) = pc(3,3,1)
+
+sh(4,3,1) = pc(4,3,1)
+
+sh(1,4,1) = pc(1,4,1)
+
+sh(2,4,1) = pc(2,4,1)
+
+sh(3,4,1) = pc(3,4,1)
+
+sh(4,4,1) = pc(4,4,1)
+
+sh(1,5,1) = pc(1,8,1)
+
+sh(2,5,1) = pc(2,8,1)
+
+sh(3,5,1) = pc(3,8,1)
+
+sh(4,5,1) = pc(4,8,1)
+
+sh(1,6,1) = pc(1,9,1)
+
+sh(2,6,1) = pc(2,9,1)
+
+sh(3,6,1) = pc(3,9,1)
+
+sh(4,6,1) = pc(4,9,1)
+
+sh(1,7,1) = pc(1,10,1)
+
+sh(2,7,1) = pc(2,10,1)
+
+sh(3,7,1) = pc(3,10,1)
+
+sh(4,7,1) = pc(4,10,1)
+
+sh(1,8,1) = pc(1,5,1) - pc(1,6,1)
+
+sh(2,8,1) = pc(2,5,1) - pc(2,6,1)
+
+sh(3,8,1) = pc(3,5,1) - pc(3,6,1)
+
+sh(4,8,1) = pc(4,5,1) - pc(4,6,1)
+
+sh(1,9,1) = 2*pc(1,7,1) - pc(1,5,1) - pc(1,6,1)
+
+sh(2,9,1) = 2*pc(2,7,1) - pc(2,5,1) - pc(2,6,1)
+
+sh(3,9,1) = 2*pc(3,7,1) - pc(3,5,1) - pc(3,6,1)
+
+sh(4,9,1) = 2*pc(4,7,1) - pc(4,5,1) - pc(4,6,1)
+
+sh(1,1,2) = pc(1,1,2)
+
+sh(2,1,2) = pc(2,1,2)
+
+sh(3,1,2) = pc(3,1,2)
+
+sh(4,1,2) = pc(4,1,2)
+
+sh(1,2,2) = pc(1,2,2)
+
+sh(2,2,2) = pc(2,2,2)
+
+sh(3,2,2) = pc(3,2,2)
+
+sh(4,2,2) = pc(4,2,2)
+
+sh(1,3,2) = pc(1,3,2)
+
+sh(2,3,2) = pc(2,3,2)
+
+sh(3,3,2) = pc(3,3,2)
+
+sh(4,3,2) = pc(4,3,2)
+
+sh(1,4,2) = pc(1,4,2)
+
+sh(2,4,2) = pc(2,4,2)
+
+sh(3,4,2) = pc(3,4,2)
+
+sh(4,4,2) = pc(4,4,2)
+
+sh(1,5,2) = pc(1,8,2)
+
+sh(2,5,2) = pc(2,8,2)
+
+sh(3,5,2) = pc(3,8,2)
+
+sh(4,5,2) = pc(4,8,2)
+
+sh(1,6,2) = pc(1,9,2)
+
+sh(2,6,2) = pc(2,9,2)
+
+sh(3,6,2) = pc(3,9,2)
+
+sh(4,6,2) = pc(4,9,2)
+
+sh(1,7,2) = pc(1,10,2)
+
+sh(2,7,2) = pc(2,10,2)
+
+sh(3,7,2) = pc(3,10,2)
+
+sh(4,7,2) = pc(4,10,2)
+
+sh(1,8,2) = pc(1,5,2) - pc(1,6,2)
+
+sh(2,8,2) = pc(2,5,2) - pc(2,6,2)
+
+sh(3,8,2) = pc(3,5,2) - pc(3,6,2)
+
+sh(4,8,2) = pc(4,5,2) - pc(4,6,2)
+
+sh(1,9,2) = 2*pc(1,7,2) - pc(1,5,2) - pc(1,6,2)
+
+sh(2,9,2) = 2*pc(2,7,2) - pc(2,5,2) - pc(2,6,2)
+
+sh(3,9,2) = 2*pc(3,7,2) - pc(3,5,2) - pc(3,6,2)
+
+sh(4,9,2) = 2*pc(4,7,2) - pc(4,5,2) - pc(4,6,2)
+
+sh(1,1,3) = pc(1,1,3)
+
+sh(2,1,3) = pc(2,1,3)
+
+sh(3,1,3) = pc(3,1,3)
+
+sh(4,1,3) = pc(4,1,3)
+
+sh(1,2,3) = pc(1,2,3)
+
+sh(2,2,3) = pc(2,2,3)
+
+sh(3,2,3) = pc(3,2,3)
+
+sh(4,2,3) = pc(4,2,3)
+
+sh(1,3,3) = pc(1,3,3)
+
+sh(2,3,3) = pc(2,3,3)
+
+sh(3,3,3) = pc(3,3,3)
+
+sh(4,3,3) = pc(4,3,3)
+
+sh(1,4,3) = pc(1,4,3)
+
+sh(2,4,3) = pc(2,4,3)
+
+sh(3,4,3) = pc(3,4,3)
+
+sh(4,4,3) = pc(4,4,3)
+
+sh(1,5,3) = pc(1,8,3)
+
+sh(2,5,3) = pc(2,8,3)
+
+sh(3,5,3) = pc(3,8,3)
+
+sh(4,5,3) = pc(4,8,3)
+
+sh(1,6,3) = pc(1,9,3)
+
+sh(2,6,3) = pc(2,9,3)
+
+sh(3,6,3) = pc(3,9,3)
+
+sh(4,6,3) = pc(4,9,3)
+
+sh(1,7,3) = pc(1,10,3)
+
+sh(2,7,3) = pc(2,10,3)
+
+sh(3,7,3) = pc(3,10,3)
+
+sh(4,7,3) = pc(4,10,3)
+
+sh(1,8,3) = pc(1,5,3) - pc(1,6,3)
+
+sh(2,8,3) = pc(2,5,3) - pc(2,6,3)
+
+sh(3,8,3) = pc(3,5,3) - pc(3,6,3)
+
+sh(4,8,3) = pc(4,5,3) - pc(4,6,3)
+
+sh(1,9,3) = 2*pc(1,7,3) - pc(1,5,3) - pc(1,6,3)
+
+sh(2,9,3) = 2*pc(2,7,3) - pc(2,5,3) - pc(2,6,3)
+
+sh(3,9,3) = 2*pc(3,7,3) - pc(3,5,3) - pc(3,6,3)
+
+sh(4,9,3) = 2*pc(4,7,3) - pc(4,5,3) - pc(4,6,3)
+
+
+else if (l1l2switch .eq. 130) then ! 1000 0010
+
+pc_ol(1,1) = preFactorOL
+
+pc_ol(2,1) = PA(1)*preFactorOL
+
+pc_ol(3,1) = PA(2)*preFactorOL
+
+pc_ol(4,1) = PA(3)*preFactorOL
+
+pc_ol(1,2) = PB(1)*preFactorOL
+
+pc_ol(2,2) = PA(1)*pc_ol(1,2) + inv_2zeta*(preFactorOL)
+
+pc_ol(3,2) = PA(2)*pc_ol(1,2)
+
+pc_ol(4,2) = PA(3)*pc_ol(1,2)
+
+pc_ol(1,3) = PB(2)*preFactorOL
+
+pc_ol(2,3) = PA(1)*pc_ol(1,3)
+
+pc_ol(3,3) = PA(2)*pc_ol(1,3) + inv_2zeta*(preFactorOL)
+
+pc_ol(4,3) = PA(3)*pc_ol(1,3)
+
+pc_ol(1,4) = PB(3)*preFactorOL
+
+pc_ol(2,4) = PA(1)*pc_ol(1,4)
+
+pc_ol(3,4) = PA(2)*pc_ol(1,4)
+
+pc_ol(4,4) = PA(3)*pc_ol(1,4) + inv_2zeta*(preFactorOL)
+
+pc_ol(1,5) = PB(1)*pc_ol(1,2) + inv_2zeta*(preFactorOL)
+
+pc_ol(2,5) = PA(1)*pc_ol(1,5) + inv_2zeta*(2*pc_ol(1,2))
+
+pc_ol(3,5) = PA(2)*pc_ol(1,5)
+
+pc_ol(4,5) = PA(3)*pc_ol(1,5)
+
+pc_ol(1,6) = PB(2)*pc_ol(1,3) + inv_2zeta*(preFactorOL)
+
+pc_ol(2,6) = PA(1)*pc_ol(1,6)
+
+pc_ol(3,6) = PA(2)*pc_ol(1,6) + inv_2zeta*(2*pc_ol(1,3))
+
+pc_ol(4,6) = PA(3)*pc_ol(1,6)
+
+pc_ol(1,7) = PB(3)*pc_ol(1,4) + inv_2zeta*(preFactorOL)
+
+pc_ol(2,7) = PA(1)*pc_ol(1,7)
+
+pc_ol(3,7) = PA(2)*pc_ol(1,7)
+
+pc_ol(4,7) = PA(3)*pc_ol(1,7) + inv_2zeta*(2*pc_ol(1,4))
+
+pc_ol(1,8) = PB(2)*pc_ol(1,2)
+
+pc_ol(2,8) = PA(1)*pc_ol(1,8) + inv_2zeta*(pc_ol(1,3))
+
+pc_ol(3,8) = PA(2)*pc_ol(1,8) + inv_2zeta*(pc_ol(1,2))
+
+pc_ol(4,8) = PA(3)*pc_ol(1,8)
+
+pc_ol(1,9) = PB(3)*pc_ol(1,2)
+
+pc_ol(2,9) = PA(1)*pc_ol(1,9) + inv_2zeta*(pc_ol(1,4))
+
+pc_ol(3,9) = PA(2)*pc_ol(1,9)
+
+pc_ol(4,9) = PA(3)*pc_ol(1,9) + inv_2zeta*(pc_ol(1,2))
+
+pc_ol(1,10) = PB(3)*pc_ol(1,3)
+
+pc_ol(2,10) = PA(1)*pc_ol(1,10)
+
+pc_ol(3,10) = PA(2)*pc_ol(1,10) + inv_2zeta*(pc_ol(1,4))
+
+pc_ol(4,10) = PA(3)*pc_ol(1,10) + inv_2zeta*(pc_ol(1,3))
+
+pc_ol(1,11) = PB(3)*pc_ol(1,8)
+
+pc_ol(2,11) = PA(1)*pc_ol(1,11) + inv_2zeta*(pc_ol(1,10))
+
+pc_ol(3,11) = PA(2)*pc_ol(1,11) + inv_2zeta*(pc_ol(1,9))
+
+pc_ol(4,11) = PA(3)*pc_ol(1,11) + inv_2zeta*(pc_ol(1,8))
+
+pc_ol(1,12) = PB(2)*pc_ol(1,5)
+
+pc_ol(2,12) = PA(1)*pc_ol(1,12) + inv_2zeta*(2*pc_ol(1,8))
+
+pc_ol(3,12) = PA(2)*pc_ol(1,12) + inv_2zeta*(pc_ol(1,5))
+
+pc_ol(4,12) = PA(3)*pc_ol(1,12)
+
+pc_ol(1,13) = PB(3)*pc_ol(1,5)
+
+pc_ol(2,13) = PA(1)*pc_ol(1,13) + inv_2zeta*(2*pc_ol(1,9))
+
+pc_ol(3,13) = PA(2)*pc_ol(1,13)
+
+pc_ol(4,13) = PA(3)*pc_ol(1,13) + inv_2zeta*(pc_ol(1,5))
+
+pc_ol(1,14) = PB(1)*pc_ol(1,6)
+
+pc_ol(2,14) = PA(1)*pc_ol(1,14) + inv_2zeta*(pc_ol(1,6))
+
+pc_ol(3,14) = PA(2)*pc_ol(1,14) + inv_2zeta*(2*pc_ol(1,8))
+
+pc_ol(4,14) = PA(3)*pc_ol(1,14)
+
+pc_ol(1,15) = PB(3)*pc_ol(1,6)
+
+pc_ol(2,15) = PA(1)*pc_ol(1,15)
+
+pc_ol(3,15) = PA(2)*pc_ol(1,15) + inv_2zeta*(2*pc_ol(1,10))
+
+pc_ol(4,15) = PA(3)*pc_ol(1,15) + inv_2zeta*(pc_ol(1,6))
+
+pc_ol(1,16) = PB(1)*pc_ol(1,7)
+
+pc_ol(2,16) = PA(1)*pc_ol(1,16) + inv_2zeta*(pc_ol(1,7))
+
+pc_ol(3,16) = PA(2)*pc_ol(1,16)
+
+pc_ol(4,16) = PA(3)*pc_ol(1,16) + inv_2zeta*(2*pc_ol(1,9))
+
+pc_ol(1,17) = PB(2)*pc_ol(1,7)
+
+pc_ol(2,17) = PA(1)*pc_ol(1,17)
+
+pc_ol(3,17) = PA(2)*pc_ol(1,17) + inv_2zeta*(pc_ol(1,7))
+
+pc_ol(4,17) = PA(3)*pc_ol(1,17) + inv_2zeta*(2*pc_ol(1,10))
+
+pc_ol(1,18) = PB(1)*pc_ol(1,5) + inv_2zeta*(2*pc_ol(1,2))
+
+pc_ol(2,18) = PA(1)*pc_ol(1,18) + inv_2zeta*(3*pc_ol(1,5))
+
+pc_ol(3,18) = PA(2)*pc_ol(1,18)
+
+pc_ol(4,18) = PA(3)*pc_ol(1,18)
+
+pc_ol(1,19) = PB(2)*pc_ol(1,6) + inv_2zeta*(2*pc_ol(1,3))
+
+pc_ol(2,19) = PA(1)*pc_ol(1,19)
+
+pc_ol(3,19) = PA(2)*pc_ol(1,19) + inv_2zeta*(3*pc_ol(1,6))
+
+pc_ol(4,19) = PA(3)*pc_ol(1,19)
+
+pc_ol(1,20) = PB(3)*pc_ol(1,7) + inv_2zeta*(2*pc_ol(1,4))
+
+pc_ol(2,20) = PA(1)*pc_ol(1,20)
+
+pc_ol(3,20) = PA(2)*pc_ol(1,20)
+
+pc_ol(4,20) = PA(3)*pc_ol(1,20) + inv_2zeta*(3*pc_ol(1,7))
+
+pc(1,1,1) = preFactorMM(1)
+
+pc(2,1,1) = PA(1)*preFactorMM(1) + zeta_b_zeta*preFactorOL
+
+pc(3,1,1) = PA(2)*preFactorMM(1)
+
+pc(4,1,1) = PA(3)*preFactorMM(1)
+
+pc(1,2,1) = PB(1)*preFactorMM(1) - zeta_a_zeta*preFactorOL
+
+pc(2,2,1) = PA(1)*pc(1,2,1) + inv_2zeta*(preFactorMM(1)) + zeta_b_zeta*pc_ol(1&
+&,2)
+
+pc(3,2,1) = PA(2)*pc(1,2,1)
+
+pc(4,2,1) = PA(3)*pc(1,2,1)
+
+pc(1,3,1) = PB(2)*preFactorMM(1)
+
+pc(2,3,1) = PA(1)*pc(1,3,1) + zeta_b_zeta*pc_ol(1,3)
+
+pc(3,3,1) = PA(2)*pc(1,3,1) + inv_2zeta*(preFactorMM(1))
+
+pc(4,3,1) = PA(3)*pc(1,3,1)
+
+pc(1,4,1) = PB(3)*preFactorMM(1)
+
+pc(2,4,1) = PA(1)*pc(1,4,1) + zeta_b_zeta*pc_ol(1,4)
+
+pc(3,4,1) = PA(2)*pc(1,4,1)
+
+pc(4,4,1) = PA(3)*pc(1,4,1) + inv_2zeta*(preFactorMM(1))
+
+pc(1,5,1) = PB(1)*pc(1,2,1) + inv_2zeta*(preFactorMM(1)) - zeta_a_zeta*pc_ol(1&
+&,2)
+
+pc(2,5,1) = PA(1)*pc(1,5,1) + inv_2zeta*(2*pc(1,2,1)) + zeta_b_zeta*pc_ol(1,5)
+
+pc(3,5,1) = PA(2)*pc(1,5,1)
+
+pc(4,5,1) = PA(3)*pc(1,5,1)
+
+pc(1,6,1) = PB(2)*pc(1,3,1) + inv_2zeta*(preFactorMM(1))
+
+pc(2,6,1) = PA(1)*pc(1,6,1) + zeta_b_zeta*pc_ol(1,6)
+
+pc(3,6,1) = PA(2)*pc(1,6,1) + inv_2zeta*(2*pc(1,3,1))
+
+pc(4,6,1) = PA(3)*pc(1,6,1)
+
+pc(1,7,1) = PB(3)*pc(1,4,1) + inv_2zeta*(preFactorMM(1))
+
+pc(2,7,1) = PA(1)*pc(1,7,1) + zeta_b_zeta*pc_ol(1,7)
+
+pc(3,7,1) = PA(2)*pc(1,7,1)
+
+pc(4,7,1) = PA(3)*pc(1,7,1) + inv_2zeta*(2*pc(1,4,1))
+
+pc(1,8,1) = PB(2)*pc(1,2,1)
+
+pc(2,8,1) = PA(1)*pc(1,8,1) + inv_2zeta*(pc(1,3,1)) + zeta_b_zeta*pc_ol(1,8)
+
+pc(3,8,1) = PA(2)*pc(1,8,1) + inv_2zeta*(pc(1,2,1))
+
+pc(4,8,1) = PA(3)*pc(1,8,1)
+
+pc(1,9,1) = PB(3)*pc(1,2,1)
+
+pc(2,9,1) = PA(1)*pc(1,9,1) + inv_2zeta*(pc(1,4,1)) + zeta_b_zeta*pc_ol(1,9)
+
+pc(3,9,1) = PA(2)*pc(1,9,1)
+
+pc(4,9,1) = PA(3)*pc(1,9,1) + inv_2zeta*(pc(1,2,1))
+
+pc(1,10,1) = PB(3)*pc(1,3,1)
+
+pc(2,10,1) = PA(1)*pc(1,10,1) + zeta_b_zeta*pc_ol(1,10)
+
+pc(3,10,1) = PA(2)*pc(1,10,1) + inv_2zeta*(pc(1,4,1))
+
+pc(4,10,1) = PA(3)*pc(1,10,1) + inv_2zeta*(pc(1,3,1))
+
+pc(1,11,1) = PB(3)*pc(1,8,1)
+
+pc(2,11,1) = PA(1)*pc(1,11,1) + inv_2zeta*(pc(1,10,1)) + zeta_b_zeta*pc_ol(1,1&
+&1)
+
+pc(3,11,1) = PA(2)*pc(1,11,1) + inv_2zeta*(pc(1,9,1))
+
+pc(4,11,1) = PA(3)*pc(1,11,1) + inv_2zeta*(pc(1,8,1))
+
+pc(1,12,1) = PB(2)*pc(1,5,1)
+
+pc(2,12,1) = PA(1)*pc(1,12,1) + inv_2zeta*(2*pc(1,8,1)) + zeta_b_zeta*pc_ol(1,&
+&12)
+
+pc(3,12,1) = PA(2)*pc(1,12,1) + inv_2zeta*(pc(1,5,1))
+
+pc(4,12,1) = PA(3)*pc(1,12,1)
+
+pc(1,13,1) = PB(3)*pc(1,5,1)
+
+pc(2,13,1) = PA(1)*pc(1,13,1) + inv_2zeta*(2*pc(1,9,1)) + zeta_b_zeta*pc_ol(1,&
+&13)
+
+pc(3,13,1) = PA(2)*pc(1,13,1)
+
+pc(4,13,1) = PA(3)*pc(1,13,1) + inv_2zeta*(pc(1,5,1))
+
+pc(1,14,1) = PB(1)*pc(1,6,1) - zeta_a_zeta*pc_ol(1,6)
+
+pc(2,14,1) = PA(1)*pc(1,14,1) + inv_2zeta*(pc(1,6,1)) + zeta_b_zeta*pc_ol(1,14&
+&)
+
+pc(3,14,1) = PA(2)*pc(1,14,1) + inv_2zeta*(2*pc(1,8,1))
+
+pc(4,14,1) = PA(3)*pc(1,14,1)
+
+pc(1,15,1) = PB(3)*pc(1,6,1)
+
+pc(2,15,1) = PA(1)*pc(1,15,1) + zeta_b_zeta*pc_ol(1,15)
+
+pc(3,15,1) = PA(2)*pc(1,15,1) + inv_2zeta*(2*pc(1,10,1))
+
+pc(4,15,1) = PA(3)*pc(1,15,1) + inv_2zeta*(pc(1,6,1))
+
+pc(1,16,1) = PB(1)*pc(1,7,1) - zeta_a_zeta*pc_ol(1,7)
+
+pc(2,16,1) = PA(1)*pc(1,16,1) + inv_2zeta*(pc(1,7,1)) + zeta_b_zeta*pc_ol(1,16&
+&)
+
+pc(3,16,1) = PA(2)*pc(1,16,1)
+
+pc(4,16,1) = PA(3)*pc(1,16,1) + inv_2zeta*(2*pc(1,9,1))
+
+pc(1,17,1) = PB(2)*pc(1,7,1)
+
+pc(2,17,1) = PA(1)*pc(1,17,1) + zeta_b_zeta*pc_ol(1,17)
+
+pc(3,17,1) = PA(2)*pc(1,17,1) + inv_2zeta*(pc(1,7,1))
+
+pc(4,17,1) = PA(3)*pc(1,17,1) + inv_2zeta*(2*pc(1,10,1))
+
+pc(1,18,1) = PB(1)*pc(1,5,1) + inv_2zeta*(2*pc(1,2,1)) - zeta_a_zeta*pc_ol(1,5&
+&)
+
+pc(2,18,1) = PA(1)*pc(1,18,1) + inv_2zeta*(3*pc(1,5,1)) + zeta_b_zeta*pc_ol(1,&
+&18)
+
+pc(3,18,1) = PA(2)*pc(1,18,1)
+
+pc(4,18,1) = PA(3)*pc(1,18,1)
+
+pc(1,19,1) = PB(2)*pc(1,6,1) + inv_2zeta*(2*pc(1,3,1))
+
+pc(2,19,1) = PA(1)*pc(1,19,1) + zeta_b_zeta*pc_ol(1,19)
+
+pc(3,19,1) = PA(2)*pc(1,19,1) + inv_2zeta*(3*pc(1,6,1))
+
+pc(4,19,1) = PA(3)*pc(1,19,1)
+
+pc(1,20,1) = PB(3)*pc(1,7,1) + inv_2zeta*(2*pc(1,4,1))
+
+pc(2,20,1) = PA(1)*pc(1,20,1) + zeta_b_zeta*pc_ol(1,20)
+
+pc(3,20,1) = PA(2)*pc(1,20,1)
+
+pc(4,20,1) = PA(3)*pc(1,20,1) + inv_2zeta*(3*pc(1,7,1))
+
+pc(1,1,2) = preFactorMM(2)
+
+pc(2,1,2) = PA(1)*preFactorMM(2)
+
+pc(3,1,2) = PA(2)*preFactorMM(2) + zeta_b_zeta*preFactorOL
+
+pc(4,1,2) = PA(3)*preFactorMM(2)
+
+pc(1,2,2) = PB(1)*preFactorMM(2)
+
+pc(2,2,2) = PA(1)*pc(1,2,2) + inv_2zeta*(preFactorMM(2))
+
+pc(3,2,2) = PA(2)*pc(1,2,2) + zeta_b_zeta*pc_ol(1,2)
+
+pc(4,2,2) = PA(3)*pc(1,2,2)
+
+pc(1,3,2) = PB(2)*preFactorMM(2) - zeta_a_zeta*preFactorOL
+
+pc(2,3,2) = PA(1)*pc(1,3,2)
+
+pc(3,3,2) = PA(2)*pc(1,3,2) + inv_2zeta*(preFactorMM(2)) + zeta_b_zeta*pc_ol(1&
+&,3)
+
+pc(4,3,2) = PA(3)*pc(1,3,2)
+
+pc(1,4,2) = PB(3)*preFactorMM(2)
+
+pc(2,4,2) = PA(1)*pc(1,4,2)
+
+pc(3,4,2) = PA(2)*pc(1,4,2) + zeta_b_zeta*pc_ol(1,4)
+
+pc(4,4,2) = PA(3)*pc(1,4,2) + inv_2zeta*(preFactorMM(2))
+
+pc(1,5,2) = PB(1)*pc(1,2,2) + inv_2zeta*(preFactorMM(2))
+
+pc(2,5,2) = PA(1)*pc(1,5,2) + inv_2zeta*(2*pc(1,2,2))
+
+pc(3,5,2) = PA(2)*pc(1,5,2) + zeta_b_zeta*pc_ol(1,5)
+
+pc(4,5,2) = PA(3)*pc(1,5,2)
+
+pc(1,6,2) = PB(2)*pc(1,3,2) + inv_2zeta*(preFactorMM(2)) - zeta_a_zeta*pc_ol(1&
+&,3)
+
+pc(2,6,2) = PA(1)*pc(1,6,2)
+
+pc(3,6,2) = PA(2)*pc(1,6,2) + inv_2zeta*(2*pc(1,3,2)) + zeta_b_zeta*pc_ol(1,6)
+
+pc(4,6,2) = PA(3)*pc(1,6,2)
+
+pc(1,7,2) = PB(3)*pc(1,4,2) + inv_2zeta*(preFactorMM(2))
+
+pc(2,7,2) = PA(1)*pc(1,7,2)
+
+pc(3,7,2) = PA(2)*pc(1,7,2) + zeta_b_zeta*pc_ol(1,7)
+
+pc(4,7,2) = PA(3)*pc(1,7,2) + inv_2zeta*(2*pc(1,4,2))
+
+pc(1,8,2) = PB(2)*pc(1,2,2) - zeta_a_zeta*pc_ol(1,2)
+
+pc(2,8,2) = PA(1)*pc(1,8,2) + inv_2zeta*(pc(1,3,2))
+
+pc(3,8,2) = PA(2)*pc(1,8,2) + inv_2zeta*(pc(1,2,2)) + zeta_b_zeta*pc_ol(1,8)
+
+pc(4,8,2) = PA(3)*pc(1,8,2)
+
+pc(1,9,2) = PB(3)*pc(1,2,2)
+
+pc(2,9,2) = PA(1)*pc(1,9,2) + inv_2zeta*(pc(1,4,2))
+
+pc(3,9,2) = PA(2)*pc(1,9,2) + zeta_b_zeta*pc_ol(1,9)
+
+pc(4,9,2) = PA(3)*pc(1,9,2) + inv_2zeta*(pc(1,2,2))
+
+pc(1,10,2) = PB(3)*pc(1,3,2)
+
+pc(2,10,2) = PA(1)*pc(1,10,2)
+
+pc(3,10,2) = PA(2)*pc(1,10,2) + inv_2zeta*(pc(1,4,2)) + zeta_b_zeta*pc_ol(1,10&
+&)
+
+pc(4,10,2) = PA(3)*pc(1,10,2) + inv_2zeta*(pc(1,3,2))
+
+pc(1,11,2) = PB(3)*pc(1,8,2)
+
+pc(2,11,2) = PA(1)*pc(1,11,2) + inv_2zeta*(pc(1,10,2))
+
+pc(3,11,2) = PA(2)*pc(1,11,2) + inv_2zeta*(pc(1,9,2)) + zeta_b_zeta*pc_ol(1,11&
+&)
+
+pc(4,11,2) = PA(3)*pc(1,11,2) + inv_2zeta*(pc(1,8,2))
+
+pc(1,12,2) = PB(2)*pc(1,5,2) - zeta_a_zeta*pc_ol(1,5)
+
+pc(2,12,2) = PA(1)*pc(1,12,2) + inv_2zeta*(2*pc(1,8,2))
+
+pc(3,12,2) = PA(2)*pc(1,12,2) + inv_2zeta*(pc(1,5,2)) + zeta_b_zeta*pc_ol(1,12&
+&)
+
+pc(4,12,2) = PA(3)*pc(1,12,2)
+
+pc(1,13,2) = PB(3)*pc(1,5,2)
+
+pc(2,13,2) = PA(1)*pc(1,13,2) + inv_2zeta*(2*pc(1,9,2))
+
+pc(3,13,2) = PA(2)*pc(1,13,2) + zeta_b_zeta*pc_ol(1,13)
+
+pc(4,13,2) = PA(3)*pc(1,13,2) + inv_2zeta*(pc(1,5,2))
+
+pc(1,14,2) = PB(1)*pc(1,6,2)
+
+pc(2,14,2) = PA(1)*pc(1,14,2) + inv_2zeta*(pc(1,6,2))
+
+pc(3,14,2) = PA(2)*pc(1,14,2) + inv_2zeta*(2*pc(1,8,2)) + zeta_b_zeta*pc_ol(1,&
+&14)
+
+pc(4,14,2) = PA(3)*pc(1,14,2)
+
+pc(1,15,2) = PB(3)*pc(1,6,2)
+
+pc(2,15,2) = PA(1)*pc(1,15,2)
+
+pc(3,15,2) = PA(2)*pc(1,15,2) + inv_2zeta*(2*pc(1,10,2)) + zeta_b_zeta*pc_ol(1&
+&,15)
+
+pc(4,15,2) = PA(3)*pc(1,15,2) + inv_2zeta*(pc(1,6,2))
+
+pc(1,16,2) = PB(1)*pc(1,7,2)
+
+pc(2,16,2) = PA(1)*pc(1,16,2) + inv_2zeta*(pc(1,7,2))
+
+pc(3,16,2) = PA(2)*pc(1,16,2) + zeta_b_zeta*pc_ol(1,16)
+
+pc(4,16,2) = PA(3)*pc(1,16,2) + inv_2zeta*(2*pc(1,9,2))
+
+pc(1,17,2) = PB(2)*pc(1,7,2) - zeta_a_zeta*pc_ol(1,7)
+
+pc(2,17,2) = PA(1)*pc(1,17,2)
+
+pc(3,17,2) = PA(2)*pc(1,17,2) + inv_2zeta*(pc(1,7,2)) + zeta_b_zeta*pc_ol(1,17&
+&)
+
+pc(4,17,2) = PA(3)*pc(1,17,2) + inv_2zeta*(2*pc(1,10,2))
+
+pc(1,18,2) = PB(1)*pc(1,5,2) + inv_2zeta*(2*pc(1,2,2))
+
+pc(2,18,2) = PA(1)*pc(1,18,2) + inv_2zeta*(3*pc(1,5,2))
+
+pc(3,18,2) = PA(2)*pc(1,18,2) + zeta_b_zeta*pc_ol(1,18)
+
+pc(4,18,2) = PA(3)*pc(1,18,2)
+
+pc(1,19,2) = PB(2)*pc(1,6,2) + inv_2zeta*(2*pc(1,3,2)) - zeta_a_zeta*pc_ol(1,6&
+&)
+
+pc(2,19,2) = PA(1)*pc(1,19,2)
+
+pc(3,19,2) = PA(2)*pc(1,19,2) + inv_2zeta*(3*pc(1,6,2)) + zeta_b_zeta*pc_ol(1,&
+&19)
+
+pc(4,19,2) = PA(3)*pc(1,19,2)
+
+pc(1,20,2) = PB(3)*pc(1,7,2) + inv_2zeta*(2*pc(1,4,2))
+
+pc(2,20,2) = PA(1)*pc(1,20,2)
+
+pc(3,20,2) = PA(2)*pc(1,20,2) + zeta_b_zeta*pc_ol(1,20)
+
+pc(4,20,2) = PA(3)*pc(1,20,2) + inv_2zeta*(3*pc(1,7,2))
+
+pc(1,1,3) = preFactorMM(3)
+
+pc(2,1,3) = PA(1)*preFactorMM(3)
+
+pc(3,1,3) = PA(2)*preFactorMM(3)
+
+pc(4,1,3) = PA(3)*preFactorMM(3) + zeta_b_zeta*preFactorOL
+
+pc(1,2,3) = PB(1)*preFactorMM(3)
+
+pc(2,2,3) = PA(1)*pc(1,2,3) + inv_2zeta*(preFactorMM(3))
+
+pc(3,2,3) = PA(2)*pc(1,2,3)
+
+pc(4,2,3) = PA(3)*pc(1,2,3) + zeta_b_zeta*pc_ol(1,2)
+
+pc(1,3,3) = PB(2)*preFactorMM(3)
+
+pc(2,3,3) = PA(1)*pc(1,3,3)
+
+pc(3,3,3) = PA(2)*pc(1,3,3) + inv_2zeta*(preFactorMM(3))
+
+pc(4,3,3) = PA(3)*pc(1,3,3) + zeta_b_zeta*pc_ol(1,3)
+
+pc(1,4,3) = PB(3)*preFactorMM(3) - zeta_a_zeta*preFactorOL
+
+pc(2,4,3) = PA(1)*pc(1,4,3)
+
+pc(3,4,3) = PA(2)*pc(1,4,3)
+
+pc(4,4,3) = PA(3)*pc(1,4,3) + inv_2zeta*(preFactorMM(3)) + zeta_b_zeta*pc_ol(1&
+&,4)
+
+pc(1,5,3) = PB(1)*pc(1,2,3) + inv_2zeta*(preFactorMM(3))
+
+pc(2,5,3) = PA(1)*pc(1,5,3) + inv_2zeta*(2*pc(1,2,3))
+
+pc(3,5,3) = PA(2)*pc(1,5,3)
+
+pc(4,5,3) = PA(3)*pc(1,5,3) + zeta_b_zeta*pc_ol(1,5)
+
+pc(1,6,3) = PB(2)*pc(1,3,3) + inv_2zeta*(preFactorMM(3))
+
+pc(2,6,3) = PA(1)*pc(1,6,3)
+
+pc(3,6,3) = PA(2)*pc(1,6,3) + inv_2zeta*(2*pc(1,3,3))
+
+pc(4,6,3) = PA(3)*pc(1,6,3) + zeta_b_zeta*pc_ol(1,6)
+
+pc(1,7,3) = PB(3)*pc(1,4,3) + inv_2zeta*(preFactorMM(3)) - zeta_a_zeta*pc_ol(1&
+&,4)
+
+pc(2,7,3) = PA(1)*pc(1,7,3)
+
+pc(3,7,3) = PA(2)*pc(1,7,3)
+
+pc(4,7,3) = PA(3)*pc(1,7,3) + inv_2zeta*(2*pc(1,4,3)) + zeta_b_zeta*pc_ol(1,7)
+
+pc(1,8,3) = PB(2)*pc(1,2,3)
+
+pc(2,8,3) = PA(1)*pc(1,8,3) + inv_2zeta*(pc(1,3,3))
+
+pc(3,8,3) = PA(2)*pc(1,8,3) + inv_2zeta*(pc(1,2,3))
+
+pc(4,8,3) = PA(3)*pc(1,8,3) + zeta_b_zeta*pc_ol(1,8)
+
+pc(1,9,3) = PB(3)*pc(1,2,3) - zeta_a_zeta*pc_ol(1,2)
+
+pc(2,9,3) = PA(1)*pc(1,9,3) + inv_2zeta*(pc(1,4,3))
+
+pc(3,9,3) = PA(2)*pc(1,9,3)
+
+pc(4,9,3) = PA(3)*pc(1,9,3) + inv_2zeta*(pc(1,2,3)) + zeta_b_zeta*pc_ol(1,9)
+
+pc(1,10,3) = PB(3)*pc(1,3,3) - zeta_a_zeta*pc_ol(1,3)
+
+pc(2,10,3) = PA(1)*pc(1,10,3)
+
+pc(3,10,3) = PA(2)*pc(1,10,3) + inv_2zeta*(pc(1,4,3))
+
+pc(4,10,3) = PA(3)*pc(1,10,3) + inv_2zeta*(pc(1,3,3)) + zeta_b_zeta*pc_ol(1,10&
+&)
+
+pc(1,11,3) = PB(3)*pc(1,8,3) - zeta_a_zeta*pc_ol(1,8)
+
+pc(2,11,3) = PA(1)*pc(1,11,3) + inv_2zeta*(pc(1,10,3))
+
+pc(3,11,3) = PA(2)*pc(1,11,3) + inv_2zeta*(pc(1,9,3))
+
+pc(4,11,3) = PA(3)*pc(1,11,3) + inv_2zeta*(pc(1,8,3)) + zeta_b_zeta*pc_ol(1,11&
+&)
+
+pc(1,12,3) = PB(2)*pc(1,5,3)
+
+pc(2,12,3) = PA(1)*pc(1,12,3) + inv_2zeta*(2*pc(1,8,3))
+
+pc(3,12,3) = PA(2)*pc(1,12,3) + inv_2zeta*(pc(1,5,3))
+
+pc(4,12,3) = PA(3)*pc(1,12,3) + zeta_b_zeta*pc_ol(1,12)
+
+pc(1,13,3) = PB(3)*pc(1,5,3) - zeta_a_zeta*pc_ol(1,5)
+
+pc(2,13,3) = PA(1)*pc(1,13,3) + inv_2zeta*(2*pc(1,9,3))
+
+pc(3,13,3) = PA(2)*pc(1,13,3)
+
+pc(4,13,3) = PA(3)*pc(1,13,3) + inv_2zeta*(pc(1,5,3)) + zeta_b_zeta*pc_ol(1,13&
+&)
+
+pc(1,14,3) = PB(1)*pc(1,6,3)
+
+pc(2,14,3) = PA(1)*pc(1,14,3) + inv_2zeta*(pc(1,6,3))
+
+pc(3,14,3) = PA(2)*pc(1,14,3) + inv_2zeta*(2*pc(1,8,3))
+
+pc(4,14,3) = PA(3)*pc(1,14,3) + zeta_b_zeta*pc_ol(1,14)
+
+pc(1,15,3) = PB(3)*pc(1,6,3) - zeta_a_zeta*pc_ol(1,6)
+
+pc(2,15,3) = PA(1)*pc(1,15,3)
+
+pc(3,15,3) = PA(2)*pc(1,15,3) + inv_2zeta*(2*pc(1,10,3))
+
+pc(4,15,3) = PA(3)*pc(1,15,3) + inv_2zeta*(pc(1,6,3)) + zeta_b_zeta*pc_ol(1,15&
+&)
+
+pc(1,16,3) = PB(1)*pc(1,7,3)
+
+pc(2,16,3) = PA(1)*pc(1,16,3) + inv_2zeta*(pc(1,7,3))
+
+pc(3,16,3) = PA(2)*pc(1,16,3)
+
+pc(4,16,3) = PA(3)*pc(1,16,3) + inv_2zeta*(2*pc(1,9,3)) + zeta_b_zeta*pc_ol(1,&
+&16)
+
+pc(1,17,3) = PB(2)*pc(1,7,3)
+
+pc(2,17,3) = PA(1)*pc(1,17,3)
+
+pc(3,17,3) = PA(2)*pc(1,17,3) + inv_2zeta*(pc(1,7,3))
+
+pc(4,17,3) = PA(3)*pc(1,17,3) + inv_2zeta*(2*pc(1,10,3)) + zeta_b_zeta*pc_ol(1&
+&,17)
+
+pc(1,18,3) = PB(1)*pc(1,5,3) + inv_2zeta*(2*pc(1,2,3))
+
+pc(2,18,3) = PA(1)*pc(1,18,3) + inv_2zeta*(3*pc(1,5,3))
+
+pc(3,18,3) = PA(2)*pc(1,18,3)
+
+pc(4,18,3) = PA(3)*pc(1,18,3) + zeta_b_zeta*pc_ol(1,18)
+
+pc(1,19,3) = PB(2)*pc(1,6,3) + inv_2zeta*(2*pc(1,3,3))
+
+pc(2,19,3) = PA(1)*pc(1,19,3)
+
+pc(3,19,3) = PA(2)*pc(1,19,3) + inv_2zeta*(3*pc(1,6,3))
+
+pc(4,19,3) = PA(3)*pc(1,19,3) + zeta_b_zeta*pc_ol(1,19)
+
+pc(1,20,3) = PB(3)*pc(1,7,3) + inv_2zeta*(2*pc(1,4,3)) - zeta_a_zeta*pc_ol(1,7&
+&)
+
+pc(2,20,3) = PA(1)*pc(1,20,3)
+
+pc(3,20,3) = PA(2)*pc(1,20,3)
+
+pc(4,20,3) = PA(3)*pc(1,20,3) + inv_2zeta*(3*pc(1,7,3)) + zeta_b_zeta*pc_ol(1,&
+&20)
+
+sh(1,1,1) = pc(1,1,1)
+
+sh(2,1,1) = pc(2,1,1)
+
+sh(3,1,1) = pc(3,1,1)
+
+sh(4,1,1) = pc(4,1,1)
+
+sh(1,2,1) = pc(1,2,1)
+
+sh(2,2,1) = pc(2,2,1)
+
+sh(3,2,1) = pc(3,2,1)
+
+sh(4,2,1) = pc(4,2,1)
+
+sh(1,3,1) = pc(1,3,1)
+
+sh(2,3,1) = pc(2,3,1)
+
+sh(3,3,1) = pc(3,3,1)
+
+sh(4,3,1) = pc(4,3,1)
+
+sh(1,4,1) = pc(1,4,1)
+
+sh(2,4,1) = pc(2,4,1)
+
+sh(3,4,1) = pc(3,4,1)
+
+sh(4,4,1) = pc(4,4,1)
+
+sh(1,5,1) = pc(1,8,1)
+
+sh(2,5,1) = pc(2,8,1)
+
+sh(3,5,1) = pc(3,8,1)
+
+sh(4,5,1) = pc(4,8,1)
+
+sh(1,6,1) = pc(1,9,1)
+
+sh(2,6,1) = pc(2,9,1)
+
+sh(3,6,1) = pc(3,9,1)
+
+sh(4,6,1) = pc(4,9,1)
+
+sh(1,7,1) = pc(1,10,1)
+
+sh(2,7,1) = pc(2,10,1)
+
+sh(3,7,1) = pc(3,10,1)
+
+sh(4,7,1) = pc(4,10,1)
+
+sh(1,8,1) = pc(1,5,1) - pc(1,6,1)
+
+sh(2,8,1) = pc(2,5,1) - pc(2,6,1)
+
+sh(3,8,1) = pc(3,5,1) - pc(3,6,1)
+
+sh(4,8,1) = pc(4,5,1) - pc(4,6,1)
+
+sh(1,9,1) = 2*pc(1,7,1) - pc(1,5,1) - pc(1,6,1)
+
+sh(2,9,1) = 2*pc(2,7,1) - pc(2,5,1) - pc(2,6,1)
+
+sh(3,9,1) = 2*pc(3,7,1) - pc(3,5,1) - pc(3,6,1)
+
+sh(4,9,1) = 2*pc(4,7,1) - pc(4,5,1) - pc(4,6,1)
+
+sh(1,10,1) = pc(1,11,1)
+
+sh(2,10,1) = pc(2,11,1)
+
+sh(3,10,1) = pc(3,11,1)
+
+sh(4,10,1) = pc(4,11,1)
+
+sh(1,11,1) = pc(1,13,1) - pc(1,15,1)
+
+sh(2,11,1) = pc(2,13,1) - pc(2,15,1)
+
+sh(3,11,1) = pc(3,13,1) - pc(3,15,1)
+
+sh(4,11,1) = pc(4,13,1) - pc(4,15,1)
+
+sh(1,12,1) = pc(1,18,1) - 3*pc(1,14,1)
+
+sh(2,12,1) = pc(2,18,1) - 3*pc(2,14,1)
+
+sh(3,12,1) = pc(3,18,1) - 3*pc(3,14,1)
+
+sh(4,12,1) = pc(4,18,1) - 3*pc(4,14,1)
+
+sh(1,13,1) = 3*pc(1,12,1) - pc(1,19,1)
+
+sh(2,13,1) = 3*pc(2,12,1) - pc(2,19,1)
+
+sh(3,13,1) = 3*pc(3,12,1) - pc(3,19,1)
+
+sh(4,13,1) = 3*pc(4,12,1) - pc(4,19,1)
+
+sh(1,14,1) = 2*pc(1,20,1) - 3*pc(1,13,1) - 3*pc(1,15,1)
+
+sh(2,14,1) = 2*pc(2,20,1) - 3*pc(2,13,1) - 3*pc(2,15,1)
+
+sh(3,14,1) = 2*pc(3,20,1) - 3*pc(3,13,1) - 3*pc(3,15,1)
+
+sh(4,14,1) = 2*pc(4,20,1) - 3*pc(4,13,1) - 3*pc(4,15,1)
+
+sh(1,15,1) = 4*pc(1,16,1) - pc(1,18,1) - pc(1,14,1)
+
+sh(2,15,1) = 4*pc(2,16,1) - pc(2,18,1) - pc(2,14,1)
+
+sh(3,15,1) = 4*pc(3,16,1) - pc(3,18,1) - pc(3,14,1)
+
+sh(4,15,1) = 4*pc(4,16,1) - pc(4,18,1) - pc(4,14,1)
+
+sh(1,16,1) = 4*pc(1,17,1) - pc(1,12,1) - pc(1,19,1)
+
+sh(2,16,1) = 4*pc(2,17,1) - pc(2,12,1) - pc(2,19,1)
+
+sh(3,16,1) = 4*pc(3,17,1) - pc(3,12,1) - pc(3,19,1)
+
+sh(4,16,1) = 4*pc(4,17,1) - pc(4,12,1) - pc(4,19,1)
+
+sh(1,1,2) = pc(1,1,2)
+
+sh(2,1,2) = pc(2,1,2)
+
+sh(3,1,2) = pc(3,1,2)
+
+sh(4,1,2) = pc(4,1,2)
+
+sh(1,2,2) = pc(1,2,2)
+
+sh(2,2,2) = pc(2,2,2)
+
+sh(3,2,2) = pc(3,2,2)
+
+sh(4,2,2) = pc(4,2,2)
+
+sh(1,3,2) = pc(1,3,2)
+
+sh(2,3,2) = pc(2,3,2)
+
+sh(3,3,2) = pc(3,3,2)
+
+sh(4,3,2) = pc(4,3,2)
+
+sh(1,4,2) = pc(1,4,2)
+
+sh(2,4,2) = pc(2,4,2)
+
+sh(3,4,2) = pc(3,4,2)
+
+sh(4,4,2) = pc(4,4,2)
+
+sh(1,5,2) = pc(1,8,2)
+
+sh(2,5,2) = pc(2,8,2)
+
+sh(3,5,2) = pc(3,8,2)
+
+sh(4,5,2) = pc(4,8,2)
+
+sh(1,6,2) = pc(1,9,2)
+
+sh(2,6,2) = pc(2,9,2)
+
+sh(3,6,2) = pc(3,9,2)
+
+sh(4,6,2) = pc(4,9,2)
+
+sh(1,7,2) = pc(1,10,2)
+
+sh(2,7,2) = pc(2,10,2)
+
+sh(3,7,2) = pc(3,10,2)
+
+sh(4,7,2) = pc(4,10,2)
+
+sh(1,8,2) = pc(1,5,2) - pc(1,6,2)
+
+sh(2,8,2) = pc(2,5,2) - pc(2,6,2)
+
+sh(3,8,2) = pc(3,5,2) - pc(3,6,2)
+
+sh(4,8,2) = pc(4,5,2) - pc(4,6,2)
+
+sh(1,9,2) = 2*pc(1,7,2) - pc(1,5,2) - pc(1,6,2)
+
+sh(2,9,2) = 2*pc(2,7,2) - pc(2,5,2) - pc(2,6,2)
+
+sh(3,9,2) = 2*pc(3,7,2) - pc(3,5,2) - pc(3,6,2)
+
+sh(4,9,2) = 2*pc(4,7,2) - pc(4,5,2) - pc(4,6,2)
+
+sh(1,10,2) = pc(1,11,2)
+
+sh(2,10,2) = pc(2,11,2)
+
+sh(3,10,2) = pc(3,11,2)
+
+sh(4,10,2) = pc(4,11,2)
+
+sh(1,11,2) = pc(1,13,2) - pc(1,15,2)
+
+sh(2,11,2) = pc(2,13,2) - pc(2,15,2)
+
+sh(3,11,2) = pc(3,13,2) - pc(3,15,2)
+
+sh(4,11,2) = pc(4,13,2) - pc(4,15,2)
+
+sh(1,12,2) = pc(1,18,2) - 3*pc(1,14,2)
+
+sh(2,12,2) = pc(2,18,2) - 3*pc(2,14,2)
+
+sh(3,12,2) = pc(3,18,2) - 3*pc(3,14,2)
+
+sh(4,12,2) = pc(4,18,2) - 3*pc(4,14,2)
+
+sh(1,13,2) = 3*pc(1,12,2) - pc(1,19,2)
+
+sh(2,13,2) = 3*pc(2,12,2) - pc(2,19,2)
+
+sh(3,13,2) = 3*pc(3,12,2) - pc(3,19,2)
+
+sh(4,13,2) = 3*pc(4,12,2) - pc(4,19,2)
+
+sh(1,14,2) = 2*pc(1,20,2) - 3*pc(1,13,2) - 3*pc(1,15,2)
+
+sh(2,14,2) = 2*pc(2,20,2) - 3*pc(2,13,2) - 3*pc(2,15,2)
+
+sh(3,14,2) = 2*pc(3,20,2) - 3*pc(3,13,2) - 3*pc(3,15,2)
+
+sh(4,14,2) = 2*pc(4,20,2) - 3*pc(4,13,2) - 3*pc(4,15,2)
+
+sh(1,15,2) = 4*pc(1,16,2) - pc(1,18,2) - pc(1,14,2)
+
+sh(2,15,2) = 4*pc(2,16,2) - pc(2,18,2) - pc(2,14,2)
+
+sh(3,15,2) = 4*pc(3,16,2) - pc(3,18,2) - pc(3,14,2)
+
+sh(4,15,2) = 4*pc(4,16,2) - pc(4,18,2) - pc(4,14,2)
+
+sh(1,16,2) = 4*pc(1,17,2) - pc(1,12,2) - pc(1,19,2)
+
+sh(2,16,2) = 4*pc(2,17,2) - pc(2,12,2) - pc(2,19,2)
+
+sh(3,16,2) = 4*pc(3,17,2) - pc(3,12,2) - pc(3,19,2)
+
+sh(4,16,2) = 4*pc(4,17,2) - pc(4,12,2) - pc(4,19,2)
+
+sh(1,1,3) = pc(1,1,3)
+
+sh(2,1,3) = pc(2,1,3)
+
+sh(3,1,3) = pc(3,1,3)
+
+sh(4,1,3) = pc(4,1,3)
+
+sh(1,2,3) = pc(1,2,3)
+
+sh(2,2,3) = pc(2,2,3)
+
+sh(3,2,3) = pc(3,2,3)
+
+sh(4,2,3) = pc(4,2,3)
+
+sh(1,3,3) = pc(1,3,3)
+
+sh(2,3,3) = pc(2,3,3)
+
+sh(3,3,3) = pc(3,3,3)
+
+sh(4,3,3) = pc(4,3,3)
+
+sh(1,4,3) = pc(1,4,3)
+
+sh(2,4,3) = pc(2,4,3)
+
+sh(3,4,3) = pc(3,4,3)
+
+sh(4,4,3) = pc(4,4,3)
+
+sh(1,5,3) = pc(1,8,3)
+
+sh(2,5,3) = pc(2,8,3)
+
+sh(3,5,3) = pc(3,8,3)
+
+sh(4,5,3) = pc(4,8,3)
+
+sh(1,6,3) = pc(1,9,3)
+
+sh(2,6,3) = pc(2,9,3)
+
+sh(3,6,3) = pc(3,9,3)
+
+sh(4,6,3) = pc(4,9,3)
+
+sh(1,7,3) = pc(1,10,3)
+
+sh(2,7,3) = pc(2,10,3)
+
+sh(3,7,3) = pc(3,10,3)
+
+sh(4,7,3) = pc(4,10,3)
+
+sh(1,8,3) = pc(1,5,3) - pc(1,6,3)
+
+sh(2,8,3) = pc(2,5,3) - pc(2,6,3)
+
+sh(3,8,3) = pc(3,5,3) - pc(3,6,3)
+
+sh(4,8,3) = pc(4,5,3) - pc(4,6,3)
+
+sh(1,9,3) = 2*pc(1,7,3) - pc(1,5,3) - pc(1,6,3)
+
+sh(2,9,3) = 2*pc(2,7,3) - pc(2,5,3) - pc(2,6,3)
+
+sh(3,9,3) = 2*pc(3,7,3) - pc(3,5,3) - pc(3,6,3)
+
+sh(4,9,3) = 2*pc(4,7,3) - pc(4,5,3) - pc(4,6,3)
+
+sh(1,10,3) = pc(1,11,3)
+
+sh(2,10,3) = pc(2,11,3)
+
+sh(3,10,3) = pc(3,11,3)
+
+sh(4,10,3) = pc(4,11,3)
+
+sh(1,11,3) = pc(1,13,3) - pc(1,15,3)
+
+sh(2,11,3) = pc(2,13,3) - pc(2,15,3)
+
+sh(3,11,3) = pc(3,13,3) - pc(3,15,3)
+
+sh(4,11,3) = pc(4,13,3) - pc(4,15,3)
+
+sh(1,12,3) = pc(1,18,3) - 3*pc(1,14,3)
+
+sh(2,12,3) = pc(2,18,3) - 3*pc(2,14,3)
+
+sh(3,12,3) = pc(3,18,3) - 3*pc(3,14,3)
+
+sh(4,12,3) = pc(4,18,3) - 3*pc(4,14,3)
+
+sh(1,13,3) = 3*pc(1,12,3) - pc(1,19,3)
+
+sh(2,13,3) = 3*pc(2,12,3) - pc(2,19,3)
+
+sh(3,13,3) = 3*pc(3,12,3) - pc(3,19,3)
+
+sh(4,13,3) = 3*pc(4,12,3) - pc(4,19,3)
+
+sh(1,14,3) = 2*pc(1,20,3) - 3*pc(1,13,3) - 3*pc(1,15,3)
+
+sh(2,14,3) = 2*pc(2,20,3) - 3*pc(2,13,3) - 3*pc(2,15,3)
+
+sh(3,14,3) = 2*pc(3,20,3) - 3*pc(3,13,3) - 3*pc(3,15,3)
+
+sh(4,14,3) = 2*pc(4,20,3) - 3*pc(4,13,3) - 3*pc(4,15,3)
+
+sh(1,15,3) = 4*pc(1,16,3) - pc(1,18,3) - pc(1,14,3)
+
+sh(2,15,3) = 4*pc(2,16,3) - pc(2,18,3) - pc(2,14,3)
+
+sh(3,15,3) = 4*pc(3,16,3) - pc(3,18,3) - pc(3,14,3)
+
+sh(4,15,3) = 4*pc(4,16,3) - pc(4,18,3) - pc(4,14,3)
+
+sh(1,16,3) = 4*pc(1,17,3) - pc(1,12,3) - pc(1,19,3)
+
+sh(2,16,3) = 4*pc(2,17,3) - pc(2,12,3) - pc(2,19,3)
+
+sh(3,16,3) = 4*pc(3,17,3) - pc(3,12,3) - pc(3,19,3)
+
+sh(4,16,3) = 4*pc(4,17,3) - pc(4,12,3) - pc(4,19,3)
+
+
+else if (l1l2switch .eq. 20) then ! 0001 0100
+
+pc_ol(1,1) = preFactorOL
+
+pc_ol(2,1) = PA(1)*preFactorOL
+
+pc_ol(3,1) = PA(2)*preFactorOL
+
+pc_ol(4,1) = PA(3)*preFactorOL
+
+pc_ol(5,1) = PA(1)*pc_ol(2,1) + inv_2zeta*(preFactorOL)
+
+pc_ol(6,1) = PA(2)*pc_ol(3,1) + inv_2zeta*(preFactorOL)
+
+pc_ol(7,1) = PA(3)*pc_ol(4,1) + inv_2zeta*(preFactorOL)
+
+pc_ol(8,1) = PA(2)*pc_ol(2,1)
+
+pc_ol(9,1) = PA(3)*pc_ol(2,1)
+
+pc_ol(10,1) = PA(3)*pc_ol(3,1)
+
+pc(1,1,1) = preFactorMM(1)
+
+pc(2,1,1) = PA(1)*preFactorMM(1) + zeta_b_zeta*preFactorOL
+
+pc(3,1,1) = PA(2)*preFactorMM(1)
+
+pc(4,1,1) = PA(3)*preFactorMM(1)
+
+pc(5,1,1) = PA(1)*pc(2,1,1) + inv_2zeta*(preFactorMM(1)) + zeta_b_zeta*pc_ol(2&
+&,1)
+
+pc(6,1,1) = PA(2)*pc(3,1,1) + inv_2zeta*(preFactorMM(1))
+
+pc(7,1,1) = PA(3)*pc(4,1,1) + inv_2zeta*(preFactorMM(1))
+
+pc(8,1,1) = PA(2)*pc(2,1,1)
+
+pc(9,1,1) = PA(3)*pc(2,1,1)
+
+pc(10,1,1) = PA(3)*pc(3,1,1)
+
+pc(1,1,2) = preFactorMM(2)
+
+pc(2,1,2) = PA(1)*preFactorMM(2)
+
+pc(3,1,2) = PA(2)*preFactorMM(2) + zeta_b_zeta*preFactorOL
+
+pc(4,1,2) = PA(3)*preFactorMM(2)
+
+pc(5,1,2) = PA(1)*pc(2,1,2) + inv_2zeta*(preFactorMM(2))
+
+pc(6,1,2) = PA(2)*pc(3,1,2) + inv_2zeta*(preFactorMM(2)) + zeta_b_zeta*pc_ol(3&
+&,1)
+
+pc(7,1,2) = PA(3)*pc(4,1,2) + inv_2zeta*(preFactorMM(2))
+
+pc(8,1,2) = PA(2)*pc(2,1,2) + zeta_b_zeta*pc_ol(2,1)
+
+pc(9,1,2) = PA(3)*pc(2,1,2)
+
+pc(10,1,2) = PA(3)*pc(3,1,2)
+
+pc(1,1,3) = preFactorMM(3)
+
+pc(2,1,3) = PA(1)*preFactorMM(3)
+
+pc(3,1,3) = PA(2)*preFactorMM(3)
+
+pc(4,1,3) = PA(3)*preFactorMM(3) + zeta_b_zeta*preFactorOL
+
+pc(5,1,3) = PA(1)*pc(2,1,3) + inv_2zeta*(preFactorMM(3))
+
+pc(6,1,3) = PA(2)*pc(3,1,3) + inv_2zeta*(preFactorMM(3))
+
+pc(7,1,3) = PA(3)*pc(4,1,3) + inv_2zeta*(preFactorMM(3)) + zeta_b_zeta*pc_ol(4&
+&,1)
+
+pc(8,1,3) = PA(2)*pc(2,1,3)
+
+pc(9,1,3) = PA(3)*pc(2,1,3) + zeta_b_zeta*pc_ol(2,1)
+
+pc(10,1,3) = PA(3)*pc(3,1,3) + zeta_b_zeta*pc_ol(3,1)
+
+sh(1,1,1) = pc(1,1,1)
+
+sh(2,1,1) = pc(2,1,1)
+
+sh(3,1,1) = pc(3,1,1)
+
+sh(4,1,1) = pc(4,1,1)
+
+sh(5,1,1) = pc(8,1,1)
+
+sh(6,1,1) = pc(9,1,1)
+
+sh(7,1,1) = pc(10,1,1)
+
+sh(8,1,1) = pc(5,1,1) - pc(6,1,1)
+
+sh(9,1,1) = 2*pc(7,1,1) - pc(5,1,1) - pc(6,1,1)
+
+sh(1,1,2) = pc(1,1,2)
+
+sh(2,1,2) = pc(2,1,2)
+
+sh(3,1,2) = pc(3,1,2)
+
+sh(4,1,2) = pc(4,1,2)
+
+sh(5,1,2) = pc(8,1,2)
+
+sh(6,1,2) = pc(9,1,2)
+
+sh(7,1,2) = pc(10,1,2)
+
+sh(8,1,2) = pc(5,1,2) - pc(6,1,2)
+
+sh(9,1,2) = 2*pc(7,1,2) - pc(5,1,2) - pc(6,1,2)
+
+sh(1,1,3) = pc(1,1,3)
+
+sh(2,1,3) = pc(2,1,3)
+
+sh(3,1,3) = pc(3,1,3)
+
+sh(4,1,3) = pc(4,1,3)
+
+sh(5,1,3) = pc(8,1,3)
+
+sh(6,1,3) = pc(9,1,3)
+
+sh(7,1,3) = pc(10,1,3)
+
+sh(8,1,3) = pc(5,1,3) - pc(6,1,3)
+
+sh(9,1,3) = 2*pc(7,1,3) - pc(5,1,3) - pc(6,1,3)
+
+
+else if (l1l2switch .eq. 36) then ! 0010 0100
+
+pc_ol(1,1) = preFactorOL
+
+pc_ol(2,1) = PA(1)*preFactorOL
+
+pc_ol(3,1) = PA(2)*preFactorOL
+
+pc_ol(4,1) = PA(3)*preFactorOL
+
+pc_ol(5,1) = PA(1)*pc_ol(2,1) + inv_2zeta*(preFactorOL)
+
+pc_ol(6,1) = PA(2)*pc_ol(3,1) + inv_2zeta*(preFactorOL)
+
+pc_ol(7,1) = PA(3)*pc_ol(4,1) + inv_2zeta*(preFactorOL)
+
+pc_ol(8,1) = PA(2)*pc_ol(2,1)
+
+pc_ol(9,1) = PA(3)*pc_ol(2,1)
+
+pc_ol(10,1) = PA(3)*pc_ol(3,1)
+
+pc_ol(1,2) = PB(1)*preFactorOL
+
+pc_ol(2,2) = PA(1)*pc_ol(1,2) + inv_2zeta*(preFactorOL)
+
+pc_ol(3,2) = PA(2)*pc_ol(1,2)
+
+pc_ol(4,2) = PA(3)*pc_ol(1,2)
+
+pc_ol(5,2) = PA(1)*pc_ol(2,2) + inv_2zeta*(pc_ol(1,2) + pc_ol(2,1))
+
+pc_ol(6,2) = PA(2)*pc_ol(3,2) + inv_2zeta*(pc_ol(1,2))
+
+pc_ol(7,2) = PA(3)*pc_ol(4,2) + inv_2zeta*(pc_ol(1,2))
+
+pc_ol(8,2) = PA(2)*pc_ol(2,2)
+
+pc_ol(9,2) = PA(3)*pc_ol(2,2)
+
+pc_ol(10,2) = PA(3)*pc_ol(3,2)
+
+pc_ol(1,3) = PB(2)*preFactorOL
+
+pc_ol(2,3) = PA(1)*pc_ol(1,3)
+
+pc_ol(3,3) = PA(2)*pc_ol(1,3) + inv_2zeta*(preFactorOL)
+
+pc_ol(4,3) = PA(3)*pc_ol(1,3)
+
+pc_ol(5,3) = PA(1)*pc_ol(2,3) + inv_2zeta*(pc_ol(1,3))
+
+pc_ol(6,3) = PA(2)*pc_ol(3,3) + inv_2zeta*(pc_ol(1,3) + pc_ol(3,1))
+
+pc_ol(7,3) = PA(3)*pc_ol(4,3) + inv_2zeta*(pc_ol(1,3))
+
+pc_ol(8,3) = PA(2)*pc_ol(2,3) + inv_2zeta*(pc_ol(2,1))
+
+pc_ol(9,3) = PA(3)*pc_ol(2,3)
+
+pc_ol(10,3) = PA(3)*pc_ol(3,3)
+
+pc_ol(1,4) = PB(3)*preFactorOL
+
+pc_ol(2,4) = PA(1)*pc_ol(1,4)
+
+pc_ol(3,4) = PA(2)*pc_ol(1,4)
+
+pc_ol(4,4) = PA(3)*pc_ol(1,4) + inv_2zeta*(preFactorOL)
+
+pc_ol(5,4) = PA(1)*pc_ol(2,4) + inv_2zeta*(pc_ol(1,4))
+
+pc_ol(6,4) = PA(2)*pc_ol(3,4) + inv_2zeta*(pc_ol(1,4))
+
+pc_ol(7,4) = PA(3)*pc_ol(4,4) + inv_2zeta*(pc_ol(1,4) + pc_ol(4,1))
+
+pc_ol(8,4) = PA(2)*pc_ol(2,4)
+
+pc_ol(9,4) = PA(3)*pc_ol(2,4) + inv_2zeta*(pc_ol(2,1))
+
+pc_ol(10,4) = PA(3)*pc_ol(3,4) + inv_2zeta*(pc_ol(3,1))
+
+pc(1,1,1) = preFactorMM(1)
+
+pc(2,1,1) = PA(1)*preFactorMM(1) + zeta_b_zeta*preFactorOL
+
+pc(3,1,1) = PA(2)*preFactorMM(1)
+
+pc(4,1,1) = PA(3)*preFactorMM(1)
+
+pc(5,1,1) = PA(1)*pc(2,1,1) + inv_2zeta*(preFactorMM(1)) + zeta_b_zeta*pc_ol(2&
+&,1)
+
+pc(6,1,1) = PA(2)*pc(3,1,1) + inv_2zeta*(preFactorMM(1))
+
+pc(7,1,1) = PA(3)*pc(4,1,1) + inv_2zeta*(preFactorMM(1))
+
+pc(8,1,1) = PA(2)*pc(2,1,1)
+
+pc(9,1,1) = PA(3)*pc(2,1,1)
+
+pc(10,1,1) = PA(3)*pc(3,1,1)
+
+pc(1,2,1) = PB(1)*preFactorMM(1) - zeta_a_zeta*preFactorOL
+
+pc(2,2,1) = PA(1)*pc(1,2,1) + inv_2zeta*(preFactorMM(1)) + zeta_b_zeta*pc_ol(1&
+&,2)
+
+pc(3,2,1) = PA(2)*pc(1,2,1)
+
+pc(4,2,1) = PA(3)*pc(1,2,1)
+
+pc(5,2,1) = PA(1)*pc(2,2,1) + inv_2zeta*(pc(1,2,1) + pc(2,1,1)) + zeta_b_zeta*&
+&pc_ol(2,2)
+
+pc(6,2,1) = PA(2)*pc(3,2,1) + inv_2zeta*(pc(1,2,1))
+
+pc(7,2,1) = PA(3)*pc(4,2,1) + inv_2zeta*(pc(1,2,1))
+
+pc(8,2,1) = PA(2)*pc(2,2,1)
+
+pc(9,2,1) = PA(3)*pc(2,2,1)
+
+pc(10,2,1) = PA(3)*pc(3,2,1)
+
+pc(1,3,1) = PB(2)*preFactorMM(1)
+
+pc(2,3,1) = PA(1)*pc(1,3,1) + zeta_b_zeta*pc_ol(1,3)
+
+pc(3,3,1) = PA(2)*pc(1,3,1) + inv_2zeta*(preFactorMM(1))
+
+pc(4,3,1) = PA(3)*pc(1,3,1)
+
+pc(5,3,1) = PA(1)*pc(2,3,1) + inv_2zeta*(pc(1,3,1)) + zeta_b_zeta*pc_ol(2,3)
+
+pc(6,3,1) = PA(2)*pc(3,3,1) + inv_2zeta*(pc(1,3,1) + pc(3,1,1))
+
+pc(7,3,1) = PA(3)*pc(4,3,1) + inv_2zeta*(pc(1,3,1))
+
+pc(8,3,1) = PA(2)*pc(2,3,1) + inv_2zeta*(pc(2,1,1))
+
+pc(9,3,1) = PA(3)*pc(2,3,1)
+
+pc(10,3,1) = PA(3)*pc(3,3,1)
+
+pc(1,4,1) = PB(3)*preFactorMM(1)
+
+pc(2,4,1) = PA(1)*pc(1,4,1) + zeta_b_zeta*pc_ol(1,4)
+
+pc(3,4,1) = PA(2)*pc(1,4,1)
+
+pc(4,4,1) = PA(3)*pc(1,4,1) + inv_2zeta*(preFactorMM(1))
+
+pc(5,4,1) = PA(1)*pc(2,4,1) + inv_2zeta*(pc(1,4,1)) + zeta_b_zeta*pc_ol(2,4)
+
+pc(6,4,1) = PA(2)*pc(3,4,1) + inv_2zeta*(pc(1,4,1))
+
+pc(7,4,1) = PA(3)*pc(4,4,1) + inv_2zeta*(pc(1,4,1) + pc(4,1,1))
+
+pc(8,4,1) = PA(2)*pc(2,4,1)
+
+pc(9,4,1) = PA(3)*pc(2,4,1) + inv_2zeta*(pc(2,1,1))
+
+pc(10,4,1) = PA(3)*pc(3,4,1) + inv_2zeta*(pc(3,1,1))
+
+pc(1,1,2) = preFactorMM(2)
+
+pc(2,1,2) = PA(1)*preFactorMM(2)
+
+pc(3,1,2) = PA(2)*preFactorMM(2) + zeta_b_zeta*preFactorOL
+
+pc(4,1,2) = PA(3)*preFactorMM(2)
+
+pc(5,1,2) = PA(1)*pc(2,1,2) + inv_2zeta*(preFactorMM(2))
+
+pc(6,1,2) = PA(2)*pc(3,1,2) + inv_2zeta*(preFactorMM(2)) + zeta_b_zeta*pc_ol(3&
+&,1)
+
+pc(7,1,2) = PA(3)*pc(4,1,2) + inv_2zeta*(preFactorMM(2))
+
+pc(8,1,2) = PA(2)*pc(2,1,2) + zeta_b_zeta*pc_ol(2,1)
+
+pc(9,1,2) = PA(3)*pc(2,1,2)
+
+pc(10,1,2) = PA(3)*pc(3,1,2)
+
+pc(1,2,2) = PB(1)*preFactorMM(2)
+
+pc(2,2,2) = PA(1)*pc(1,2,2) + inv_2zeta*(preFactorMM(2))
+
+pc(3,2,2) = PA(2)*pc(1,2,2) + zeta_b_zeta*pc_ol(1,2)
+
+pc(4,2,2) = PA(3)*pc(1,2,2)
+
+pc(5,2,2) = PA(1)*pc(2,2,2) + inv_2zeta*(pc(1,2,2) + pc(2,1,2))
+
+pc(6,2,2) = PA(2)*pc(3,2,2) + inv_2zeta*(pc(1,2,2)) + zeta_b_zeta*pc_ol(3,2)
+
+pc(7,2,2) = PA(3)*pc(4,2,2) + inv_2zeta*(pc(1,2,2))
+
+pc(8,2,2) = PA(2)*pc(2,2,2) + zeta_b_zeta*pc_ol(2,2)
+
+pc(9,2,2) = PA(3)*pc(2,2,2)
+
+pc(10,2,2) = PA(3)*pc(3,2,2)
+
+pc(1,3,2) = PB(2)*preFactorMM(2) - zeta_a_zeta*preFactorOL
+
+pc(2,3,2) = PA(1)*pc(1,3,2)
+
+pc(3,3,2) = PA(2)*pc(1,3,2) + inv_2zeta*(preFactorMM(2)) + zeta_b_zeta*pc_ol(1&
+&,3)
+
+pc(4,3,2) = PA(3)*pc(1,3,2)
+
+pc(5,3,2) = PA(1)*pc(2,3,2) + inv_2zeta*(pc(1,3,2))
+
+pc(6,3,2) = PA(2)*pc(3,3,2) + inv_2zeta*(pc(1,3,2) + pc(3,1,2)) + zeta_b_zeta*&
+&pc_ol(3,3)
+
+pc(7,3,2) = PA(3)*pc(4,3,2) + inv_2zeta*(pc(1,3,2))
+
+pc(8,3,2) = PA(2)*pc(2,3,2) + inv_2zeta*(pc(2,1,2)) + zeta_b_zeta*pc_ol(2,3)
+
+pc(9,3,2) = PA(3)*pc(2,3,2)
+
+pc(10,3,2) = PA(3)*pc(3,3,2)
+
+pc(1,4,2) = PB(3)*preFactorMM(2)
+
+pc(2,4,2) = PA(1)*pc(1,4,2)
+
+pc(3,4,2) = PA(2)*pc(1,4,2) + zeta_b_zeta*pc_ol(1,4)
+
+pc(4,4,2) = PA(3)*pc(1,4,2) + inv_2zeta*(preFactorMM(2))
+
+pc(5,4,2) = PA(1)*pc(2,4,2) + inv_2zeta*(pc(1,4,2))
+
+pc(6,4,2) = PA(2)*pc(3,4,2) + inv_2zeta*(pc(1,4,2)) + zeta_b_zeta*pc_ol(3,4)
+
+pc(7,4,2) = PA(3)*pc(4,4,2) + inv_2zeta*(pc(1,4,2) + pc(4,1,2))
+
+pc(8,4,2) = PA(2)*pc(2,4,2) + zeta_b_zeta*pc_ol(2,4)
+
+pc(9,4,2) = PA(3)*pc(2,4,2) + inv_2zeta*(pc(2,1,2))
+
+pc(10,4,2) = PA(3)*pc(3,4,2) + inv_2zeta*(pc(3,1,2))
+
+pc(1,1,3) = preFactorMM(3)
+
+pc(2,1,3) = PA(1)*preFactorMM(3)
+
+pc(3,1,3) = PA(2)*preFactorMM(3)
+
+pc(4,1,3) = PA(3)*preFactorMM(3) + zeta_b_zeta*preFactorOL
+
+pc(5,1,3) = PA(1)*pc(2,1,3) + inv_2zeta*(preFactorMM(3))
+
+pc(6,1,3) = PA(2)*pc(3,1,3) + inv_2zeta*(preFactorMM(3))
+
+pc(7,1,3) = PA(3)*pc(4,1,3) + inv_2zeta*(preFactorMM(3)) + zeta_b_zeta*pc_ol(4&
+&,1)
+
+pc(8,1,3) = PA(2)*pc(2,1,3)
+
+pc(9,1,3) = PA(3)*pc(2,1,3) + zeta_b_zeta*pc_ol(2,1)
+
+pc(10,1,3) = PA(3)*pc(3,1,3) + zeta_b_zeta*pc_ol(3,1)
+
+pc(1,2,3) = PB(1)*preFactorMM(3)
+
+pc(2,2,3) = PA(1)*pc(1,2,3) + inv_2zeta*(preFactorMM(3))
+
+pc(3,2,3) = PA(2)*pc(1,2,3)
+
+pc(4,2,3) = PA(3)*pc(1,2,3) + zeta_b_zeta*pc_ol(1,2)
+
+pc(5,2,3) = PA(1)*pc(2,2,3) + inv_2zeta*(pc(1,2,3) + pc(2,1,3))
+
+pc(6,2,3) = PA(2)*pc(3,2,3) + inv_2zeta*(pc(1,2,3))
+
+pc(7,2,3) = PA(3)*pc(4,2,3) + inv_2zeta*(pc(1,2,3)) + zeta_b_zeta*pc_ol(4,2)
+
+pc(8,2,3) = PA(2)*pc(2,2,3)
+
+pc(9,2,3) = PA(3)*pc(2,2,3) + zeta_b_zeta*pc_ol(2,2)
+
+pc(10,2,3) = PA(3)*pc(3,2,3) + zeta_b_zeta*pc_ol(3,2)
+
+pc(1,3,3) = PB(2)*preFactorMM(3)
+
+pc(2,3,3) = PA(1)*pc(1,3,3)
+
+pc(3,3,3) = PA(2)*pc(1,3,3) + inv_2zeta*(preFactorMM(3))
+
+pc(4,3,3) = PA(3)*pc(1,3,3) + zeta_b_zeta*pc_ol(1,3)
+
+pc(5,3,3) = PA(1)*pc(2,3,3) + inv_2zeta*(pc(1,3,3))
+
+pc(6,3,3) = PA(2)*pc(3,3,3) + inv_2zeta*(pc(1,3,3) + pc(3,1,3))
+
+pc(7,3,3) = PA(3)*pc(4,3,3) + inv_2zeta*(pc(1,3,3)) + zeta_b_zeta*pc_ol(4,3)
+
+pc(8,3,3) = PA(2)*pc(2,3,3) + inv_2zeta*(pc(2,1,3))
+
+pc(9,3,3) = PA(3)*pc(2,3,3) + zeta_b_zeta*pc_ol(2,3)
+
+pc(10,3,3) = PA(3)*pc(3,3,3) + zeta_b_zeta*pc_ol(3,3)
+
+pc(1,4,3) = PB(3)*preFactorMM(3) - zeta_a_zeta*preFactorOL
+
+pc(2,4,3) = PA(1)*pc(1,4,3)
+
+pc(3,4,3) = PA(2)*pc(1,4,3)
+
+pc(4,4,3) = PA(3)*pc(1,4,3) + inv_2zeta*(preFactorMM(3)) + zeta_b_zeta*pc_ol(1&
+&,4)
+
+pc(5,4,3) = PA(1)*pc(2,4,3) + inv_2zeta*(pc(1,4,3))
+
+pc(6,4,3) = PA(2)*pc(3,4,3) + inv_2zeta*(pc(1,4,3))
+
+pc(7,4,3) = PA(3)*pc(4,4,3) + inv_2zeta*(pc(1,4,3) + pc(4,1,3)) + zeta_b_zeta*&
+&pc_ol(4,4)
+
+pc(8,4,3) = PA(2)*pc(2,4,3)
+
+pc(9,4,3) = PA(3)*pc(2,4,3) + inv_2zeta*(pc(2,1,3)) + zeta_b_zeta*pc_ol(2,4)
+
+pc(10,4,3) = PA(3)*pc(3,4,3) + inv_2zeta*(pc(3,1,3)) + zeta_b_zeta*pc_ol(3,4)
+
+sh(1,1,1) = pc(1,1,1)
+
+sh(2,1,1) = pc(2,1,1)
+
+sh(3,1,1) = pc(3,1,1)
+
+sh(4,1,1) = pc(4,1,1)
+
+sh(5,1,1) = pc(8,1,1)
+
+sh(6,1,1) = pc(9,1,1)
+
+sh(7,1,1) = pc(10,1,1)
+
+sh(8,1,1) = pc(5,1,1) - pc(6,1,1)
+
+sh(9,1,1) = 2*pc(7,1,1) - pc(5,1,1) - pc(6,1,1)
+
+sh(1,2,1) = pc(1,2,1)
+
+sh(2,2,1) = pc(2,2,1)
+
+sh(3,2,1) = pc(3,2,1)
+
+sh(4,2,1) = pc(4,2,1)
+
+sh(5,2,1) = pc(8,2,1)
+
+sh(6,2,1) = pc(9,2,1)
+
+sh(7,2,1) = pc(10,2,1)
+
+sh(8,2,1) = pc(5,2,1) - pc(6,2,1)
+
+sh(9,2,1) = 2*pc(7,2,1) - pc(5,2,1) - pc(6,2,1)
+
+sh(1,3,1) = pc(1,3,1)
+
+sh(2,3,1) = pc(2,3,1)
+
+sh(3,3,1) = pc(3,3,1)
+
+sh(4,3,1) = pc(4,3,1)
+
+sh(5,3,1) = pc(8,3,1)
+
+sh(6,3,1) = pc(9,3,1)
+
+sh(7,3,1) = pc(10,3,1)
+
+sh(8,3,1) = pc(5,3,1) - pc(6,3,1)
+
+sh(9,3,1) = 2*pc(7,3,1) - pc(5,3,1) - pc(6,3,1)
+
+sh(1,4,1) = pc(1,4,1)
+
+sh(2,4,1) = pc(2,4,1)
+
+sh(3,4,1) = pc(3,4,1)
+
+sh(4,4,1) = pc(4,4,1)
+
+sh(5,4,1) = pc(8,4,1)
+
+sh(6,4,1) = pc(9,4,1)
+
+sh(7,4,1) = pc(10,4,1)
+
+sh(8,4,1) = pc(5,4,1) - pc(6,4,1)
+
+sh(9,4,1) = 2*pc(7,4,1) - pc(5,4,1) - pc(6,4,1)
+
+sh(1,1,2) = pc(1,1,2)
+
+sh(2,1,2) = pc(2,1,2)
+
+sh(3,1,2) = pc(3,1,2)
+
+sh(4,1,2) = pc(4,1,2)
+
+sh(5,1,2) = pc(8,1,2)
+
+sh(6,1,2) = pc(9,1,2)
+
+sh(7,1,2) = pc(10,1,2)
+
+sh(8,1,2) = pc(5,1,2) - pc(6,1,2)
+
+sh(9,1,2) = 2*pc(7,1,2) - pc(5,1,2) - pc(6,1,2)
+
+sh(1,2,2) = pc(1,2,2)
+
+sh(2,2,2) = pc(2,2,2)
+
+sh(3,2,2) = pc(3,2,2)
+
+sh(4,2,2) = pc(4,2,2)
+
+sh(5,2,2) = pc(8,2,2)
+
+sh(6,2,2) = pc(9,2,2)
+
+sh(7,2,2) = pc(10,2,2)
+
+sh(8,2,2) = pc(5,2,2) - pc(6,2,2)
+
+sh(9,2,2) = 2*pc(7,2,2) - pc(5,2,2) - pc(6,2,2)
+
+sh(1,3,2) = pc(1,3,2)
+
+sh(2,3,2) = pc(2,3,2)
+
+sh(3,3,2) = pc(3,3,2)
+
+sh(4,3,2) = pc(4,3,2)
+
+sh(5,3,2) = pc(8,3,2)
+
+sh(6,3,2) = pc(9,3,2)
+
+sh(7,3,2) = pc(10,3,2)
+
+sh(8,3,2) = pc(5,3,2) - pc(6,3,2)
+
+sh(9,3,2) = 2*pc(7,3,2) - pc(5,3,2) - pc(6,3,2)
+
+sh(1,4,2) = pc(1,4,2)
+
+sh(2,4,2) = pc(2,4,2)
+
+sh(3,4,2) = pc(3,4,2)
+
+sh(4,4,2) = pc(4,4,2)
+
+sh(5,4,2) = pc(8,4,2)
+
+sh(6,4,2) = pc(9,4,2)
+
+sh(7,4,2) = pc(10,4,2)
+
+sh(8,4,2) = pc(5,4,2) - pc(6,4,2)
+
+sh(9,4,2) = 2*pc(7,4,2) - pc(5,4,2) - pc(6,4,2)
+
+sh(1,1,3) = pc(1,1,3)
+
+sh(2,1,3) = pc(2,1,3)
+
+sh(3,1,3) = pc(3,1,3)
+
+sh(4,1,3) = pc(4,1,3)
+
+sh(5,1,3) = pc(8,1,3)
+
+sh(6,1,3) = pc(9,1,3)
+
+sh(7,1,3) = pc(10,1,3)
+
+sh(8,1,3) = pc(5,1,3) - pc(6,1,3)
+
+sh(9,1,3) = 2*pc(7,1,3) - pc(5,1,3) - pc(6,1,3)
+
+sh(1,2,3) = pc(1,2,3)
+
+sh(2,2,3) = pc(2,2,3)
+
+sh(3,2,3) = pc(3,2,3)
+
+sh(4,2,3) = pc(4,2,3)
+
+sh(5,2,3) = pc(8,2,3)
+
+sh(6,2,3) = pc(9,2,3)
+
+sh(7,2,3) = pc(10,2,3)
+
+sh(8,2,3) = pc(5,2,3) - pc(6,2,3)
+
+sh(9,2,3) = 2*pc(7,2,3) - pc(5,2,3) - pc(6,2,3)
+
+sh(1,3,3) = pc(1,3,3)
+
+sh(2,3,3) = pc(2,3,3)
+
+sh(3,3,3) = pc(3,3,3)
+
+sh(4,3,3) = pc(4,3,3)
+
+sh(5,3,3) = pc(8,3,3)
+
+sh(6,3,3) = pc(9,3,3)
+
+sh(7,3,3) = pc(10,3,3)
+
+sh(8,3,3) = pc(5,3,3) - pc(6,3,3)
+
+sh(9,3,3) = 2*pc(7,3,3) - pc(5,3,3) - pc(6,3,3)
+
+sh(1,4,3) = pc(1,4,3)
+
+sh(2,4,3) = pc(2,4,3)
+
+sh(3,4,3) = pc(3,4,3)
+
+sh(4,4,3) = pc(4,4,3)
+
+sh(5,4,3) = pc(8,4,3)
+
+sh(6,4,3) = pc(9,4,3)
+
+sh(7,4,3) = pc(10,4,3)
+
+sh(8,4,3) = pc(5,4,3) - pc(6,4,3)
+
+sh(9,4,3) = 2*pc(7,4,3) - pc(5,4,3) - pc(6,4,3)
+
+
+else if (l1l2switch .eq. 68) then ! 0100 0100
+
+pc_ol(1,1) = preFactorOL
+
+pc_ol(2,1) = PA(1)*preFactorOL
+
+pc_ol(3,1) = PA(2)*preFactorOL
+
+pc_ol(4,1) = PA(3)*preFactorOL
+
+pc_ol(5,1) = PA(1)*pc_ol(2,1) + inv_2zeta*(preFactorOL)
+
+pc_ol(6,1) = PA(2)*pc_ol(3,1) + inv_2zeta*(preFactorOL)
+
+pc_ol(7,1) = PA(3)*pc_ol(4,1) + inv_2zeta*(preFactorOL)
+
+pc_ol(8,1) = PA(2)*pc_ol(2,1)
+
+pc_ol(9,1) = PA(3)*pc_ol(2,1)
+
+pc_ol(10,1) = PA(3)*pc_ol(3,1)
+
+pc_ol(1,2) = PB(1)*preFactorOL
+
+pc_ol(2,2) = PA(1)*pc_ol(1,2) + inv_2zeta*(preFactorOL)
+
+pc_ol(3,2) = PA(2)*pc_ol(1,2)
+
+pc_ol(4,2) = PA(3)*pc_ol(1,2)
+
+pc_ol(5,2) = PA(1)*pc_ol(2,2) + inv_2zeta*(pc_ol(1,2) + pc_ol(2,1))
+
+pc_ol(6,2) = PA(2)*pc_ol(3,2) + inv_2zeta*(pc_ol(1,2))
+
+pc_ol(7,2) = PA(3)*pc_ol(4,2) + inv_2zeta*(pc_ol(1,2))
+
+pc_ol(8,2) = PA(2)*pc_ol(2,2)
+
+pc_ol(9,2) = PA(3)*pc_ol(2,2)
+
+pc_ol(10,2) = PA(3)*pc_ol(3,2)
+
+pc_ol(1,3) = PB(2)*preFactorOL
+
+pc_ol(2,3) = PA(1)*pc_ol(1,3)
+
+pc_ol(3,3) = PA(2)*pc_ol(1,3) + inv_2zeta*(preFactorOL)
+
+pc_ol(4,3) = PA(3)*pc_ol(1,3)
+
+pc_ol(5,3) = PA(1)*pc_ol(2,3) + inv_2zeta*(pc_ol(1,3))
+
+pc_ol(6,3) = PA(2)*pc_ol(3,3) + inv_2zeta*(pc_ol(1,3) + pc_ol(3,1))
+
+pc_ol(7,3) = PA(3)*pc_ol(4,3) + inv_2zeta*(pc_ol(1,3))
+
+pc_ol(8,3) = PA(2)*pc_ol(2,3) + inv_2zeta*(pc_ol(2,1))
+
+pc_ol(9,3) = PA(3)*pc_ol(2,3)
+
+pc_ol(10,3) = PA(3)*pc_ol(3,3)
+
+pc_ol(1,4) = PB(3)*preFactorOL
+
+pc_ol(2,4) = PA(1)*pc_ol(1,4)
+
+pc_ol(3,4) = PA(2)*pc_ol(1,4)
+
+pc_ol(4,4) = PA(3)*pc_ol(1,4) + inv_2zeta*(preFactorOL)
+
+pc_ol(5,4) = PA(1)*pc_ol(2,4) + inv_2zeta*(pc_ol(1,4))
+
+pc_ol(6,4) = PA(2)*pc_ol(3,4) + inv_2zeta*(pc_ol(1,4))
+
+pc_ol(7,4) = PA(3)*pc_ol(4,4) + inv_2zeta*(pc_ol(1,4) + pc_ol(4,1))
+
+pc_ol(8,4) = PA(2)*pc_ol(2,4)
+
+pc_ol(9,4) = PA(3)*pc_ol(2,4) + inv_2zeta*(pc_ol(2,1))
+
+pc_ol(10,4) = PA(3)*pc_ol(3,4) + inv_2zeta*(pc_ol(3,1))
+
+pc_ol(1,5) = PB(1)*pc_ol(1,2) + inv_2zeta*(preFactorOL)
+
+pc_ol(2,5) = PA(1)*pc_ol(1,5) + inv_2zeta*(2*pc_ol(1,2))
+
+pc_ol(3,5) = PA(2)*pc_ol(1,5)
+
+pc_ol(4,5) = PA(3)*pc_ol(1,5)
+
+pc_ol(5,5) = PA(1)*pc_ol(2,5) + inv_2zeta*(pc_ol(1,5) + 2*pc_ol(2,2))
+
+pc_ol(6,5) = PA(2)*pc_ol(3,5) + inv_2zeta*(pc_ol(1,5))
+
+pc_ol(7,5) = PA(3)*pc_ol(4,5) + inv_2zeta*(pc_ol(1,5))
+
+pc_ol(8,5) = PA(2)*pc_ol(2,5)
+
+pc_ol(9,5) = PA(3)*pc_ol(2,5)
+
+pc_ol(10,5) = PA(3)*pc_ol(3,5)
+
+pc_ol(1,6) = PB(2)*pc_ol(1,3) + inv_2zeta*(preFactorOL)
+
+pc_ol(2,6) = PA(1)*pc_ol(1,6)
+
+pc_ol(3,6) = PA(2)*pc_ol(1,6) + inv_2zeta*(2*pc_ol(1,3))
+
+pc_ol(4,6) = PA(3)*pc_ol(1,6)
+
+pc_ol(5,6) = PA(1)*pc_ol(2,6) + inv_2zeta*(pc_ol(1,6))
+
+pc_ol(6,6) = PA(2)*pc_ol(3,6) + inv_2zeta*(pc_ol(1,6) + 2*pc_ol(3,3))
+
+pc_ol(7,6) = PA(3)*pc_ol(4,6) + inv_2zeta*(pc_ol(1,6))
+
+pc_ol(8,6) = PA(2)*pc_ol(2,6) + inv_2zeta*(2*pc_ol(2,3))
+
+pc_ol(9,6) = PA(3)*pc_ol(2,6)
+
+pc_ol(10,6) = PA(3)*pc_ol(3,6)
+
+pc_ol(1,7) = PB(3)*pc_ol(1,4) + inv_2zeta*(preFactorOL)
+
+pc_ol(2,7) = PA(1)*pc_ol(1,7)
+
+pc_ol(3,7) = PA(2)*pc_ol(1,7)
+
+pc_ol(4,7) = PA(3)*pc_ol(1,7) + inv_2zeta*(2*pc_ol(1,4))
+
+pc_ol(5,7) = PA(1)*pc_ol(2,7) + inv_2zeta*(pc_ol(1,7))
+
+pc_ol(6,7) = PA(2)*pc_ol(3,7) + inv_2zeta*(pc_ol(1,7))
+
+pc_ol(7,7) = PA(3)*pc_ol(4,7) + inv_2zeta*(pc_ol(1,7) + 2*pc_ol(4,4))
+
+pc_ol(8,7) = PA(2)*pc_ol(2,7)
+
+pc_ol(9,7) = PA(3)*pc_ol(2,7) + inv_2zeta*(2*pc_ol(2,4))
+
+pc_ol(10,7) = PA(3)*pc_ol(3,7) + inv_2zeta*(2*pc_ol(3,4))
+
+pc_ol(1,8) = PB(2)*pc_ol(1,2)
+
+pc_ol(2,8) = PA(1)*pc_ol(1,8) + inv_2zeta*(pc_ol(1,3))
+
+pc_ol(3,8) = PA(2)*pc_ol(1,8) + inv_2zeta*(pc_ol(1,2))
+
+pc_ol(4,8) = PA(3)*pc_ol(1,8)
+
+pc_ol(5,8) = PA(1)*pc_ol(2,8) + inv_2zeta*(pc_ol(1,8) + pc_ol(2,3))
+
+pc_ol(6,8) = PA(2)*pc_ol(3,8) + inv_2zeta*(pc_ol(1,8) + pc_ol(3,2))
+
+pc_ol(7,8) = PA(3)*pc_ol(4,8) + inv_2zeta*(pc_ol(1,8))
+
+pc_ol(8,8) = PA(2)*pc_ol(2,8) + inv_2zeta*(pc_ol(2,2))
+
+pc_ol(9,8) = PA(3)*pc_ol(2,8)
+
+pc_ol(10,8) = PA(3)*pc_ol(3,8)
+
+pc_ol(1,9) = PB(3)*pc_ol(1,2)
+
+pc_ol(2,9) = PA(1)*pc_ol(1,9) + inv_2zeta*(pc_ol(1,4))
+
+pc_ol(3,9) = PA(2)*pc_ol(1,9)
+
+pc_ol(4,9) = PA(3)*pc_ol(1,9) + inv_2zeta*(pc_ol(1,2))
+
+pc_ol(5,9) = PA(1)*pc_ol(2,9) + inv_2zeta*(pc_ol(1,9) + pc_ol(2,4))
+
+pc_ol(6,9) = PA(2)*pc_ol(3,9) + inv_2zeta*(pc_ol(1,9))
+
+pc_ol(7,9) = PA(3)*pc_ol(4,9) + inv_2zeta*(pc_ol(1,9) + pc_ol(4,2))
+
+pc_ol(8,9) = PA(2)*pc_ol(2,9)
+
+pc_ol(9,9) = PA(3)*pc_ol(2,9) + inv_2zeta*(pc_ol(2,2))
+
+pc_ol(10,9) = PA(3)*pc_ol(3,9) + inv_2zeta*(pc_ol(3,2))
+
+pc_ol(1,10) = PB(3)*pc_ol(1,3)
+
+pc_ol(2,10) = PA(1)*pc_ol(1,10)
+
+pc_ol(3,10) = PA(2)*pc_ol(1,10) + inv_2zeta*(pc_ol(1,4))
+
+pc_ol(4,10) = PA(3)*pc_ol(1,10) + inv_2zeta*(pc_ol(1,3))
+
+pc_ol(5,10) = PA(1)*pc_ol(2,10) + inv_2zeta*(pc_ol(1,10))
+
+pc_ol(6,10) = PA(2)*pc_ol(3,10) + inv_2zeta*(pc_ol(1,10) + pc_ol(3,4))
+
+pc_ol(7,10) = PA(3)*pc_ol(4,10) + inv_2zeta*(pc_ol(1,10) + pc_ol(4,3))
+
+pc_ol(8,10) = PA(2)*pc_ol(2,10) + inv_2zeta*(pc_ol(2,4))
+
+pc_ol(9,10) = PA(3)*pc_ol(2,10) + inv_2zeta*(pc_ol(2,3))
+
+pc_ol(10,10) = PA(3)*pc_ol(3,10) + inv_2zeta*(pc_ol(3,3))
+
+pc(1,1,1) = preFactorMM(1)
+
+pc(2,1,1) = PA(1)*preFactorMM(1) + zeta_b_zeta*preFactorOL
+
+pc(3,1,1) = PA(2)*preFactorMM(1)
+
+pc(4,1,1) = PA(3)*preFactorMM(1)
+
+pc(5,1,1) = PA(1)*pc(2,1,1) + inv_2zeta*(preFactorMM(1)) + zeta_b_zeta*pc_ol(2&
+&,1)
+
+pc(6,1,1) = PA(2)*pc(3,1,1) + inv_2zeta*(preFactorMM(1))
+
+pc(7,1,1) = PA(3)*pc(4,1,1) + inv_2zeta*(preFactorMM(1))
+
+pc(8,1,1) = PA(2)*pc(2,1,1)
+
+pc(9,1,1) = PA(3)*pc(2,1,1)
+
+pc(10,1,1) = PA(3)*pc(3,1,1)
+
+pc(1,2,1) = PB(1)*preFactorMM(1) - zeta_a_zeta*preFactorOL
+
+pc(2,2,1) = PA(1)*pc(1,2,1) + inv_2zeta*(preFactorMM(1)) + zeta_b_zeta*pc_ol(1&
+&,2)
+
+pc(3,2,1) = PA(2)*pc(1,2,1)
+
+pc(4,2,1) = PA(3)*pc(1,2,1)
+
+pc(5,2,1) = PA(1)*pc(2,2,1) + inv_2zeta*(pc(1,2,1) + pc(2,1,1)) + zeta_b_zeta*&
+&pc_ol(2,2)
+
+pc(6,2,1) = PA(2)*pc(3,2,1) + inv_2zeta*(pc(1,2,1))
+
+pc(7,2,1) = PA(3)*pc(4,2,1) + inv_2zeta*(pc(1,2,1))
+
+pc(8,2,1) = PA(2)*pc(2,2,1)
+
+pc(9,2,1) = PA(3)*pc(2,2,1)
+
+pc(10,2,1) = PA(3)*pc(3,2,1)
+
+pc(1,3,1) = PB(2)*preFactorMM(1)
+
+pc(2,3,1) = PA(1)*pc(1,3,1) + zeta_b_zeta*pc_ol(1,3)
+
+pc(3,3,1) = PA(2)*pc(1,3,1) + inv_2zeta*(preFactorMM(1))
+
+pc(4,3,1) = PA(3)*pc(1,3,1)
+
+pc(5,3,1) = PA(1)*pc(2,3,1) + inv_2zeta*(pc(1,3,1)) + zeta_b_zeta*pc_ol(2,3)
+
+pc(6,3,1) = PA(2)*pc(3,3,1) + inv_2zeta*(pc(1,3,1) + pc(3,1,1))
+
+pc(7,3,1) = PA(3)*pc(4,3,1) + inv_2zeta*(pc(1,3,1))
+
+pc(8,3,1) = PA(2)*pc(2,3,1) + inv_2zeta*(pc(2,1,1))
+
+pc(9,3,1) = PA(3)*pc(2,3,1)
+
+pc(10,3,1) = PA(3)*pc(3,3,1)
+
+pc(1,4,1) = PB(3)*preFactorMM(1)
+
+pc(2,4,1) = PA(1)*pc(1,4,1) + zeta_b_zeta*pc_ol(1,4)
+
+pc(3,4,1) = PA(2)*pc(1,4,1)
+
+pc(4,4,1) = PA(3)*pc(1,4,1) + inv_2zeta*(preFactorMM(1))
+
+pc(5,4,1) = PA(1)*pc(2,4,1) + inv_2zeta*(pc(1,4,1)) + zeta_b_zeta*pc_ol(2,4)
+
+pc(6,4,1) = PA(2)*pc(3,4,1) + inv_2zeta*(pc(1,4,1))
+
+pc(7,4,1) = PA(3)*pc(4,4,1) + inv_2zeta*(pc(1,4,1) + pc(4,1,1))
+
+pc(8,4,1) = PA(2)*pc(2,4,1)
+
+pc(9,4,1) = PA(3)*pc(2,4,1) + inv_2zeta*(pc(2,1,1))
+
+pc(10,4,1) = PA(3)*pc(3,4,1) + inv_2zeta*(pc(3,1,1))
+
+pc(1,5,1) = PB(1)*pc(1,2,1) + inv_2zeta*(preFactorMM(1)) - zeta_a_zeta*pc_ol(1&
+&,2)
+
+pc(2,5,1) = PA(1)*pc(1,5,1) + inv_2zeta*(2*pc(1,2,1)) + zeta_b_zeta*pc_ol(1,5)
+
+pc(3,5,1) = PA(2)*pc(1,5,1)
+
+pc(4,5,1) = PA(3)*pc(1,5,1)
+
+pc(5,5,1) = PA(1)*pc(2,5,1) + inv_2zeta*(pc(1,5,1) + 2*pc(2,2,1)) + zeta_b_zet&
+&a*pc_ol(2,5)
+
+pc(6,5,1) = PA(2)*pc(3,5,1) + inv_2zeta*(pc(1,5,1))
+
+pc(7,5,1) = PA(3)*pc(4,5,1) + inv_2zeta*(pc(1,5,1))
+
+pc(8,5,1) = PA(2)*pc(2,5,1)
+
+pc(9,5,1) = PA(3)*pc(2,5,1)
+
+pc(10,5,1) = PA(3)*pc(3,5,1)
+
+pc(1,6,1) = PB(2)*pc(1,3,1) + inv_2zeta*(preFactorMM(1))
+
+pc(2,6,1) = PA(1)*pc(1,6,1) + zeta_b_zeta*pc_ol(1,6)
+
+pc(3,6,1) = PA(2)*pc(1,6,1) + inv_2zeta*(2*pc(1,3,1))
+
+pc(4,6,1) = PA(3)*pc(1,6,1)
+
+pc(5,6,1) = PA(1)*pc(2,6,1) + inv_2zeta*(pc(1,6,1)) + zeta_b_zeta*pc_ol(2,6)
+
+pc(6,6,1) = PA(2)*pc(3,6,1) + inv_2zeta*(pc(1,6,1) + 2*pc(3,3,1))
+
+pc(7,6,1) = PA(3)*pc(4,6,1) + inv_2zeta*(pc(1,6,1))
+
+pc(8,6,1) = PA(2)*pc(2,6,1) + inv_2zeta*(2*pc(2,3,1))
+
+pc(9,6,1) = PA(3)*pc(2,6,1)
+
+pc(10,6,1) = PA(3)*pc(3,6,1)
+
+pc(1,7,1) = PB(3)*pc(1,4,1) + inv_2zeta*(preFactorMM(1))
+
+pc(2,7,1) = PA(1)*pc(1,7,1) + zeta_b_zeta*pc_ol(1,7)
+
+pc(3,7,1) = PA(2)*pc(1,7,1)
+
+pc(4,7,1) = PA(3)*pc(1,7,1) + inv_2zeta*(2*pc(1,4,1))
+
+pc(5,7,1) = PA(1)*pc(2,7,1) + inv_2zeta*(pc(1,7,1)) + zeta_b_zeta*pc_ol(2,7)
+
+pc(6,7,1) = PA(2)*pc(3,7,1) + inv_2zeta*(pc(1,7,1))
+
+pc(7,7,1) = PA(3)*pc(4,7,1) + inv_2zeta*(pc(1,7,1) + 2*pc(4,4,1))
+
+pc(8,7,1) = PA(2)*pc(2,7,1)
+
+pc(9,7,1) = PA(3)*pc(2,7,1) + inv_2zeta*(2*pc(2,4,1))
+
+pc(10,7,1) = PA(3)*pc(3,7,1) + inv_2zeta*(2*pc(3,4,1))
+
+pc(1,8,1) = PB(2)*pc(1,2,1)
+
+pc(2,8,1) = PA(1)*pc(1,8,1) + inv_2zeta*(pc(1,3,1)) + zeta_b_zeta*pc_ol(1,8)
+
+pc(3,8,1) = PA(2)*pc(1,8,1) + inv_2zeta*(pc(1,2,1))
+
+pc(4,8,1) = PA(3)*pc(1,8,1)
+
+pc(5,8,1) = PA(1)*pc(2,8,1) + inv_2zeta*(pc(1,8,1) + pc(2,3,1)) + zeta_b_zeta*&
+&pc_ol(2,8)
+
+pc(6,8,1) = PA(2)*pc(3,8,1) + inv_2zeta*(pc(1,8,1) + pc(3,2,1))
+
+pc(7,8,1) = PA(3)*pc(4,8,1) + inv_2zeta*(pc(1,8,1))
+
+pc(8,8,1) = PA(2)*pc(2,8,1) + inv_2zeta*(pc(2,2,1))
+
+pc(9,8,1) = PA(3)*pc(2,8,1)
+
+pc(10,8,1) = PA(3)*pc(3,8,1)
+
+pc(1,9,1) = PB(3)*pc(1,2,1)
+
+pc(2,9,1) = PA(1)*pc(1,9,1) + inv_2zeta*(pc(1,4,1)) + zeta_b_zeta*pc_ol(1,9)
+
+pc(3,9,1) = PA(2)*pc(1,9,1)
+
+pc(4,9,1) = PA(3)*pc(1,9,1) + inv_2zeta*(pc(1,2,1))
+
+pc(5,9,1) = PA(1)*pc(2,9,1) + inv_2zeta*(pc(1,9,1) + pc(2,4,1)) + zeta_b_zeta*&
+&pc_ol(2,9)
+
+pc(6,9,1) = PA(2)*pc(3,9,1) + inv_2zeta*(pc(1,9,1))
+
+pc(7,9,1) = PA(3)*pc(4,9,1) + inv_2zeta*(pc(1,9,1) + pc(4,2,1))
+
+pc(8,9,1) = PA(2)*pc(2,9,1)
+
+pc(9,9,1) = PA(3)*pc(2,9,1) + inv_2zeta*(pc(2,2,1))
+
+pc(10,9,1) = PA(3)*pc(3,9,1) + inv_2zeta*(pc(3,2,1))
+
+pc(1,10,1) = PB(3)*pc(1,3,1)
+
+pc(2,10,1) = PA(1)*pc(1,10,1) + zeta_b_zeta*pc_ol(1,10)
+
+pc(3,10,1) = PA(2)*pc(1,10,1) + inv_2zeta*(pc(1,4,1))
+
+pc(4,10,1) = PA(3)*pc(1,10,1) + inv_2zeta*(pc(1,3,1))
+
+pc(5,10,1) = PA(1)*pc(2,10,1) + inv_2zeta*(pc(1,10,1)) + zeta_b_zeta*pc_ol(2,1&
+&0)
+
+pc(6,10,1) = PA(2)*pc(3,10,1) + inv_2zeta*(pc(1,10,1) + pc(3,4,1))
+
+pc(7,10,1) = PA(3)*pc(4,10,1) + inv_2zeta*(pc(1,10,1) + pc(4,3,1))
+
+pc(8,10,1) = PA(2)*pc(2,10,1) + inv_2zeta*(pc(2,4,1))
+
+pc(9,10,1) = PA(3)*pc(2,10,1) + inv_2zeta*(pc(2,3,1))
+
+pc(10,10,1) = PA(3)*pc(3,10,1) + inv_2zeta*(pc(3,3,1))
+
+pc(1,1,2) = preFactorMM(2)
+
+pc(2,1,2) = PA(1)*preFactorMM(2)
+
+pc(3,1,2) = PA(2)*preFactorMM(2) + zeta_b_zeta*preFactorOL
+
+pc(4,1,2) = PA(3)*preFactorMM(2)
+
+pc(5,1,2) = PA(1)*pc(2,1,2) + inv_2zeta*(preFactorMM(2))
+
+pc(6,1,2) = PA(2)*pc(3,1,2) + inv_2zeta*(preFactorMM(2)) + zeta_b_zeta*pc_ol(3&
+&,1)
+
+pc(7,1,2) = PA(3)*pc(4,1,2) + inv_2zeta*(preFactorMM(2))
+
+pc(8,1,2) = PA(2)*pc(2,1,2) + zeta_b_zeta*pc_ol(2,1)
+
+pc(9,1,2) = PA(3)*pc(2,1,2)
+
+pc(10,1,2) = PA(3)*pc(3,1,2)
+
+pc(1,2,2) = PB(1)*preFactorMM(2)
+
+pc(2,2,2) = PA(1)*pc(1,2,2) + inv_2zeta*(preFactorMM(2))
+
+pc(3,2,2) = PA(2)*pc(1,2,2) + zeta_b_zeta*pc_ol(1,2)
+
+pc(4,2,2) = PA(3)*pc(1,2,2)
+
+pc(5,2,2) = PA(1)*pc(2,2,2) + inv_2zeta*(pc(1,2,2) + pc(2,1,2))
+
+pc(6,2,2) = PA(2)*pc(3,2,2) + inv_2zeta*(pc(1,2,2)) + zeta_b_zeta*pc_ol(3,2)
+
+pc(7,2,2) = PA(3)*pc(4,2,2) + inv_2zeta*(pc(1,2,2))
+
+pc(8,2,2) = PA(2)*pc(2,2,2) + zeta_b_zeta*pc_ol(2,2)
+
+pc(9,2,2) = PA(3)*pc(2,2,2)
+
+pc(10,2,2) = PA(3)*pc(3,2,2)
+
+pc(1,3,2) = PB(2)*preFactorMM(2) - zeta_a_zeta*preFactorOL
+
+pc(2,3,2) = PA(1)*pc(1,3,2)
+
+pc(3,3,2) = PA(2)*pc(1,3,2) + inv_2zeta*(preFactorMM(2)) + zeta_b_zeta*pc_ol(1&
+&,3)
+
+pc(4,3,2) = PA(3)*pc(1,3,2)
+
+pc(5,3,2) = PA(1)*pc(2,3,2) + inv_2zeta*(pc(1,3,2))
+
+pc(6,3,2) = PA(2)*pc(3,3,2) + inv_2zeta*(pc(1,3,2) + pc(3,1,2)) + zeta_b_zeta*&
+&pc_ol(3,3)
+
+pc(7,3,2) = PA(3)*pc(4,3,2) + inv_2zeta*(pc(1,3,2))
+
+pc(8,3,2) = PA(2)*pc(2,3,2) + inv_2zeta*(pc(2,1,2)) + zeta_b_zeta*pc_ol(2,3)
+
+pc(9,3,2) = PA(3)*pc(2,3,2)
+
+pc(10,3,2) = PA(3)*pc(3,3,2)
+
+pc(1,4,2) = PB(3)*preFactorMM(2)
+
+pc(2,4,2) = PA(1)*pc(1,4,2)
+
+pc(3,4,2) = PA(2)*pc(1,4,2) + zeta_b_zeta*pc_ol(1,4)
+
+pc(4,4,2) = PA(3)*pc(1,4,2) + inv_2zeta*(preFactorMM(2))
+
+pc(5,4,2) = PA(1)*pc(2,4,2) + inv_2zeta*(pc(1,4,2))
+
+pc(6,4,2) = PA(2)*pc(3,4,2) + inv_2zeta*(pc(1,4,2)) + zeta_b_zeta*pc_ol(3,4)
+
+pc(7,4,2) = PA(3)*pc(4,4,2) + inv_2zeta*(pc(1,4,2) + pc(4,1,2))
+
+pc(8,4,2) = PA(2)*pc(2,4,2) + zeta_b_zeta*pc_ol(2,4)
+
+pc(9,4,2) = PA(3)*pc(2,4,2) + inv_2zeta*(pc(2,1,2))
+
+pc(10,4,2) = PA(3)*pc(3,4,2) + inv_2zeta*(pc(3,1,2))
+
+pc(1,5,2) = PB(1)*pc(1,2,2) + inv_2zeta*(preFactorMM(2))
+
+pc(2,5,2) = PA(1)*pc(1,5,2) + inv_2zeta*(2*pc(1,2,2))
+
+pc(3,5,2) = PA(2)*pc(1,5,2) + zeta_b_zeta*pc_ol(1,5)
+
+pc(4,5,2) = PA(3)*pc(1,5,2)
+
+pc(5,5,2) = PA(1)*pc(2,5,2) + inv_2zeta*(pc(1,5,2) + 2*pc(2,2,2))
+
+pc(6,5,2) = PA(2)*pc(3,5,2) + inv_2zeta*(pc(1,5,2)) + zeta_b_zeta*pc_ol(3,5)
+
+pc(7,5,2) = PA(3)*pc(4,5,2) + inv_2zeta*(pc(1,5,2))
+
+pc(8,5,2) = PA(2)*pc(2,5,2) + zeta_b_zeta*pc_ol(2,5)
+
+pc(9,5,2) = PA(3)*pc(2,5,2)
+
+pc(10,5,2) = PA(3)*pc(3,5,2)
+
+pc(1,6,2) = PB(2)*pc(1,3,2) + inv_2zeta*(preFactorMM(2)) - zeta_a_zeta*pc_ol(1&
+&,3)
+
+pc(2,6,2) = PA(1)*pc(1,6,2)
+
+pc(3,6,2) = PA(2)*pc(1,6,2) + inv_2zeta*(2*pc(1,3,2)) + zeta_b_zeta*pc_ol(1,6)
+
+pc(4,6,2) = PA(3)*pc(1,6,2)
+
+pc(5,6,2) = PA(1)*pc(2,6,2) + inv_2zeta*(pc(1,6,2))
+
+pc(6,6,2) = PA(2)*pc(3,6,2) + inv_2zeta*(pc(1,6,2) + 2*pc(3,3,2)) + zeta_b_zet&
+&a*pc_ol(3,6)
+
+pc(7,6,2) = PA(3)*pc(4,6,2) + inv_2zeta*(pc(1,6,2))
+
+pc(8,6,2) = PA(2)*pc(2,6,2) + inv_2zeta*(2*pc(2,3,2)) + zeta_b_zeta*pc_ol(2,6)
+
+pc(9,6,2) = PA(3)*pc(2,6,2)
+
+pc(10,6,2) = PA(3)*pc(3,6,2)
+
+pc(1,7,2) = PB(3)*pc(1,4,2) + inv_2zeta*(preFactorMM(2))
+
+pc(2,7,2) = PA(1)*pc(1,7,2)
+
+pc(3,7,2) = PA(2)*pc(1,7,2) + zeta_b_zeta*pc_ol(1,7)
+
+pc(4,7,2) = PA(3)*pc(1,7,2) + inv_2zeta*(2*pc(1,4,2))
+
+pc(5,7,2) = PA(1)*pc(2,7,2) + inv_2zeta*(pc(1,7,2))
+
+pc(6,7,2) = PA(2)*pc(3,7,2) + inv_2zeta*(pc(1,7,2)) + zeta_b_zeta*pc_ol(3,7)
+
+pc(7,7,2) = PA(3)*pc(4,7,2) + inv_2zeta*(pc(1,7,2) + 2*pc(4,4,2))
+
+pc(8,7,2) = PA(2)*pc(2,7,2) + zeta_b_zeta*pc_ol(2,7)
+
+pc(9,7,2) = PA(3)*pc(2,7,2) + inv_2zeta*(2*pc(2,4,2))
+
+pc(10,7,2) = PA(3)*pc(3,7,2) + inv_2zeta*(2*pc(3,4,2))
+
+pc(1,8,2) = PB(2)*pc(1,2,2) - zeta_a_zeta*pc_ol(1,2)
+
+pc(2,8,2) = PA(1)*pc(1,8,2) + inv_2zeta*(pc(1,3,2))
+
+pc(3,8,2) = PA(2)*pc(1,8,2) + inv_2zeta*(pc(1,2,2)) + zeta_b_zeta*pc_ol(1,8)
+
+pc(4,8,2) = PA(3)*pc(1,8,2)
+
+pc(5,8,2) = PA(1)*pc(2,8,2) + inv_2zeta*(pc(1,8,2) + pc(2,3,2))
+
+pc(6,8,2) = PA(2)*pc(3,8,2) + inv_2zeta*(pc(1,8,2) + pc(3,2,2)) + zeta_b_zeta*&
+&pc_ol(3,8)
+
+pc(7,8,2) = PA(3)*pc(4,8,2) + inv_2zeta*(pc(1,8,2))
+
+pc(8,8,2) = PA(2)*pc(2,8,2) + inv_2zeta*(pc(2,2,2)) + zeta_b_zeta*pc_ol(2,8)
+
+pc(9,8,2) = PA(3)*pc(2,8,2)
+
+pc(10,8,2) = PA(3)*pc(3,8,2)
+
+pc(1,9,2) = PB(3)*pc(1,2,2)
+
+pc(2,9,2) = PA(1)*pc(1,9,2) + inv_2zeta*(pc(1,4,2))
+
+pc(3,9,2) = PA(2)*pc(1,9,2) + zeta_b_zeta*pc_ol(1,9)
+
+pc(4,9,2) = PA(3)*pc(1,9,2) + inv_2zeta*(pc(1,2,2))
+
+pc(5,9,2) = PA(1)*pc(2,9,2) + inv_2zeta*(pc(1,9,2) + pc(2,4,2))
+
+pc(6,9,2) = PA(2)*pc(3,9,2) + inv_2zeta*(pc(1,9,2)) + zeta_b_zeta*pc_ol(3,9)
+
+pc(7,9,2) = PA(3)*pc(4,9,2) + inv_2zeta*(pc(1,9,2) + pc(4,2,2))
+
+pc(8,9,2) = PA(2)*pc(2,9,2) + zeta_b_zeta*pc_ol(2,9)
+
+pc(9,9,2) = PA(3)*pc(2,9,2) + inv_2zeta*(pc(2,2,2))
+
+pc(10,9,2) = PA(3)*pc(3,9,2) + inv_2zeta*(pc(3,2,2))
+
+pc(1,10,2) = PB(3)*pc(1,3,2)
+
+pc(2,10,2) = PA(1)*pc(1,10,2)
+
+pc(3,10,2) = PA(2)*pc(1,10,2) + inv_2zeta*(pc(1,4,2)) + zeta_b_zeta*pc_ol(1,10&
+&)
+
+pc(4,10,2) = PA(3)*pc(1,10,2) + inv_2zeta*(pc(1,3,2))
+
+pc(5,10,2) = PA(1)*pc(2,10,2) + inv_2zeta*(pc(1,10,2))
+
+pc(6,10,2) = PA(2)*pc(3,10,2) + inv_2zeta*(pc(1,10,2) + pc(3,4,2)) + zeta_b_ze&
+&ta*pc_ol(3,10)
+
+pc(7,10,2) = PA(3)*pc(4,10,2) + inv_2zeta*(pc(1,10,2) + pc(4,3,2))
+
+pc(8,10,2) = PA(2)*pc(2,10,2) + inv_2zeta*(pc(2,4,2)) + zeta_b_zeta*pc_ol(2,10&
+&)
+
+pc(9,10,2) = PA(3)*pc(2,10,2) + inv_2zeta*(pc(2,3,2))
+
+pc(10,10,2) = PA(3)*pc(3,10,2) + inv_2zeta*(pc(3,3,2))
+
+pc(1,1,3) = preFactorMM(3)
+
+pc(2,1,3) = PA(1)*preFactorMM(3)
+
+pc(3,1,3) = PA(2)*preFactorMM(3)
+
+pc(4,1,3) = PA(3)*preFactorMM(3) + zeta_b_zeta*preFactorOL
+
+pc(5,1,3) = PA(1)*pc(2,1,3) + inv_2zeta*(preFactorMM(3))
+
+pc(6,1,3) = PA(2)*pc(3,1,3) + inv_2zeta*(preFactorMM(3))
+
+pc(7,1,3) = PA(3)*pc(4,1,3) + inv_2zeta*(preFactorMM(3)) + zeta_b_zeta*pc_ol(4&
+&,1)
+
+pc(8,1,3) = PA(2)*pc(2,1,3)
+
+pc(9,1,3) = PA(3)*pc(2,1,3) + zeta_b_zeta*pc_ol(2,1)
+
+pc(10,1,3) = PA(3)*pc(3,1,3) + zeta_b_zeta*pc_ol(3,1)
+
+pc(1,2,3) = PB(1)*preFactorMM(3)
+
+pc(2,2,3) = PA(1)*pc(1,2,3) + inv_2zeta*(preFactorMM(3))
+
+pc(3,2,3) = PA(2)*pc(1,2,3)
+
+pc(4,2,3) = PA(3)*pc(1,2,3) + zeta_b_zeta*pc_ol(1,2)
+
+pc(5,2,3) = PA(1)*pc(2,2,3) + inv_2zeta*(pc(1,2,3) + pc(2,1,3))
+
+pc(6,2,3) = PA(2)*pc(3,2,3) + inv_2zeta*(pc(1,2,3))
+
+pc(7,2,3) = PA(3)*pc(4,2,3) + inv_2zeta*(pc(1,2,3)) + zeta_b_zeta*pc_ol(4,2)
+
+pc(8,2,3) = PA(2)*pc(2,2,3)
+
+pc(9,2,3) = PA(3)*pc(2,2,3) + zeta_b_zeta*pc_ol(2,2)
+
+pc(10,2,3) = PA(3)*pc(3,2,3) + zeta_b_zeta*pc_ol(3,2)
+
+pc(1,3,3) = PB(2)*preFactorMM(3)
+
+pc(2,3,3) = PA(1)*pc(1,3,3)
+
+pc(3,3,3) = PA(2)*pc(1,3,3) + inv_2zeta*(preFactorMM(3))
+
+pc(4,3,3) = PA(3)*pc(1,3,3) + zeta_b_zeta*pc_ol(1,3)
+
+pc(5,3,3) = PA(1)*pc(2,3,3) + inv_2zeta*(pc(1,3,3))
+
+pc(6,3,3) = PA(2)*pc(3,3,3) + inv_2zeta*(pc(1,3,3) + pc(3,1,3))
+
+pc(7,3,3) = PA(3)*pc(4,3,3) + inv_2zeta*(pc(1,3,3)) + zeta_b_zeta*pc_ol(4,3)
+
+pc(8,3,3) = PA(2)*pc(2,3,3) + inv_2zeta*(pc(2,1,3))
+
+pc(9,3,3) = PA(3)*pc(2,3,3) + zeta_b_zeta*pc_ol(2,3)
+
+pc(10,3,3) = PA(3)*pc(3,3,3) + zeta_b_zeta*pc_ol(3,3)
+
+pc(1,4,3) = PB(3)*preFactorMM(3) - zeta_a_zeta*preFactorOL
+
+pc(2,4,3) = PA(1)*pc(1,4,3)
+
+pc(3,4,3) = PA(2)*pc(1,4,3)
+
+pc(4,4,3) = PA(3)*pc(1,4,3) + inv_2zeta*(preFactorMM(3)) + zeta_b_zeta*pc_ol(1&
+&,4)
+
+pc(5,4,3) = PA(1)*pc(2,4,3) + inv_2zeta*(pc(1,4,3))
+
+pc(6,4,3) = PA(2)*pc(3,4,3) + inv_2zeta*(pc(1,4,3))
+
+pc(7,4,3) = PA(3)*pc(4,4,3) + inv_2zeta*(pc(1,4,3) + pc(4,1,3)) + zeta_b_zeta*&
+&pc_ol(4,4)
+
+pc(8,4,3) = PA(2)*pc(2,4,3)
+
+pc(9,4,3) = PA(3)*pc(2,4,3) + inv_2zeta*(pc(2,1,3)) + zeta_b_zeta*pc_ol(2,4)
+
+pc(10,4,3) = PA(3)*pc(3,4,3) + inv_2zeta*(pc(3,1,3)) + zeta_b_zeta*pc_ol(3,4)
+
+pc(1,5,3) = PB(1)*pc(1,2,3) + inv_2zeta*(preFactorMM(3))
+
+pc(2,5,3) = PA(1)*pc(1,5,3) + inv_2zeta*(2*pc(1,2,3))
+
+pc(3,5,3) = PA(2)*pc(1,5,3)
+
+pc(4,5,3) = PA(3)*pc(1,5,3) + zeta_b_zeta*pc_ol(1,5)
+
+pc(5,5,3) = PA(1)*pc(2,5,3) + inv_2zeta*(pc(1,5,3) + 2*pc(2,2,3))
+
+pc(6,5,3) = PA(2)*pc(3,5,3) + inv_2zeta*(pc(1,5,3))
+
+pc(7,5,3) = PA(3)*pc(4,5,3) + inv_2zeta*(pc(1,5,3)) + zeta_b_zeta*pc_ol(4,5)
+
+pc(8,5,3) = PA(2)*pc(2,5,3)
+
+pc(9,5,3) = PA(3)*pc(2,5,3) + zeta_b_zeta*pc_ol(2,5)
+
+pc(10,5,3) = PA(3)*pc(3,5,3) + zeta_b_zeta*pc_ol(3,5)
+
+pc(1,6,3) = PB(2)*pc(1,3,3) + inv_2zeta*(preFactorMM(3))
+
+pc(2,6,3) = PA(1)*pc(1,6,3)
+
+pc(3,6,3) = PA(2)*pc(1,6,3) + inv_2zeta*(2*pc(1,3,3))
+
+pc(4,6,3) = PA(3)*pc(1,6,3) + zeta_b_zeta*pc_ol(1,6)
+
+pc(5,6,3) = PA(1)*pc(2,6,3) + inv_2zeta*(pc(1,6,3))
+
+pc(6,6,3) = PA(2)*pc(3,6,3) + inv_2zeta*(pc(1,6,3) + 2*pc(3,3,3))
+
+pc(7,6,3) = PA(3)*pc(4,6,3) + inv_2zeta*(pc(1,6,3)) + zeta_b_zeta*pc_ol(4,6)
+
+pc(8,6,3) = PA(2)*pc(2,6,3) + inv_2zeta*(2*pc(2,3,3))
+
+pc(9,6,3) = PA(3)*pc(2,6,3) + zeta_b_zeta*pc_ol(2,6)
+
+pc(10,6,3) = PA(3)*pc(3,6,3) + zeta_b_zeta*pc_ol(3,6)
+
+pc(1,7,3) = PB(3)*pc(1,4,3) + inv_2zeta*(preFactorMM(3)) - zeta_a_zeta*pc_ol(1&
+&,4)
+
+pc(2,7,3) = PA(1)*pc(1,7,3)
+
+pc(3,7,3) = PA(2)*pc(1,7,3)
+
+pc(4,7,3) = PA(3)*pc(1,7,3) + inv_2zeta*(2*pc(1,4,3)) + zeta_b_zeta*pc_ol(1,7)
+
+pc(5,7,3) = PA(1)*pc(2,7,3) + inv_2zeta*(pc(1,7,3))
+
+pc(6,7,3) = PA(2)*pc(3,7,3) + inv_2zeta*(pc(1,7,3))
+
+pc(7,7,3) = PA(3)*pc(4,7,3) + inv_2zeta*(pc(1,7,3) + 2*pc(4,4,3)) + zeta_b_zet&
+&a*pc_ol(4,7)
+
+pc(8,7,3) = PA(2)*pc(2,7,3)
+
+pc(9,7,3) = PA(3)*pc(2,7,3) + inv_2zeta*(2*pc(2,4,3)) + zeta_b_zeta*pc_ol(2,7)
+
+pc(10,7,3) = PA(3)*pc(3,7,3) + inv_2zeta*(2*pc(3,4,3)) + zeta_b_zeta*pc_ol(3,7&
+&)
+
+pc(1,8,3) = PB(2)*pc(1,2,3)
+
+pc(2,8,3) = PA(1)*pc(1,8,3) + inv_2zeta*(pc(1,3,3))
+
+pc(3,8,3) = PA(2)*pc(1,8,3) + inv_2zeta*(pc(1,2,3))
+
+pc(4,8,3) = PA(3)*pc(1,8,3) + zeta_b_zeta*pc_ol(1,8)
+
+pc(5,8,3) = PA(1)*pc(2,8,3) + inv_2zeta*(pc(1,8,3) + pc(2,3,3))
+
+pc(6,8,3) = PA(2)*pc(3,8,3) + inv_2zeta*(pc(1,8,3) + pc(3,2,3))
+
+pc(7,8,3) = PA(3)*pc(4,8,3) + inv_2zeta*(pc(1,8,3)) + zeta_b_zeta*pc_ol(4,8)
+
+pc(8,8,3) = PA(2)*pc(2,8,3) + inv_2zeta*(pc(2,2,3))
+
+pc(9,8,3) = PA(3)*pc(2,8,3) + zeta_b_zeta*pc_ol(2,8)
+
+pc(10,8,3) = PA(3)*pc(3,8,3) + zeta_b_zeta*pc_ol(3,8)
+
+pc(1,9,3) = PB(3)*pc(1,2,3) - zeta_a_zeta*pc_ol(1,2)
+
+pc(2,9,3) = PA(1)*pc(1,9,3) + inv_2zeta*(pc(1,4,3))
+
+pc(3,9,3) = PA(2)*pc(1,9,3)
+
+pc(4,9,3) = PA(3)*pc(1,9,3) + inv_2zeta*(pc(1,2,3)) + zeta_b_zeta*pc_ol(1,9)
+
+pc(5,9,3) = PA(1)*pc(2,9,3) + inv_2zeta*(pc(1,9,3) + pc(2,4,3))
+
+pc(6,9,3) = PA(2)*pc(3,9,3) + inv_2zeta*(pc(1,9,3))
+
+pc(7,9,3) = PA(3)*pc(4,9,3) + inv_2zeta*(pc(1,9,3) + pc(4,2,3)) + zeta_b_zeta*&
+&pc_ol(4,9)
+
+pc(8,9,3) = PA(2)*pc(2,9,3)
+
+pc(9,9,3) = PA(3)*pc(2,9,3) + inv_2zeta*(pc(2,2,3)) + zeta_b_zeta*pc_ol(2,9)
+
+pc(10,9,3) = PA(3)*pc(3,9,3) + inv_2zeta*(pc(3,2,3)) + zeta_b_zeta*pc_ol(3,9)
+
+pc(1,10,3) = PB(3)*pc(1,3,3) - zeta_a_zeta*pc_ol(1,3)
+
+pc(2,10,3) = PA(1)*pc(1,10,3)
+
+pc(3,10,3) = PA(2)*pc(1,10,3) + inv_2zeta*(pc(1,4,3))
+
+pc(4,10,3) = PA(3)*pc(1,10,3) + inv_2zeta*(pc(1,3,3)) + zeta_b_zeta*pc_ol(1,10&
+&)
+
+pc(5,10,3) = PA(1)*pc(2,10,3) + inv_2zeta*(pc(1,10,3))
+
+pc(6,10,3) = PA(2)*pc(3,10,3) + inv_2zeta*(pc(1,10,3) + pc(3,4,3))
+
+pc(7,10,3) = PA(3)*pc(4,10,3) + inv_2zeta*(pc(1,10,3) + pc(4,3,3)) + zeta_b_ze&
+&ta*pc_ol(4,10)
+
+pc(8,10,3) = PA(2)*pc(2,10,3) + inv_2zeta*(pc(2,4,3))
+
+pc(9,10,3) = PA(3)*pc(2,10,3) + inv_2zeta*(pc(2,3,3)) + zeta_b_zeta*pc_ol(2,10&
+&)
+
+pc(10,10,3) = PA(3)*pc(3,10,3) + inv_2zeta*(pc(3,3,3)) + zeta_b_zeta*pc_ol(3,1&
+&0)
+
+sh(1,1,1) = pc(1,1,1)
+
+sh(2,1,1) = pc(2,1,1)
+
+sh(3,1,1) = pc(3,1,1)
+
+sh(4,1,1) = pc(4,1,1)
+
+sh(5,1,1) = pc(8,1,1)
+
+sh(6,1,1) = pc(9,1,1)
+
+sh(7,1,1) = pc(10,1,1)
+
+sh(8,1,1) = pc(5,1,1) - pc(6,1,1)
+
+sh(9,1,1) = 2*pc(7,1,1) - pc(5,1,1) - pc(6,1,1)
+
+sh(1,2,1) = pc(1,2,1)
+
+sh(2,2,1) = pc(2,2,1)
+
+sh(3,2,1) = pc(3,2,1)
+
+sh(4,2,1) = pc(4,2,1)
+
+sh(5,2,1) = pc(8,2,1)
+
+sh(6,2,1) = pc(9,2,1)
+
+sh(7,2,1) = pc(10,2,1)
+
+sh(8,2,1) = pc(5,2,1) - pc(6,2,1)
+
+sh(9,2,1) = 2*pc(7,2,1) - pc(5,2,1) - pc(6,2,1)
+
+sh(1,3,1) = pc(1,3,1)
+
+sh(2,3,1) = pc(2,3,1)
+
+sh(3,3,1) = pc(3,3,1)
+
+sh(4,3,1) = pc(4,3,1)
+
+sh(5,3,1) = pc(8,3,1)
+
+sh(6,3,1) = pc(9,3,1)
+
+sh(7,3,1) = pc(10,3,1)
+
+sh(8,3,1) = pc(5,3,1) - pc(6,3,1)
+
+sh(9,3,1) = 2*pc(7,3,1) - pc(5,3,1) - pc(6,3,1)
+
+sh(1,4,1) = pc(1,4,1)
+
+sh(2,4,1) = pc(2,4,1)
+
+sh(3,4,1) = pc(3,4,1)
+
+sh(4,4,1) = pc(4,4,1)
+
+sh(5,4,1) = pc(8,4,1)
+
+sh(6,4,1) = pc(9,4,1)
+
+sh(7,4,1) = pc(10,4,1)
+
+sh(8,4,1) = pc(5,4,1) - pc(6,4,1)
+
+sh(9,4,1) = 2*pc(7,4,1) - pc(5,4,1) - pc(6,4,1)
+
+sh(1,5,1) = pc(1,8,1)
+
+sh(2,5,1) = pc(2,8,1)
+
+sh(3,5,1) = pc(3,8,1)
+
+sh(4,5,1) = pc(4,8,1)
+
+sh(5,5,1) = pc(8,8,1)
+
+sh(6,5,1) = pc(9,8,1)
+
+sh(7,5,1) = pc(10,8,1)
+
+sh(8,5,1) = pc(5,8,1) - pc(6,8,1)
+
+sh(9,5,1) = 2*pc(7,8,1) - pc(5,8,1) - pc(6,8,1)
+
+sh(1,6,1) = pc(1,9,1)
+
+sh(2,6,1) = pc(2,9,1)
+
+sh(3,6,1) = pc(3,9,1)
+
+sh(4,6,1) = pc(4,9,1)
+
+sh(5,6,1) = pc(8,9,1)
+
+sh(6,6,1) = pc(9,9,1)
+
+sh(7,6,1) = pc(10,9,1)
+
+sh(8,6,1) = pc(5,9,1) - pc(6,9,1)
+
+sh(9,6,1) = 2*pc(7,9,1) - pc(5,9,1) - pc(6,9,1)
+
+sh(1,7,1) = pc(1,10,1)
+
+sh(2,7,1) = pc(2,10,1)
+
+sh(3,7,1) = pc(3,10,1)
+
+sh(4,7,1) = pc(4,10,1)
+
+sh(5,7,1) = pc(8,10,1)
+
+sh(6,7,1) = pc(9,10,1)
+
+sh(7,7,1) = pc(10,10,1)
+
+sh(8,7,1) = pc(5,10,1) - pc(6,10,1)
+
+sh(9,7,1) = 2*pc(7,10,1) - pc(5,10,1) - pc(6,10,1)
+
+sh(1,8,1) = pc(1,5,1) - pc(1,6,1)
+
+sh(2,8,1) = pc(2,5,1) - pc(2,6,1)
+
+sh(3,8,1) = pc(3,5,1) - pc(3,6,1)
+
+sh(4,8,1) = pc(4,5,1) - pc(4,6,1)
+
+sh(5,8,1) = pc(8,5,1) - pc(8,6,1)
+
+sh(6,8,1) = pc(9,5,1) - pc(9,6,1)
+
+sh(7,8,1) = pc(10,5,1) - pc(10,6,1)
+
+sh(8,8,1) = pc(5,5,1) - pc(5,6,1) - pc(6,5,1) + pc(6,6,1)
+
+sh(9,8,1) = 2*pc(7,5,1) - 2*pc(7,6,1) - pc(5,5,1) + pc(5,6,1) - pc(6,5,1) + pc&
+&(6,6,1)
+
+sh(1,9,1) = 2*pc(1,7,1) - pc(1,5,1) - pc(1,6,1)
+
+sh(2,9,1) = 2*pc(2,7,1) - pc(2,5,1) - pc(2,6,1)
+
+sh(3,9,1) = 2*pc(3,7,1) - pc(3,5,1) - pc(3,6,1)
+
+sh(4,9,1) = 2*pc(4,7,1) - pc(4,5,1) - pc(4,6,1)
+
+sh(5,9,1) = 2*pc(8,7,1) - pc(8,5,1) - pc(8,6,1)
+
+sh(6,9,1) = 2*pc(9,7,1) - pc(9,5,1) - pc(9,6,1)
+
+sh(7,9,1) = 2*pc(10,7,1) - pc(10,5,1) - pc(10,6,1)
+
+sh(8,9,1) = 2*pc(5,7,1) - pc(5,5,1) - pc(5,6,1) - 2*pc(6,7,1) + pc(6,5,1) + pc&
+&(6,6,1)
+
+sh(9,9,1) = 4*pc(7,7,1) - 2*pc(7,5,1) - 2*pc(7,6,1) - 2*pc(5,7,1) + pc(5,5,1) &
+&+ pc(5,6,1) - 2*pc(6,7,1) + pc(6,5,1) + pc(6,6,1)
+
+sh(1,1,2) = pc(1,1,2)
+
+sh(2,1,2) = pc(2,1,2)
+
+sh(3,1,2) = pc(3,1,2)
+
+sh(4,1,2) = pc(4,1,2)
+
+sh(5,1,2) = pc(8,1,2)
+
+sh(6,1,2) = pc(9,1,2)
+
+sh(7,1,2) = pc(10,1,2)
+
+sh(8,1,2) = pc(5,1,2) - pc(6,1,2)
+
+sh(9,1,2) = 2*pc(7,1,2) - pc(5,1,2) - pc(6,1,2)
+
+sh(1,2,2) = pc(1,2,2)
+
+sh(2,2,2) = pc(2,2,2)
+
+sh(3,2,2) = pc(3,2,2)
+
+sh(4,2,2) = pc(4,2,2)
+
+sh(5,2,2) = pc(8,2,2)
+
+sh(6,2,2) = pc(9,2,2)
+
+sh(7,2,2) = pc(10,2,2)
+
+sh(8,2,2) = pc(5,2,2) - pc(6,2,2)
+
+sh(9,2,2) = 2*pc(7,2,2) - pc(5,2,2) - pc(6,2,2)
+
+sh(1,3,2) = pc(1,3,2)
+
+sh(2,3,2) = pc(2,3,2)
+
+sh(3,3,2) = pc(3,3,2)
+
+sh(4,3,2) = pc(4,3,2)
+
+sh(5,3,2) = pc(8,3,2)
+
+sh(6,3,2) = pc(9,3,2)
+
+sh(7,3,2) = pc(10,3,2)
+
+sh(8,3,2) = pc(5,3,2) - pc(6,3,2)
+
+sh(9,3,2) = 2*pc(7,3,2) - pc(5,3,2) - pc(6,3,2)
+
+sh(1,4,2) = pc(1,4,2)
+
+sh(2,4,2) = pc(2,4,2)
+
+sh(3,4,2) = pc(3,4,2)
+
+sh(4,4,2) = pc(4,4,2)
+
+sh(5,4,2) = pc(8,4,2)
+
+sh(6,4,2) = pc(9,4,2)
+
+sh(7,4,2) = pc(10,4,2)
+
+sh(8,4,2) = pc(5,4,2) - pc(6,4,2)
+
+sh(9,4,2) = 2*pc(7,4,2) - pc(5,4,2) - pc(6,4,2)
+
+sh(1,5,2) = pc(1,8,2)
+
+sh(2,5,2) = pc(2,8,2)
+
+sh(3,5,2) = pc(3,8,2)
+
+sh(4,5,2) = pc(4,8,2)
+
+sh(5,5,2) = pc(8,8,2)
+
+sh(6,5,2) = pc(9,8,2)
+
+sh(7,5,2) = pc(10,8,2)
+
+sh(8,5,2) = pc(5,8,2) - pc(6,8,2)
+
+sh(9,5,2) = 2*pc(7,8,2) - pc(5,8,2) - pc(6,8,2)
+
+sh(1,6,2) = pc(1,9,2)
+
+sh(2,6,2) = pc(2,9,2)
+
+sh(3,6,2) = pc(3,9,2)
+
+sh(4,6,2) = pc(4,9,2)
+
+sh(5,6,2) = pc(8,9,2)
+
+sh(6,6,2) = pc(9,9,2)
+
+sh(7,6,2) = pc(10,9,2)
+
+sh(8,6,2) = pc(5,9,2) - pc(6,9,2)
+
+sh(9,6,2) = 2*pc(7,9,2) - pc(5,9,2) - pc(6,9,2)
+
+sh(1,7,2) = pc(1,10,2)
+
+sh(2,7,2) = pc(2,10,2)
+
+sh(3,7,2) = pc(3,10,2)
+
+sh(4,7,2) = pc(4,10,2)
+
+sh(5,7,2) = pc(8,10,2)
+
+sh(6,7,2) = pc(9,10,2)
+
+sh(7,7,2) = pc(10,10,2)
+
+sh(8,7,2) = pc(5,10,2) - pc(6,10,2)
+
+sh(9,7,2) = 2*pc(7,10,2) - pc(5,10,2) - pc(6,10,2)
+
+sh(1,8,2) = pc(1,5,2) - pc(1,6,2)
+
+sh(2,8,2) = pc(2,5,2) - pc(2,6,2)
+
+sh(3,8,2) = pc(3,5,2) - pc(3,6,2)
+
+sh(4,8,2) = pc(4,5,2) - pc(4,6,2)
+
+sh(5,8,2) = pc(8,5,2) - pc(8,6,2)
+
+sh(6,8,2) = pc(9,5,2) - pc(9,6,2)
+
+sh(7,8,2) = pc(10,5,2) - pc(10,6,2)
+
+sh(8,8,2) = pc(5,5,2) - pc(5,6,2) - pc(6,5,2) + pc(6,6,2)
+
+sh(9,8,2) = 2*pc(7,5,2) - 2*pc(7,6,2) - pc(5,5,2) + pc(5,6,2) - pc(6,5,2) + pc&
+&(6,6,2)
+
+sh(1,9,2) = 2*pc(1,7,2) - pc(1,5,2) - pc(1,6,2)
+
+sh(2,9,2) = 2*pc(2,7,2) - pc(2,5,2) - pc(2,6,2)
+
+sh(3,9,2) = 2*pc(3,7,2) - pc(3,5,2) - pc(3,6,2)
+
+sh(4,9,2) = 2*pc(4,7,2) - pc(4,5,2) - pc(4,6,2)
+
+sh(5,9,2) = 2*pc(8,7,2) - pc(8,5,2) - pc(8,6,2)
+
+sh(6,9,2) = 2*pc(9,7,2) - pc(9,5,2) - pc(9,6,2)
+
+sh(7,9,2) = 2*pc(10,7,2) - pc(10,5,2) - pc(10,6,2)
+
+sh(8,9,2) = 2*pc(5,7,2) - pc(5,5,2) - pc(5,6,2) - 2*pc(6,7,2) + pc(6,5,2) + pc&
+&(6,6,2)
+
+sh(9,9,2) = 4*pc(7,7,2) - 2*pc(7,5,2) - 2*pc(7,6,2) - 2*pc(5,7,2) + pc(5,5,2) &
+&+ pc(5,6,2) - 2*pc(6,7,2) + pc(6,5,2) + pc(6,6,2)
+
+sh(1,1,3) = pc(1,1,3)
+
+sh(2,1,3) = pc(2,1,3)
+
+sh(3,1,3) = pc(3,1,3)
+
+sh(4,1,3) = pc(4,1,3)
+
+sh(5,1,3) = pc(8,1,3)
+
+sh(6,1,3) = pc(9,1,3)
+
+sh(7,1,3) = pc(10,1,3)
+
+sh(8,1,3) = pc(5,1,3) - pc(6,1,3)
+
+sh(9,1,3) = 2*pc(7,1,3) - pc(5,1,3) - pc(6,1,3)
+
+sh(1,2,3) = pc(1,2,3)
+
+sh(2,2,3) = pc(2,2,3)
+
+sh(3,2,3) = pc(3,2,3)
+
+sh(4,2,3) = pc(4,2,3)
+
+sh(5,2,3) = pc(8,2,3)
+
+sh(6,2,3) = pc(9,2,3)
+
+sh(7,2,3) = pc(10,2,3)
+
+sh(8,2,3) = pc(5,2,3) - pc(6,2,3)
+
+sh(9,2,3) = 2*pc(7,2,3) - pc(5,2,3) - pc(6,2,3)
+
+sh(1,3,3) = pc(1,3,3)
+
+sh(2,3,3) = pc(2,3,3)
+
+sh(3,3,3) = pc(3,3,3)
+
+sh(4,3,3) = pc(4,3,3)
+
+sh(5,3,3) = pc(8,3,3)
+
+sh(6,3,3) = pc(9,3,3)
+
+sh(7,3,3) = pc(10,3,3)
+
+sh(8,3,3) = pc(5,3,3) - pc(6,3,3)
+
+sh(9,3,3) = 2*pc(7,3,3) - pc(5,3,3) - pc(6,3,3)
+
+sh(1,4,3) = pc(1,4,3)
+
+sh(2,4,3) = pc(2,4,3)
+
+sh(3,4,3) = pc(3,4,3)
+
+sh(4,4,3) = pc(4,4,3)
+
+sh(5,4,3) = pc(8,4,3)
+
+sh(6,4,3) = pc(9,4,3)
+
+sh(7,4,3) = pc(10,4,3)
+
+sh(8,4,3) = pc(5,4,3) - pc(6,4,3)
+
+sh(9,4,3) = 2*pc(7,4,3) - pc(5,4,3) - pc(6,4,3)
+
+sh(1,5,3) = pc(1,8,3)
+
+sh(2,5,3) = pc(2,8,3)
+
+sh(3,5,3) = pc(3,8,3)
+
+sh(4,5,3) = pc(4,8,3)
+
+sh(5,5,3) = pc(8,8,3)
+
+sh(6,5,3) = pc(9,8,3)
+
+sh(7,5,3) = pc(10,8,3)
+
+sh(8,5,3) = pc(5,8,3) - pc(6,8,3)
+
+sh(9,5,3) = 2*pc(7,8,3) - pc(5,8,3) - pc(6,8,3)
+
+sh(1,6,3) = pc(1,9,3)
+
+sh(2,6,3) = pc(2,9,3)
+
+sh(3,6,3) = pc(3,9,3)
+
+sh(4,6,3) = pc(4,9,3)
+
+sh(5,6,3) = pc(8,9,3)
+
+sh(6,6,3) = pc(9,9,3)
+
+sh(7,6,3) = pc(10,9,3)
+
+sh(8,6,3) = pc(5,9,3) - pc(6,9,3)
+
+sh(9,6,3) = 2*pc(7,9,3) - pc(5,9,3) - pc(6,9,3)
+
+sh(1,7,3) = pc(1,10,3)
+
+sh(2,7,3) = pc(2,10,3)
+
+sh(3,7,3) = pc(3,10,3)
+
+sh(4,7,3) = pc(4,10,3)
+
+sh(5,7,3) = pc(8,10,3)
+
+sh(6,7,3) = pc(9,10,3)
+
+sh(7,7,3) = pc(10,10,3)
+
+sh(8,7,3) = pc(5,10,3) - pc(6,10,3)
+
+sh(9,7,3) = 2*pc(7,10,3) - pc(5,10,3) - pc(6,10,3)
+
+sh(1,8,3) = pc(1,5,3) - pc(1,6,3)
+
+sh(2,8,3) = pc(2,5,3) - pc(2,6,3)
+
+sh(3,8,3) = pc(3,5,3) - pc(3,6,3)
+
+sh(4,8,3) = pc(4,5,3) - pc(4,6,3)
+
+sh(5,8,3) = pc(8,5,3) - pc(8,6,3)
+
+sh(6,8,3) = pc(9,5,3) - pc(9,6,3)
+
+sh(7,8,3) = pc(10,5,3) - pc(10,6,3)
+
+sh(8,8,3) = pc(5,5,3) - pc(5,6,3) - pc(6,5,3) + pc(6,6,3)
+
+sh(9,8,3) = 2*pc(7,5,3) - 2*pc(7,6,3) - pc(5,5,3) + pc(5,6,3) - pc(6,5,3) + pc&
+&(6,6,3)
+
+sh(1,9,3) = 2*pc(1,7,3) - pc(1,5,3) - pc(1,6,3)
+
+sh(2,9,3) = 2*pc(2,7,3) - pc(2,5,3) - pc(2,6,3)
+
+sh(3,9,3) = 2*pc(3,7,3) - pc(3,5,3) - pc(3,6,3)
+
+sh(4,9,3) = 2*pc(4,7,3) - pc(4,5,3) - pc(4,6,3)
+
+sh(5,9,3) = 2*pc(8,7,3) - pc(8,5,3) - pc(8,6,3)
+
+sh(6,9,3) = 2*pc(9,7,3) - pc(9,5,3) - pc(9,6,3)
+
+sh(7,9,3) = 2*pc(10,7,3) - pc(10,5,3) - pc(10,6,3)
+
+sh(8,9,3) = 2*pc(5,7,3) - pc(5,5,3) - pc(5,6,3) - 2*pc(6,7,3) + pc(6,5,3) + pc&
+&(6,6,3)
+
+sh(9,9,3) = 4*pc(7,7,3) - 2*pc(7,5,3) - 2*pc(7,6,3) - 2*pc(5,7,3) + pc(5,5,3) &
+&+ pc(5,6,3) - 2*pc(6,7,3) + pc(6,5,3) + pc(6,6,3)
+
+
+else if (l1l2switch .eq. 132) then ! 1000 0100
+
+pc_ol(1,1) = preFactorOL
+
+pc_ol(2,1) = PA(1)*preFactorOL
+
+pc_ol(3,1) = PA(2)*preFactorOL
+
+pc_ol(4,1) = PA(3)*preFactorOL
+
+pc_ol(5,1) = PA(1)*pc_ol(2,1) + inv_2zeta*(preFactorOL)
+
+pc_ol(6,1) = PA(2)*pc_ol(3,1) + inv_2zeta*(preFactorOL)
+
+pc_ol(7,1) = PA(3)*pc_ol(4,1) + inv_2zeta*(preFactorOL)
+
+pc_ol(8,1) = PA(2)*pc_ol(2,1)
+
+pc_ol(9,1) = PA(3)*pc_ol(2,1)
+
+pc_ol(10,1) = PA(3)*pc_ol(3,1)
+
+pc_ol(1,2) = PB(1)*preFactorOL
+
+pc_ol(2,2) = PA(1)*pc_ol(1,2) + inv_2zeta*(preFactorOL)
+
+pc_ol(3,2) = PA(2)*pc_ol(1,2)
+
+pc_ol(4,2) = PA(3)*pc_ol(1,2)
+
+pc_ol(5,2) = PA(1)*pc_ol(2,2) + inv_2zeta*(pc_ol(1,2) + pc_ol(2,1))
+
+pc_ol(6,2) = PA(2)*pc_ol(3,2) + inv_2zeta*(pc_ol(1,2))
+
+pc_ol(7,2) = PA(3)*pc_ol(4,2) + inv_2zeta*(pc_ol(1,2))
+
+pc_ol(8,2) = PA(2)*pc_ol(2,2)
+
+pc_ol(9,2) = PA(3)*pc_ol(2,2)
+
+pc_ol(10,2) = PA(3)*pc_ol(3,2)
+
+pc_ol(1,3) = PB(2)*preFactorOL
+
+pc_ol(2,3) = PA(1)*pc_ol(1,3)
+
+pc_ol(3,3) = PA(2)*pc_ol(1,3) + inv_2zeta*(preFactorOL)
+
+pc_ol(4,3) = PA(3)*pc_ol(1,3)
+
+pc_ol(5,3) = PA(1)*pc_ol(2,3) + inv_2zeta*(pc_ol(1,3))
+
+pc_ol(6,3) = PA(2)*pc_ol(3,3) + inv_2zeta*(pc_ol(1,3) + pc_ol(3,1))
+
+pc_ol(7,3) = PA(3)*pc_ol(4,3) + inv_2zeta*(pc_ol(1,3))
+
+pc_ol(8,3) = PA(2)*pc_ol(2,3) + inv_2zeta*(pc_ol(2,1))
+
+pc_ol(9,3) = PA(3)*pc_ol(2,3)
+
+pc_ol(10,3) = PA(3)*pc_ol(3,3)
+
+pc_ol(1,4) = PB(3)*preFactorOL
+
+pc_ol(2,4) = PA(1)*pc_ol(1,4)
+
+pc_ol(3,4) = PA(2)*pc_ol(1,4)
+
+pc_ol(4,4) = PA(3)*pc_ol(1,4) + inv_2zeta*(preFactorOL)
+
+pc_ol(5,4) = PA(1)*pc_ol(2,4) + inv_2zeta*(pc_ol(1,4))
+
+pc_ol(6,4) = PA(2)*pc_ol(3,4) + inv_2zeta*(pc_ol(1,4))
+
+pc_ol(7,4) = PA(3)*pc_ol(4,4) + inv_2zeta*(pc_ol(1,4) + pc_ol(4,1))
+
+pc_ol(8,4) = PA(2)*pc_ol(2,4)
+
+pc_ol(9,4) = PA(3)*pc_ol(2,4) + inv_2zeta*(pc_ol(2,1))
+
+pc_ol(10,4) = PA(3)*pc_ol(3,4) + inv_2zeta*(pc_ol(3,1))
+
+pc_ol(1,5) = PB(1)*pc_ol(1,2) + inv_2zeta*(preFactorOL)
+
+pc_ol(2,5) = PA(1)*pc_ol(1,5) + inv_2zeta*(2*pc_ol(1,2))
+
+pc_ol(3,5) = PA(2)*pc_ol(1,5)
+
+pc_ol(4,5) = PA(3)*pc_ol(1,5)
+
+pc_ol(5,5) = PA(1)*pc_ol(2,5) + inv_2zeta*(pc_ol(1,5) + 2*pc_ol(2,2))
+
+pc_ol(6,5) = PA(2)*pc_ol(3,5) + inv_2zeta*(pc_ol(1,5))
+
+pc_ol(7,5) = PA(3)*pc_ol(4,5) + inv_2zeta*(pc_ol(1,5))
+
+pc_ol(8,5) = PA(2)*pc_ol(2,5)
+
+pc_ol(9,5) = PA(3)*pc_ol(2,5)
+
+pc_ol(10,5) = PA(3)*pc_ol(3,5)
+
+pc_ol(1,6) = PB(2)*pc_ol(1,3) + inv_2zeta*(preFactorOL)
+
+pc_ol(2,6) = PA(1)*pc_ol(1,6)
+
+pc_ol(3,6) = PA(2)*pc_ol(1,6) + inv_2zeta*(2*pc_ol(1,3))
+
+pc_ol(4,6) = PA(3)*pc_ol(1,6)
+
+pc_ol(5,6) = PA(1)*pc_ol(2,6) + inv_2zeta*(pc_ol(1,6))
+
+pc_ol(6,6) = PA(2)*pc_ol(3,6) + inv_2zeta*(pc_ol(1,6) + 2*pc_ol(3,3))
+
+pc_ol(7,6) = PA(3)*pc_ol(4,6) + inv_2zeta*(pc_ol(1,6))
+
+pc_ol(8,6) = PA(2)*pc_ol(2,6) + inv_2zeta*(2*pc_ol(2,3))
+
+pc_ol(9,6) = PA(3)*pc_ol(2,6)
+
+pc_ol(10,6) = PA(3)*pc_ol(3,6)
+
+pc_ol(1,7) = PB(3)*pc_ol(1,4) + inv_2zeta*(preFactorOL)
+
+pc_ol(2,7) = PA(1)*pc_ol(1,7)
+
+pc_ol(3,7) = PA(2)*pc_ol(1,7)
+
+pc_ol(4,7) = PA(3)*pc_ol(1,7) + inv_2zeta*(2*pc_ol(1,4))
+
+pc_ol(5,7) = PA(1)*pc_ol(2,7) + inv_2zeta*(pc_ol(1,7))
+
+pc_ol(6,7) = PA(2)*pc_ol(3,7) + inv_2zeta*(pc_ol(1,7))
+
+pc_ol(7,7) = PA(3)*pc_ol(4,7) + inv_2zeta*(pc_ol(1,7) + 2*pc_ol(4,4))
+
+pc_ol(8,7) = PA(2)*pc_ol(2,7)
+
+pc_ol(9,7) = PA(3)*pc_ol(2,7) + inv_2zeta*(2*pc_ol(2,4))
+
+pc_ol(10,7) = PA(3)*pc_ol(3,7) + inv_2zeta*(2*pc_ol(3,4))
+
+pc_ol(1,8) = PB(2)*pc_ol(1,2)
+
+pc_ol(2,8) = PA(1)*pc_ol(1,8) + inv_2zeta*(pc_ol(1,3))
+
+pc_ol(3,8) = PA(2)*pc_ol(1,8) + inv_2zeta*(pc_ol(1,2))
+
+pc_ol(4,8) = PA(3)*pc_ol(1,8)
+
+pc_ol(5,8) = PA(1)*pc_ol(2,8) + inv_2zeta*(pc_ol(1,8) + pc_ol(2,3))
+
+pc_ol(6,8) = PA(2)*pc_ol(3,8) + inv_2zeta*(pc_ol(1,8) + pc_ol(3,2))
+
+pc_ol(7,8) = PA(3)*pc_ol(4,8) + inv_2zeta*(pc_ol(1,8))
+
+pc_ol(8,8) = PA(2)*pc_ol(2,8) + inv_2zeta*(pc_ol(2,2))
+
+pc_ol(9,8) = PA(3)*pc_ol(2,8)
+
+pc_ol(10,8) = PA(3)*pc_ol(3,8)
+
+pc_ol(1,9) = PB(3)*pc_ol(1,2)
+
+pc_ol(2,9) = PA(1)*pc_ol(1,9) + inv_2zeta*(pc_ol(1,4))
+
+pc_ol(3,9) = PA(2)*pc_ol(1,9)
+
+pc_ol(4,9) = PA(3)*pc_ol(1,9) + inv_2zeta*(pc_ol(1,2))
+
+pc_ol(5,9) = PA(1)*pc_ol(2,9) + inv_2zeta*(pc_ol(1,9) + pc_ol(2,4))
+
+pc_ol(6,9) = PA(2)*pc_ol(3,9) + inv_2zeta*(pc_ol(1,9))
+
+pc_ol(7,9) = PA(3)*pc_ol(4,9) + inv_2zeta*(pc_ol(1,9) + pc_ol(4,2))
+
+pc_ol(8,9) = PA(2)*pc_ol(2,9)
+
+pc_ol(9,9) = PA(3)*pc_ol(2,9) + inv_2zeta*(pc_ol(2,2))
+
+pc_ol(10,9) = PA(3)*pc_ol(3,9) + inv_2zeta*(pc_ol(3,2))
+
+pc_ol(1,10) = PB(3)*pc_ol(1,3)
+
+pc_ol(2,10) = PA(1)*pc_ol(1,10)
+
+pc_ol(3,10) = PA(2)*pc_ol(1,10) + inv_2zeta*(pc_ol(1,4))
+
+pc_ol(4,10) = PA(3)*pc_ol(1,10) + inv_2zeta*(pc_ol(1,3))
+
+pc_ol(5,10) = PA(1)*pc_ol(2,10) + inv_2zeta*(pc_ol(1,10))
+
+pc_ol(6,10) = PA(2)*pc_ol(3,10) + inv_2zeta*(pc_ol(1,10) + pc_ol(3,4))
+
+pc_ol(7,10) = PA(3)*pc_ol(4,10) + inv_2zeta*(pc_ol(1,10) + pc_ol(4,3))
+
+pc_ol(8,10) = PA(2)*pc_ol(2,10) + inv_2zeta*(pc_ol(2,4))
+
+pc_ol(9,10) = PA(3)*pc_ol(2,10) + inv_2zeta*(pc_ol(2,3))
+
+pc_ol(10,10) = PA(3)*pc_ol(3,10) + inv_2zeta*(pc_ol(3,3))
+
+pc_ol(1,11) = PB(3)*pc_ol(1,8)
+
+pc_ol(2,11) = PA(1)*pc_ol(1,11) + inv_2zeta*(pc_ol(1,10))
+
+pc_ol(3,11) = PA(2)*pc_ol(1,11) + inv_2zeta*(pc_ol(1,9))
+
+pc_ol(4,11) = PA(3)*pc_ol(1,11) + inv_2zeta*(pc_ol(1,8))
+
+pc_ol(5,11) = PA(1)*pc_ol(2,11) + inv_2zeta*(pc_ol(1,11) + pc_ol(2,10))
+
+pc_ol(6,11) = PA(2)*pc_ol(3,11) + inv_2zeta*(pc_ol(1,11) + pc_ol(3,9))
+
+pc_ol(7,11) = PA(3)*pc_ol(4,11) + inv_2zeta*(pc_ol(1,11) + pc_ol(4,8))
+
+pc_ol(8,11) = PA(2)*pc_ol(2,11) + inv_2zeta*(pc_ol(2,9))
+
+pc_ol(9,11) = PA(3)*pc_ol(2,11) + inv_2zeta*(pc_ol(2,8))
+
+pc_ol(10,11) = PA(3)*pc_ol(3,11) + inv_2zeta*(pc_ol(3,8))
+
+pc_ol(1,12) = PB(2)*pc_ol(1,5)
+
+pc_ol(2,12) = PA(1)*pc_ol(1,12) + inv_2zeta*(2*pc_ol(1,8))
+
+pc_ol(3,12) = PA(2)*pc_ol(1,12) + inv_2zeta*(pc_ol(1,5))
+
+pc_ol(4,12) = PA(3)*pc_ol(1,12)
+
+pc_ol(5,12) = PA(1)*pc_ol(2,12) + inv_2zeta*(pc_ol(1,12) + 2*pc_ol(2,8))
+
+pc_ol(6,12) = PA(2)*pc_ol(3,12) + inv_2zeta*(pc_ol(1,12) + pc_ol(3,5))
+
+pc_ol(7,12) = PA(3)*pc_ol(4,12) + inv_2zeta*(pc_ol(1,12))
+
+pc_ol(8,12) = PA(2)*pc_ol(2,12) + inv_2zeta*(pc_ol(2,5))
+
+pc_ol(9,12) = PA(3)*pc_ol(2,12)
+
+pc_ol(10,12) = PA(3)*pc_ol(3,12)
+
+pc_ol(1,13) = PB(3)*pc_ol(1,5)
+
+pc_ol(2,13) = PA(1)*pc_ol(1,13) + inv_2zeta*(2*pc_ol(1,9))
+
+pc_ol(3,13) = PA(2)*pc_ol(1,13)
+
+pc_ol(4,13) = PA(3)*pc_ol(1,13) + inv_2zeta*(pc_ol(1,5))
+
+pc_ol(5,13) = PA(1)*pc_ol(2,13) + inv_2zeta*(pc_ol(1,13) + 2*pc_ol(2,9))
+
+pc_ol(6,13) = PA(2)*pc_ol(3,13) + inv_2zeta*(pc_ol(1,13))
+
+pc_ol(7,13) = PA(3)*pc_ol(4,13) + inv_2zeta*(pc_ol(1,13) + pc_ol(4,5))
+
+pc_ol(8,13) = PA(2)*pc_ol(2,13)
+
+pc_ol(9,13) = PA(3)*pc_ol(2,13) + inv_2zeta*(pc_ol(2,5))
+
+pc_ol(10,13) = PA(3)*pc_ol(3,13) + inv_2zeta*(pc_ol(3,5))
+
+pc_ol(1,14) = PB(1)*pc_ol(1,6)
+
+pc_ol(2,14) = PA(1)*pc_ol(1,14) + inv_2zeta*(pc_ol(1,6))
+
+pc_ol(3,14) = PA(2)*pc_ol(1,14) + inv_2zeta*(2*pc_ol(1,8))
+
+pc_ol(4,14) = PA(3)*pc_ol(1,14)
+
+pc_ol(5,14) = PA(1)*pc_ol(2,14) + inv_2zeta*(pc_ol(1,14) + pc_ol(2,6))
+
+pc_ol(6,14) = PA(2)*pc_ol(3,14) + inv_2zeta*(pc_ol(1,14) + 2*pc_ol(3,8))
+
+pc_ol(7,14) = PA(3)*pc_ol(4,14) + inv_2zeta*(pc_ol(1,14))
+
+pc_ol(8,14) = PA(2)*pc_ol(2,14) + inv_2zeta*(2*pc_ol(2,8))
+
+pc_ol(9,14) = PA(3)*pc_ol(2,14)
+
+pc_ol(10,14) = PA(3)*pc_ol(3,14)
+
+pc_ol(1,15) = PB(3)*pc_ol(1,6)
+
+pc_ol(2,15) = PA(1)*pc_ol(1,15)
+
+pc_ol(3,15) = PA(2)*pc_ol(1,15) + inv_2zeta*(2*pc_ol(1,10))
+
+pc_ol(4,15) = PA(3)*pc_ol(1,15) + inv_2zeta*(pc_ol(1,6))
+
+pc_ol(5,15) = PA(1)*pc_ol(2,15) + inv_2zeta*(pc_ol(1,15))
+
+pc_ol(6,15) = PA(2)*pc_ol(3,15) + inv_2zeta*(pc_ol(1,15) + 2*pc_ol(3,10))
+
+pc_ol(7,15) = PA(3)*pc_ol(4,15) + inv_2zeta*(pc_ol(1,15) + pc_ol(4,6))
+
+pc_ol(8,15) = PA(2)*pc_ol(2,15) + inv_2zeta*(2*pc_ol(2,10))
+
+pc_ol(9,15) = PA(3)*pc_ol(2,15) + inv_2zeta*(pc_ol(2,6))
+
+pc_ol(10,15) = PA(3)*pc_ol(3,15) + inv_2zeta*(pc_ol(3,6))
+
+pc_ol(1,16) = PB(1)*pc_ol(1,7)
+
+pc_ol(2,16) = PA(1)*pc_ol(1,16) + inv_2zeta*(pc_ol(1,7))
+
+pc_ol(3,16) = PA(2)*pc_ol(1,16)
+
+pc_ol(4,16) = PA(3)*pc_ol(1,16) + inv_2zeta*(2*pc_ol(1,9))
+
+pc_ol(5,16) = PA(1)*pc_ol(2,16) + inv_2zeta*(pc_ol(1,16) + pc_ol(2,7))
+
+pc_ol(6,16) = PA(2)*pc_ol(3,16) + inv_2zeta*(pc_ol(1,16))
+
+pc_ol(7,16) = PA(3)*pc_ol(4,16) + inv_2zeta*(pc_ol(1,16) + 2*pc_ol(4,9))
+
+pc_ol(8,16) = PA(2)*pc_ol(2,16)
+
+pc_ol(9,16) = PA(3)*pc_ol(2,16) + inv_2zeta*(2*pc_ol(2,9))
+
+pc_ol(10,16) = PA(3)*pc_ol(3,16) + inv_2zeta*(2*pc_ol(3,9))
+
+pc_ol(1,17) = PB(2)*pc_ol(1,7)
+
+pc_ol(2,17) = PA(1)*pc_ol(1,17)
+
+pc_ol(3,17) = PA(2)*pc_ol(1,17) + inv_2zeta*(pc_ol(1,7))
+
+pc_ol(4,17) = PA(3)*pc_ol(1,17) + inv_2zeta*(2*pc_ol(1,10))
+
+pc_ol(5,17) = PA(1)*pc_ol(2,17) + inv_2zeta*(pc_ol(1,17))
+
+pc_ol(6,17) = PA(2)*pc_ol(3,17) + inv_2zeta*(pc_ol(1,17) + pc_ol(3,7))
+
+pc_ol(7,17) = PA(3)*pc_ol(4,17) + inv_2zeta*(pc_ol(1,17) + 2*pc_ol(4,10))
+
+pc_ol(8,17) = PA(2)*pc_ol(2,17) + inv_2zeta*(pc_ol(2,7))
+
+pc_ol(9,17) = PA(3)*pc_ol(2,17) + inv_2zeta*(2*pc_ol(2,10))
+
+pc_ol(10,17) = PA(3)*pc_ol(3,17) + inv_2zeta*(2*pc_ol(3,10))
+
+pc_ol(1,18) = PB(1)*pc_ol(1,5) + inv_2zeta*(2*pc_ol(1,2))
+
+pc_ol(2,18) = PA(1)*pc_ol(1,18) + inv_2zeta*(3*pc_ol(1,5))
+
+pc_ol(3,18) = PA(2)*pc_ol(1,18)
+
+pc_ol(4,18) = PA(3)*pc_ol(1,18)
+
+pc_ol(5,18) = PA(1)*pc_ol(2,18) + inv_2zeta*(pc_ol(1,18) + 3*pc_ol(2,5))
+
+pc_ol(6,18) = PA(2)*pc_ol(3,18) + inv_2zeta*(pc_ol(1,18))
+
+pc_ol(7,18) = PA(3)*pc_ol(4,18) + inv_2zeta*(pc_ol(1,18))
+
+pc_ol(8,18) = PA(2)*pc_ol(2,18)
+
+pc_ol(9,18) = PA(3)*pc_ol(2,18)
+
+pc_ol(10,18) = PA(3)*pc_ol(3,18)
+
+pc_ol(1,19) = PB(2)*pc_ol(1,6) + inv_2zeta*(2*pc_ol(1,3))
+
+pc_ol(2,19) = PA(1)*pc_ol(1,19)
+
+pc_ol(3,19) = PA(2)*pc_ol(1,19) + inv_2zeta*(3*pc_ol(1,6))
+
+pc_ol(4,19) = PA(3)*pc_ol(1,19)
+
+pc_ol(5,19) = PA(1)*pc_ol(2,19) + inv_2zeta*(pc_ol(1,19))
+
+pc_ol(6,19) = PA(2)*pc_ol(3,19) + inv_2zeta*(pc_ol(1,19) + 3*pc_ol(3,6))
+
+pc_ol(7,19) = PA(3)*pc_ol(4,19) + inv_2zeta*(pc_ol(1,19))
+
+pc_ol(8,19) = PA(2)*pc_ol(2,19) + inv_2zeta*(3*pc_ol(2,6))
+
+pc_ol(9,19) = PA(3)*pc_ol(2,19)
+
+pc_ol(10,19) = PA(3)*pc_ol(3,19)
+
+pc_ol(1,20) = PB(3)*pc_ol(1,7) + inv_2zeta*(2*pc_ol(1,4))
+
+pc_ol(2,20) = PA(1)*pc_ol(1,20)
+
+pc_ol(3,20) = PA(2)*pc_ol(1,20)
+
+pc_ol(4,20) = PA(3)*pc_ol(1,20) + inv_2zeta*(3*pc_ol(1,7))
+
+pc_ol(5,20) = PA(1)*pc_ol(2,20) + inv_2zeta*(pc_ol(1,20))
+
+pc_ol(6,20) = PA(2)*pc_ol(3,20) + inv_2zeta*(pc_ol(1,20))
+
+pc_ol(7,20) = PA(3)*pc_ol(4,20) + inv_2zeta*(pc_ol(1,20) + 3*pc_ol(4,7))
+
+pc_ol(8,20) = PA(2)*pc_ol(2,20)
+
+pc_ol(9,20) = PA(3)*pc_ol(2,20) + inv_2zeta*(3*pc_ol(2,7))
+
+pc_ol(10,20) = PA(3)*pc_ol(3,20) + inv_2zeta*(3*pc_ol(3,7))
+
+pc(1,1,1) = preFactorMM(1)
+
+pc(2,1,1) = PA(1)*preFactorMM(1) + zeta_b_zeta*preFactorOL
+
+pc(3,1,1) = PA(2)*preFactorMM(1)
+
+pc(4,1,1) = PA(3)*preFactorMM(1)
+
+pc(5,1,1) = PA(1)*pc(2,1,1) + inv_2zeta*(preFactorMM(1)) + zeta_b_zeta*pc_ol(2&
+&,1)
+
+pc(6,1,1) = PA(2)*pc(3,1,1) + inv_2zeta*(preFactorMM(1))
+
+pc(7,1,1) = PA(3)*pc(4,1,1) + inv_2zeta*(preFactorMM(1))
+
+pc(8,1,1) = PA(2)*pc(2,1,1)
+
+pc(9,1,1) = PA(3)*pc(2,1,1)
+
+pc(10,1,1) = PA(3)*pc(3,1,1)
+
+pc(1,2,1) = PB(1)*preFactorMM(1) - zeta_a_zeta*preFactorOL
+
+pc(2,2,1) = PA(1)*pc(1,2,1) + inv_2zeta*(preFactorMM(1)) + zeta_b_zeta*pc_ol(1&
+&,2)
+
+pc(3,2,1) = PA(2)*pc(1,2,1)
+
+pc(4,2,1) = PA(3)*pc(1,2,1)
+
+pc(5,2,1) = PA(1)*pc(2,2,1) + inv_2zeta*(pc(1,2,1) + pc(2,1,1)) + zeta_b_zeta*&
+&pc_ol(2,2)
+
+pc(6,2,1) = PA(2)*pc(3,2,1) + inv_2zeta*(pc(1,2,1))
+
+pc(7,2,1) = PA(3)*pc(4,2,1) + inv_2zeta*(pc(1,2,1))
+
+pc(8,2,1) = PA(2)*pc(2,2,1)
+
+pc(9,2,1) = PA(3)*pc(2,2,1)
+
+pc(10,2,1) = PA(3)*pc(3,2,1)
+
+pc(1,3,1) = PB(2)*preFactorMM(1)
+
+pc(2,3,1) = PA(1)*pc(1,3,1) + zeta_b_zeta*pc_ol(1,3)
+
+pc(3,3,1) = PA(2)*pc(1,3,1) + inv_2zeta*(preFactorMM(1))
+
+pc(4,3,1) = PA(3)*pc(1,3,1)
+
+pc(5,3,1) = PA(1)*pc(2,3,1) + inv_2zeta*(pc(1,3,1)) + zeta_b_zeta*pc_ol(2,3)
+
+pc(6,3,1) = PA(2)*pc(3,3,1) + inv_2zeta*(pc(1,3,1) + pc(3,1,1))
+
+pc(7,3,1) = PA(3)*pc(4,3,1) + inv_2zeta*(pc(1,3,1))
+
+pc(8,3,1) = PA(2)*pc(2,3,1) + inv_2zeta*(pc(2,1,1))
+
+pc(9,3,1) = PA(3)*pc(2,3,1)
+
+pc(10,3,1) = PA(3)*pc(3,3,1)
+
+pc(1,4,1) = PB(3)*preFactorMM(1)
+
+pc(2,4,1) = PA(1)*pc(1,4,1) + zeta_b_zeta*pc_ol(1,4)
+
+pc(3,4,1) = PA(2)*pc(1,4,1)
+
+pc(4,4,1) = PA(3)*pc(1,4,1) + inv_2zeta*(preFactorMM(1))
+
+pc(5,4,1) = PA(1)*pc(2,4,1) + inv_2zeta*(pc(1,4,1)) + zeta_b_zeta*pc_ol(2,4)
+
+pc(6,4,1) = PA(2)*pc(3,4,1) + inv_2zeta*(pc(1,4,1))
+
+pc(7,4,1) = PA(3)*pc(4,4,1) + inv_2zeta*(pc(1,4,1) + pc(4,1,1))
+
+pc(8,4,1) = PA(2)*pc(2,4,1)
+
+pc(9,4,1) = PA(3)*pc(2,4,1) + inv_2zeta*(pc(2,1,1))
+
+pc(10,4,1) = PA(3)*pc(3,4,1) + inv_2zeta*(pc(3,1,1))
+
+pc(1,5,1) = PB(1)*pc(1,2,1) + inv_2zeta*(preFactorMM(1)) - zeta_a_zeta*pc_ol(1&
+&,2)
+
+pc(2,5,1) = PA(1)*pc(1,5,1) + inv_2zeta*(2*pc(1,2,1)) + zeta_b_zeta*pc_ol(1,5)
+
+pc(3,5,1) = PA(2)*pc(1,5,1)
+
+pc(4,5,1) = PA(3)*pc(1,5,1)
+
+pc(5,5,1) = PA(1)*pc(2,5,1) + inv_2zeta*(pc(1,5,1) + 2*pc(2,2,1)) + zeta_b_zet&
+&a*pc_ol(2,5)
+
+pc(6,5,1) = PA(2)*pc(3,5,1) + inv_2zeta*(pc(1,5,1))
+
+pc(7,5,1) = PA(3)*pc(4,5,1) + inv_2zeta*(pc(1,5,1))
+
+pc(8,5,1) = PA(2)*pc(2,5,1)
+
+pc(9,5,1) = PA(3)*pc(2,5,1)
+
+pc(10,5,1) = PA(3)*pc(3,5,1)
+
+pc(1,6,1) = PB(2)*pc(1,3,1) + inv_2zeta*(preFactorMM(1))
+
+pc(2,6,1) = PA(1)*pc(1,6,1) + zeta_b_zeta*pc_ol(1,6)
+
+pc(3,6,1) = PA(2)*pc(1,6,1) + inv_2zeta*(2*pc(1,3,1))
+
+pc(4,6,1) = PA(3)*pc(1,6,1)
+
+pc(5,6,1) = PA(1)*pc(2,6,1) + inv_2zeta*(pc(1,6,1)) + zeta_b_zeta*pc_ol(2,6)
+
+pc(6,6,1) = PA(2)*pc(3,6,1) + inv_2zeta*(pc(1,6,1) + 2*pc(3,3,1))
+
+pc(7,6,1) = PA(3)*pc(4,6,1) + inv_2zeta*(pc(1,6,1))
+
+pc(8,6,1) = PA(2)*pc(2,6,1) + inv_2zeta*(2*pc(2,3,1))
+
+pc(9,6,1) = PA(3)*pc(2,6,1)
+
+pc(10,6,1) = PA(3)*pc(3,6,1)
+
+pc(1,7,1) = PB(3)*pc(1,4,1) + inv_2zeta*(preFactorMM(1))
+
+pc(2,7,1) = PA(1)*pc(1,7,1) + zeta_b_zeta*pc_ol(1,7)
+
+pc(3,7,1) = PA(2)*pc(1,7,1)
+
+pc(4,7,1) = PA(3)*pc(1,7,1) + inv_2zeta*(2*pc(1,4,1))
+
+pc(5,7,1) = PA(1)*pc(2,7,1) + inv_2zeta*(pc(1,7,1)) + zeta_b_zeta*pc_ol(2,7)
+
+pc(6,7,1) = PA(2)*pc(3,7,1) + inv_2zeta*(pc(1,7,1))
+
+pc(7,7,1) = PA(3)*pc(4,7,1) + inv_2zeta*(pc(1,7,1) + 2*pc(4,4,1))
+
+pc(8,7,1) = PA(2)*pc(2,7,1)
+
+pc(9,7,1) = PA(3)*pc(2,7,1) + inv_2zeta*(2*pc(2,4,1))
+
+pc(10,7,1) = PA(3)*pc(3,7,1) + inv_2zeta*(2*pc(3,4,1))
+
+pc(1,8,1) = PB(2)*pc(1,2,1)
+
+pc(2,8,1) = PA(1)*pc(1,8,1) + inv_2zeta*(pc(1,3,1)) + zeta_b_zeta*pc_ol(1,8)
+
+pc(3,8,1) = PA(2)*pc(1,8,1) + inv_2zeta*(pc(1,2,1))
+
+pc(4,8,1) = PA(3)*pc(1,8,1)
+
+pc(5,8,1) = PA(1)*pc(2,8,1) + inv_2zeta*(pc(1,8,1) + pc(2,3,1)) + zeta_b_zeta*&
+&pc_ol(2,8)
+
+pc(6,8,1) = PA(2)*pc(3,8,1) + inv_2zeta*(pc(1,8,1) + pc(3,2,1))
+
+pc(7,8,1) = PA(3)*pc(4,8,1) + inv_2zeta*(pc(1,8,1))
+
+pc(8,8,1) = PA(2)*pc(2,8,1) + inv_2zeta*(pc(2,2,1))
+
+pc(9,8,1) = PA(3)*pc(2,8,1)
+
+pc(10,8,1) = PA(3)*pc(3,8,1)
+
+pc(1,9,1) = PB(3)*pc(1,2,1)
+
+pc(2,9,1) = PA(1)*pc(1,9,1) + inv_2zeta*(pc(1,4,1)) + zeta_b_zeta*pc_ol(1,9)
+
+pc(3,9,1) = PA(2)*pc(1,9,1)
+
+pc(4,9,1) = PA(3)*pc(1,9,1) + inv_2zeta*(pc(1,2,1))
+
+pc(5,9,1) = PA(1)*pc(2,9,1) + inv_2zeta*(pc(1,9,1) + pc(2,4,1)) + zeta_b_zeta*&
+&pc_ol(2,9)
+
+pc(6,9,1) = PA(2)*pc(3,9,1) + inv_2zeta*(pc(1,9,1))
+
+pc(7,9,1) = PA(3)*pc(4,9,1) + inv_2zeta*(pc(1,9,1) + pc(4,2,1))
+
+pc(8,9,1) = PA(2)*pc(2,9,1)
+
+pc(9,9,1) = PA(3)*pc(2,9,1) + inv_2zeta*(pc(2,2,1))
+
+pc(10,9,1) = PA(3)*pc(3,9,1) + inv_2zeta*(pc(3,2,1))
+
+pc(1,10,1) = PB(3)*pc(1,3,1)
+
+pc(2,10,1) = PA(1)*pc(1,10,1) + zeta_b_zeta*pc_ol(1,10)
+
+pc(3,10,1) = PA(2)*pc(1,10,1) + inv_2zeta*(pc(1,4,1))
+
+pc(4,10,1) = PA(3)*pc(1,10,1) + inv_2zeta*(pc(1,3,1))
+
+pc(5,10,1) = PA(1)*pc(2,10,1) + inv_2zeta*(pc(1,10,1)) + zeta_b_zeta*pc_ol(2,1&
+&0)
+
+pc(6,10,1) = PA(2)*pc(3,10,1) + inv_2zeta*(pc(1,10,1) + pc(3,4,1))
+
+pc(7,10,1) = PA(3)*pc(4,10,1) + inv_2zeta*(pc(1,10,1) + pc(4,3,1))
+
+pc(8,10,1) = PA(2)*pc(2,10,1) + inv_2zeta*(pc(2,4,1))
+
+pc(9,10,1) = PA(3)*pc(2,10,1) + inv_2zeta*(pc(2,3,1))
+
+pc(10,10,1) = PA(3)*pc(3,10,1) + inv_2zeta*(pc(3,3,1))
+
+pc(1,11,1) = PB(3)*pc(1,8,1)
+
+pc(2,11,1) = PA(1)*pc(1,11,1) + inv_2zeta*(pc(1,10,1)) + zeta_b_zeta*pc_ol(1,1&
+&1)
+
+pc(3,11,1) = PA(2)*pc(1,11,1) + inv_2zeta*(pc(1,9,1))
+
+pc(4,11,1) = PA(3)*pc(1,11,1) + inv_2zeta*(pc(1,8,1))
+
+pc(5,11,1) = PA(1)*pc(2,11,1) + inv_2zeta*(pc(1,11,1) + pc(2,10,1)) + zeta_b_z&
+&eta*pc_ol(2,11)
+
+pc(6,11,1) = PA(2)*pc(3,11,1) + inv_2zeta*(pc(1,11,1) + pc(3,9,1))
+
+pc(7,11,1) = PA(3)*pc(4,11,1) + inv_2zeta*(pc(1,11,1) + pc(4,8,1))
+
+pc(8,11,1) = PA(2)*pc(2,11,1) + inv_2zeta*(pc(2,9,1))
+
+pc(9,11,1) = PA(3)*pc(2,11,1) + inv_2zeta*(pc(2,8,1))
+
+pc(10,11,1) = PA(3)*pc(3,11,1) + inv_2zeta*(pc(3,8,1))
+
+pc(1,12,1) = PB(2)*pc(1,5,1)
+
+pc(2,12,1) = PA(1)*pc(1,12,1) + inv_2zeta*(2*pc(1,8,1)) + zeta_b_zeta*pc_ol(1,&
+&12)
+
+pc(3,12,1) = PA(2)*pc(1,12,1) + inv_2zeta*(pc(1,5,1))
+
+pc(4,12,1) = PA(3)*pc(1,12,1)
+
+pc(5,12,1) = PA(1)*pc(2,12,1) + inv_2zeta*(pc(1,12,1) + 2*pc(2,8,1)) + zeta_b_&
+&zeta*pc_ol(2,12)
+
+pc(6,12,1) = PA(2)*pc(3,12,1) + inv_2zeta*(pc(1,12,1) + pc(3,5,1))
+
+pc(7,12,1) = PA(3)*pc(4,12,1) + inv_2zeta*(pc(1,12,1))
+
+pc(8,12,1) = PA(2)*pc(2,12,1) + inv_2zeta*(pc(2,5,1))
+
+pc(9,12,1) = PA(3)*pc(2,12,1)
+
+pc(10,12,1) = PA(3)*pc(3,12,1)
+
+pc(1,13,1) = PB(3)*pc(1,5,1)
+
+pc(2,13,1) = PA(1)*pc(1,13,1) + inv_2zeta*(2*pc(1,9,1)) + zeta_b_zeta*pc_ol(1,&
+&13)
+
+pc(3,13,1) = PA(2)*pc(1,13,1)
+
+pc(4,13,1) = PA(3)*pc(1,13,1) + inv_2zeta*(pc(1,5,1))
+
+pc(5,13,1) = PA(1)*pc(2,13,1) + inv_2zeta*(pc(1,13,1) + 2*pc(2,9,1)) + zeta_b_&
+&zeta*pc_ol(2,13)
+
+pc(6,13,1) = PA(2)*pc(3,13,1) + inv_2zeta*(pc(1,13,1))
+
+pc(7,13,1) = PA(3)*pc(4,13,1) + inv_2zeta*(pc(1,13,1) + pc(4,5,1))
+
+pc(8,13,1) = PA(2)*pc(2,13,1)
+
+pc(9,13,1) = PA(3)*pc(2,13,1) + inv_2zeta*(pc(2,5,1))
+
+pc(10,13,1) = PA(3)*pc(3,13,1) + inv_2zeta*(pc(3,5,1))
+
+pc(1,14,1) = PB(1)*pc(1,6,1) - zeta_a_zeta*pc_ol(1,6)
+
+pc(2,14,1) = PA(1)*pc(1,14,1) + inv_2zeta*(pc(1,6,1)) + zeta_b_zeta*pc_ol(1,14&
+&)
+
+pc(3,14,1) = PA(2)*pc(1,14,1) + inv_2zeta*(2*pc(1,8,1))
+
+pc(4,14,1) = PA(3)*pc(1,14,1)
+
+pc(5,14,1) = PA(1)*pc(2,14,1) + inv_2zeta*(pc(1,14,1) + pc(2,6,1)) + zeta_b_ze&
+&ta*pc_ol(2,14)
+
+pc(6,14,1) = PA(2)*pc(3,14,1) + inv_2zeta*(pc(1,14,1) + 2*pc(3,8,1))
+
+pc(7,14,1) = PA(3)*pc(4,14,1) + inv_2zeta*(pc(1,14,1))
+
+pc(8,14,1) = PA(2)*pc(2,14,1) + inv_2zeta*(2*pc(2,8,1))
+
+pc(9,14,1) = PA(3)*pc(2,14,1)
+
+pc(10,14,1) = PA(3)*pc(3,14,1)
+
+pc(1,15,1) = PB(3)*pc(1,6,1)
+
+pc(2,15,1) = PA(1)*pc(1,15,1) + zeta_b_zeta*pc_ol(1,15)
+
+pc(3,15,1) = PA(2)*pc(1,15,1) + inv_2zeta*(2*pc(1,10,1))
+
+pc(4,15,1) = PA(3)*pc(1,15,1) + inv_2zeta*(pc(1,6,1))
+
+pc(5,15,1) = PA(1)*pc(2,15,1) + inv_2zeta*(pc(1,15,1)) + zeta_b_zeta*pc_ol(2,1&
+&5)
+
+pc(6,15,1) = PA(2)*pc(3,15,1) + inv_2zeta*(pc(1,15,1) + 2*pc(3,10,1))
+
+pc(7,15,1) = PA(3)*pc(4,15,1) + inv_2zeta*(pc(1,15,1) + pc(4,6,1))
+
+pc(8,15,1) = PA(2)*pc(2,15,1) + inv_2zeta*(2*pc(2,10,1))
+
+pc(9,15,1) = PA(3)*pc(2,15,1) + inv_2zeta*(pc(2,6,1))
+
+pc(10,15,1) = PA(3)*pc(3,15,1) + inv_2zeta*(pc(3,6,1))
+
+pc(1,16,1) = PB(1)*pc(1,7,1) - zeta_a_zeta*pc_ol(1,7)
+
+pc(2,16,1) = PA(1)*pc(1,16,1) + inv_2zeta*(pc(1,7,1)) + zeta_b_zeta*pc_ol(1,16&
+&)
+
+pc(3,16,1) = PA(2)*pc(1,16,1)
+
+pc(4,16,1) = PA(3)*pc(1,16,1) + inv_2zeta*(2*pc(1,9,1))
+
+pc(5,16,1) = PA(1)*pc(2,16,1) + inv_2zeta*(pc(1,16,1) + pc(2,7,1)) + zeta_b_ze&
+&ta*pc_ol(2,16)
+
+pc(6,16,1) = PA(2)*pc(3,16,1) + inv_2zeta*(pc(1,16,1))
+
+pc(7,16,1) = PA(3)*pc(4,16,1) + inv_2zeta*(pc(1,16,1) + 2*pc(4,9,1))
+
+pc(8,16,1) = PA(2)*pc(2,16,1)
+
+pc(9,16,1) = PA(3)*pc(2,16,1) + inv_2zeta*(2*pc(2,9,1))
+
+pc(10,16,1) = PA(3)*pc(3,16,1) + inv_2zeta*(2*pc(3,9,1))
+
+pc(1,17,1) = PB(2)*pc(1,7,1)
+
+pc(2,17,1) = PA(1)*pc(1,17,1) + zeta_b_zeta*pc_ol(1,17)
+
+pc(3,17,1) = PA(2)*pc(1,17,1) + inv_2zeta*(pc(1,7,1))
+
+pc(4,17,1) = PA(3)*pc(1,17,1) + inv_2zeta*(2*pc(1,10,1))
+
+pc(5,17,1) = PA(1)*pc(2,17,1) + inv_2zeta*(pc(1,17,1)) + zeta_b_zeta*pc_ol(2,1&
+&7)
+
+pc(6,17,1) = PA(2)*pc(3,17,1) + inv_2zeta*(pc(1,17,1) + pc(3,7,1))
+
+pc(7,17,1) = PA(3)*pc(4,17,1) + inv_2zeta*(pc(1,17,1) + 2*pc(4,10,1))
+
+pc(8,17,1) = PA(2)*pc(2,17,1) + inv_2zeta*(pc(2,7,1))
+
+pc(9,17,1) = PA(3)*pc(2,17,1) + inv_2zeta*(2*pc(2,10,1))
+
+pc(10,17,1) = PA(3)*pc(3,17,1) + inv_2zeta*(2*pc(3,10,1))
+
+pc(1,18,1) = PB(1)*pc(1,5,1) + inv_2zeta*(2*pc(1,2,1)) - zeta_a_zeta*pc_ol(1,5&
+&)
+
+pc(2,18,1) = PA(1)*pc(1,18,1) + inv_2zeta*(3*pc(1,5,1)) + zeta_b_zeta*pc_ol(1,&
+&18)
+
+pc(3,18,1) = PA(2)*pc(1,18,1)
+
+pc(4,18,1) = PA(3)*pc(1,18,1)
+
+pc(5,18,1) = PA(1)*pc(2,18,1) + inv_2zeta*(pc(1,18,1) + 3*pc(2,5,1)) + zeta_b_&
+&zeta*pc_ol(2,18)
+
+pc(6,18,1) = PA(2)*pc(3,18,1) + inv_2zeta*(pc(1,18,1))
+
+pc(7,18,1) = PA(3)*pc(4,18,1) + inv_2zeta*(pc(1,18,1))
+
+pc(8,18,1) = PA(2)*pc(2,18,1)
+
+pc(9,18,1) = PA(3)*pc(2,18,1)
+
+pc(10,18,1) = PA(3)*pc(3,18,1)
+
+pc(1,19,1) = PB(2)*pc(1,6,1) + inv_2zeta*(2*pc(1,3,1))
+
+pc(2,19,1) = PA(1)*pc(1,19,1) + zeta_b_zeta*pc_ol(1,19)
+
+pc(3,19,1) = PA(2)*pc(1,19,1) + inv_2zeta*(3*pc(1,6,1))
+
+pc(4,19,1) = PA(3)*pc(1,19,1)
+
+pc(5,19,1) = PA(1)*pc(2,19,1) + inv_2zeta*(pc(1,19,1)) + zeta_b_zeta*pc_ol(2,1&
+&9)
+
+pc(6,19,1) = PA(2)*pc(3,19,1) + inv_2zeta*(pc(1,19,1) + 3*pc(3,6,1))
+
+pc(7,19,1) = PA(3)*pc(4,19,1) + inv_2zeta*(pc(1,19,1))
+
+pc(8,19,1) = PA(2)*pc(2,19,1) + inv_2zeta*(3*pc(2,6,1))
+
+pc(9,19,1) = PA(3)*pc(2,19,1)
+
+pc(10,19,1) = PA(3)*pc(3,19,1)
+
+pc(1,20,1) = PB(3)*pc(1,7,1) + inv_2zeta*(2*pc(1,4,1))
+
+pc(2,20,1) = PA(1)*pc(1,20,1) + zeta_b_zeta*pc_ol(1,20)
+
+pc(3,20,1) = PA(2)*pc(1,20,1)
+
+pc(4,20,1) = PA(3)*pc(1,20,1) + inv_2zeta*(3*pc(1,7,1))
+
+pc(5,20,1) = PA(1)*pc(2,20,1) + inv_2zeta*(pc(1,20,1)) + zeta_b_zeta*pc_ol(2,2&
+&0)
+
+pc(6,20,1) = PA(2)*pc(3,20,1) + inv_2zeta*(pc(1,20,1))
+
+pc(7,20,1) = PA(3)*pc(4,20,1) + inv_2zeta*(pc(1,20,1) + 3*pc(4,7,1))
+
+pc(8,20,1) = PA(2)*pc(2,20,1)
+
+pc(9,20,1) = PA(3)*pc(2,20,1) + inv_2zeta*(3*pc(2,7,1))
+
+pc(10,20,1) = PA(3)*pc(3,20,1) + inv_2zeta*(3*pc(3,7,1))
+
+pc(1,1,2) = preFactorMM(2)
+
+pc(2,1,2) = PA(1)*preFactorMM(2)
+
+pc(3,1,2) = PA(2)*preFactorMM(2) + zeta_b_zeta*preFactorOL
+
+pc(4,1,2) = PA(3)*preFactorMM(2)
+
+pc(5,1,2) = PA(1)*pc(2,1,2) + inv_2zeta*(preFactorMM(2))
+
+pc(6,1,2) = PA(2)*pc(3,1,2) + inv_2zeta*(preFactorMM(2)) + zeta_b_zeta*pc_ol(3&
+&,1)
+
+pc(7,1,2) = PA(3)*pc(4,1,2) + inv_2zeta*(preFactorMM(2))
+
+pc(8,1,2) = PA(2)*pc(2,1,2) + zeta_b_zeta*pc_ol(2,1)
+
+pc(9,1,2) = PA(3)*pc(2,1,2)
+
+pc(10,1,2) = PA(3)*pc(3,1,2)
+
+pc(1,2,2) = PB(1)*preFactorMM(2)
+
+pc(2,2,2) = PA(1)*pc(1,2,2) + inv_2zeta*(preFactorMM(2))
+
+pc(3,2,2) = PA(2)*pc(1,2,2) + zeta_b_zeta*pc_ol(1,2)
+
+pc(4,2,2) = PA(3)*pc(1,2,2)
+
+pc(5,2,2) = PA(1)*pc(2,2,2) + inv_2zeta*(pc(1,2,2) + pc(2,1,2))
+
+pc(6,2,2) = PA(2)*pc(3,2,2) + inv_2zeta*(pc(1,2,2)) + zeta_b_zeta*pc_ol(3,2)
+
+pc(7,2,2) = PA(3)*pc(4,2,2) + inv_2zeta*(pc(1,2,2))
+
+pc(8,2,2) = PA(2)*pc(2,2,2) + zeta_b_zeta*pc_ol(2,2)
+
+pc(9,2,2) = PA(3)*pc(2,2,2)
+
+pc(10,2,2) = PA(3)*pc(3,2,2)
+
+pc(1,3,2) = PB(2)*preFactorMM(2) - zeta_a_zeta*preFactorOL
+
+pc(2,3,2) = PA(1)*pc(1,3,2)
+
+pc(3,3,2) = PA(2)*pc(1,3,2) + inv_2zeta*(preFactorMM(2)) + zeta_b_zeta*pc_ol(1&
+&,3)
+
+pc(4,3,2) = PA(3)*pc(1,3,2)
+
+pc(5,3,2) = PA(1)*pc(2,3,2) + inv_2zeta*(pc(1,3,2))
+
+pc(6,3,2) = PA(2)*pc(3,3,2) + inv_2zeta*(pc(1,3,2) + pc(3,1,2)) + zeta_b_zeta*&
+&pc_ol(3,3)
+
+pc(7,3,2) = PA(3)*pc(4,3,2) + inv_2zeta*(pc(1,3,2))
+
+pc(8,3,2) = PA(2)*pc(2,3,2) + inv_2zeta*(pc(2,1,2)) + zeta_b_zeta*pc_ol(2,3)
+
+pc(9,3,2) = PA(3)*pc(2,3,2)
+
+pc(10,3,2) = PA(3)*pc(3,3,2)
+
+pc(1,4,2) = PB(3)*preFactorMM(2)
+
+pc(2,4,2) = PA(1)*pc(1,4,2)
+
+pc(3,4,2) = PA(2)*pc(1,4,2) + zeta_b_zeta*pc_ol(1,4)
+
+pc(4,4,2) = PA(3)*pc(1,4,2) + inv_2zeta*(preFactorMM(2))
+
+pc(5,4,2) = PA(1)*pc(2,4,2) + inv_2zeta*(pc(1,4,2))
+
+pc(6,4,2) = PA(2)*pc(3,4,2) + inv_2zeta*(pc(1,4,2)) + zeta_b_zeta*pc_ol(3,4)
+
+pc(7,4,2) = PA(3)*pc(4,4,2) + inv_2zeta*(pc(1,4,2) + pc(4,1,2))
+
+pc(8,4,2) = PA(2)*pc(2,4,2) + zeta_b_zeta*pc_ol(2,4)
+
+pc(9,4,2) = PA(3)*pc(2,4,2) + inv_2zeta*(pc(2,1,2))
+
+pc(10,4,2) = PA(3)*pc(3,4,2) + inv_2zeta*(pc(3,1,2))
+
+pc(1,5,2) = PB(1)*pc(1,2,2) + inv_2zeta*(preFactorMM(2))
+
+pc(2,5,2) = PA(1)*pc(1,5,2) + inv_2zeta*(2*pc(1,2,2))
+
+pc(3,5,2) = PA(2)*pc(1,5,2) + zeta_b_zeta*pc_ol(1,5)
+
+pc(4,5,2) = PA(3)*pc(1,5,2)
+
+pc(5,5,2) = PA(1)*pc(2,5,2) + inv_2zeta*(pc(1,5,2) + 2*pc(2,2,2))
+
+pc(6,5,2) = PA(2)*pc(3,5,2) + inv_2zeta*(pc(1,5,2)) + zeta_b_zeta*pc_ol(3,5)
+
+pc(7,5,2) = PA(3)*pc(4,5,2) + inv_2zeta*(pc(1,5,2))
+
+pc(8,5,2) = PA(2)*pc(2,5,2) + zeta_b_zeta*pc_ol(2,5)
+
+pc(9,5,2) = PA(3)*pc(2,5,2)
+
+pc(10,5,2) = PA(3)*pc(3,5,2)
+
+pc(1,6,2) = PB(2)*pc(1,3,2) + inv_2zeta*(preFactorMM(2)) - zeta_a_zeta*pc_ol(1&
+&,3)
+
+pc(2,6,2) = PA(1)*pc(1,6,2)
+
+pc(3,6,2) = PA(2)*pc(1,6,2) + inv_2zeta*(2*pc(1,3,2)) + zeta_b_zeta*pc_ol(1,6)
+
+pc(4,6,2) = PA(3)*pc(1,6,2)
+
+pc(5,6,2) = PA(1)*pc(2,6,2) + inv_2zeta*(pc(1,6,2))
+
+pc(6,6,2) = PA(2)*pc(3,6,2) + inv_2zeta*(pc(1,6,2) + 2*pc(3,3,2)) + zeta_b_zet&
+&a*pc_ol(3,6)
+
+pc(7,6,2) = PA(3)*pc(4,6,2) + inv_2zeta*(pc(1,6,2))
+
+pc(8,6,2) = PA(2)*pc(2,6,2) + inv_2zeta*(2*pc(2,3,2)) + zeta_b_zeta*pc_ol(2,6)
+
+pc(9,6,2) = PA(3)*pc(2,6,2)
+
+pc(10,6,2) = PA(3)*pc(3,6,2)
+
+pc(1,7,2) = PB(3)*pc(1,4,2) + inv_2zeta*(preFactorMM(2))
+
+pc(2,7,2) = PA(1)*pc(1,7,2)
+
+pc(3,7,2) = PA(2)*pc(1,7,2) + zeta_b_zeta*pc_ol(1,7)
+
+pc(4,7,2) = PA(3)*pc(1,7,2) + inv_2zeta*(2*pc(1,4,2))
+
+pc(5,7,2) = PA(1)*pc(2,7,2) + inv_2zeta*(pc(1,7,2))
+
+pc(6,7,2) = PA(2)*pc(3,7,2) + inv_2zeta*(pc(1,7,2)) + zeta_b_zeta*pc_ol(3,7)
+
+pc(7,7,2) = PA(3)*pc(4,7,2) + inv_2zeta*(pc(1,7,2) + 2*pc(4,4,2))
+
+pc(8,7,2) = PA(2)*pc(2,7,2) + zeta_b_zeta*pc_ol(2,7)
+
+pc(9,7,2) = PA(3)*pc(2,7,2) + inv_2zeta*(2*pc(2,4,2))
+
+pc(10,7,2) = PA(3)*pc(3,7,2) + inv_2zeta*(2*pc(3,4,2))
+
+pc(1,8,2) = PB(2)*pc(1,2,2) - zeta_a_zeta*pc_ol(1,2)
+
+pc(2,8,2) = PA(1)*pc(1,8,2) + inv_2zeta*(pc(1,3,2))
+
+pc(3,8,2) = PA(2)*pc(1,8,2) + inv_2zeta*(pc(1,2,2)) + zeta_b_zeta*pc_ol(1,8)
+
+pc(4,8,2) = PA(3)*pc(1,8,2)
+
+pc(5,8,2) = PA(1)*pc(2,8,2) + inv_2zeta*(pc(1,8,2) + pc(2,3,2))
+
+pc(6,8,2) = PA(2)*pc(3,8,2) + inv_2zeta*(pc(1,8,2) + pc(3,2,2)) + zeta_b_zeta*&
+&pc_ol(3,8)
+
+pc(7,8,2) = PA(3)*pc(4,8,2) + inv_2zeta*(pc(1,8,2))
+
+pc(8,8,2) = PA(2)*pc(2,8,2) + inv_2zeta*(pc(2,2,2)) + zeta_b_zeta*pc_ol(2,8)
+
+pc(9,8,2) = PA(3)*pc(2,8,2)
+
+pc(10,8,2) = PA(3)*pc(3,8,2)
+
+pc(1,9,2) = PB(3)*pc(1,2,2)
+
+pc(2,9,2) = PA(1)*pc(1,9,2) + inv_2zeta*(pc(1,4,2))
+
+pc(3,9,2) = PA(2)*pc(1,9,2) + zeta_b_zeta*pc_ol(1,9)
+
+pc(4,9,2) = PA(3)*pc(1,9,2) + inv_2zeta*(pc(1,2,2))
+
+pc(5,9,2) = PA(1)*pc(2,9,2) + inv_2zeta*(pc(1,9,2) + pc(2,4,2))
+
+pc(6,9,2) = PA(2)*pc(3,9,2) + inv_2zeta*(pc(1,9,2)) + zeta_b_zeta*pc_ol(3,9)
+
+pc(7,9,2) = PA(3)*pc(4,9,2) + inv_2zeta*(pc(1,9,2) + pc(4,2,2))
+
+pc(8,9,2) = PA(2)*pc(2,9,2) + zeta_b_zeta*pc_ol(2,9)
+
+pc(9,9,2) = PA(3)*pc(2,9,2) + inv_2zeta*(pc(2,2,2))
+
+pc(10,9,2) = PA(3)*pc(3,9,2) + inv_2zeta*(pc(3,2,2))
+
+pc(1,10,2) = PB(3)*pc(1,3,2)
+
+pc(2,10,2) = PA(1)*pc(1,10,2)
+
+pc(3,10,2) = PA(2)*pc(1,10,2) + inv_2zeta*(pc(1,4,2)) + zeta_b_zeta*pc_ol(1,10&
+&)
+
+pc(4,10,2) = PA(3)*pc(1,10,2) + inv_2zeta*(pc(1,3,2))
+
+pc(5,10,2) = PA(1)*pc(2,10,2) + inv_2zeta*(pc(1,10,2))
+
+pc(6,10,2) = PA(2)*pc(3,10,2) + inv_2zeta*(pc(1,10,2) + pc(3,4,2)) + zeta_b_ze&
+&ta*pc_ol(3,10)
+
+pc(7,10,2) = PA(3)*pc(4,10,2) + inv_2zeta*(pc(1,10,2) + pc(4,3,2))
+
+pc(8,10,2) = PA(2)*pc(2,10,2) + inv_2zeta*(pc(2,4,2)) + zeta_b_zeta*pc_ol(2,10&
+&)
+
+pc(9,10,2) = PA(3)*pc(2,10,2) + inv_2zeta*(pc(2,3,2))
+
+pc(10,10,2) = PA(3)*pc(3,10,2) + inv_2zeta*(pc(3,3,2))
+
+pc(1,11,2) = PB(3)*pc(1,8,2)
+
+pc(2,11,2) = PA(1)*pc(1,11,2) + inv_2zeta*(pc(1,10,2))
+
+pc(3,11,2) = PA(2)*pc(1,11,2) + inv_2zeta*(pc(1,9,2)) + zeta_b_zeta*pc_ol(1,11&
+&)
+
+pc(4,11,2) = PA(3)*pc(1,11,2) + inv_2zeta*(pc(1,8,2))
+
+pc(5,11,2) = PA(1)*pc(2,11,2) + inv_2zeta*(pc(1,11,2) + pc(2,10,2))
+
+pc(6,11,2) = PA(2)*pc(3,11,2) + inv_2zeta*(pc(1,11,2) + pc(3,9,2)) + zeta_b_ze&
+&ta*pc_ol(3,11)
+
+pc(7,11,2) = PA(3)*pc(4,11,2) + inv_2zeta*(pc(1,11,2) + pc(4,8,2))
+
+pc(8,11,2) = PA(2)*pc(2,11,2) + inv_2zeta*(pc(2,9,2)) + zeta_b_zeta*pc_ol(2,11&
+&)
+
+pc(9,11,2) = PA(3)*pc(2,11,2) + inv_2zeta*(pc(2,8,2))
+
+pc(10,11,2) = PA(3)*pc(3,11,2) + inv_2zeta*(pc(3,8,2))
+
+pc(1,12,2) = PB(2)*pc(1,5,2) - zeta_a_zeta*pc_ol(1,5)
+
+pc(2,12,2) = PA(1)*pc(1,12,2) + inv_2zeta*(2*pc(1,8,2))
+
+pc(3,12,2) = PA(2)*pc(1,12,2) + inv_2zeta*(pc(1,5,2)) + zeta_b_zeta*pc_ol(1,12&
+&)
+
+pc(4,12,2) = PA(3)*pc(1,12,2)
+
+pc(5,12,2) = PA(1)*pc(2,12,2) + inv_2zeta*(pc(1,12,2) + 2*pc(2,8,2))
+
+pc(6,12,2) = PA(2)*pc(3,12,2) + inv_2zeta*(pc(1,12,2) + pc(3,5,2)) + zeta_b_ze&
+&ta*pc_ol(3,12)
+
+pc(7,12,2) = PA(3)*pc(4,12,2) + inv_2zeta*(pc(1,12,2))
+
+pc(8,12,2) = PA(2)*pc(2,12,2) + inv_2zeta*(pc(2,5,2)) + zeta_b_zeta*pc_ol(2,12&
+&)
+
+pc(9,12,2) = PA(3)*pc(2,12,2)
+
+pc(10,12,2) = PA(3)*pc(3,12,2)
+
+pc(1,13,2) = PB(3)*pc(1,5,2)
+
+pc(2,13,2) = PA(1)*pc(1,13,2) + inv_2zeta*(2*pc(1,9,2))
+
+pc(3,13,2) = PA(2)*pc(1,13,2) + zeta_b_zeta*pc_ol(1,13)
+
+pc(4,13,2) = PA(3)*pc(1,13,2) + inv_2zeta*(pc(1,5,2))
+
+pc(5,13,2) = PA(1)*pc(2,13,2) + inv_2zeta*(pc(1,13,2) + 2*pc(2,9,2))
+
+pc(6,13,2) = PA(2)*pc(3,13,2) + inv_2zeta*(pc(1,13,2)) + zeta_b_zeta*pc_ol(3,1&
+&3)
+
+pc(7,13,2) = PA(3)*pc(4,13,2) + inv_2zeta*(pc(1,13,2) + pc(4,5,2))
+
+pc(8,13,2) = PA(2)*pc(2,13,2) + zeta_b_zeta*pc_ol(2,13)
+
+pc(9,13,2) = PA(3)*pc(2,13,2) + inv_2zeta*(pc(2,5,2))
+
+pc(10,13,2) = PA(3)*pc(3,13,2) + inv_2zeta*(pc(3,5,2))
+
+pc(1,14,2) = PB(1)*pc(1,6,2)
+
+pc(2,14,2) = PA(1)*pc(1,14,2) + inv_2zeta*(pc(1,6,2))
+
+pc(3,14,2) = PA(2)*pc(1,14,2) + inv_2zeta*(2*pc(1,8,2)) + zeta_b_zeta*pc_ol(1,&
+&14)
+
+pc(4,14,2) = PA(3)*pc(1,14,2)
+
+pc(5,14,2) = PA(1)*pc(2,14,2) + inv_2zeta*(pc(1,14,2) + pc(2,6,2))
+
+pc(6,14,2) = PA(2)*pc(3,14,2) + inv_2zeta*(pc(1,14,2) + 2*pc(3,8,2)) + zeta_b_&
+&zeta*pc_ol(3,14)
+
+pc(7,14,2) = PA(3)*pc(4,14,2) + inv_2zeta*(pc(1,14,2))
+
+pc(8,14,2) = PA(2)*pc(2,14,2) + inv_2zeta*(2*pc(2,8,2)) + zeta_b_zeta*pc_ol(2,&
+&14)
+
+pc(9,14,2) = PA(3)*pc(2,14,2)
+
+pc(10,14,2) = PA(3)*pc(3,14,2)
+
+pc(1,15,2) = PB(3)*pc(1,6,2)
+
+pc(2,15,2) = PA(1)*pc(1,15,2)
+
+pc(3,15,2) = PA(2)*pc(1,15,2) + inv_2zeta*(2*pc(1,10,2)) + zeta_b_zeta*pc_ol(1&
+&,15)
+
+pc(4,15,2) = PA(3)*pc(1,15,2) + inv_2zeta*(pc(1,6,2))
+
+pc(5,15,2) = PA(1)*pc(2,15,2) + inv_2zeta*(pc(1,15,2))
+
+pc(6,15,2) = PA(2)*pc(3,15,2) + inv_2zeta*(pc(1,15,2) + 2*pc(3,10,2)) + zeta_b&
+&_zeta*pc_ol(3,15)
+
+pc(7,15,2) = PA(3)*pc(4,15,2) + inv_2zeta*(pc(1,15,2) + pc(4,6,2))
+
+pc(8,15,2) = PA(2)*pc(2,15,2) + inv_2zeta*(2*pc(2,10,2)) + zeta_b_zeta*pc_ol(2&
+&,15)
+
+pc(9,15,2) = PA(3)*pc(2,15,2) + inv_2zeta*(pc(2,6,2))
+
+pc(10,15,2) = PA(3)*pc(3,15,2) + inv_2zeta*(pc(3,6,2))
+
+pc(1,16,2) = PB(1)*pc(1,7,2)
+
+pc(2,16,2) = PA(1)*pc(1,16,2) + inv_2zeta*(pc(1,7,2))
+
+pc(3,16,2) = PA(2)*pc(1,16,2) + zeta_b_zeta*pc_ol(1,16)
+
+pc(4,16,2) = PA(3)*pc(1,16,2) + inv_2zeta*(2*pc(1,9,2))
+
+pc(5,16,2) = PA(1)*pc(2,16,2) + inv_2zeta*(pc(1,16,2) + pc(2,7,2))
+
+pc(6,16,2) = PA(2)*pc(3,16,2) + inv_2zeta*(pc(1,16,2)) + zeta_b_zeta*pc_ol(3,1&
+&6)
+
+pc(7,16,2) = PA(3)*pc(4,16,2) + inv_2zeta*(pc(1,16,2) + 2*pc(4,9,2))
+
+pc(8,16,2) = PA(2)*pc(2,16,2) + zeta_b_zeta*pc_ol(2,16)
+
+pc(9,16,2) = PA(3)*pc(2,16,2) + inv_2zeta*(2*pc(2,9,2))
+
+pc(10,16,2) = PA(3)*pc(3,16,2) + inv_2zeta*(2*pc(3,9,2))
+
+pc(1,17,2) = PB(2)*pc(1,7,2) - zeta_a_zeta*pc_ol(1,7)
+
+pc(2,17,2) = PA(1)*pc(1,17,2)
+
+pc(3,17,2) = PA(2)*pc(1,17,2) + inv_2zeta*(pc(1,7,2)) + zeta_b_zeta*pc_ol(1,17&
+&)
+
+pc(4,17,2) = PA(3)*pc(1,17,2) + inv_2zeta*(2*pc(1,10,2))
+
+pc(5,17,2) = PA(1)*pc(2,17,2) + inv_2zeta*(pc(1,17,2))
+
+pc(6,17,2) = PA(2)*pc(3,17,2) + inv_2zeta*(pc(1,17,2) + pc(3,7,2)) + zeta_b_ze&
+&ta*pc_ol(3,17)
+
+pc(7,17,2) = PA(3)*pc(4,17,2) + inv_2zeta*(pc(1,17,2) + 2*pc(4,10,2))
+
+pc(8,17,2) = PA(2)*pc(2,17,2) + inv_2zeta*(pc(2,7,2)) + zeta_b_zeta*pc_ol(2,17&
+&)
+
+pc(9,17,2) = PA(3)*pc(2,17,2) + inv_2zeta*(2*pc(2,10,2))
+
+pc(10,17,2) = PA(3)*pc(3,17,2) + inv_2zeta*(2*pc(3,10,2))
+
+pc(1,18,2) = PB(1)*pc(1,5,2) + inv_2zeta*(2*pc(1,2,2))
+
+pc(2,18,2) = PA(1)*pc(1,18,2) + inv_2zeta*(3*pc(1,5,2))
+
+pc(3,18,2) = PA(2)*pc(1,18,2) + zeta_b_zeta*pc_ol(1,18)
+
+pc(4,18,2) = PA(3)*pc(1,18,2)
+
+pc(5,18,2) = PA(1)*pc(2,18,2) + inv_2zeta*(pc(1,18,2) + 3*pc(2,5,2))
+
+pc(6,18,2) = PA(2)*pc(3,18,2) + inv_2zeta*(pc(1,18,2)) + zeta_b_zeta*pc_ol(3,1&
+&8)
+
+pc(7,18,2) = PA(3)*pc(4,18,2) + inv_2zeta*(pc(1,18,2))
+
+pc(8,18,2) = PA(2)*pc(2,18,2) + zeta_b_zeta*pc_ol(2,18)
+
+pc(9,18,2) = PA(3)*pc(2,18,2)
+
+pc(10,18,2) = PA(3)*pc(3,18,2)
+
+pc(1,19,2) = PB(2)*pc(1,6,2) + inv_2zeta*(2*pc(1,3,2)) - zeta_a_zeta*pc_ol(1,6&
+&)
+
+pc(2,19,2) = PA(1)*pc(1,19,2)
+
+pc(3,19,2) = PA(2)*pc(1,19,2) + inv_2zeta*(3*pc(1,6,2)) + zeta_b_zeta*pc_ol(1,&
+&19)
+
+pc(4,19,2) = PA(3)*pc(1,19,2)
+
+pc(5,19,2) = PA(1)*pc(2,19,2) + inv_2zeta*(pc(1,19,2))
+
+pc(6,19,2) = PA(2)*pc(3,19,2) + inv_2zeta*(pc(1,19,2) + 3*pc(3,6,2)) + zeta_b_&
+&zeta*pc_ol(3,19)
+
+pc(7,19,2) = PA(3)*pc(4,19,2) + inv_2zeta*(pc(1,19,2))
+
+pc(8,19,2) = PA(2)*pc(2,19,2) + inv_2zeta*(3*pc(2,6,2)) + zeta_b_zeta*pc_ol(2,&
+&19)
+
+pc(9,19,2) = PA(3)*pc(2,19,2)
+
+pc(10,19,2) = PA(3)*pc(3,19,2)
+
+pc(1,20,2) = PB(3)*pc(1,7,2) + inv_2zeta*(2*pc(1,4,2))
+
+pc(2,20,2) = PA(1)*pc(1,20,2)
+
+pc(3,20,2) = PA(2)*pc(1,20,2) + zeta_b_zeta*pc_ol(1,20)
+
+pc(4,20,2) = PA(3)*pc(1,20,2) + inv_2zeta*(3*pc(1,7,2))
+
+pc(5,20,2) = PA(1)*pc(2,20,2) + inv_2zeta*(pc(1,20,2))
+
+pc(6,20,2) = PA(2)*pc(3,20,2) + inv_2zeta*(pc(1,20,2)) + zeta_b_zeta*pc_ol(3,2&
+&0)
+
+pc(7,20,2) = PA(3)*pc(4,20,2) + inv_2zeta*(pc(1,20,2) + 3*pc(4,7,2))
+
+pc(8,20,2) = PA(2)*pc(2,20,2) + zeta_b_zeta*pc_ol(2,20)
+
+pc(9,20,2) = PA(3)*pc(2,20,2) + inv_2zeta*(3*pc(2,7,2))
+
+pc(10,20,2) = PA(3)*pc(3,20,2) + inv_2zeta*(3*pc(3,7,2))
+
+pc(1,1,3) = preFactorMM(3)
+
+pc(2,1,3) = PA(1)*preFactorMM(3)
+
+pc(3,1,3) = PA(2)*preFactorMM(3)
+
+pc(4,1,3) = PA(3)*preFactorMM(3) + zeta_b_zeta*preFactorOL
+
+pc(5,1,3) = PA(1)*pc(2,1,3) + inv_2zeta*(preFactorMM(3))
+
+pc(6,1,3) = PA(2)*pc(3,1,3) + inv_2zeta*(preFactorMM(3))
+
+pc(7,1,3) = PA(3)*pc(4,1,3) + inv_2zeta*(preFactorMM(3)) + zeta_b_zeta*pc_ol(4&
+&,1)
+
+pc(8,1,3) = PA(2)*pc(2,1,3)
+
+pc(9,1,3) = PA(3)*pc(2,1,3) + zeta_b_zeta*pc_ol(2,1)
+
+pc(10,1,3) = PA(3)*pc(3,1,3) + zeta_b_zeta*pc_ol(3,1)
+
+pc(1,2,3) = PB(1)*preFactorMM(3)
+
+pc(2,2,3) = PA(1)*pc(1,2,3) + inv_2zeta*(preFactorMM(3))
+
+pc(3,2,3) = PA(2)*pc(1,2,3)
+
+pc(4,2,3) = PA(3)*pc(1,2,3) + zeta_b_zeta*pc_ol(1,2)
+
+pc(5,2,3) = PA(1)*pc(2,2,3) + inv_2zeta*(pc(1,2,3) + pc(2,1,3))
+
+pc(6,2,3) = PA(2)*pc(3,2,3) + inv_2zeta*(pc(1,2,3))
+
+pc(7,2,3) = PA(3)*pc(4,2,3) + inv_2zeta*(pc(1,2,3)) + zeta_b_zeta*pc_ol(4,2)
+
+pc(8,2,3) = PA(2)*pc(2,2,3)
+
+pc(9,2,3) = PA(3)*pc(2,2,3) + zeta_b_zeta*pc_ol(2,2)
+
+pc(10,2,3) = PA(3)*pc(3,2,3) + zeta_b_zeta*pc_ol(3,2)
+
+pc(1,3,3) = PB(2)*preFactorMM(3)
+
+pc(2,3,3) = PA(1)*pc(1,3,3)
+
+pc(3,3,3) = PA(2)*pc(1,3,3) + inv_2zeta*(preFactorMM(3))
+
+pc(4,3,3) = PA(3)*pc(1,3,3) + zeta_b_zeta*pc_ol(1,3)
+
+pc(5,3,3) = PA(1)*pc(2,3,3) + inv_2zeta*(pc(1,3,3))
+
+pc(6,3,3) = PA(2)*pc(3,3,3) + inv_2zeta*(pc(1,3,3) + pc(3,1,3))
+
+pc(7,3,3) = PA(3)*pc(4,3,3) + inv_2zeta*(pc(1,3,3)) + zeta_b_zeta*pc_ol(4,3)
+
+pc(8,3,3) = PA(2)*pc(2,3,3) + inv_2zeta*(pc(2,1,3))
+
+pc(9,3,3) = PA(3)*pc(2,3,3) + zeta_b_zeta*pc_ol(2,3)
+
+pc(10,3,3) = PA(3)*pc(3,3,3) + zeta_b_zeta*pc_ol(3,3)
+
+pc(1,4,3) = PB(3)*preFactorMM(3) - zeta_a_zeta*preFactorOL
+
+pc(2,4,3) = PA(1)*pc(1,4,3)
+
+pc(3,4,3) = PA(2)*pc(1,4,3)
+
+pc(4,4,3) = PA(3)*pc(1,4,3) + inv_2zeta*(preFactorMM(3)) + zeta_b_zeta*pc_ol(1&
+&,4)
+
+pc(5,4,3) = PA(1)*pc(2,4,3) + inv_2zeta*(pc(1,4,3))
+
+pc(6,4,3) = PA(2)*pc(3,4,3) + inv_2zeta*(pc(1,4,3))
+
+pc(7,4,3) = PA(3)*pc(4,4,3) + inv_2zeta*(pc(1,4,3) + pc(4,1,3)) + zeta_b_zeta*&
+&pc_ol(4,4)
+
+pc(8,4,3) = PA(2)*pc(2,4,3)
+
+pc(9,4,3) = PA(3)*pc(2,4,3) + inv_2zeta*(pc(2,1,3)) + zeta_b_zeta*pc_ol(2,4)
+
+pc(10,4,3) = PA(3)*pc(3,4,3) + inv_2zeta*(pc(3,1,3)) + zeta_b_zeta*pc_ol(3,4)
+
+pc(1,5,3) = PB(1)*pc(1,2,3) + inv_2zeta*(preFactorMM(3))
+
+pc(2,5,3) = PA(1)*pc(1,5,3) + inv_2zeta*(2*pc(1,2,3))
+
+pc(3,5,3) = PA(2)*pc(1,5,3)
+
+pc(4,5,3) = PA(3)*pc(1,5,3) + zeta_b_zeta*pc_ol(1,5)
+
+pc(5,5,3) = PA(1)*pc(2,5,3) + inv_2zeta*(pc(1,5,3) + 2*pc(2,2,3))
+
+pc(6,5,3) = PA(2)*pc(3,5,3) + inv_2zeta*(pc(1,5,3))
+
+pc(7,5,3) = PA(3)*pc(4,5,3) + inv_2zeta*(pc(1,5,3)) + zeta_b_zeta*pc_ol(4,5)
+
+pc(8,5,3) = PA(2)*pc(2,5,3)
+
+pc(9,5,3) = PA(3)*pc(2,5,3) + zeta_b_zeta*pc_ol(2,5)
+
+pc(10,5,3) = PA(3)*pc(3,5,3) + zeta_b_zeta*pc_ol(3,5)
+
+pc(1,6,3) = PB(2)*pc(1,3,3) + inv_2zeta*(preFactorMM(3))
+
+pc(2,6,3) = PA(1)*pc(1,6,3)
+
+pc(3,6,3) = PA(2)*pc(1,6,3) + inv_2zeta*(2*pc(1,3,3))
+
+pc(4,6,3) = PA(3)*pc(1,6,3) + zeta_b_zeta*pc_ol(1,6)
+
+pc(5,6,3) = PA(1)*pc(2,6,3) + inv_2zeta*(pc(1,6,3))
+
+pc(6,6,3) = PA(2)*pc(3,6,3) + inv_2zeta*(pc(1,6,3) + 2*pc(3,3,3))
+
+pc(7,6,3) = PA(3)*pc(4,6,3) + inv_2zeta*(pc(1,6,3)) + zeta_b_zeta*pc_ol(4,6)
+
+pc(8,6,3) = PA(2)*pc(2,6,3) + inv_2zeta*(2*pc(2,3,3))
+
+pc(9,6,3) = PA(3)*pc(2,6,3) + zeta_b_zeta*pc_ol(2,6)
+
+pc(10,6,3) = PA(3)*pc(3,6,3) + zeta_b_zeta*pc_ol(3,6)
+
+pc(1,7,3) = PB(3)*pc(1,4,3) + inv_2zeta*(preFactorMM(3)) - zeta_a_zeta*pc_ol(1&
+&,4)
+
+pc(2,7,3) = PA(1)*pc(1,7,3)
+
+pc(3,7,3) = PA(2)*pc(1,7,3)
+
+pc(4,7,3) = PA(3)*pc(1,7,3) + inv_2zeta*(2*pc(1,4,3)) + zeta_b_zeta*pc_ol(1,7)
+
+pc(5,7,3) = PA(1)*pc(2,7,3) + inv_2zeta*(pc(1,7,3))
+
+pc(6,7,3) = PA(2)*pc(3,7,3) + inv_2zeta*(pc(1,7,3))
+
+pc(7,7,3) = PA(3)*pc(4,7,3) + inv_2zeta*(pc(1,7,3) + 2*pc(4,4,3)) + zeta_b_zet&
+&a*pc_ol(4,7)
+
+pc(8,7,3) = PA(2)*pc(2,7,3)
+
+pc(9,7,3) = PA(3)*pc(2,7,3) + inv_2zeta*(2*pc(2,4,3)) + zeta_b_zeta*pc_ol(2,7)
+
+pc(10,7,3) = PA(3)*pc(3,7,3) + inv_2zeta*(2*pc(3,4,3)) + zeta_b_zeta*pc_ol(3,7&
+&)
+
+pc(1,8,3) = PB(2)*pc(1,2,3)
+
+pc(2,8,3) = PA(1)*pc(1,8,3) + inv_2zeta*(pc(1,3,3))
+
+pc(3,8,3) = PA(2)*pc(1,8,3) + inv_2zeta*(pc(1,2,3))
+
+pc(4,8,3) = PA(3)*pc(1,8,3) + zeta_b_zeta*pc_ol(1,8)
+
+pc(5,8,3) = PA(1)*pc(2,8,3) + inv_2zeta*(pc(1,8,3) + pc(2,3,3))
+
+pc(6,8,3) = PA(2)*pc(3,8,3) + inv_2zeta*(pc(1,8,3) + pc(3,2,3))
+
+pc(7,8,3) = PA(3)*pc(4,8,3) + inv_2zeta*(pc(1,8,3)) + zeta_b_zeta*pc_ol(4,8)
+
+pc(8,8,3) = PA(2)*pc(2,8,3) + inv_2zeta*(pc(2,2,3))
+
+pc(9,8,3) = PA(3)*pc(2,8,3) + zeta_b_zeta*pc_ol(2,8)
+
+pc(10,8,3) = PA(3)*pc(3,8,3) + zeta_b_zeta*pc_ol(3,8)
+
+pc(1,9,3) = PB(3)*pc(1,2,3) - zeta_a_zeta*pc_ol(1,2)
+
+pc(2,9,3) = PA(1)*pc(1,9,3) + inv_2zeta*(pc(1,4,3))
+
+pc(3,9,3) = PA(2)*pc(1,9,3)
+
+pc(4,9,3) = PA(3)*pc(1,9,3) + inv_2zeta*(pc(1,2,3)) + zeta_b_zeta*pc_ol(1,9)
+
+pc(5,9,3) = PA(1)*pc(2,9,3) + inv_2zeta*(pc(1,9,3) + pc(2,4,3))
+
+pc(6,9,3) = PA(2)*pc(3,9,3) + inv_2zeta*(pc(1,9,3))
+
+pc(7,9,3) = PA(3)*pc(4,9,3) + inv_2zeta*(pc(1,9,3) + pc(4,2,3)) + zeta_b_zeta*&
+&pc_ol(4,9)
+
+pc(8,9,3) = PA(2)*pc(2,9,3)
+
+pc(9,9,3) = PA(3)*pc(2,9,3) + inv_2zeta*(pc(2,2,3)) + zeta_b_zeta*pc_ol(2,9)
+
+pc(10,9,3) = PA(3)*pc(3,9,3) + inv_2zeta*(pc(3,2,3)) + zeta_b_zeta*pc_ol(3,9)
+
+pc(1,10,3) = PB(3)*pc(1,3,3) - zeta_a_zeta*pc_ol(1,3)
+
+pc(2,10,3) = PA(1)*pc(1,10,3)
+
+pc(3,10,3) = PA(2)*pc(1,10,3) + inv_2zeta*(pc(1,4,3))
+
+pc(4,10,3) = PA(3)*pc(1,10,3) + inv_2zeta*(pc(1,3,3)) + zeta_b_zeta*pc_ol(1,10&
+&)
+
+pc(5,10,3) = PA(1)*pc(2,10,3) + inv_2zeta*(pc(1,10,3))
+
+pc(6,10,3) = PA(2)*pc(3,10,3) + inv_2zeta*(pc(1,10,3) + pc(3,4,3))
+
+pc(7,10,3) = PA(3)*pc(4,10,3) + inv_2zeta*(pc(1,10,3) + pc(4,3,3)) + zeta_b_ze&
+&ta*pc_ol(4,10)
+
+pc(8,10,3) = PA(2)*pc(2,10,3) + inv_2zeta*(pc(2,4,3))
+
+pc(9,10,3) = PA(3)*pc(2,10,3) + inv_2zeta*(pc(2,3,3)) + zeta_b_zeta*pc_ol(2,10&
+&)
+
+pc(10,10,3) = PA(3)*pc(3,10,3) + inv_2zeta*(pc(3,3,3)) + zeta_b_zeta*pc_ol(3,1&
+&0)
+
+pc(1,11,3) = PB(3)*pc(1,8,3) - zeta_a_zeta*pc_ol(1,8)
+
+pc(2,11,3) = PA(1)*pc(1,11,3) + inv_2zeta*(pc(1,10,3))
+
+pc(3,11,3) = PA(2)*pc(1,11,3) + inv_2zeta*(pc(1,9,3))
+
+pc(4,11,3) = PA(3)*pc(1,11,3) + inv_2zeta*(pc(1,8,3)) + zeta_b_zeta*pc_ol(1,11&
+&)
+
+pc(5,11,3) = PA(1)*pc(2,11,3) + inv_2zeta*(pc(1,11,3) + pc(2,10,3))
+
+pc(6,11,3) = PA(2)*pc(3,11,3) + inv_2zeta*(pc(1,11,3) + pc(3,9,3))
+
+pc(7,11,3) = PA(3)*pc(4,11,3) + inv_2zeta*(pc(1,11,3) + pc(4,8,3)) + zeta_b_ze&
+&ta*pc_ol(4,11)
+
+pc(8,11,3) = PA(2)*pc(2,11,3) + inv_2zeta*(pc(2,9,3))
+
+pc(9,11,3) = PA(3)*pc(2,11,3) + inv_2zeta*(pc(2,8,3)) + zeta_b_zeta*pc_ol(2,11&
+&)
+
+pc(10,11,3) = PA(3)*pc(3,11,3) + inv_2zeta*(pc(3,8,3)) + zeta_b_zeta*pc_ol(3,1&
+&1)
+
+pc(1,12,3) = PB(2)*pc(1,5,3)
+
+pc(2,12,3) = PA(1)*pc(1,12,3) + inv_2zeta*(2*pc(1,8,3))
+
+pc(3,12,3) = PA(2)*pc(1,12,3) + inv_2zeta*(pc(1,5,3))
+
+pc(4,12,3) = PA(3)*pc(1,12,3) + zeta_b_zeta*pc_ol(1,12)
+
+pc(5,12,3) = PA(1)*pc(2,12,3) + inv_2zeta*(pc(1,12,3) + 2*pc(2,8,3))
+
+pc(6,12,3) = PA(2)*pc(3,12,3) + inv_2zeta*(pc(1,12,3) + pc(3,5,3))
+
+pc(7,12,3) = PA(3)*pc(4,12,3) + inv_2zeta*(pc(1,12,3)) + zeta_b_zeta*pc_ol(4,1&
+&2)
+
+pc(8,12,3) = PA(2)*pc(2,12,3) + inv_2zeta*(pc(2,5,3))
+
+pc(9,12,3) = PA(3)*pc(2,12,3) + zeta_b_zeta*pc_ol(2,12)
+
+pc(10,12,3) = PA(3)*pc(3,12,3) + zeta_b_zeta*pc_ol(3,12)
+
+pc(1,13,3) = PB(3)*pc(1,5,3) - zeta_a_zeta*pc_ol(1,5)
+
+pc(2,13,3) = PA(1)*pc(1,13,3) + inv_2zeta*(2*pc(1,9,3))
+
+pc(3,13,3) = PA(2)*pc(1,13,3)
+
+pc(4,13,3) = PA(3)*pc(1,13,3) + inv_2zeta*(pc(1,5,3)) + zeta_b_zeta*pc_ol(1,13&
+&)
+
+pc(5,13,3) = PA(1)*pc(2,13,3) + inv_2zeta*(pc(1,13,3) + 2*pc(2,9,3))
+
+pc(6,13,3) = PA(2)*pc(3,13,3) + inv_2zeta*(pc(1,13,3))
+
+pc(7,13,3) = PA(3)*pc(4,13,3) + inv_2zeta*(pc(1,13,3) + pc(4,5,3)) + zeta_b_ze&
+&ta*pc_ol(4,13)
+
+pc(8,13,3) = PA(2)*pc(2,13,3)
+
+pc(9,13,3) = PA(3)*pc(2,13,3) + inv_2zeta*(pc(2,5,3)) + zeta_b_zeta*pc_ol(2,13&
+&)
+
+pc(10,13,3) = PA(3)*pc(3,13,3) + inv_2zeta*(pc(3,5,3)) + zeta_b_zeta*pc_ol(3,1&
+&3)
+
+pc(1,14,3) = PB(1)*pc(1,6,3)
+
+pc(2,14,3) = PA(1)*pc(1,14,3) + inv_2zeta*(pc(1,6,3))
+
+pc(3,14,3) = PA(2)*pc(1,14,3) + inv_2zeta*(2*pc(1,8,3))
+
+pc(4,14,3) = PA(3)*pc(1,14,3) + zeta_b_zeta*pc_ol(1,14)
+
+pc(5,14,3) = PA(1)*pc(2,14,3) + inv_2zeta*(pc(1,14,3) + pc(2,6,3))
+
+pc(6,14,3) = PA(2)*pc(3,14,3) + inv_2zeta*(pc(1,14,3) + 2*pc(3,8,3))
+
+pc(7,14,3) = PA(3)*pc(4,14,3) + inv_2zeta*(pc(1,14,3)) + zeta_b_zeta*pc_ol(4,1&
+&4)
+
+pc(8,14,3) = PA(2)*pc(2,14,3) + inv_2zeta*(2*pc(2,8,3))
+
+pc(9,14,3) = PA(3)*pc(2,14,3) + zeta_b_zeta*pc_ol(2,14)
+
+pc(10,14,3) = PA(3)*pc(3,14,3) + zeta_b_zeta*pc_ol(3,14)
+
+pc(1,15,3) = PB(3)*pc(1,6,3) - zeta_a_zeta*pc_ol(1,6)
+
+pc(2,15,3) = PA(1)*pc(1,15,3)
+
+pc(3,15,3) = PA(2)*pc(1,15,3) + inv_2zeta*(2*pc(1,10,3))
+
+pc(4,15,3) = PA(3)*pc(1,15,3) + inv_2zeta*(pc(1,6,3)) + zeta_b_zeta*pc_ol(1,15&
+&)
+
+pc(5,15,3) = PA(1)*pc(2,15,3) + inv_2zeta*(pc(1,15,3))
+
+pc(6,15,3) = PA(2)*pc(3,15,3) + inv_2zeta*(pc(1,15,3) + 2*pc(3,10,3))
+
+pc(7,15,3) = PA(3)*pc(4,15,3) + inv_2zeta*(pc(1,15,3) + pc(4,6,3)) + zeta_b_ze&
+&ta*pc_ol(4,15)
+
+pc(8,15,3) = PA(2)*pc(2,15,3) + inv_2zeta*(2*pc(2,10,3))
+
+pc(9,15,3) = PA(3)*pc(2,15,3) + inv_2zeta*(pc(2,6,3)) + zeta_b_zeta*pc_ol(2,15&
+&)
+
+pc(10,15,3) = PA(3)*pc(3,15,3) + inv_2zeta*(pc(3,6,3)) + zeta_b_zeta*pc_ol(3,1&
+&5)
+
+pc(1,16,3) = PB(1)*pc(1,7,3)
+
+pc(2,16,3) = PA(1)*pc(1,16,3) + inv_2zeta*(pc(1,7,3))
+
+pc(3,16,3) = PA(2)*pc(1,16,3)
+
+pc(4,16,3) = PA(3)*pc(1,16,3) + inv_2zeta*(2*pc(1,9,3)) + zeta_b_zeta*pc_ol(1,&
+&16)
+
+pc(5,16,3) = PA(1)*pc(2,16,3) + inv_2zeta*(pc(1,16,3) + pc(2,7,3))
+
+pc(6,16,3) = PA(2)*pc(3,16,3) + inv_2zeta*(pc(1,16,3))
+
+pc(7,16,3) = PA(3)*pc(4,16,3) + inv_2zeta*(pc(1,16,3) + 2*pc(4,9,3)) + zeta_b_&
+&zeta*pc_ol(4,16)
+
+pc(8,16,3) = PA(2)*pc(2,16,3)
+
+pc(9,16,3) = PA(3)*pc(2,16,3) + inv_2zeta*(2*pc(2,9,3)) + zeta_b_zeta*pc_ol(2,&
+&16)
+
+pc(10,16,3) = PA(3)*pc(3,16,3) + inv_2zeta*(2*pc(3,9,3)) + zeta_b_zeta*pc_ol(3&
+&,16)
+
+pc(1,17,3) = PB(2)*pc(1,7,3)
+
+pc(2,17,3) = PA(1)*pc(1,17,3)
+
+pc(3,17,3) = PA(2)*pc(1,17,3) + inv_2zeta*(pc(1,7,3))
+
+pc(4,17,3) = PA(3)*pc(1,17,3) + inv_2zeta*(2*pc(1,10,3)) + zeta_b_zeta*pc_ol(1&
+&,17)
+
+pc(5,17,3) = PA(1)*pc(2,17,3) + inv_2zeta*(pc(1,17,3))
+
+pc(6,17,3) = PA(2)*pc(3,17,3) + inv_2zeta*(pc(1,17,3) + pc(3,7,3))
+
+pc(7,17,3) = PA(3)*pc(4,17,3) + inv_2zeta*(pc(1,17,3) + 2*pc(4,10,3)) + zeta_b&
+&_zeta*pc_ol(4,17)
+
+pc(8,17,3) = PA(2)*pc(2,17,3) + inv_2zeta*(pc(2,7,3))
+
+pc(9,17,3) = PA(3)*pc(2,17,3) + inv_2zeta*(2*pc(2,10,3)) + zeta_b_zeta*pc_ol(2&
+&,17)
+
+pc(10,17,3) = PA(3)*pc(3,17,3) + inv_2zeta*(2*pc(3,10,3)) + zeta_b_zeta*pc_ol(&
+&3,17)
+
+pc(1,18,3) = PB(1)*pc(1,5,3) + inv_2zeta*(2*pc(1,2,3))
+
+pc(2,18,3) = PA(1)*pc(1,18,3) + inv_2zeta*(3*pc(1,5,3))
+
+pc(3,18,3) = PA(2)*pc(1,18,3)
+
+pc(4,18,3) = PA(3)*pc(1,18,3) + zeta_b_zeta*pc_ol(1,18)
+
+pc(5,18,3) = PA(1)*pc(2,18,3) + inv_2zeta*(pc(1,18,3) + 3*pc(2,5,3))
+
+pc(6,18,3) = PA(2)*pc(3,18,3) + inv_2zeta*(pc(1,18,3))
+
+pc(7,18,3) = PA(3)*pc(4,18,3) + inv_2zeta*(pc(1,18,3)) + zeta_b_zeta*pc_ol(4,1&
+&8)
+
+pc(8,18,3) = PA(2)*pc(2,18,3)
+
+pc(9,18,3) = PA(3)*pc(2,18,3) + zeta_b_zeta*pc_ol(2,18)
+
+pc(10,18,3) = PA(3)*pc(3,18,3) + zeta_b_zeta*pc_ol(3,18)
+
+pc(1,19,3) = PB(2)*pc(1,6,3) + inv_2zeta*(2*pc(1,3,3))
+
+pc(2,19,3) = PA(1)*pc(1,19,3)
+
+pc(3,19,3) = PA(2)*pc(1,19,3) + inv_2zeta*(3*pc(1,6,3))
+
+pc(4,19,3) = PA(3)*pc(1,19,3) + zeta_b_zeta*pc_ol(1,19)
+
+pc(5,19,3) = PA(1)*pc(2,19,3) + inv_2zeta*(pc(1,19,3))
+
+pc(6,19,3) = PA(2)*pc(3,19,3) + inv_2zeta*(pc(1,19,3) + 3*pc(3,6,3))
+
+pc(7,19,3) = PA(3)*pc(4,19,3) + inv_2zeta*(pc(1,19,3)) + zeta_b_zeta*pc_ol(4,1&
+&9)
+
+pc(8,19,3) = PA(2)*pc(2,19,3) + inv_2zeta*(3*pc(2,6,3))
+
+pc(9,19,3) = PA(3)*pc(2,19,3) + zeta_b_zeta*pc_ol(2,19)
+
+pc(10,19,3) = PA(3)*pc(3,19,3) + zeta_b_zeta*pc_ol(3,19)
+
+pc(1,20,3) = PB(3)*pc(1,7,3) + inv_2zeta*(2*pc(1,4,3)) - zeta_a_zeta*pc_ol(1,7&
+&)
+
+pc(2,20,3) = PA(1)*pc(1,20,3)
+
+pc(3,20,3) = PA(2)*pc(1,20,3)
+
+pc(4,20,3) = PA(3)*pc(1,20,3) + inv_2zeta*(3*pc(1,7,3)) + zeta_b_zeta*pc_ol(1,&
+&20)
+
+pc(5,20,3) = PA(1)*pc(2,20,3) + inv_2zeta*(pc(1,20,3))
+
+pc(6,20,3) = PA(2)*pc(3,20,3) + inv_2zeta*(pc(1,20,3))
+
+pc(7,20,3) = PA(3)*pc(4,20,3) + inv_2zeta*(pc(1,20,3) + 3*pc(4,7,3)) + zeta_b_&
+&zeta*pc_ol(4,20)
+
+pc(8,20,3) = PA(2)*pc(2,20,3)
+
+pc(9,20,3) = PA(3)*pc(2,20,3) + inv_2zeta*(3*pc(2,7,3)) + zeta_b_zeta*pc_ol(2,&
+&20)
+
+pc(10,20,3) = PA(3)*pc(3,20,3) + inv_2zeta*(3*pc(3,7,3)) + zeta_b_zeta*pc_ol(3&
+&,20)
+
+sh(1,1,1) = pc(1,1,1)
+
+sh(2,1,1) = pc(2,1,1)
+
+sh(3,1,1) = pc(3,1,1)
+
+sh(4,1,1) = pc(4,1,1)
+
+sh(5,1,1) = pc(8,1,1)
+
+sh(6,1,1) = pc(9,1,1)
+
+sh(7,1,1) = pc(10,1,1)
+
+sh(8,1,1) = pc(5,1,1) - pc(6,1,1)
+
+sh(9,1,1) = 2*pc(7,1,1) - pc(5,1,1) - pc(6,1,1)
+
+sh(1,2,1) = pc(1,2,1)
+
+sh(2,2,1) = pc(2,2,1)
+
+sh(3,2,1) = pc(3,2,1)
+
+sh(4,2,1) = pc(4,2,1)
+
+sh(5,2,1) = pc(8,2,1)
+
+sh(6,2,1) = pc(9,2,1)
+
+sh(7,2,1) = pc(10,2,1)
+
+sh(8,2,1) = pc(5,2,1) - pc(6,2,1)
+
+sh(9,2,1) = 2*pc(7,2,1) - pc(5,2,1) - pc(6,2,1)
+
+sh(1,3,1) = pc(1,3,1)
+
+sh(2,3,1) = pc(2,3,1)
+
+sh(3,3,1) = pc(3,3,1)
+
+sh(4,3,1) = pc(4,3,1)
+
+sh(5,3,1) = pc(8,3,1)
+
+sh(6,3,1) = pc(9,3,1)
+
+sh(7,3,1) = pc(10,3,1)
+
+sh(8,3,1) = pc(5,3,1) - pc(6,3,1)
+
+sh(9,3,1) = 2*pc(7,3,1) - pc(5,3,1) - pc(6,3,1)
+
+sh(1,4,1) = pc(1,4,1)
+
+sh(2,4,1) = pc(2,4,1)
+
+sh(3,4,1) = pc(3,4,1)
+
+sh(4,4,1) = pc(4,4,1)
+
+sh(5,4,1) = pc(8,4,1)
+
+sh(6,4,1) = pc(9,4,1)
+
+sh(7,4,1) = pc(10,4,1)
+
+sh(8,4,1) = pc(5,4,1) - pc(6,4,1)
+
+sh(9,4,1) = 2*pc(7,4,1) - pc(5,4,1) - pc(6,4,1)
+
+sh(1,5,1) = pc(1,8,1)
+
+sh(2,5,1) = pc(2,8,1)
+
+sh(3,5,1) = pc(3,8,1)
+
+sh(4,5,1) = pc(4,8,1)
+
+sh(5,5,1) = pc(8,8,1)
+
+sh(6,5,1) = pc(9,8,1)
+
+sh(7,5,1) = pc(10,8,1)
+
+sh(8,5,1) = pc(5,8,1) - pc(6,8,1)
+
+sh(9,5,1) = 2*pc(7,8,1) - pc(5,8,1) - pc(6,8,1)
+
+sh(1,6,1) = pc(1,9,1)
+
+sh(2,6,1) = pc(2,9,1)
+
+sh(3,6,1) = pc(3,9,1)
+
+sh(4,6,1) = pc(4,9,1)
+
+sh(5,6,1) = pc(8,9,1)
+
+sh(6,6,1) = pc(9,9,1)
+
+sh(7,6,1) = pc(10,9,1)
+
+sh(8,6,1) = pc(5,9,1) - pc(6,9,1)
+
+sh(9,6,1) = 2*pc(7,9,1) - pc(5,9,1) - pc(6,9,1)
+
+sh(1,7,1) = pc(1,10,1)
+
+sh(2,7,1) = pc(2,10,1)
+
+sh(3,7,1) = pc(3,10,1)
+
+sh(4,7,1) = pc(4,10,1)
+
+sh(5,7,1) = pc(8,10,1)
+
+sh(6,7,1) = pc(9,10,1)
+
+sh(7,7,1) = pc(10,10,1)
+
+sh(8,7,1) = pc(5,10,1) - pc(6,10,1)
+
+sh(9,7,1) = 2*pc(7,10,1) - pc(5,10,1) - pc(6,10,1)
+
+sh(1,8,1) = pc(1,5,1) - pc(1,6,1)
+
+sh(2,8,1) = pc(2,5,1) - pc(2,6,1)
+
+sh(3,8,1) = pc(3,5,1) - pc(3,6,1)
+
+sh(4,8,1) = pc(4,5,1) - pc(4,6,1)
+
+sh(5,8,1) = pc(8,5,1) - pc(8,6,1)
+
+sh(6,8,1) = pc(9,5,1) - pc(9,6,1)
+
+sh(7,8,1) = pc(10,5,1) - pc(10,6,1)
+
+sh(8,8,1) = pc(5,5,1) - pc(5,6,1) - pc(6,5,1) + pc(6,6,1)
+
+sh(9,8,1) = 2*pc(7,5,1) - 2*pc(7,6,1) - pc(5,5,1) + pc(5,6,1) - pc(6,5,1) + pc&
+&(6,6,1)
+
+sh(1,9,1) = 2*pc(1,7,1) - pc(1,5,1) - pc(1,6,1)
+
+sh(2,9,1) = 2*pc(2,7,1) - pc(2,5,1) - pc(2,6,1)
+
+sh(3,9,1) = 2*pc(3,7,1) - pc(3,5,1) - pc(3,6,1)
+
+sh(4,9,1) = 2*pc(4,7,1) - pc(4,5,1) - pc(4,6,1)
+
+sh(5,9,1) = 2*pc(8,7,1) - pc(8,5,1) - pc(8,6,1)
+
+sh(6,9,1) = 2*pc(9,7,1) - pc(9,5,1) - pc(9,6,1)
+
+sh(7,9,1) = 2*pc(10,7,1) - pc(10,5,1) - pc(10,6,1)
+
+sh(8,9,1) = 2*pc(5,7,1) - pc(5,5,1) - pc(5,6,1) - 2*pc(6,7,1) + pc(6,5,1) + pc&
+&(6,6,1)
+
+sh(9,9,1) = 4*pc(7,7,1) - 2*pc(7,5,1) - 2*pc(7,6,1) - 2*pc(5,7,1) + pc(5,5,1) &
+&+ pc(5,6,1) - 2*pc(6,7,1) + pc(6,5,1) + pc(6,6,1)
+
+sh(1,10,1) = pc(1,11,1)
+
+sh(2,10,1) = pc(2,11,1)
+
+sh(3,10,1) = pc(3,11,1)
+
+sh(4,10,1) = pc(4,11,1)
+
+sh(5,10,1) = pc(8,11,1)
+
+sh(6,10,1) = pc(9,11,1)
+
+sh(7,10,1) = pc(10,11,1)
+
+sh(8,10,1) = pc(5,11,1) - pc(6,11,1)
+
+sh(9,10,1) = 2*pc(7,11,1) - pc(5,11,1) - pc(6,11,1)
+
+sh(1,11,1) = pc(1,13,1) - pc(1,15,1)
+
+sh(2,11,1) = pc(2,13,1) - pc(2,15,1)
+
+sh(3,11,1) = pc(3,13,1) - pc(3,15,1)
+
+sh(4,11,1) = pc(4,13,1) - pc(4,15,1)
+
+sh(5,11,1) = pc(8,13,1) - pc(8,15,1)
+
+sh(6,11,1) = pc(9,13,1) - pc(9,15,1)
+
+sh(7,11,1) = pc(10,13,1) - pc(10,15,1)
+
+sh(8,11,1) = pc(5,13,1) - pc(5,15,1) - pc(6,13,1) + pc(6,15,1)
+
+sh(9,11,1) = 2*pc(7,13,1) - 2*pc(7,15,1) - pc(5,13,1) + pc(5,15,1) - pc(6,13,1&
+&) + pc(6,15,1)
+
+sh(1,12,1) = pc(1,18,1) - 3*pc(1,14,1)
+
+sh(2,12,1) = pc(2,18,1) - 3*pc(2,14,1)
+
+sh(3,12,1) = pc(3,18,1) - 3*pc(3,14,1)
+
+sh(4,12,1) = pc(4,18,1) - 3*pc(4,14,1)
+
+sh(5,12,1) = pc(8,18,1) - 3*pc(8,14,1)
+
+sh(6,12,1) = pc(9,18,1) - 3*pc(9,14,1)
+
+sh(7,12,1) = pc(10,18,1) - 3*pc(10,14,1)
+
+sh(8,12,1) = pc(5,18,1) - 3*pc(5,14,1) - pc(6,18,1) + 3*pc(6,14,1)
+
+sh(9,12,1) = 2*pc(7,18,1) - 6*pc(7,14,1) - pc(5,18,1) + 3*pc(5,14,1) - pc(6,18&
+&,1) + 3*pc(6,14,1)
+
+sh(1,13,1) = 3*pc(1,12,1) - pc(1,19,1)
+
+sh(2,13,1) = 3*pc(2,12,1) - pc(2,19,1)
+
+sh(3,13,1) = 3*pc(3,12,1) - pc(3,19,1)
+
+sh(4,13,1) = 3*pc(4,12,1) - pc(4,19,1)
+
+sh(5,13,1) = 3*pc(8,12,1) - pc(8,19,1)
+
+sh(6,13,1) = 3*pc(9,12,1) - pc(9,19,1)
+
+sh(7,13,1) = 3*pc(10,12,1) - pc(10,19,1)
+
+sh(8,13,1) = 3*pc(5,12,1) - pc(5,19,1) - 3*pc(6,12,1) + pc(6,19,1)
+
+sh(9,13,1) = 6*pc(7,12,1) - 2*pc(7,19,1) - 3*pc(5,12,1) + pc(5,19,1) - 3*pc(6,&
+&12,1) + pc(6,19,1)
+
+sh(1,14,1) = 2*pc(1,20,1) - 3*pc(1,13,1) - 3*pc(1,15,1)
+
+sh(2,14,1) = 2*pc(2,20,1) - 3*pc(2,13,1) - 3*pc(2,15,1)
+
+sh(3,14,1) = 2*pc(3,20,1) - 3*pc(3,13,1) - 3*pc(3,15,1)
+
+sh(4,14,1) = 2*pc(4,20,1) - 3*pc(4,13,1) - 3*pc(4,15,1)
+
+sh(5,14,1) = 2*pc(8,20,1) - 3*pc(8,13,1) - 3*pc(8,15,1)
+
+sh(6,14,1) = 2*pc(9,20,1) - 3*pc(9,13,1) - 3*pc(9,15,1)
+
+sh(7,14,1) = 2*pc(10,20,1) - 3*pc(10,13,1) - 3*pc(10,15,1)
+
+sh(8,14,1) = 2*pc(5,20,1) - 3*pc(5,13,1) - 3*pc(5,15,1) - 2*pc(6,20,1) + 3*pc(&
+&6,13,1) + 3*pc(6,15,1)
+
+sh(9,14,1) = 4*pc(7,20,1) - 6*pc(7,13,1) - 6*pc(7,15,1) - 2*pc(5,20,1) + 3*pc(&
+&5,13,1) + 3*pc(5,15,1) - 2*pc(6,20,1) + 3*pc(6,13,1) + 3*pc(6,15,1)
+
+sh(1,15,1) = 4*pc(1,16,1) - pc(1,18,1) - pc(1,14,1)
+
+sh(2,15,1) = 4*pc(2,16,1) - pc(2,18,1) - pc(2,14,1)
+
+sh(3,15,1) = 4*pc(3,16,1) - pc(3,18,1) - pc(3,14,1)
+
+sh(4,15,1) = 4*pc(4,16,1) - pc(4,18,1) - pc(4,14,1)
+
+sh(5,15,1) = 4*pc(8,16,1) - pc(8,18,1) - pc(8,14,1)
+
+sh(6,15,1) = 4*pc(9,16,1) - pc(9,18,1) - pc(9,14,1)
+
+sh(7,15,1) = 4*pc(10,16,1) - pc(10,18,1) - pc(10,14,1)
+
+sh(8,15,1) = 4*pc(5,16,1) - pc(5,18,1) - pc(5,14,1) - 4*pc(6,16,1) + pc(6,18,1&
+&) + pc(6,14,1)
+
+sh(9,15,1) = 8*pc(7,16,1) - 2*pc(7,18,1) - 2*pc(7,14,1) - 4*pc(5,16,1) + pc(5,&
+&18,1) + pc(5,14,1) - 4*pc(6,16,1) + pc(6,18,1) + pc(6,14,1)
+
+sh(1,16,1) = 4*pc(1,17,1) - pc(1,12,1) - pc(1,19,1)
+
+sh(2,16,1) = 4*pc(2,17,1) - pc(2,12,1) - pc(2,19,1)
+
+sh(3,16,1) = 4*pc(3,17,1) - pc(3,12,1) - pc(3,19,1)
+
+sh(4,16,1) = 4*pc(4,17,1) - pc(4,12,1) - pc(4,19,1)
+
+sh(5,16,1) = 4*pc(8,17,1) - pc(8,12,1) - pc(8,19,1)
+
+sh(6,16,1) = 4*pc(9,17,1) - pc(9,12,1) - pc(9,19,1)
+
+sh(7,16,1) = 4*pc(10,17,1) - pc(10,12,1) - pc(10,19,1)
+
+sh(8,16,1) = 4*pc(5,17,1) - pc(5,12,1) - pc(5,19,1) - 4*pc(6,17,1) + pc(6,12,1&
+&) + pc(6,19,1)
+
+sh(9,16,1) = 8*pc(7,17,1) - 2*pc(7,12,1) - 2*pc(7,19,1) - 4*pc(5,17,1) + pc(5,&
+&12,1) + pc(5,19,1) - 4*pc(6,17,1) + pc(6,12,1) + pc(6,19,1)
+
+sh(1,1,2) = pc(1,1,2)
+
+sh(2,1,2) = pc(2,1,2)
+
+sh(3,1,2) = pc(3,1,2)
+
+sh(4,1,2) = pc(4,1,2)
+
+sh(5,1,2) = pc(8,1,2)
+
+sh(6,1,2) = pc(9,1,2)
+
+sh(7,1,2) = pc(10,1,2)
+
+sh(8,1,2) = pc(5,1,2) - pc(6,1,2)
+
+sh(9,1,2) = 2*pc(7,1,2) - pc(5,1,2) - pc(6,1,2)
+
+sh(1,2,2) = pc(1,2,2)
+
+sh(2,2,2) = pc(2,2,2)
+
+sh(3,2,2) = pc(3,2,2)
+
+sh(4,2,2) = pc(4,2,2)
+
+sh(5,2,2) = pc(8,2,2)
+
+sh(6,2,2) = pc(9,2,2)
+
+sh(7,2,2) = pc(10,2,2)
+
+sh(8,2,2) = pc(5,2,2) - pc(6,2,2)
+
+sh(9,2,2) = 2*pc(7,2,2) - pc(5,2,2) - pc(6,2,2)
+
+sh(1,3,2) = pc(1,3,2)
+
+sh(2,3,2) = pc(2,3,2)
+
+sh(3,3,2) = pc(3,3,2)
+
+sh(4,3,2) = pc(4,3,2)
+
+sh(5,3,2) = pc(8,3,2)
+
+sh(6,3,2) = pc(9,3,2)
+
+sh(7,3,2) = pc(10,3,2)
+
+sh(8,3,2) = pc(5,3,2) - pc(6,3,2)
+
+sh(9,3,2) = 2*pc(7,3,2) - pc(5,3,2) - pc(6,3,2)
+
+sh(1,4,2) = pc(1,4,2)
+
+sh(2,4,2) = pc(2,4,2)
+
+sh(3,4,2) = pc(3,4,2)
+
+sh(4,4,2) = pc(4,4,2)
+
+sh(5,4,2) = pc(8,4,2)
+
+sh(6,4,2) = pc(9,4,2)
+
+sh(7,4,2) = pc(10,4,2)
+
+sh(8,4,2) = pc(5,4,2) - pc(6,4,2)
+
+sh(9,4,2) = 2*pc(7,4,2) - pc(5,4,2) - pc(6,4,2)
+
+sh(1,5,2) = pc(1,8,2)
+
+sh(2,5,2) = pc(2,8,2)
+
+sh(3,5,2) = pc(3,8,2)
+
+sh(4,5,2) = pc(4,8,2)
+
+sh(5,5,2) = pc(8,8,2)
+
+sh(6,5,2) = pc(9,8,2)
+
+sh(7,5,2) = pc(10,8,2)
+
+sh(8,5,2) = pc(5,8,2) - pc(6,8,2)
+
+sh(9,5,2) = 2*pc(7,8,2) - pc(5,8,2) - pc(6,8,2)
+
+sh(1,6,2) = pc(1,9,2)
+
+sh(2,6,2) = pc(2,9,2)
+
+sh(3,6,2) = pc(3,9,2)
+
+sh(4,6,2) = pc(4,9,2)
+
+sh(5,6,2) = pc(8,9,2)
+
+sh(6,6,2) = pc(9,9,2)
+
+sh(7,6,2) = pc(10,9,2)
+
+sh(8,6,2) = pc(5,9,2) - pc(6,9,2)
+
+sh(9,6,2) = 2*pc(7,9,2) - pc(5,9,2) - pc(6,9,2)
+
+sh(1,7,2) = pc(1,10,2)
+
+sh(2,7,2) = pc(2,10,2)
+
+sh(3,7,2) = pc(3,10,2)
+
+sh(4,7,2) = pc(4,10,2)
+
+sh(5,7,2) = pc(8,10,2)
+
+sh(6,7,2) = pc(9,10,2)
+
+sh(7,7,2) = pc(10,10,2)
+
+sh(8,7,2) = pc(5,10,2) - pc(6,10,2)
+
+sh(9,7,2) = 2*pc(7,10,2) - pc(5,10,2) - pc(6,10,2)
+
+sh(1,8,2) = pc(1,5,2) - pc(1,6,2)
+
+sh(2,8,2) = pc(2,5,2) - pc(2,6,2)
+
+sh(3,8,2) = pc(3,5,2) - pc(3,6,2)
+
+sh(4,8,2) = pc(4,5,2) - pc(4,6,2)
+
+sh(5,8,2) = pc(8,5,2) - pc(8,6,2)
+
+sh(6,8,2) = pc(9,5,2) - pc(9,6,2)
+
+sh(7,8,2) = pc(10,5,2) - pc(10,6,2)
+
+sh(8,8,2) = pc(5,5,2) - pc(5,6,2) - pc(6,5,2) + pc(6,6,2)
+
+sh(9,8,2) = 2*pc(7,5,2) - 2*pc(7,6,2) - pc(5,5,2) + pc(5,6,2) - pc(6,5,2) + pc&
+&(6,6,2)
+
+sh(1,9,2) = 2*pc(1,7,2) - pc(1,5,2) - pc(1,6,2)
+
+sh(2,9,2) = 2*pc(2,7,2) - pc(2,5,2) - pc(2,6,2)
+
+sh(3,9,2) = 2*pc(3,7,2) - pc(3,5,2) - pc(3,6,2)
+
+sh(4,9,2) = 2*pc(4,7,2) - pc(4,5,2) - pc(4,6,2)
+
+sh(5,9,2) = 2*pc(8,7,2) - pc(8,5,2) - pc(8,6,2)
+
+sh(6,9,2) = 2*pc(9,7,2) - pc(9,5,2) - pc(9,6,2)
+
+sh(7,9,2) = 2*pc(10,7,2) - pc(10,5,2) - pc(10,6,2)
+
+sh(8,9,2) = 2*pc(5,7,2) - pc(5,5,2) - pc(5,6,2) - 2*pc(6,7,2) + pc(6,5,2) + pc&
+&(6,6,2)
+
+sh(9,9,2) = 4*pc(7,7,2) - 2*pc(7,5,2) - 2*pc(7,6,2) - 2*pc(5,7,2) + pc(5,5,2) &
+&+ pc(5,6,2) - 2*pc(6,7,2) + pc(6,5,2) + pc(6,6,2)
+
+sh(1,10,2) = pc(1,11,2)
+
+sh(2,10,2) = pc(2,11,2)
+
+sh(3,10,2) = pc(3,11,2)
+
+sh(4,10,2) = pc(4,11,2)
+
+sh(5,10,2) = pc(8,11,2)
+
+sh(6,10,2) = pc(9,11,2)
+
+sh(7,10,2) = pc(10,11,2)
+
+sh(8,10,2) = pc(5,11,2) - pc(6,11,2)
+
+sh(9,10,2) = 2*pc(7,11,2) - pc(5,11,2) - pc(6,11,2)
+
+sh(1,11,2) = pc(1,13,2) - pc(1,15,2)
+
+sh(2,11,2) = pc(2,13,2) - pc(2,15,2)
+
+sh(3,11,2) = pc(3,13,2) - pc(3,15,2)
+
+sh(4,11,2) = pc(4,13,2) - pc(4,15,2)
+
+sh(5,11,2) = pc(8,13,2) - pc(8,15,2)
+
+sh(6,11,2) = pc(9,13,2) - pc(9,15,2)
+
+sh(7,11,2) = pc(10,13,2) - pc(10,15,2)
+
+sh(8,11,2) = pc(5,13,2) - pc(5,15,2) - pc(6,13,2) + pc(6,15,2)
+
+sh(9,11,2) = 2*pc(7,13,2) - 2*pc(7,15,2) - pc(5,13,2) + pc(5,15,2) - pc(6,13,2&
+&) + pc(6,15,2)
+
+sh(1,12,2) = pc(1,18,2) - 3*pc(1,14,2)
+
+sh(2,12,2) = pc(2,18,2) - 3*pc(2,14,2)
+
+sh(3,12,2) = pc(3,18,2) - 3*pc(3,14,2)
+
+sh(4,12,2) = pc(4,18,2) - 3*pc(4,14,2)
+
+sh(5,12,2) = pc(8,18,2) - 3*pc(8,14,2)
+
+sh(6,12,2) = pc(9,18,2) - 3*pc(9,14,2)
+
+sh(7,12,2) = pc(10,18,2) - 3*pc(10,14,2)
+
+sh(8,12,2) = pc(5,18,2) - 3*pc(5,14,2) - pc(6,18,2) + 3*pc(6,14,2)
+
+sh(9,12,2) = 2*pc(7,18,2) - 6*pc(7,14,2) - pc(5,18,2) + 3*pc(5,14,2) - pc(6,18&
+&,2) + 3*pc(6,14,2)
+
+sh(1,13,2) = 3*pc(1,12,2) - pc(1,19,2)
+
+sh(2,13,2) = 3*pc(2,12,2) - pc(2,19,2)
+
+sh(3,13,2) = 3*pc(3,12,2) - pc(3,19,2)
+
+sh(4,13,2) = 3*pc(4,12,2) - pc(4,19,2)
+
+sh(5,13,2) = 3*pc(8,12,2) - pc(8,19,2)
+
+sh(6,13,2) = 3*pc(9,12,2) - pc(9,19,2)
+
+sh(7,13,2) = 3*pc(10,12,2) - pc(10,19,2)
+
+sh(8,13,2) = 3*pc(5,12,2) - pc(5,19,2) - 3*pc(6,12,2) + pc(6,19,2)
+
+sh(9,13,2) = 6*pc(7,12,2) - 2*pc(7,19,2) - 3*pc(5,12,2) + pc(5,19,2) - 3*pc(6,&
+&12,2) + pc(6,19,2)
+
+sh(1,14,2) = 2*pc(1,20,2) - 3*pc(1,13,2) - 3*pc(1,15,2)
+
+sh(2,14,2) = 2*pc(2,20,2) - 3*pc(2,13,2) - 3*pc(2,15,2)
+
+sh(3,14,2) = 2*pc(3,20,2) - 3*pc(3,13,2) - 3*pc(3,15,2)
+
+sh(4,14,2) = 2*pc(4,20,2) - 3*pc(4,13,2) - 3*pc(4,15,2)
+
+sh(5,14,2) = 2*pc(8,20,2) - 3*pc(8,13,2) - 3*pc(8,15,2)
+
+sh(6,14,2) = 2*pc(9,20,2) - 3*pc(9,13,2) - 3*pc(9,15,2)
+
+sh(7,14,2) = 2*pc(10,20,2) - 3*pc(10,13,2) - 3*pc(10,15,2)
+
+sh(8,14,2) = 2*pc(5,20,2) - 3*pc(5,13,2) - 3*pc(5,15,2) - 2*pc(6,20,2) + 3*pc(&
+&6,13,2) + 3*pc(6,15,2)
+
+sh(9,14,2) = 4*pc(7,20,2) - 6*pc(7,13,2) - 6*pc(7,15,2) - 2*pc(5,20,2) + 3*pc(&
+&5,13,2) + 3*pc(5,15,2) - 2*pc(6,20,2) + 3*pc(6,13,2) + 3*pc(6,15,2)
+
+sh(1,15,2) = 4*pc(1,16,2) - pc(1,18,2) - pc(1,14,2)
+
+sh(2,15,2) = 4*pc(2,16,2) - pc(2,18,2) - pc(2,14,2)
+
+sh(3,15,2) = 4*pc(3,16,2) - pc(3,18,2) - pc(3,14,2)
+
+sh(4,15,2) = 4*pc(4,16,2) - pc(4,18,2) - pc(4,14,2)
+
+sh(5,15,2) = 4*pc(8,16,2) - pc(8,18,2) - pc(8,14,2)
+
+sh(6,15,2) = 4*pc(9,16,2) - pc(9,18,2) - pc(9,14,2)
+
+sh(7,15,2) = 4*pc(10,16,2) - pc(10,18,2) - pc(10,14,2)
+
+sh(8,15,2) = 4*pc(5,16,2) - pc(5,18,2) - pc(5,14,2) - 4*pc(6,16,2) + pc(6,18,2&
+&) + pc(6,14,2)
+
+sh(9,15,2) = 8*pc(7,16,2) - 2*pc(7,18,2) - 2*pc(7,14,2) - 4*pc(5,16,2) + pc(5,&
+&18,2) + pc(5,14,2) - 4*pc(6,16,2) + pc(6,18,2) + pc(6,14,2)
+
+sh(1,16,2) = 4*pc(1,17,2) - pc(1,12,2) - pc(1,19,2)
+
+sh(2,16,2) = 4*pc(2,17,2) - pc(2,12,2) - pc(2,19,2)
+
+sh(3,16,2) = 4*pc(3,17,2) - pc(3,12,2) - pc(3,19,2)
+
+sh(4,16,2) = 4*pc(4,17,2) - pc(4,12,2) - pc(4,19,2)
+
+sh(5,16,2) = 4*pc(8,17,2) - pc(8,12,2) - pc(8,19,2)
+
+sh(6,16,2) = 4*pc(9,17,2) - pc(9,12,2) - pc(9,19,2)
+
+sh(7,16,2) = 4*pc(10,17,2) - pc(10,12,2) - pc(10,19,2)
+
+sh(8,16,2) = 4*pc(5,17,2) - pc(5,12,2) - pc(5,19,2) - 4*pc(6,17,2) + pc(6,12,2&
+&) + pc(6,19,2)
+
+sh(9,16,2) = 8*pc(7,17,2) - 2*pc(7,12,2) - 2*pc(7,19,2) - 4*pc(5,17,2) + pc(5,&
+&12,2) + pc(5,19,2) - 4*pc(6,17,2) + pc(6,12,2) + pc(6,19,2)
+
+sh(1,1,3) = pc(1,1,3)
+
+sh(2,1,3) = pc(2,1,3)
+
+sh(3,1,3) = pc(3,1,3)
+
+sh(4,1,3) = pc(4,1,3)
+
+sh(5,1,3) = pc(8,1,3)
+
+sh(6,1,3) = pc(9,1,3)
+
+sh(7,1,3) = pc(10,1,3)
+
+sh(8,1,3) = pc(5,1,3) - pc(6,1,3)
+
+sh(9,1,3) = 2*pc(7,1,3) - pc(5,1,3) - pc(6,1,3)
+
+sh(1,2,3) = pc(1,2,3)
+
+sh(2,2,3) = pc(2,2,3)
+
+sh(3,2,3) = pc(3,2,3)
+
+sh(4,2,3) = pc(4,2,3)
+
+sh(5,2,3) = pc(8,2,3)
+
+sh(6,2,3) = pc(9,2,3)
+
+sh(7,2,3) = pc(10,2,3)
+
+sh(8,2,3) = pc(5,2,3) - pc(6,2,3)
+
+sh(9,2,3) = 2*pc(7,2,3) - pc(5,2,3) - pc(6,2,3)
+
+sh(1,3,3) = pc(1,3,3)
+
+sh(2,3,3) = pc(2,3,3)
+
+sh(3,3,3) = pc(3,3,3)
+
+sh(4,3,3) = pc(4,3,3)
+
+sh(5,3,3) = pc(8,3,3)
+
+sh(6,3,3) = pc(9,3,3)
+
+sh(7,3,3) = pc(10,3,3)
+
+sh(8,3,3) = pc(5,3,3) - pc(6,3,3)
+
+sh(9,3,3) = 2*pc(7,3,3) - pc(5,3,3) - pc(6,3,3)
+
+sh(1,4,3) = pc(1,4,3)
+
+sh(2,4,3) = pc(2,4,3)
+
+sh(3,4,3) = pc(3,4,3)
+
+sh(4,4,3) = pc(4,4,3)
+
+sh(5,4,3) = pc(8,4,3)
+
+sh(6,4,3) = pc(9,4,3)
+
+sh(7,4,3) = pc(10,4,3)
+
+sh(8,4,3) = pc(5,4,3) - pc(6,4,3)
+
+sh(9,4,3) = 2*pc(7,4,3) - pc(5,4,3) - pc(6,4,3)
+
+sh(1,5,3) = pc(1,8,3)
+
+sh(2,5,3) = pc(2,8,3)
+
+sh(3,5,3) = pc(3,8,3)
+
+sh(4,5,3) = pc(4,8,3)
+
+sh(5,5,3) = pc(8,8,3)
+
+sh(6,5,3) = pc(9,8,3)
+
+sh(7,5,3) = pc(10,8,3)
+
+sh(8,5,3) = pc(5,8,3) - pc(6,8,3)
+
+sh(9,5,3) = 2*pc(7,8,3) - pc(5,8,3) - pc(6,8,3)
+
+sh(1,6,3) = pc(1,9,3)
+
+sh(2,6,3) = pc(2,9,3)
+
+sh(3,6,3) = pc(3,9,3)
+
+sh(4,6,3) = pc(4,9,3)
+
+sh(5,6,3) = pc(8,9,3)
+
+sh(6,6,3) = pc(9,9,3)
+
+sh(7,6,3) = pc(10,9,3)
+
+sh(8,6,3) = pc(5,9,3) - pc(6,9,3)
+
+sh(9,6,3) = 2*pc(7,9,3) - pc(5,9,3) - pc(6,9,3)
+
+sh(1,7,3) = pc(1,10,3)
+
+sh(2,7,3) = pc(2,10,3)
+
+sh(3,7,3) = pc(3,10,3)
+
+sh(4,7,3) = pc(4,10,3)
+
+sh(5,7,3) = pc(8,10,3)
+
+sh(6,7,3) = pc(9,10,3)
+
+sh(7,7,3) = pc(10,10,3)
+
+sh(8,7,3) = pc(5,10,3) - pc(6,10,3)
+
+sh(9,7,3) = 2*pc(7,10,3) - pc(5,10,3) - pc(6,10,3)
+
+sh(1,8,3) = pc(1,5,3) - pc(1,6,3)
+
+sh(2,8,3) = pc(2,5,3) - pc(2,6,3)
+
+sh(3,8,3) = pc(3,5,3) - pc(3,6,3)
+
+sh(4,8,3) = pc(4,5,3) - pc(4,6,3)
+
+sh(5,8,3) = pc(8,5,3) - pc(8,6,3)
+
+sh(6,8,3) = pc(9,5,3) - pc(9,6,3)
+
+sh(7,8,3) = pc(10,5,3) - pc(10,6,3)
+
+sh(8,8,3) = pc(5,5,3) - pc(5,6,3) - pc(6,5,3) + pc(6,6,3)
+
+sh(9,8,3) = 2*pc(7,5,3) - 2*pc(7,6,3) - pc(5,5,3) + pc(5,6,3) - pc(6,5,3) + pc&
+&(6,6,3)
+
+sh(1,9,3) = 2*pc(1,7,3) - pc(1,5,3) - pc(1,6,3)
+
+sh(2,9,3) = 2*pc(2,7,3) - pc(2,5,3) - pc(2,6,3)
+
+sh(3,9,3) = 2*pc(3,7,3) - pc(3,5,3) - pc(3,6,3)
+
+sh(4,9,3) = 2*pc(4,7,3) - pc(4,5,3) - pc(4,6,3)
+
+sh(5,9,3) = 2*pc(8,7,3) - pc(8,5,3) - pc(8,6,3)
+
+sh(6,9,3) = 2*pc(9,7,3) - pc(9,5,3) - pc(9,6,3)
+
+sh(7,9,3) = 2*pc(10,7,3) - pc(10,5,3) - pc(10,6,3)
+
+sh(8,9,3) = 2*pc(5,7,3) - pc(5,5,3) - pc(5,6,3) - 2*pc(6,7,3) + pc(6,5,3) + pc&
+&(6,6,3)
+
+sh(9,9,3) = 4*pc(7,7,3) - 2*pc(7,5,3) - 2*pc(7,6,3) - 2*pc(5,7,3) + pc(5,5,3) &
+&+ pc(5,6,3) - 2*pc(6,7,3) + pc(6,5,3) + pc(6,6,3)
+
+sh(1,10,3) = pc(1,11,3)
+
+sh(2,10,3) = pc(2,11,3)
+
+sh(3,10,3) = pc(3,11,3)
+
+sh(4,10,3) = pc(4,11,3)
+
+sh(5,10,3) = pc(8,11,3)
+
+sh(6,10,3) = pc(9,11,3)
+
+sh(7,10,3) = pc(10,11,3)
+
+sh(8,10,3) = pc(5,11,3) - pc(6,11,3)
+
+sh(9,10,3) = 2*pc(7,11,3) - pc(5,11,3) - pc(6,11,3)
+
+sh(1,11,3) = pc(1,13,3) - pc(1,15,3)
+
+sh(2,11,3) = pc(2,13,3) - pc(2,15,3)
+
+sh(3,11,3) = pc(3,13,3) - pc(3,15,3)
+
+sh(4,11,3) = pc(4,13,3) - pc(4,15,3)
+
+sh(5,11,3) = pc(8,13,3) - pc(8,15,3)
+
+sh(6,11,3) = pc(9,13,3) - pc(9,15,3)
+
+sh(7,11,3) = pc(10,13,3) - pc(10,15,3)
+
+sh(8,11,3) = pc(5,13,3) - pc(5,15,3) - pc(6,13,3) + pc(6,15,3)
+
+sh(9,11,3) = 2*pc(7,13,3) - 2*pc(7,15,3) - pc(5,13,3) + pc(5,15,3) - pc(6,13,3&
+&) + pc(6,15,3)
+
+sh(1,12,3) = pc(1,18,3) - 3*pc(1,14,3)
+
+sh(2,12,3) = pc(2,18,3) - 3*pc(2,14,3)
+
+sh(3,12,3) = pc(3,18,3) - 3*pc(3,14,3)
+
+sh(4,12,3) = pc(4,18,3) - 3*pc(4,14,3)
+
+sh(5,12,3) = pc(8,18,3) - 3*pc(8,14,3)
+
+sh(6,12,3) = pc(9,18,3) - 3*pc(9,14,3)
+
+sh(7,12,3) = pc(10,18,3) - 3*pc(10,14,3)
+
+sh(8,12,3) = pc(5,18,3) - 3*pc(5,14,3) - pc(6,18,3) + 3*pc(6,14,3)
+
+sh(9,12,3) = 2*pc(7,18,3) - 6*pc(7,14,3) - pc(5,18,3) + 3*pc(5,14,3) - pc(6,18&
+&,3) + 3*pc(6,14,3)
+
+sh(1,13,3) = 3*pc(1,12,3) - pc(1,19,3)
+
+sh(2,13,3) = 3*pc(2,12,3) - pc(2,19,3)
+
+sh(3,13,3) = 3*pc(3,12,3) - pc(3,19,3)
+
+sh(4,13,3) = 3*pc(4,12,3) - pc(4,19,3)
+
+sh(5,13,3) = 3*pc(8,12,3) - pc(8,19,3)
+
+sh(6,13,3) = 3*pc(9,12,3) - pc(9,19,3)
+
+sh(7,13,3) = 3*pc(10,12,3) - pc(10,19,3)
+
+sh(8,13,3) = 3*pc(5,12,3) - pc(5,19,3) - 3*pc(6,12,3) + pc(6,19,3)
+
+sh(9,13,3) = 6*pc(7,12,3) - 2*pc(7,19,3) - 3*pc(5,12,3) + pc(5,19,3) - 3*pc(6,&
+&12,3) + pc(6,19,3)
+
+sh(1,14,3) = 2*pc(1,20,3) - 3*pc(1,13,3) - 3*pc(1,15,3)
+
+sh(2,14,3) = 2*pc(2,20,3) - 3*pc(2,13,3) - 3*pc(2,15,3)
+
+sh(3,14,3) = 2*pc(3,20,3) - 3*pc(3,13,3) - 3*pc(3,15,3)
+
+sh(4,14,3) = 2*pc(4,20,3) - 3*pc(4,13,3) - 3*pc(4,15,3)
+
+sh(5,14,3) = 2*pc(8,20,3) - 3*pc(8,13,3) - 3*pc(8,15,3)
+
+sh(6,14,3) = 2*pc(9,20,3) - 3*pc(9,13,3) - 3*pc(9,15,3)
+
+sh(7,14,3) = 2*pc(10,20,3) - 3*pc(10,13,3) - 3*pc(10,15,3)
+
+sh(8,14,3) = 2*pc(5,20,3) - 3*pc(5,13,3) - 3*pc(5,15,3) - 2*pc(6,20,3) + 3*pc(&
+&6,13,3) + 3*pc(6,15,3)
+
+sh(9,14,3) = 4*pc(7,20,3) - 6*pc(7,13,3) - 6*pc(7,15,3) - 2*pc(5,20,3) + 3*pc(&
+&5,13,3) + 3*pc(5,15,3) - 2*pc(6,20,3) + 3*pc(6,13,3) + 3*pc(6,15,3)
+
+sh(1,15,3) = 4*pc(1,16,3) - pc(1,18,3) - pc(1,14,3)
+
+sh(2,15,3) = 4*pc(2,16,3) - pc(2,18,3) - pc(2,14,3)
+
+sh(3,15,3) = 4*pc(3,16,3) - pc(3,18,3) - pc(3,14,3)
+
+sh(4,15,3) = 4*pc(4,16,3) - pc(4,18,3) - pc(4,14,3)
+
+sh(5,15,3) = 4*pc(8,16,3) - pc(8,18,3) - pc(8,14,3)
+
+sh(6,15,3) = 4*pc(9,16,3) - pc(9,18,3) - pc(9,14,3)
+
+sh(7,15,3) = 4*pc(10,16,3) - pc(10,18,3) - pc(10,14,3)
+
+sh(8,15,3) = 4*pc(5,16,3) - pc(5,18,3) - pc(5,14,3) - 4*pc(6,16,3) + pc(6,18,3&
+&) + pc(6,14,3)
+
+sh(9,15,3) = 8*pc(7,16,3) - 2*pc(7,18,3) - 2*pc(7,14,3) - 4*pc(5,16,3) + pc(5,&
+&18,3) + pc(5,14,3) - 4*pc(6,16,3) + pc(6,18,3) + pc(6,14,3)
+
+sh(1,16,3) = 4*pc(1,17,3) - pc(1,12,3) - pc(1,19,3)
+
+sh(2,16,3) = 4*pc(2,17,3) - pc(2,12,3) - pc(2,19,3)
+
+sh(3,16,3) = 4*pc(3,17,3) - pc(3,12,3) - pc(3,19,3)
+
+sh(4,16,3) = 4*pc(4,17,3) - pc(4,12,3) - pc(4,19,3)
+
+sh(5,16,3) = 4*pc(8,17,3) - pc(8,12,3) - pc(8,19,3)
+
+sh(6,16,3) = 4*pc(9,17,3) - pc(9,12,3) - pc(9,19,3)
+
+sh(7,16,3) = 4*pc(10,17,3) - pc(10,12,3) - pc(10,19,3)
+
+sh(8,16,3) = 4*pc(5,17,3) - pc(5,12,3) - pc(5,19,3) - 4*pc(6,17,3) + pc(6,12,3&
+&) + pc(6,19,3)
+
+sh(9,16,3) = 8*pc(7,17,3) - 2*pc(7,12,3) - 2*pc(7,19,3) - 4*pc(5,17,3) + pc(5,&
+&12,3) + pc(5,19,3) - 4*pc(6,17,3) + pc(6,12,3) + pc(6,19,3)
+
+
+else if (l1l2switch .eq. 24) then ! 0001 1000
+
+pc_ol(1,1) = preFactorOL
+
+pc_ol(2,1) = PA(1)*preFactorOL
+
+pc_ol(3,1) = PA(2)*preFactorOL
+
+pc_ol(4,1) = PA(3)*preFactorOL
+
+pc_ol(5,1) = PA(1)*pc_ol(2,1) + inv_2zeta*(preFactorOL)
+
+pc_ol(6,1) = PA(2)*pc_ol(3,1) + inv_2zeta*(preFactorOL)
+
+pc_ol(7,1) = PA(3)*pc_ol(4,1) + inv_2zeta*(preFactorOL)
+
+pc_ol(8,1) = PA(2)*pc_ol(2,1)
+
+pc_ol(9,1) = PA(3)*pc_ol(2,1)
+
+pc_ol(10,1) = PA(3)*pc_ol(3,1)
+
+pc_ol(11,1) = PA(3)*pc_ol(8,1)
+
+pc_ol(12,1) = PA(2)*pc_ol(5,1)
+
+pc_ol(13,1) = PA(3)*pc_ol(5,1)
+
+pc_ol(14,1) = PA(1)*pc_ol(6,1)
+
+pc_ol(15,1) = PA(3)*pc_ol(6,1)
+
+pc_ol(16,1) = PA(1)*pc_ol(7,1)
+
+pc_ol(17,1) = PA(2)*pc_ol(7,1)
+
+pc_ol(18,1) = PA(1)*pc_ol(5,1) + inv_2zeta*(2*pc_ol(2,1))
+
+pc_ol(19,1) = PA(2)*pc_ol(6,1) + inv_2zeta*(2*pc_ol(3,1))
+
+pc_ol(20,1) = PA(3)*pc_ol(7,1) + inv_2zeta*(2*pc_ol(4,1))
+
+pc(1,1,1) = preFactorMM(1)
+
+pc(2,1,1) = PA(1)*preFactorMM(1) + zeta_b_zeta*preFactorOL
+
+pc(3,1,1) = PA(2)*preFactorMM(1)
+
+pc(4,1,1) = PA(3)*preFactorMM(1)
+
+pc(5,1,1) = PA(1)*pc(2,1,1) + inv_2zeta*(preFactorMM(1)) + zeta_b_zeta*pc_ol(2&
+&,1)
+
+pc(6,1,1) = PA(2)*pc(3,1,1) + inv_2zeta*(preFactorMM(1))
+
+pc(7,1,1) = PA(3)*pc(4,1,1) + inv_2zeta*(preFactorMM(1))
+
+pc(8,1,1) = PA(2)*pc(2,1,1)
+
+pc(9,1,1) = PA(3)*pc(2,1,1)
+
+pc(10,1,1) = PA(3)*pc(3,1,1)
+
+pc(11,1,1) = PA(3)*pc(8,1,1)
+
+pc(12,1,1) = PA(2)*pc(5,1,1)
+
+pc(13,1,1) = PA(3)*pc(5,1,1)
+
+pc(14,1,1) = PA(1)*pc(6,1,1) + zeta_b_zeta*pc_ol(6,1)
+
+pc(15,1,1) = PA(3)*pc(6,1,1)
+
+pc(16,1,1) = PA(1)*pc(7,1,1) + zeta_b_zeta*pc_ol(7,1)
+
+pc(17,1,1) = PA(2)*pc(7,1,1)
+
+pc(18,1,1) = PA(1)*pc(5,1,1) + inv_2zeta*(2*pc(2,1,1)) + zeta_b_zeta*pc_ol(5,1&
+&)
+
+pc(19,1,1) = PA(2)*pc(6,1,1) + inv_2zeta*(2*pc(3,1,1))
+
+pc(20,1,1) = PA(3)*pc(7,1,1) + inv_2zeta*(2*pc(4,1,1))
+
+pc(1,1,2) = preFactorMM(2)
+
+pc(2,1,2) = PA(1)*preFactorMM(2)
+
+pc(3,1,2) = PA(2)*preFactorMM(2) + zeta_b_zeta*preFactorOL
+
+pc(4,1,2) = PA(3)*preFactorMM(2)
+
+pc(5,1,2) = PA(1)*pc(2,1,2) + inv_2zeta*(preFactorMM(2))
+
+pc(6,1,2) = PA(2)*pc(3,1,2) + inv_2zeta*(preFactorMM(2)) + zeta_b_zeta*pc_ol(3&
+&,1)
+
+pc(7,1,2) = PA(3)*pc(4,1,2) + inv_2zeta*(preFactorMM(2))
+
+pc(8,1,2) = PA(2)*pc(2,1,2) + zeta_b_zeta*pc_ol(2,1)
+
+pc(9,1,2) = PA(3)*pc(2,1,2)
+
+pc(10,1,2) = PA(3)*pc(3,1,2)
+
+pc(11,1,2) = PA(3)*pc(8,1,2)
+
+pc(12,1,2) = PA(2)*pc(5,1,2) + zeta_b_zeta*pc_ol(5,1)
+
+pc(13,1,2) = PA(3)*pc(5,1,2)
+
+pc(14,1,2) = PA(1)*pc(6,1,2)
+
+pc(15,1,2) = PA(3)*pc(6,1,2)
+
+pc(16,1,2) = PA(1)*pc(7,1,2)
+
+pc(17,1,2) = PA(2)*pc(7,1,2) + zeta_b_zeta*pc_ol(7,1)
+
+pc(18,1,2) = PA(1)*pc(5,1,2) + inv_2zeta*(2*pc(2,1,2))
+
+pc(19,1,2) = PA(2)*pc(6,1,2) + inv_2zeta*(2*pc(3,1,2)) + zeta_b_zeta*pc_ol(6,1&
+&)
+
+pc(20,1,2) = PA(3)*pc(7,1,2) + inv_2zeta*(2*pc(4,1,2))
+
+pc(1,1,3) = preFactorMM(3)
+
+pc(2,1,3) = PA(1)*preFactorMM(3)
+
+pc(3,1,3) = PA(2)*preFactorMM(3)
+
+pc(4,1,3) = PA(3)*preFactorMM(3) + zeta_b_zeta*preFactorOL
+
+pc(5,1,3) = PA(1)*pc(2,1,3) + inv_2zeta*(preFactorMM(3))
+
+pc(6,1,3) = PA(2)*pc(3,1,3) + inv_2zeta*(preFactorMM(3))
+
+pc(7,1,3) = PA(3)*pc(4,1,3) + inv_2zeta*(preFactorMM(3)) + zeta_b_zeta*pc_ol(4&
+&,1)
+
+pc(8,1,3) = PA(2)*pc(2,1,3)
+
+pc(9,1,3) = PA(3)*pc(2,1,3) + zeta_b_zeta*pc_ol(2,1)
+
+pc(10,1,3) = PA(3)*pc(3,1,3) + zeta_b_zeta*pc_ol(3,1)
+
+pc(11,1,3) = PA(3)*pc(8,1,3) + zeta_b_zeta*pc_ol(8,1)
+
+pc(12,1,3) = PA(2)*pc(5,1,3)
+
+pc(13,1,3) = PA(3)*pc(5,1,3) + zeta_b_zeta*pc_ol(5,1)
+
+pc(14,1,3) = PA(1)*pc(6,1,3)
+
+pc(15,1,3) = PA(3)*pc(6,1,3) + zeta_b_zeta*pc_ol(6,1)
+
+pc(16,1,3) = PA(1)*pc(7,1,3)
+
+pc(17,1,3) = PA(2)*pc(7,1,3)
+
+pc(18,1,3) = PA(1)*pc(5,1,3) + inv_2zeta*(2*pc(2,1,3))
+
+pc(19,1,3) = PA(2)*pc(6,1,3) + inv_2zeta*(2*pc(3,1,3))
+
+pc(20,1,3) = PA(3)*pc(7,1,3) + inv_2zeta*(2*pc(4,1,3)) + zeta_b_zeta*pc_ol(7,1&
+&)
+
+sh(1,1,1) = pc(1,1,1)
+
+sh(2,1,1) = pc(2,1,1)
+
+sh(3,1,1) = pc(3,1,1)
+
+sh(4,1,1) = pc(4,1,1)
+
+sh(5,1,1) = pc(8,1,1)
+
+sh(6,1,1) = pc(9,1,1)
+
+sh(7,1,1) = pc(10,1,1)
+
+sh(8,1,1) = pc(5,1,1) - pc(6,1,1)
+
+sh(9,1,1) = 2*pc(7,1,1) - pc(5,1,1) - pc(6,1,1)
+
+sh(10,1,1) = pc(11,1,1)
+
+sh(11,1,1) = pc(13,1,1) - pc(15,1,1)
+
+sh(12,1,1) = pc(18,1,1) - 3*pc(14,1,1)
+
+sh(13,1,1) = 3*pc(12,1,1) - pc(19,1,1)
+
+sh(14,1,1) = 2*pc(20,1,1) - 3*pc(13,1,1) - 3*pc(15,1,1)
+
+sh(15,1,1) = 4*pc(16,1,1) - pc(18,1,1) - pc(14,1,1)
+
+sh(16,1,1) = 4*pc(17,1,1) - pc(12,1,1) - pc(19,1,1)
+
+sh(1,1,2) = pc(1,1,2)
+
+sh(2,1,2) = pc(2,1,2)
+
+sh(3,1,2) = pc(3,1,2)
+
+sh(4,1,2) = pc(4,1,2)
+
+sh(5,1,2) = pc(8,1,2)
+
+sh(6,1,2) = pc(9,1,2)
+
+sh(7,1,2) = pc(10,1,2)
+
+sh(8,1,2) = pc(5,1,2) - pc(6,1,2)
+
+sh(9,1,2) = 2*pc(7,1,2) - pc(5,1,2) - pc(6,1,2)
+
+sh(10,1,2) = pc(11,1,2)
+
+sh(11,1,2) = pc(13,1,2) - pc(15,1,2)
+
+sh(12,1,2) = pc(18,1,2) - 3*pc(14,1,2)
+
+sh(13,1,2) = 3*pc(12,1,2) - pc(19,1,2)
+
+sh(14,1,2) = 2*pc(20,1,2) - 3*pc(13,1,2) - 3*pc(15,1,2)
+
+sh(15,1,2) = 4*pc(16,1,2) - pc(18,1,2) - pc(14,1,2)
+
+sh(16,1,2) = 4*pc(17,1,2) - pc(12,1,2) - pc(19,1,2)
+
+sh(1,1,3) = pc(1,1,3)
+
+sh(2,1,3) = pc(2,1,3)
+
+sh(3,1,3) = pc(3,1,3)
+
+sh(4,1,3) = pc(4,1,3)
+
+sh(5,1,3) = pc(8,1,3)
+
+sh(6,1,3) = pc(9,1,3)
+
+sh(7,1,3) = pc(10,1,3)
+
+sh(8,1,3) = pc(5,1,3) - pc(6,1,3)
+
+sh(9,1,3) = 2*pc(7,1,3) - pc(5,1,3) - pc(6,1,3)
+
+sh(10,1,3) = pc(11,1,3)
+
+sh(11,1,3) = pc(13,1,3) - pc(15,1,3)
+
+sh(12,1,3) = pc(18,1,3) - 3*pc(14,1,3)
+
+sh(13,1,3) = 3*pc(12,1,3) - pc(19,1,3)
+
+sh(14,1,3) = 2*pc(20,1,3) - 3*pc(13,1,3) - 3*pc(15,1,3)
+
+sh(15,1,3) = 4*pc(16,1,3) - pc(18,1,3) - pc(14,1,3)
+
+sh(16,1,3) = 4*pc(17,1,3) - pc(12,1,3) - pc(19,1,3)
+
+
+else if (l1l2switch .eq. 40) then ! 0010 1000
+
+pc_ol(1,1) = preFactorOL
+
+pc_ol(2,1) = PA(1)*preFactorOL
+
+pc_ol(3,1) = PA(2)*preFactorOL
+
+pc_ol(4,1) = PA(3)*preFactorOL
+
+pc_ol(5,1) = PA(1)*pc_ol(2,1) + inv_2zeta*(preFactorOL)
+
+pc_ol(6,1) = PA(2)*pc_ol(3,1) + inv_2zeta*(preFactorOL)
+
+pc_ol(7,1) = PA(3)*pc_ol(4,1) + inv_2zeta*(preFactorOL)
+
+pc_ol(8,1) = PA(2)*pc_ol(2,1)
+
+pc_ol(9,1) = PA(3)*pc_ol(2,1)
+
+pc_ol(10,1) = PA(3)*pc_ol(3,1)
+
+pc_ol(11,1) = PA(3)*pc_ol(8,1)
+
+pc_ol(12,1) = PA(2)*pc_ol(5,1)
+
+pc_ol(13,1) = PA(3)*pc_ol(5,1)
+
+pc_ol(14,1) = PA(1)*pc_ol(6,1)
+
+pc_ol(15,1) = PA(3)*pc_ol(6,1)
+
+pc_ol(16,1) = PA(1)*pc_ol(7,1)
+
+pc_ol(17,1) = PA(2)*pc_ol(7,1)
+
+pc_ol(18,1) = PA(1)*pc_ol(5,1) + inv_2zeta*(2*pc_ol(2,1))
+
+pc_ol(19,1) = PA(2)*pc_ol(6,1) + inv_2zeta*(2*pc_ol(3,1))
+
+pc_ol(20,1) = PA(3)*pc_ol(7,1) + inv_2zeta*(2*pc_ol(4,1))
+
+pc_ol(1,2) = PB(1)*preFactorOL
+
+pc_ol(2,2) = PA(1)*pc_ol(1,2) + inv_2zeta*(preFactorOL)
+
+pc_ol(3,2) = PA(2)*pc_ol(1,2)
+
+pc_ol(4,2) = PA(3)*pc_ol(1,2)
+
+pc_ol(5,2) = PA(1)*pc_ol(2,2) + inv_2zeta*(pc_ol(1,2) + pc_ol(2,1))
+
+pc_ol(6,2) = PA(2)*pc_ol(3,2) + inv_2zeta*(pc_ol(1,2))
+
+pc_ol(7,2) = PA(3)*pc_ol(4,2) + inv_2zeta*(pc_ol(1,2))
+
+pc_ol(8,2) = PA(2)*pc_ol(2,2)
+
+pc_ol(9,2) = PA(3)*pc_ol(2,2)
+
+pc_ol(10,2) = PA(3)*pc_ol(3,2)
+
+pc_ol(11,2) = PA(3)*pc_ol(8,2)
+
+pc_ol(12,2) = PA(2)*pc_ol(5,2)
+
+pc_ol(13,2) = PA(3)*pc_ol(5,2)
+
+pc_ol(14,2) = PA(1)*pc_ol(6,2) + inv_2zeta*(pc_ol(6,1))
+
+pc_ol(15,2) = PA(3)*pc_ol(6,2)
+
+pc_ol(16,2) = PA(1)*pc_ol(7,2) + inv_2zeta*(pc_ol(7,1))
+
+pc_ol(17,2) = PA(2)*pc_ol(7,2)
+
+pc_ol(18,2) = PA(1)*pc_ol(5,2) + inv_2zeta*(2*pc_ol(2,2) + pc_ol(5,1))
+
+pc_ol(19,2) = PA(2)*pc_ol(6,2) + inv_2zeta*(2*pc_ol(3,2))
+
+pc_ol(20,2) = PA(3)*pc_ol(7,2) + inv_2zeta*(2*pc_ol(4,2))
+
+pc_ol(1,3) = PB(2)*preFactorOL
+
+pc_ol(2,3) = PA(1)*pc_ol(1,3)
+
+pc_ol(3,3) = PA(2)*pc_ol(1,3) + inv_2zeta*(preFactorOL)
+
+pc_ol(4,3) = PA(3)*pc_ol(1,3)
+
+pc_ol(5,3) = PA(1)*pc_ol(2,3) + inv_2zeta*(pc_ol(1,3))
+
+pc_ol(6,3) = PA(2)*pc_ol(3,3) + inv_2zeta*(pc_ol(1,3) + pc_ol(3,1))
+
+pc_ol(7,3) = PA(3)*pc_ol(4,3) + inv_2zeta*(pc_ol(1,3))
+
+pc_ol(8,3) = PA(2)*pc_ol(2,3) + inv_2zeta*(pc_ol(2,1))
+
+pc_ol(9,3) = PA(3)*pc_ol(2,3)
+
+pc_ol(10,3) = PA(3)*pc_ol(3,3)
+
+pc_ol(11,3) = PA(3)*pc_ol(8,3)
+
+pc_ol(12,3) = PA(2)*pc_ol(5,3) + inv_2zeta*(pc_ol(5,1))
+
+pc_ol(13,3) = PA(3)*pc_ol(5,3)
+
+pc_ol(14,3) = PA(1)*pc_ol(6,3)
+
+pc_ol(15,3) = PA(3)*pc_ol(6,3)
+
+pc_ol(16,3) = PA(1)*pc_ol(7,3)
+
+pc_ol(17,3) = PA(2)*pc_ol(7,3) + inv_2zeta*(pc_ol(7,1))
+
+pc_ol(18,3) = PA(1)*pc_ol(5,3) + inv_2zeta*(2*pc_ol(2,3))
+
+pc_ol(19,3) = PA(2)*pc_ol(6,3) + inv_2zeta*(2*pc_ol(3,3) + pc_ol(6,1))
+
+pc_ol(20,3) = PA(3)*pc_ol(7,3) + inv_2zeta*(2*pc_ol(4,3))
+
+pc_ol(1,4) = PB(3)*preFactorOL
+
+pc_ol(2,4) = PA(1)*pc_ol(1,4)
+
+pc_ol(3,4) = PA(2)*pc_ol(1,4)
+
+pc_ol(4,4) = PA(3)*pc_ol(1,4) + inv_2zeta*(preFactorOL)
+
+pc_ol(5,4) = PA(1)*pc_ol(2,4) + inv_2zeta*(pc_ol(1,4))
+
+pc_ol(6,4) = PA(2)*pc_ol(3,4) + inv_2zeta*(pc_ol(1,4))
+
+pc_ol(7,4) = PA(3)*pc_ol(4,4) + inv_2zeta*(pc_ol(1,4) + pc_ol(4,1))
+
+pc_ol(8,4) = PA(2)*pc_ol(2,4)
+
+pc_ol(9,4) = PA(3)*pc_ol(2,4) + inv_2zeta*(pc_ol(2,1))
+
+pc_ol(10,4) = PA(3)*pc_ol(3,4) + inv_2zeta*(pc_ol(3,1))
+
+pc_ol(11,4) = PA(3)*pc_ol(8,4) + inv_2zeta*(pc_ol(8,1))
+
+pc_ol(12,4) = PA(2)*pc_ol(5,4)
+
+pc_ol(13,4) = PA(3)*pc_ol(5,4) + inv_2zeta*(pc_ol(5,1))
+
+pc_ol(14,4) = PA(1)*pc_ol(6,4)
+
+pc_ol(15,4) = PA(3)*pc_ol(6,4) + inv_2zeta*(pc_ol(6,1))
+
+pc_ol(16,4) = PA(1)*pc_ol(7,4)
+
+pc_ol(17,4) = PA(2)*pc_ol(7,4)
+
+pc_ol(18,4) = PA(1)*pc_ol(5,4) + inv_2zeta*(2*pc_ol(2,4))
+
+pc_ol(19,4) = PA(2)*pc_ol(6,4) + inv_2zeta*(2*pc_ol(3,4))
+
+pc_ol(20,4) = PA(3)*pc_ol(7,4) + inv_2zeta*(2*pc_ol(4,4) + pc_ol(7,1))
+
+pc(1,1,1) = preFactorMM(1)
+
+pc(2,1,1) = PA(1)*preFactorMM(1) + zeta_b_zeta*preFactorOL
+
+pc(3,1,1) = PA(2)*preFactorMM(1)
+
+pc(4,1,1) = PA(3)*preFactorMM(1)
+
+pc(5,1,1) = PA(1)*pc(2,1,1) + inv_2zeta*(preFactorMM(1)) + zeta_b_zeta*pc_ol(2&
+&,1)
+
+pc(6,1,1) = PA(2)*pc(3,1,1) + inv_2zeta*(preFactorMM(1))
+
+pc(7,1,1) = PA(3)*pc(4,1,1) + inv_2zeta*(preFactorMM(1))
+
+pc(8,1,1) = PA(2)*pc(2,1,1)
+
+pc(9,1,1) = PA(3)*pc(2,1,1)
+
+pc(10,1,1) = PA(3)*pc(3,1,1)
+
+pc(11,1,1) = PA(3)*pc(8,1,1)
+
+pc(12,1,1) = PA(2)*pc(5,1,1)
+
+pc(13,1,1) = PA(3)*pc(5,1,1)
+
+pc(14,1,1) = PA(1)*pc(6,1,1) + zeta_b_zeta*pc_ol(6,1)
+
+pc(15,1,1) = PA(3)*pc(6,1,1)
+
+pc(16,1,1) = PA(1)*pc(7,1,1) + zeta_b_zeta*pc_ol(7,1)
+
+pc(17,1,1) = PA(2)*pc(7,1,1)
+
+pc(18,1,1) = PA(1)*pc(5,1,1) + inv_2zeta*(2*pc(2,1,1)) + zeta_b_zeta*pc_ol(5,1&
+&)
+
+pc(19,1,1) = PA(2)*pc(6,1,1) + inv_2zeta*(2*pc(3,1,1))
+
+pc(20,1,1) = PA(3)*pc(7,1,1) + inv_2zeta*(2*pc(4,1,1))
+
+pc(1,2,1) = PB(1)*preFactorMM(1) - zeta_a_zeta*preFactorOL
+
+pc(2,2,1) = PA(1)*pc(1,2,1) + inv_2zeta*(preFactorMM(1)) + zeta_b_zeta*pc_ol(1&
+&,2)
+
+pc(3,2,1) = PA(2)*pc(1,2,1)
+
+pc(4,2,1) = PA(3)*pc(1,2,1)
+
+pc(5,2,1) = PA(1)*pc(2,2,1) + inv_2zeta*(pc(1,2,1) + pc(2,1,1)) + zeta_b_zeta*&
+&pc_ol(2,2)
+
+pc(6,2,1) = PA(2)*pc(3,2,1) + inv_2zeta*(pc(1,2,1))
+
+pc(7,2,1) = PA(3)*pc(4,2,1) + inv_2zeta*(pc(1,2,1))
+
+pc(8,2,1) = PA(2)*pc(2,2,1)
+
+pc(9,2,1) = PA(3)*pc(2,2,1)
+
+pc(10,2,1) = PA(3)*pc(3,2,1)
+
+pc(11,2,1) = PA(3)*pc(8,2,1)
+
+pc(12,2,1) = PA(2)*pc(5,2,1)
+
+pc(13,2,1) = PA(3)*pc(5,2,1)
+
+pc(14,2,1) = PA(1)*pc(6,2,1) + inv_2zeta*(pc(6,1,1)) + zeta_b_zeta*pc_ol(6,2)
+
+pc(15,2,1) = PA(3)*pc(6,2,1)
+
+pc(16,2,1) = PA(1)*pc(7,2,1) + inv_2zeta*(pc(7,1,1)) + zeta_b_zeta*pc_ol(7,2)
+
+pc(17,2,1) = PA(2)*pc(7,2,1)
+
+pc(18,2,1) = PA(1)*pc(5,2,1) + inv_2zeta*(2*pc(2,2,1) + pc(5,1,1)) + zeta_b_ze&
+&ta*pc_ol(5,2)
+
+pc(19,2,1) = PA(2)*pc(6,2,1) + inv_2zeta*(2*pc(3,2,1))
+
+pc(20,2,1) = PA(3)*pc(7,2,1) + inv_2zeta*(2*pc(4,2,1))
+
+pc(1,3,1) = PB(2)*preFactorMM(1)
+
+pc(2,3,1) = PA(1)*pc(1,3,1) + zeta_b_zeta*pc_ol(1,3)
+
+pc(3,3,1) = PA(2)*pc(1,3,1) + inv_2zeta*(preFactorMM(1))
+
+pc(4,3,1) = PA(3)*pc(1,3,1)
+
+pc(5,3,1) = PA(1)*pc(2,3,1) + inv_2zeta*(pc(1,3,1)) + zeta_b_zeta*pc_ol(2,3)
+
+pc(6,3,1) = PA(2)*pc(3,3,1) + inv_2zeta*(pc(1,3,1) + pc(3,1,1))
+
+pc(7,3,1) = PA(3)*pc(4,3,1) + inv_2zeta*(pc(1,3,1))
+
+pc(8,3,1) = PA(2)*pc(2,3,1) + inv_2zeta*(pc(2,1,1))
+
+pc(9,3,1) = PA(3)*pc(2,3,1)
+
+pc(10,3,1) = PA(3)*pc(3,3,1)
+
+pc(11,3,1) = PA(3)*pc(8,3,1)
+
+pc(12,3,1) = PA(2)*pc(5,3,1) + inv_2zeta*(pc(5,1,1))
+
+pc(13,3,1) = PA(3)*pc(5,3,1)
+
+pc(14,3,1) = PA(1)*pc(6,3,1) + zeta_b_zeta*pc_ol(6,3)
+
+pc(15,3,1) = PA(3)*pc(6,3,1)
+
+pc(16,3,1) = PA(1)*pc(7,3,1) + zeta_b_zeta*pc_ol(7,3)
+
+pc(17,3,1) = PA(2)*pc(7,3,1) + inv_2zeta*(pc(7,1,1))
+
+pc(18,3,1) = PA(1)*pc(5,3,1) + inv_2zeta*(2*pc(2,3,1)) + zeta_b_zeta*pc_ol(5,3&
+&)
+
+pc(19,3,1) = PA(2)*pc(6,3,1) + inv_2zeta*(2*pc(3,3,1) + pc(6,1,1))
+
+pc(20,3,1) = PA(3)*pc(7,3,1) + inv_2zeta*(2*pc(4,3,1))
+
+pc(1,4,1) = PB(3)*preFactorMM(1)
+
+pc(2,4,1) = PA(1)*pc(1,4,1) + zeta_b_zeta*pc_ol(1,4)
+
+pc(3,4,1) = PA(2)*pc(1,4,1)
+
+pc(4,4,1) = PA(3)*pc(1,4,1) + inv_2zeta*(preFactorMM(1))
+
+pc(5,4,1) = PA(1)*pc(2,4,1) + inv_2zeta*(pc(1,4,1)) + zeta_b_zeta*pc_ol(2,4)
+
+pc(6,4,1) = PA(2)*pc(3,4,1) + inv_2zeta*(pc(1,4,1))
+
+pc(7,4,1) = PA(3)*pc(4,4,1) + inv_2zeta*(pc(1,4,1) + pc(4,1,1))
+
+pc(8,4,1) = PA(2)*pc(2,4,1)
+
+pc(9,4,1) = PA(3)*pc(2,4,1) + inv_2zeta*(pc(2,1,1))
+
+pc(10,4,1) = PA(3)*pc(3,4,1) + inv_2zeta*(pc(3,1,1))
+
+pc(11,4,1) = PA(3)*pc(8,4,1) + inv_2zeta*(pc(8,1,1))
+
+pc(12,4,1) = PA(2)*pc(5,4,1)
+
+pc(13,4,1) = PA(3)*pc(5,4,1) + inv_2zeta*(pc(5,1,1))
+
+pc(14,4,1) = PA(1)*pc(6,4,1) + zeta_b_zeta*pc_ol(6,4)
+
+pc(15,4,1) = PA(3)*pc(6,4,1) + inv_2zeta*(pc(6,1,1))
+
+pc(16,4,1) = PA(1)*pc(7,4,1) + zeta_b_zeta*pc_ol(7,4)
+
+pc(17,4,1) = PA(2)*pc(7,4,1)
+
+pc(18,4,1) = PA(1)*pc(5,4,1) + inv_2zeta*(2*pc(2,4,1)) + zeta_b_zeta*pc_ol(5,4&
+&)
+
+pc(19,4,1) = PA(2)*pc(6,4,1) + inv_2zeta*(2*pc(3,4,1))
+
+pc(20,4,1) = PA(3)*pc(7,4,1) + inv_2zeta*(2*pc(4,4,1) + pc(7,1,1))
+
+pc(1,1,2) = preFactorMM(2)
+
+pc(2,1,2) = PA(1)*preFactorMM(2)
+
+pc(3,1,2) = PA(2)*preFactorMM(2) + zeta_b_zeta*preFactorOL
+
+pc(4,1,2) = PA(3)*preFactorMM(2)
+
+pc(5,1,2) = PA(1)*pc(2,1,2) + inv_2zeta*(preFactorMM(2))
+
+pc(6,1,2) = PA(2)*pc(3,1,2) + inv_2zeta*(preFactorMM(2)) + zeta_b_zeta*pc_ol(3&
+&,1)
+
+pc(7,1,2) = PA(3)*pc(4,1,2) + inv_2zeta*(preFactorMM(2))
+
+pc(8,1,2) = PA(2)*pc(2,1,2) + zeta_b_zeta*pc_ol(2,1)
+
+pc(9,1,2) = PA(3)*pc(2,1,2)
+
+pc(10,1,2) = PA(3)*pc(3,1,2)
+
+pc(11,1,2) = PA(3)*pc(8,1,2)
+
+pc(12,1,2) = PA(2)*pc(5,1,2) + zeta_b_zeta*pc_ol(5,1)
+
+pc(13,1,2) = PA(3)*pc(5,1,2)
+
+pc(14,1,2) = PA(1)*pc(6,1,2)
+
+pc(15,1,2) = PA(3)*pc(6,1,2)
+
+pc(16,1,2) = PA(1)*pc(7,1,2)
+
+pc(17,1,2) = PA(2)*pc(7,1,2) + zeta_b_zeta*pc_ol(7,1)
+
+pc(18,1,2) = PA(1)*pc(5,1,2) + inv_2zeta*(2*pc(2,1,2))
+
+pc(19,1,2) = PA(2)*pc(6,1,2) + inv_2zeta*(2*pc(3,1,2)) + zeta_b_zeta*pc_ol(6,1&
+&)
+
+pc(20,1,2) = PA(3)*pc(7,1,2) + inv_2zeta*(2*pc(4,1,2))
+
+pc(1,2,2) = PB(1)*preFactorMM(2)
+
+pc(2,2,2) = PA(1)*pc(1,2,2) + inv_2zeta*(preFactorMM(2))
+
+pc(3,2,2) = PA(2)*pc(1,2,2) + zeta_b_zeta*pc_ol(1,2)
+
+pc(4,2,2) = PA(3)*pc(1,2,2)
+
+pc(5,2,2) = PA(1)*pc(2,2,2) + inv_2zeta*(pc(1,2,2) + pc(2,1,2))
+
+pc(6,2,2) = PA(2)*pc(3,2,2) + inv_2zeta*(pc(1,2,2)) + zeta_b_zeta*pc_ol(3,2)
+
+pc(7,2,2) = PA(3)*pc(4,2,2) + inv_2zeta*(pc(1,2,2))
+
+pc(8,2,2) = PA(2)*pc(2,2,2) + zeta_b_zeta*pc_ol(2,2)
+
+pc(9,2,2) = PA(3)*pc(2,2,2)
+
+pc(10,2,2) = PA(3)*pc(3,2,2)
+
+pc(11,2,2) = PA(3)*pc(8,2,2)
+
+pc(12,2,2) = PA(2)*pc(5,2,2) + zeta_b_zeta*pc_ol(5,2)
+
+pc(13,2,2) = PA(3)*pc(5,2,2)
+
+pc(14,2,2) = PA(1)*pc(6,2,2) + inv_2zeta*(pc(6,1,2))
+
+pc(15,2,2) = PA(3)*pc(6,2,2)
+
+pc(16,2,2) = PA(1)*pc(7,2,2) + inv_2zeta*(pc(7,1,2))
+
+pc(17,2,2) = PA(2)*pc(7,2,2) + zeta_b_zeta*pc_ol(7,2)
+
+pc(18,2,2) = PA(1)*pc(5,2,2) + inv_2zeta*(2*pc(2,2,2) + pc(5,1,2))
+
+pc(19,2,2) = PA(2)*pc(6,2,2) + inv_2zeta*(2*pc(3,2,2)) + zeta_b_zeta*pc_ol(6,2&
+&)
+
+pc(20,2,2) = PA(3)*pc(7,2,2) + inv_2zeta*(2*pc(4,2,2))
+
+pc(1,3,2) = PB(2)*preFactorMM(2) - zeta_a_zeta*preFactorOL
+
+pc(2,3,2) = PA(1)*pc(1,3,2)
+
+pc(3,3,2) = PA(2)*pc(1,3,2) + inv_2zeta*(preFactorMM(2)) + zeta_b_zeta*pc_ol(1&
+&,3)
+
+pc(4,3,2) = PA(3)*pc(1,3,2)
+
+pc(5,3,2) = PA(1)*pc(2,3,2) + inv_2zeta*(pc(1,3,2))
+
+pc(6,3,2) = PA(2)*pc(3,3,2) + inv_2zeta*(pc(1,3,2) + pc(3,1,2)) + zeta_b_zeta*&
+&pc_ol(3,3)
+
+pc(7,3,2) = PA(3)*pc(4,3,2) + inv_2zeta*(pc(1,3,2))
+
+pc(8,3,2) = PA(2)*pc(2,3,2) + inv_2zeta*(pc(2,1,2)) + zeta_b_zeta*pc_ol(2,3)
+
+pc(9,3,2) = PA(3)*pc(2,3,2)
+
+pc(10,3,2) = PA(3)*pc(3,3,2)
+
+pc(11,3,2) = PA(3)*pc(8,3,2)
+
+pc(12,3,2) = PA(2)*pc(5,3,2) + inv_2zeta*(pc(5,1,2)) + zeta_b_zeta*pc_ol(5,3)
+
+pc(13,3,2) = PA(3)*pc(5,3,2)
+
+pc(14,3,2) = PA(1)*pc(6,3,2)
+
+pc(15,3,2) = PA(3)*pc(6,3,2)
+
+pc(16,3,2) = PA(1)*pc(7,3,2)
+
+pc(17,3,2) = PA(2)*pc(7,3,2) + inv_2zeta*(pc(7,1,2)) + zeta_b_zeta*pc_ol(7,3)
+
+pc(18,3,2) = PA(1)*pc(5,3,2) + inv_2zeta*(2*pc(2,3,2))
+
+pc(19,3,2) = PA(2)*pc(6,3,2) + inv_2zeta*(2*pc(3,3,2) + pc(6,1,2)) + zeta_b_ze&
+&ta*pc_ol(6,3)
+
+pc(20,3,2) = PA(3)*pc(7,3,2) + inv_2zeta*(2*pc(4,3,2))
+
+pc(1,4,2) = PB(3)*preFactorMM(2)
+
+pc(2,4,2) = PA(1)*pc(1,4,2)
+
+pc(3,4,2) = PA(2)*pc(1,4,2) + zeta_b_zeta*pc_ol(1,4)
+
+pc(4,4,2) = PA(3)*pc(1,4,2) + inv_2zeta*(preFactorMM(2))
+
+pc(5,4,2) = PA(1)*pc(2,4,2) + inv_2zeta*(pc(1,4,2))
+
+pc(6,4,2) = PA(2)*pc(3,4,2) + inv_2zeta*(pc(1,4,2)) + zeta_b_zeta*pc_ol(3,4)
+
+pc(7,4,2) = PA(3)*pc(4,4,2) + inv_2zeta*(pc(1,4,2) + pc(4,1,2))
+
+pc(8,4,2) = PA(2)*pc(2,4,2) + zeta_b_zeta*pc_ol(2,4)
+
+pc(9,4,2) = PA(3)*pc(2,4,2) + inv_2zeta*(pc(2,1,2))
+
+pc(10,4,2) = PA(3)*pc(3,4,2) + inv_2zeta*(pc(3,1,2))
+
+pc(11,4,2) = PA(3)*pc(8,4,2) + inv_2zeta*(pc(8,1,2))
+
+pc(12,4,2) = PA(2)*pc(5,4,2) + zeta_b_zeta*pc_ol(5,4)
+
+pc(13,4,2) = PA(3)*pc(5,4,2) + inv_2zeta*(pc(5,1,2))
+
+pc(14,4,2) = PA(1)*pc(6,4,2)
+
+pc(15,4,2) = PA(3)*pc(6,4,2) + inv_2zeta*(pc(6,1,2))
+
+pc(16,4,2) = PA(1)*pc(7,4,2)
+
+pc(17,4,2) = PA(2)*pc(7,4,2) + zeta_b_zeta*pc_ol(7,4)
+
+pc(18,4,2) = PA(1)*pc(5,4,2) + inv_2zeta*(2*pc(2,4,2))
+
+pc(19,4,2) = PA(2)*pc(6,4,2) + inv_2zeta*(2*pc(3,4,2)) + zeta_b_zeta*pc_ol(6,4&
+&)
+
+pc(20,4,2) = PA(3)*pc(7,4,2) + inv_2zeta*(2*pc(4,4,2) + pc(7,1,2))
+
+pc(1,1,3) = preFactorMM(3)
+
+pc(2,1,3) = PA(1)*preFactorMM(3)
+
+pc(3,1,3) = PA(2)*preFactorMM(3)
+
+pc(4,1,3) = PA(3)*preFactorMM(3) + zeta_b_zeta*preFactorOL
+
+pc(5,1,3) = PA(1)*pc(2,1,3) + inv_2zeta*(preFactorMM(3))
+
+pc(6,1,3) = PA(2)*pc(3,1,3) + inv_2zeta*(preFactorMM(3))
+
+pc(7,1,3) = PA(3)*pc(4,1,3) + inv_2zeta*(preFactorMM(3)) + zeta_b_zeta*pc_ol(4&
+&,1)
+
+pc(8,1,3) = PA(2)*pc(2,1,3)
+
+pc(9,1,3) = PA(3)*pc(2,1,3) + zeta_b_zeta*pc_ol(2,1)
+
+pc(10,1,3) = PA(3)*pc(3,1,3) + zeta_b_zeta*pc_ol(3,1)
+
+pc(11,1,3) = PA(3)*pc(8,1,3) + zeta_b_zeta*pc_ol(8,1)
+
+pc(12,1,3) = PA(2)*pc(5,1,3)
+
+pc(13,1,3) = PA(3)*pc(5,1,3) + zeta_b_zeta*pc_ol(5,1)
+
+pc(14,1,3) = PA(1)*pc(6,1,3)
+
+pc(15,1,3) = PA(3)*pc(6,1,3) + zeta_b_zeta*pc_ol(6,1)
+
+pc(16,1,3) = PA(1)*pc(7,1,3)
+
+pc(17,1,3) = PA(2)*pc(7,1,3)
+
+pc(18,1,3) = PA(1)*pc(5,1,3) + inv_2zeta*(2*pc(2,1,3))
+
+pc(19,1,3) = PA(2)*pc(6,1,3) + inv_2zeta*(2*pc(3,1,3))
+
+pc(20,1,3) = PA(3)*pc(7,1,3) + inv_2zeta*(2*pc(4,1,3)) + zeta_b_zeta*pc_ol(7,1&
+&)
+
+pc(1,2,3) = PB(1)*preFactorMM(3)
+
+pc(2,2,3) = PA(1)*pc(1,2,3) + inv_2zeta*(preFactorMM(3))
+
+pc(3,2,3) = PA(2)*pc(1,2,3)
+
+pc(4,2,3) = PA(3)*pc(1,2,3) + zeta_b_zeta*pc_ol(1,2)
+
+pc(5,2,3) = PA(1)*pc(2,2,3) + inv_2zeta*(pc(1,2,3) + pc(2,1,3))
+
+pc(6,2,3) = PA(2)*pc(3,2,3) + inv_2zeta*(pc(1,2,3))
+
+pc(7,2,3) = PA(3)*pc(4,2,3) + inv_2zeta*(pc(1,2,3)) + zeta_b_zeta*pc_ol(4,2)
+
+pc(8,2,3) = PA(2)*pc(2,2,3)
+
+pc(9,2,3) = PA(3)*pc(2,2,3) + zeta_b_zeta*pc_ol(2,2)
+
+pc(10,2,3) = PA(3)*pc(3,2,3) + zeta_b_zeta*pc_ol(3,2)
+
+pc(11,2,3) = PA(3)*pc(8,2,3) + zeta_b_zeta*pc_ol(8,2)
+
+pc(12,2,3) = PA(2)*pc(5,2,3)
+
+pc(13,2,3) = PA(3)*pc(5,2,3) + zeta_b_zeta*pc_ol(5,2)
+
+pc(14,2,3) = PA(1)*pc(6,2,3) + inv_2zeta*(pc(6,1,3))
+
+pc(15,2,3) = PA(3)*pc(6,2,3) + zeta_b_zeta*pc_ol(6,2)
+
+pc(16,2,3) = PA(1)*pc(7,2,3) + inv_2zeta*(pc(7,1,3))
+
+pc(17,2,3) = PA(2)*pc(7,2,3)
+
+pc(18,2,3) = PA(1)*pc(5,2,3) + inv_2zeta*(2*pc(2,2,3) + pc(5,1,3))
+
+pc(19,2,3) = PA(2)*pc(6,2,3) + inv_2zeta*(2*pc(3,2,3))
+
+pc(20,2,3) = PA(3)*pc(7,2,3) + inv_2zeta*(2*pc(4,2,3)) + zeta_b_zeta*pc_ol(7,2&
+&)
+
+pc(1,3,3) = PB(2)*preFactorMM(3)
+
+pc(2,3,3) = PA(1)*pc(1,3,3)
+
+pc(3,3,3) = PA(2)*pc(1,3,3) + inv_2zeta*(preFactorMM(3))
+
+pc(4,3,3) = PA(3)*pc(1,3,3) + zeta_b_zeta*pc_ol(1,3)
+
+pc(5,3,3) = PA(1)*pc(2,3,3) + inv_2zeta*(pc(1,3,3))
+
+pc(6,3,3) = PA(2)*pc(3,3,3) + inv_2zeta*(pc(1,3,3) + pc(3,1,3))
+
+pc(7,3,3) = PA(3)*pc(4,3,3) + inv_2zeta*(pc(1,3,3)) + zeta_b_zeta*pc_ol(4,3)
+
+pc(8,3,3) = PA(2)*pc(2,3,3) + inv_2zeta*(pc(2,1,3))
+
+pc(9,3,3) = PA(3)*pc(2,3,3) + zeta_b_zeta*pc_ol(2,3)
+
+pc(10,3,3) = PA(3)*pc(3,3,3) + zeta_b_zeta*pc_ol(3,3)
+
+pc(11,3,3) = PA(3)*pc(8,3,3) + zeta_b_zeta*pc_ol(8,3)
+
+pc(12,3,3) = PA(2)*pc(5,3,3) + inv_2zeta*(pc(5,1,3))
+
+pc(13,3,3) = PA(3)*pc(5,3,3) + zeta_b_zeta*pc_ol(5,3)
+
+pc(14,3,3) = PA(1)*pc(6,3,3)
+
+pc(15,3,3) = PA(3)*pc(6,3,3) + zeta_b_zeta*pc_ol(6,3)
+
+pc(16,3,3) = PA(1)*pc(7,3,3)
+
+pc(17,3,3) = PA(2)*pc(7,3,3) + inv_2zeta*(pc(7,1,3))
+
+pc(18,3,3) = PA(1)*pc(5,3,3) + inv_2zeta*(2*pc(2,3,3))
+
+pc(19,3,3) = PA(2)*pc(6,3,3) + inv_2zeta*(2*pc(3,3,3) + pc(6,1,3))
+
+pc(20,3,3) = PA(3)*pc(7,3,3) + inv_2zeta*(2*pc(4,3,3)) + zeta_b_zeta*pc_ol(7,3&
+&)
+
+pc(1,4,3) = PB(3)*preFactorMM(3) - zeta_a_zeta*preFactorOL
+
+pc(2,4,3) = PA(1)*pc(1,4,3)
+
+pc(3,4,3) = PA(2)*pc(1,4,3)
+
+pc(4,4,3) = PA(3)*pc(1,4,3) + inv_2zeta*(preFactorMM(3)) + zeta_b_zeta*pc_ol(1&
+&,4)
+
+pc(5,4,3) = PA(1)*pc(2,4,3) + inv_2zeta*(pc(1,4,3))
+
+pc(6,4,3) = PA(2)*pc(3,4,3) + inv_2zeta*(pc(1,4,3))
+
+pc(7,4,3) = PA(3)*pc(4,4,3) + inv_2zeta*(pc(1,4,3) + pc(4,1,3)) + zeta_b_zeta*&
+&pc_ol(4,4)
+
+pc(8,4,3) = PA(2)*pc(2,4,3)
+
+pc(9,4,3) = PA(3)*pc(2,4,3) + inv_2zeta*(pc(2,1,3)) + zeta_b_zeta*pc_ol(2,4)
+
+pc(10,4,3) = PA(3)*pc(3,4,3) + inv_2zeta*(pc(3,1,3)) + zeta_b_zeta*pc_ol(3,4)
+
+pc(11,4,3) = PA(3)*pc(8,4,3) + inv_2zeta*(pc(8,1,3)) + zeta_b_zeta*pc_ol(8,4)
+
+pc(12,4,3) = PA(2)*pc(5,4,3)
+
+pc(13,4,3) = PA(3)*pc(5,4,3) + inv_2zeta*(pc(5,1,3)) + zeta_b_zeta*pc_ol(5,4)
+
+pc(14,4,3) = PA(1)*pc(6,4,3)
+
+pc(15,4,3) = PA(3)*pc(6,4,3) + inv_2zeta*(pc(6,1,3)) + zeta_b_zeta*pc_ol(6,4)
+
+pc(16,4,3) = PA(1)*pc(7,4,3)
+
+pc(17,4,3) = PA(2)*pc(7,4,3)
+
+pc(18,4,3) = PA(1)*pc(5,4,3) + inv_2zeta*(2*pc(2,4,3))
+
+pc(19,4,3) = PA(2)*pc(6,4,3) + inv_2zeta*(2*pc(3,4,3))
+
+pc(20,4,3) = PA(3)*pc(7,4,3) + inv_2zeta*(2*pc(4,4,3) + pc(7,1,3)) + zeta_b_ze&
+&ta*pc_ol(7,4)
+
+sh(1,1,1) = pc(1,1,1)
+
+sh(2,1,1) = pc(2,1,1)
+
+sh(3,1,1) = pc(3,1,1)
+
+sh(4,1,1) = pc(4,1,1)
+
+sh(5,1,1) = pc(8,1,1)
+
+sh(6,1,1) = pc(9,1,1)
+
+sh(7,1,1) = pc(10,1,1)
+
+sh(8,1,1) = pc(5,1,1) - pc(6,1,1)
+
+sh(9,1,1) = 2*pc(7,1,1) - pc(5,1,1) - pc(6,1,1)
+
+sh(10,1,1) = pc(11,1,1)
+
+sh(11,1,1) = pc(13,1,1) - pc(15,1,1)
+
+sh(12,1,1) = pc(18,1,1) - 3*pc(14,1,1)
+
+sh(13,1,1) = 3*pc(12,1,1) - pc(19,1,1)
+
+sh(14,1,1) = 2*pc(20,1,1) - 3*pc(13,1,1) - 3*pc(15,1,1)
+
+sh(15,1,1) = 4*pc(16,1,1) - pc(18,1,1) - pc(14,1,1)
+
+sh(16,1,1) = 4*pc(17,1,1) - pc(12,1,1) - pc(19,1,1)
+
+sh(1,2,1) = pc(1,2,1)
+
+sh(2,2,1) = pc(2,2,1)
+
+sh(3,2,1) = pc(3,2,1)
+
+sh(4,2,1) = pc(4,2,1)
+
+sh(5,2,1) = pc(8,2,1)
+
+sh(6,2,1) = pc(9,2,1)
+
+sh(7,2,1) = pc(10,2,1)
+
+sh(8,2,1) = pc(5,2,1) - pc(6,2,1)
+
+sh(9,2,1) = 2*pc(7,2,1) - pc(5,2,1) - pc(6,2,1)
+
+sh(10,2,1) = pc(11,2,1)
+
+sh(11,2,1) = pc(13,2,1) - pc(15,2,1)
+
+sh(12,2,1) = pc(18,2,1) - 3*pc(14,2,1)
+
+sh(13,2,1) = 3*pc(12,2,1) - pc(19,2,1)
+
+sh(14,2,1) = 2*pc(20,2,1) - 3*pc(13,2,1) - 3*pc(15,2,1)
+
+sh(15,2,1) = 4*pc(16,2,1) - pc(18,2,1) - pc(14,2,1)
+
+sh(16,2,1) = 4*pc(17,2,1) - pc(12,2,1) - pc(19,2,1)
+
+sh(1,3,1) = pc(1,3,1)
+
+sh(2,3,1) = pc(2,3,1)
+
+sh(3,3,1) = pc(3,3,1)
+
+sh(4,3,1) = pc(4,3,1)
+
+sh(5,3,1) = pc(8,3,1)
+
+sh(6,3,1) = pc(9,3,1)
+
+sh(7,3,1) = pc(10,3,1)
+
+sh(8,3,1) = pc(5,3,1) - pc(6,3,1)
+
+sh(9,3,1) = 2*pc(7,3,1) - pc(5,3,1) - pc(6,3,1)
+
+sh(10,3,1) = pc(11,3,1)
+
+sh(11,3,1) = pc(13,3,1) - pc(15,3,1)
+
+sh(12,3,1) = pc(18,3,1) - 3*pc(14,3,1)
+
+sh(13,3,1) = 3*pc(12,3,1) - pc(19,3,1)
+
+sh(14,3,1) = 2*pc(20,3,1) - 3*pc(13,3,1) - 3*pc(15,3,1)
+
+sh(15,3,1) = 4*pc(16,3,1) - pc(18,3,1) - pc(14,3,1)
+
+sh(16,3,1) = 4*pc(17,3,1) - pc(12,3,1) - pc(19,3,1)
+
+sh(1,4,1) = pc(1,4,1)
+
+sh(2,4,1) = pc(2,4,1)
+
+sh(3,4,1) = pc(3,4,1)
+
+sh(4,4,1) = pc(4,4,1)
+
+sh(5,4,1) = pc(8,4,1)
+
+sh(6,4,1) = pc(9,4,1)
+
+sh(7,4,1) = pc(10,4,1)
+
+sh(8,4,1) = pc(5,4,1) - pc(6,4,1)
+
+sh(9,4,1) = 2*pc(7,4,1) - pc(5,4,1) - pc(6,4,1)
+
+sh(10,4,1) = pc(11,4,1)
+
+sh(11,4,1) = pc(13,4,1) - pc(15,4,1)
+
+sh(12,4,1) = pc(18,4,1) - 3*pc(14,4,1)
+
+sh(13,4,1) = 3*pc(12,4,1) - pc(19,4,1)
+
+sh(14,4,1) = 2*pc(20,4,1) - 3*pc(13,4,1) - 3*pc(15,4,1)
+
+sh(15,4,1) = 4*pc(16,4,1) - pc(18,4,1) - pc(14,4,1)
+
+sh(16,4,1) = 4*pc(17,4,1) - pc(12,4,1) - pc(19,4,1)
+
+sh(1,1,2) = pc(1,1,2)
+
+sh(2,1,2) = pc(2,1,2)
+
+sh(3,1,2) = pc(3,1,2)
+
+sh(4,1,2) = pc(4,1,2)
+
+sh(5,1,2) = pc(8,1,2)
+
+sh(6,1,2) = pc(9,1,2)
+
+sh(7,1,2) = pc(10,1,2)
+
+sh(8,1,2) = pc(5,1,2) - pc(6,1,2)
+
+sh(9,1,2) = 2*pc(7,1,2) - pc(5,1,2) - pc(6,1,2)
+
+sh(10,1,2) = pc(11,1,2)
+
+sh(11,1,2) = pc(13,1,2) - pc(15,1,2)
+
+sh(12,1,2) = pc(18,1,2) - 3*pc(14,1,2)
+
+sh(13,1,2) = 3*pc(12,1,2) - pc(19,1,2)
+
+sh(14,1,2) = 2*pc(20,1,2) - 3*pc(13,1,2) - 3*pc(15,1,2)
+
+sh(15,1,2) = 4*pc(16,1,2) - pc(18,1,2) - pc(14,1,2)
+
+sh(16,1,2) = 4*pc(17,1,2) - pc(12,1,2) - pc(19,1,2)
+
+sh(1,2,2) = pc(1,2,2)
+
+sh(2,2,2) = pc(2,2,2)
+
+sh(3,2,2) = pc(3,2,2)
+
+sh(4,2,2) = pc(4,2,2)
+
+sh(5,2,2) = pc(8,2,2)
+
+sh(6,2,2) = pc(9,2,2)
+
+sh(7,2,2) = pc(10,2,2)
+
+sh(8,2,2) = pc(5,2,2) - pc(6,2,2)
+
+sh(9,2,2) = 2*pc(7,2,2) - pc(5,2,2) - pc(6,2,2)
+
+sh(10,2,2) = pc(11,2,2)
+
+sh(11,2,2) = pc(13,2,2) - pc(15,2,2)
+
+sh(12,2,2) = pc(18,2,2) - 3*pc(14,2,2)
+
+sh(13,2,2) = 3*pc(12,2,2) - pc(19,2,2)
+
+sh(14,2,2) = 2*pc(20,2,2) - 3*pc(13,2,2) - 3*pc(15,2,2)
+
+sh(15,2,2) = 4*pc(16,2,2) - pc(18,2,2) - pc(14,2,2)
+
+sh(16,2,2) = 4*pc(17,2,2) - pc(12,2,2) - pc(19,2,2)
+
+sh(1,3,2) = pc(1,3,2)
+
+sh(2,3,2) = pc(2,3,2)
+
+sh(3,3,2) = pc(3,3,2)
+
+sh(4,3,2) = pc(4,3,2)
+
+sh(5,3,2) = pc(8,3,2)
+
+sh(6,3,2) = pc(9,3,2)
+
+sh(7,3,2) = pc(10,3,2)
+
+sh(8,3,2) = pc(5,3,2) - pc(6,3,2)
+
+sh(9,3,2) = 2*pc(7,3,2) - pc(5,3,2) - pc(6,3,2)
+
+sh(10,3,2) = pc(11,3,2)
+
+sh(11,3,2) = pc(13,3,2) - pc(15,3,2)
+
+sh(12,3,2) = pc(18,3,2) - 3*pc(14,3,2)
+
+sh(13,3,2) = 3*pc(12,3,2) - pc(19,3,2)
+
+sh(14,3,2) = 2*pc(20,3,2) - 3*pc(13,3,2) - 3*pc(15,3,2)
+
+sh(15,3,2) = 4*pc(16,3,2) - pc(18,3,2) - pc(14,3,2)
+
+sh(16,3,2) = 4*pc(17,3,2) - pc(12,3,2) - pc(19,3,2)
+
+sh(1,4,2) = pc(1,4,2)
+
+sh(2,4,2) = pc(2,4,2)
+
+sh(3,4,2) = pc(3,4,2)
+
+sh(4,4,2) = pc(4,4,2)
+
+sh(5,4,2) = pc(8,4,2)
+
+sh(6,4,2) = pc(9,4,2)
+
+sh(7,4,2) = pc(10,4,2)
+
+sh(8,4,2) = pc(5,4,2) - pc(6,4,2)
+
+sh(9,4,2) = 2*pc(7,4,2) - pc(5,4,2) - pc(6,4,2)
+
+sh(10,4,2) = pc(11,4,2)
+
+sh(11,4,2) = pc(13,4,2) - pc(15,4,2)
+
+sh(12,4,2) = pc(18,4,2) - 3*pc(14,4,2)
+
+sh(13,4,2) = 3*pc(12,4,2) - pc(19,4,2)
+
+sh(14,4,2) = 2*pc(20,4,2) - 3*pc(13,4,2) - 3*pc(15,4,2)
+
+sh(15,4,2) = 4*pc(16,4,2) - pc(18,4,2) - pc(14,4,2)
+
+sh(16,4,2) = 4*pc(17,4,2) - pc(12,4,2) - pc(19,4,2)
+
+sh(1,1,3) = pc(1,1,3)
+
+sh(2,1,3) = pc(2,1,3)
+
+sh(3,1,3) = pc(3,1,3)
+
+sh(4,1,3) = pc(4,1,3)
+
+sh(5,1,3) = pc(8,1,3)
+
+sh(6,1,3) = pc(9,1,3)
+
+sh(7,1,3) = pc(10,1,3)
+
+sh(8,1,3) = pc(5,1,3) - pc(6,1,3)
+
+sh(9,1,3) = 2*pc(7,1,3) - pc(5,1,3) - pc(6,1,3)
+
+sh(10,1,3) = pc(11,1,3)
+
+sh(11,1,3) = pc(13,1,3) - pc(15,1,3)
+
+sh(12,1,3) = pc(18,1,3) - 3*pc(14,1,3)
+
+sh(13,1,3) = 3*pc(12,1,3) - pc(19,1,3)
+
+sh(14,1,3) = 2*pc(20,1,3) - 3*pc(13,1,3) - 3*pc(15,1,3)
+
+sh(15,1,3) = 4*pc(16,1,3) - pc(18,1,3) - pc(14,1,3)
+
+sh(16,1,3) = 4*pc(17,1,3) - pc(12,1,3) - pc(19,1,3)
+
+sh(1,2,3) = pc(1,2,3)
+
+sh(2,2,3) = pc(2,2,3)
+
+sh(3,2,3) = pc(3,2,3)
+
+sh(4,2,3) = pc(4,2,3)
+
+sh(5,2,3) = pc(8,2,3)
+
+sh(6,2,3) = pc(9,2,3)
+
+sh(7,2,3) = pc(10,2,3)
+
+sh(8,2,3) = pc(5,2,3) - pc(6,2,3)
+
+sh(9,2,3) = 2*pc(7,2,3) - pc(5,2,3) - pc(6,2,3)
+
+sh(10,2,3) = pc(11,2,3)
+
+sh(11,2,3) = pc(13,2,3) - pc(15,2,3)
+
+sh(12,2,3) = pc(18,2,3) - 3*pc(14,2,3)
+
+sh(13,2,3) = 3*pc(12,2,3) - pc(19,2,3)
+
+sh(14,2,3) = 2*pc(20,2,3) - 3*pc(13,2,3) - 3*pc(15,2,3)
+
+sh(15,2,3) = 4*pc(16,2,3) - pc(18,2,3) - pc(14,2,3)
+
+sh(16,2,3) = 4*pc(17,2,3) - pc(12,2,3) - pc(19,2,3)
+
+sh(1,3,3) = pc(1,3,3)
+
+sh(2,3,3) = pc(2,3,3)
+
+sh(3,3,3) = pc(3,3,3)
+
+sh(4,3,3) = pc(4,3,3)
+
+sh(5,3,3) = pc(8,3,3)
+
+sh(6,3,3) = pc(9,3,3)
+
+sh(7,3,3) = pc(10,3,3)
+
+sh(8,3,3) = pc(5,3,3) - pc(6,3,3)
+
+sh(9,3,3) = 2*pc(7,3,3) - pc(5,3,3) - pc(6,3,3)
+
+sh(10,3,3) = pc(11,3,3)
+
+sh(11,3,3) = pc(13,3,3) - pc(15,3,3)
+
+sh(12,3,3) = pc(18,3,3) - 3*pc(14,3,3)
+
+sh(13,3,3) = 3*pc(12,3,3) - pc(19,3,3)
+
+sh(14,3,3) = 2*pc(20,3,3) - 3*pc(13,3,3) - 3*pc(15,3,3)
+
+sh(15,3,3) = 4*pc(16,3,3) - pc(18,3,3) - pc(14,3,3)
+
+sh(16,3,3) = 4*pc(17,3,3) - pc(12,3,3) - pc(19,3,3)
+
+sh(1,4,3) = pc(1,4,3)
+
+sh(2,4,3) = pc(2,4,3)
+
+sh(3,4,3) = pc(3,4,3)
+
+sh(4,4,3) = pc(4,4,3)
+
+sh(5,4,3) = pc(8,4,3)
+
+sh(6,4,3) = pc(9,4,3)
+
+sh(7,4,3) = pc(10,4,3)
+
+sh(8,4,3) = pc(5,4,3) - pc(6,4,3)
+
+sh(9,4,3) = 2*pc(7,4,3) - pc(5,4,3) - pc(6,4,3)
+
+sh(10,4,3) = pc(11,4,3)
+
+sh(11,4,3) = pc(13,4,3) - pc(15,4,3)
+
+sh(12,4,3) = pc(18,4,3) - 3*pc(14,4,3)
+
+sh(13,4,3) = 3*pc(12,4,3) - pc(19,4,3)
+
+sh(14,4,3) = 2*pc(20,4,3) - 3*pc(13,4,3) - 3*pc(15,4,3)
+
+sh(15,4,3) = 4*pc(16,4,3) - pc(18,4,3) - pc(14,4,3)
+
+sh(16,4,3) = 4*pc(17,4,3) - pc(12,4,3) - pc(19,4,3)
+
+
+else if (l1l2switch .eq. 72) then ! 0100 1000
+
+pc_ol(1,1) = preFactorOL
+
+pc_ol(2,1) = PA(1)*preFactorOL
+
+pc_ol(3,1) = PA(2)*preFactorOL
+
+pc_ol(4,1) = PA(3)*preFactorOL
+
+pc_ol(5,1) = PA(1)*pc_ol(2,1) + inv_2zeta*(preFactorOL)
+
+pc_ol(6,1) = PA(2)*pc_ol(3,1) + inv_2zeta*(preFactorOL)
+
+pc_ol(7,1) = PA(3)*pc_ol(4,1) + inv_2zeta*(preFactorOL)
+
+pc_ol(8,1) = PA(2)*pc_ol(2,1)
+
+pc_ol(9,1) = PA(3)*pc_ol(2,1)
+
+pc_ol(10,1) = PA(3)*pc_ol(3,1)
+
+pc_ol(11,1) = PA(3)*pc_ol(8,1)
+
+pc_ol(12,1) = PA(2)*pc_ol(5,1)
+
+pc_ol(13,1) = PA(3)*pc_ol(5,1)
+
+pc_ol(14,1) = PA(1)*pc_ol(6,1)
+
+pc_ol(15,1) = PA(3)*pc_ol(6,1)
+
+pc_ol(16,1) = PA(1)*pc_ol(7,1)
+
+pc_ol(17,1) = PA(2)*pc_ol(7,1)
+
+pc_ol(18,1) = PA(1)*pc_ol(5,1) + inv_2zeta*(2*pc_ol(2,1))
+
+pc_ol(19,1) = PA(2)*pc_ol(6,1) + inv_2zeta*(2*pc_ol(3,1))
+
+pc_ol(20,1) = PA(3)*pc_ol(7,1) + inv_2zeta*(2*pc_ol(4,1))
+
+pc_ol(1,2) = PB(1)*preFactorOL
+
+pc_ol(2,2) = PA(1)*pc_ol(1,2) + inv_2zeta*(preFactorOL)
+
+pc_ol(3,2) = PA(2)*pc_ol(1,2)
+
+pc_ol(4,2) = PA(3)*pc_ol(1,2)
+
+pc_ol(5,2) = PA(1)*pc_ol(2,2) + inv_2zeta*(pc_ol(1,2) + pc_ol(2,1))
+
+pc_ol(6,2) = PA(2)*pc_ol(3,2) + inv_2zeta*(pc_ol(1,2))
+
+pc_ol(7,2) = PA(3)*pc_ol(4,2) + inv_2zeta*(pc_ol(1,2))
+
+pc_ol(8,2) = PA(2)*pc_ol(2,2)
+
+pc_ol(9,2) = PA(3)*pc_ol(2,2)
+
+pc_ol(10,2) = PA(3)*pc_ol(3,2)
+
+pc_ol(11,2) = PA(3)*pc_ol(8,2)
+
+pc_ol(12,2) = PA(2)*pc_ol(5,2)
+
+pc_ol(13,2) = PA(3)*pc_ol(5,2)
+
+pc_ol(14,2) = PA(1)*pc_ol(6,2) + inv_2zeta*(pc_ol(6,1))
+
+pc_ol(15,2) = PA(3)*pc_ol(6,2)
+
+pc_ol(16,2) = PA(1)*pc_ol(7,2) + inv_2zeta*(pc_ol(7,1))
+
+pc_ol(17,2) = PA(2)*pc_ol(7,2)
+
+pc_ol(18,2) = PA(1)*pc_ol(5,2) + inv_2zeta*(2*pc_ol(2,2) + pc_ol(5,1))
+
+pc_ol(19,2) = PA(2)*pc_ol(6,2) + inv_2zeta*(2*pc_ol(3,2))
+
+pc_ol(20,2) = PA(3)*pc_ol(7,2) + inv_2zeta*(2*pc_ol(4,2))
+
+pc_ol(1,3) = PB(2)*preFactorOL
+
+pc_ol(2,3) = PA(1)*pc_ol(1,3)
+
+pc_ol(3,3) = PA(2)*pc_ol(1,3) + inv_2zeta*(preFactorOL)
+
+pc_ol(4,3) = PA(3)*pc_ol(1,3)
+
+pc_ol(5,3) = PA(1)*pc_ol(2,3) + inv_2zeta*(pc_ol(1,3))
+
+pc_ol(6,3) = PA(2)*pc_ol(3,3) + inv_2zeta*(pc_ol(1,3) + pc_ol(3,1))
+
+pc_ol(7,3) = PA(3)*pc_ol(4,3) + inv_2zeta*(pc_ol(1,3))
+
+pc_ol(8,3) = PA(2)*pc_ol(2,3) + inv_2zeta*(pc_ol(2,1))
+
+pc_ol(9,3) = PA(3)*pc_ol(2,3)
+
+pc_ol(10,3) = PA(3)*pc_ol(3,3)
+
+pc_ol(11,3) = PA(3)*pc_ol(8,3)
+
+pc_ol(12,3) = PA(2)*pc_ol(5,3) + inv_2zeta*(pc_ol(5,1))
+
+pc_ol(13,3) = PA(3)*pc_ol(5,3)
+
+pc_ol(14,3) = PA(1)*pc_ol(6,3)
+
+pc_ol(15,3) = PA(3)*pc_ol(6,3)
+
+pc_ol(16,3) = PA(1)*pc_ol(7,3)
+
+pc_ol(17,3) = PA(2)*pc_ol(7,3) + inv_2zeta*(pc_ol(7,1))
+
+pc_ol(18,3) = PA(1)*pc_ol(5,3) + inv_2zeta*(2*pc_ol(2,3))
+
+pc_ol(19,3) = PA(2)*pc_ol(6,3) + inv_2zeta*(2*pc_ol(3,3) + pc_ol(6,1))
+
+pc_ol(20,3) = PA(3)*pc_ol(7,3) + inv_2zeta*(2*pc_ol(4,3))
+
+pc_ol(1,4) = PB(3)*preFactorOL
+
+pc_ol(2,4) = PA(1)*pc_ol(1,4)
+
+pc_ol(3,4) = PA(2)*pc_ol(1,4)
+
+pc_ol(4,4) = PA(3)*pc_ol(1,4) + inv_2zeta*(preFactorOL)
+
+pc_ol(5,4) = PA(1)*pc_ol(2,4) + inv_2zeta*(pc_ol(1,4))
+
+pc_ol(6,4) = PA(2)*pc_ol(3,4) + inv_2zeta*(pc_ol(1,4))
+
+pc_ol(7,4) = PA(3)*pc_ol(4,4) + inv_2zeta*(pc_ol(1,4) + pc_ol(4,1))
+
+pc_ol(8,4) = PA(2)*pc_ol(2,4)
+
+pc_ol(9,4) = PA(3)*pc_ol(2,4) + inv_2zeta*(pc_ol(2,1))
+
+pc_ol(10,4) = PA(3)*pc_ol(3,4) + inv_2zeta*(pc_ol(3,1))
+
+pc_ol(11,4) = PA(3)*pc_ol(8,4) + inv_2zeta*(pc_ol(8,1))
+
+pc_ol(12,4) = PA(2)*pc_ol(5,4)
+
+pc_ol(13,4) = PA(3)*pc_ol(5,4) + inv_2zeta*(pc_ol(5,1))
+
+pc_ol(14,4) = PA(1)*pc_ol(6,4)
+
+pc_ol(15,4) = PA(3)*pc_ol(6,4) + inv_2zeta*(pc_ol(6,1))
+
+pc_ol(16,4) = PA(1)*pc_ol(7,4)
+
+pc_ol(17,4) = PA(2)*pc_ol(7,4)
+
+pc_ol(18,4) = PA(1)*pc_ol(5,4) + inv_2zeta*(2*pc_ol(2,4))
+
+pc_ol(19,4) = PA(2)*pc_ol(6,4) + inv_2zeta*(2*pc_ol(3,4))
+
+pc_ol(20,4) = PA(3)*pc_ol(7,4) + inv_2zeta*(2*pc_ol(4,4) + pc_ol(7,1))
+
+pc_ol(1,5) = PB(1)*pc_ol(1,2) + inv_2zeta*(preFactorOL)
+
+pc_ol(2,5) = PA(1)*pc_ol(1,5) + inv_2zeta*(2*pc_ol(1,2))
+
+pc_ol(3,5) = PA(2)*pc_ol(1,5)
+
+pc_ol(4,5) = PA(3)*pc_ol(1,5)
+
+pc_ol(5,5) = PA(1)*pc_ol(2,5) + inv_2zeta*(pc_ol(1,5) + 2*pc_ol(2,2))
+
+pc_ol(6,5) = PA(2)*pc_ol(3,5) + inv_2zeta*(pc_ol(1,5))
+
+pc_ol(7,5) = PA(3)*pc_ol(4,5) + inv_2zeta*(pc_ol(1,5))
+
+pc_ol(8,5) = PA(2)*pc_ol(2,5)
+
+pc_ol(9,5) = PA(3)*pc_ol(2,5)
+
+pc_ol(10,5) = PA(3)*pc_ol(3,5)
+
+pc_ol(11,5) = PA(3)*pc_ol(8,5)
+
+pc_ol(12,5) = PA(2)*pc_ol(5,5)
+
+pc_ol(13,5) = PA(3)*pc_ol(5,5)
+
+pc_ol(14,5) = PA(1)*pc_ol(6,5) + inv_2zeta*(2*pc_ol(6,2))
+
+pc_ol(15,5) = PA(3)*pc_ol(6,5)
+
+pc_ol(16,5) = PA(1)*pc_ol(7,5) + inv_2zeta*(2*pc_ol(7,2))
+
+pc_ol(17,5) = PA(2)*pc_ol(7,5)
+
+pc_ol(18,5) = PA(1)*pc_ol(5,5) + inv_2zeta*(2*pc_ol(2,5) + 2*pc_ol(5,2))
+
+pc_ol(19,5) = PA(2)*pc_ol(6,5) + inv_2zeta*(2*pc_ol(3,5))
+
+pc_ol(20,5) = PA(3)*pc_ol(7,5) + inv_2zeta*(2*pc_ol(4,5))
+
+pc_ol(1,6) = PB(2)*pc_ol(1,3) + inv_2zeta*(preFactorOL)
+
+pc_ol(2,6) = PA(1)*pc_ol(1,6)
+
+pc_ol(3,6) = PA(2)*pc_ol(1,6) + inv_2zeta*(2*pc_ol(1,3))
+
+pc_ol(4,6) = PA(3)*pc_ol(1,6)
+
+pc_ol(5,6) = PA(1)*pc_ol(2,6) + inv_2zeta*(pc_ol(1,6))
+
+pc_ol(6,6) = PA(2)*pc_ol(3,6) + inv_2zeta*(pc_ol(1,6) + 2*pc_ol(3,3))
+
+pc_ol(7,6) = PA(3)*pc_ol(4,6) + inv_2zeta*(pc_ol(1,6))
+
+pc_ol(8,6) = PA(2)*pc_ol(2,6) + inv_2zeta*(2*pc_ol(2,3))
+
+pc_ol(9,6) = PA(3)*pc_ol(2,6)
+
+pc_ol(10,6) = PA(3)*pc_ol(3,6)
+
+pc_ol(11,6) = PA(3)*pc_ol(8,6)
+
+pc_ol(12,6) = PA(2)*pc_ol(5,6) + inv_2zeta*(2*pc_ol(5,3))
+
+pc_ol(13,6) = PA(3)*pc_ol(5,6)
+
+pc_ol(14,6) = PA(1)*pc_ol(6,6)
+
+pc_ol(15,6) = PA(3)*pc_ol(6,6)
+
+pc_ol(16,6) = PA(1)*pc_ol(7,6)
+
+pc_ol(17,6) = PA(2)*pc_ol(7,6) + inv_2zeta*(2*pc_ol(7,3))
+
+pc_ol(18,6) = PA(1)*pc_ol(5,6) + inv_2zeta*(2*pc_ol(2,6))
+
+pc_ol(19,6) = PA(2)*pc_ol(6,6) + inv_2zeta*(2*pc_ol(3,6) + 2*pc_ol(6,3))
+
+pc_ol(20,6) = PA(3)*pc_ol(7,6) + inv_2zeta*(2*pc_ol(4,6))
+
+pc_ol(1,7) = PB(3)*pc_ol(1,4) + inv_2zeta*(preFactorOL)
+
+pc_ol(2,7) = PA(1)*pc_ol(1,7)
+
+pc_ol(3,7) = PA(2)*pc_ol(1,7)
+
+pc_ol(4,7) = PA(3)*pc_ol(1,7) + inv_2zeta*(2*pc_ol(1,4))
+
+pc_ol(5,7) = PA(1)*pc_ol(2,7) + inv_2zeta*(pc_ol(1,7))
+
+pc_ol(6,7) = PA(2)*pc_ol(3,7) + inv_2zeta*(pc_ol(1,7))
+
+pc_ol(7,7) = PA(3)*pc_ol(4,7) + inv_2zeta*(pc_ol(1,7) + 2*pc_ol(4,4))
+
+pc_ol(8,7) = PA(2)*pc_ol(2,7)
+
+pc_ol(9,7) = PA(3)*pc_ol(2,7) + inv_2zeta*(2*pc_ol(2,4))
+
+pc_ol(10,7) = PA(3)*pc_ol(3,7) + inv_2zeta*(2*pc_ol(3,4))
+
+pc_ol(11,7) = PA(3)*pc_ol(8,7) + inv_2zeta*(2*pc_ol(8,4))
+
+pc_ol(12,7) = PA(2)*pc_ol(5,7)
+
+pc_ol(13,7) = PA(3)*pc_ol(5,7) + inv_2zeta*(2*pc_ol(5,4))
+
+pc_ol(14,7) = PA(1)*pc_ol(6,7)
+
+pc_ol(15,7) = PA(3)*pc_ol(6,7) + inv_2zeta*(2*pc_ol(6,4))
+
+pc_ol(16,7) = PA(1)*pc_ol(7,7)
+
+pc_ol(17,7) = PA(2)*pc_ol(7,7)
+
+pc_ol(18,7) = PA(1)*pc_ol(5,7) + inv_2zeta*(2*pc_ol(2,7))
+
+pc_ol(19,7) = PA(2)*pc_ol(6,7) + inv_2zeta*(2*pc_ol(3,7))
+
+pc_ol(20,7) = PA(3)*pc_ol(7,7) + inv_2zeta*(2*pc_ol(4,7) + 2*pc_ol(7,4))
+
+pc_ol(1,8) = PB(2)*pc_ol(1,2)
+
+pc_ol(2,8) = PA(1)*pc_ol(1,8) + inv_2zeta*(pc_ol(1,3))
+
+pc_ol(3,8) = PA(2)*pc_ol(1,8) + inv_2zeta*(pc_ol(1,2))
+
+pc_ol(4,8) = PA(3)*pc_ol(1,8)
+
+pc_ol(5,8) = PA(1)*pc_ol(2,8) + inv_2zeta*(pc_ol(1,8) + pc_ol(2,3))
+
+pc_ol(6,8) = PA(2)*pc_ol(3,8) + inv_2zeta*(pc_ol(1,8) + pc_ol(3,2))
+
+pc_ol(7,8) = PA(3)*pc_ol(4,8) + inv_2zeta*(pc_ol(1,8))
+
+pc_ol(8,8) = PA(2)*pc_ol(2,8) + inv_2zeta*(pc_ol(2,2))
+
+pc_ol(9,8) = PA(3)*pc_ol(2,8)
+
+pc_ol(10,8) = PA(3)*pc_ol(3,8)
+
+pc_ol(11,8) = PA(3)*pc_ol(8,8)
+
+pc_ol(12,8) = PA(2)*pc_ol(5,8) + inv_2zeta*(pc_ol(5,2))
+
+pc_ol(13,8) = PA(3)*pc_ol(5,8)
+
+pc_ol(14,8) = PA(1)*pc_ol(6,8) + inv_2zeta*(pc_ol(6,3))
+
+pc_ol(15,8) = PA(3)*pc_ol(6,8)
+
+pc_ol(16,8) = PA(1)*pc_ol(7,8) + inv_2zeta*(pc_ol(7,3))
+
+pc_ol(17,8) = PA(2)*pc_ol(7,8) + inv_2zeta*(pc_ol(7,2))
+
+pc_ol(18,8) = PA(1)*pc_ol(5,8) + inv_2zeta*(2*pc_ol(2,8) + pc_ol(5,3))
+
+pc_ol(19,8) = PA(2)*pc_ol(6,8) + inv_2zeta*(2*pc_ol(3,8) + pc_ol(6,2))
+
+pc_ol(20,8) = PA(3)*pc_ol(7,8) + inv_2zeta*(2*pc_ol(4,8))
+
+pc_ol(1,9) = PB(3)*pc_ol(1,2)
+
+pc_ol(2,9) = PA(1)*pc_ol(1,9) + inv_2zeta*(pc_ol(1,4))
+
+pc_ol(3,9) = PA(2)*pc_ol(1,9)
+
+pc_ol(4,9) = PA(3)*pc_ol(1,9) + inv_2zeta*(pc_ol(1,2))
+
+pc_ol(5,9) = PA(1)*pc_ol(2,9) + inv_2zeta*(pc_ol(1,9) + pc_ol(2,4))
+
+pc_ol(6,9) = PA(2)*pc_ol(3,9) + inv_2zeta*(pc_ol(1,9))
+
+pc_ol(7,9) = PA(3)*pc_ol(4,9) + inv_2zeta*(pc_ol(1,9) + pc_ol(4,2))
+
+pc_ol(8,9) = PA(2)*pc_ol(2,9)
+
+pc_ol(9,9) = PA(3)*pc_ol(2,9) + inv_2zeta*(pc_ol(2,2))
+
+pc_ol(10,9) = PA(3)*pc_ol(3,9) + inv_2zeta*(pc_ol(3,2))
+
+pc_ol(11,9) = PA(3)*pc_ol(8,9) + inv_2zeta*(pc_ol(8,2))
+
+pc_ol(12,9) = PA(2)*pc_ol(5,9)
+
+pc_ol(13,9) = PA(3)*pc_ol(5,9) + inv_2zeta*(pc_ol(5,2))
+
+pc_ol(14,9) = PA(1)*pc_ol(6,9) + inv_2zeta*(pc_ol(6,4))
+
+pc_ol(15,9) = PA(3)*pc_ol(6,9) + inv_2zeta*(pc_ol(6,2))
+
+pc_ol(16,9) = PA(1)*pc_ol(7,9) + inv_2zeta*(pc_ol(7,4))
+
+pc_ol(17,9) = PA(2)*pc_ol(7,9)
+
+pc_ol(18,9) = PA(1)*pc_ol(5,9) + inv_2zeta*(2*pc_ol(2,9) + pc_ol(5,4))
+
+pc_ol(19,9) = PA(2)*pc_ol(6,9) + inv_2zeta*(2*pc_ol(3,9))
+
+pc_ol(20,9) = PA(3)*pc_ol(7,9) + inv_2zeta*(2*pc_ol(4,9) + pc_ol(7,2))
+
+pc_ol(1,10) = PB(3)*pc_ol(1,3)
+
+pc_ol(2,10) = PA(1)*pc_ol(1,10)
+
+pc_ol(3,10) = PA(2)*pc_ol(1,10) + inv_2zeta*(pc_ol(1,4))
+
+pc_ol(4,10) = PA(3)*pc_ol(1,10) + inv_2zeta*(pc_ol(1,3))
+
+pc_ol(5,10) = PA(1)*pc_ol(2,10) + inv_2zeta*(pc_ol(1,10))
+
+pc_ol(6,10) = PA(2)*pc_ol(3,10) + inv_2zeta*(pc_ol(1,10) + pc_ol(3,4))
+
+pc_ol(7,10) = PA(3)*pc_ol(4,10) + inv_2zeta*(pc_ol(1,10) + pc_ol(4,3))
+
+pc_ol(8,10) = PA(2)*pc_ol(2,10) + inv_2zeta*(pc_ol(2,4))
+
+pc_ol(9,10) = PA(3)*pc_ol(2,10) + inv_2zeta*(pc_ol(2,3))
+
+pc_ol(10,10) = PA(3)*pc_ol(3,10) + inv_2zeta*(pc_ol(3,3))
+
+pc_ol(11,10) = PA(3)*pc_ol(8,10) + inv_2zeta*(pc_ol(8,3))
+
+pc_ol(12,10) = PA(2)*pc_ol(5,10) + inv_2zeta*(pc_ol(5,4))
+
+pc_ol(13,10) = PA(3)*pc_ol(5,10) + inv_2zeta*(pc_ol(5,3))
+
+pc_ol(14,10) = PA(1)*pc_ol(6,10)
+
+pc_ol(15,10) = PA(3)*pc_ol(6,10) + inv_2zeta*(pc_ol(6,3))
+
+pc_ol(16,10) = PA(1)*pc_ol(7,10)
+
+pc_ol(17,10) = PA(2)*pc_ol(7,10) + inv_2zeta*(pc_ol(7,4))
+
+pc_ol(18,10) = PA(1)*pc_ol(5,10) + inv_2zeta*(2*pc_ol(2,10))
+
+pc_ol(19,10) = PA(2)*pc_ol(6,10) + inv_2zeta*(2*pc_ol(3,10) + pc_ol(6,4))
+
+pc_ol(20,10) = PA(3)*pc_ol(7,10) + inv_2zeta*(2*pc_ol(4,10) + pc_ol(7,3))
+
+pc(1,1,1) = preFactorMM(1)
+
+pc(2,1,1) = PA(1)*preFactorMM(1) + zeta_b_zeta*preFactorOL
+
+pc(3,1,1) = PA(2)*preFactorMM(1)
+
+pc(4,1,1) = PA(3)*preFactorMM(1)
+
+pc(5,1,1) = PA(1)*pc(2,1,1) + inv_2zeta*(preFactorMM(1)) + zeta_b_zeta*pc_ol(2&
+&,1)
+
+pc(6,1,1) = PA(2)*pc(3,1,1) + inv_2zeta*(preFactorMM(1))
+
+pc(7,1,1) = PA(3)*pc(4,1,1) + inv_2zeta*(preFactorMM(1))
+
+pc(8,1,1) = PA(2)*pc(2,1,1)
+
+pc(9,1,1) = PA(3)*pc(2,1,1)
+
+pc(10,1,1) = PA(3)*pc(3,1,1)
+
+pc(11,1,1) = PA(3)*pc(8,1,1)
+
+pc(12,1,1) = PA(2)*pc(5,1,1)
+
+pc(13,1,1) = PA(3)*pc(5,1,1)
+
+pc(14,1,1) = PA(1)*pc(6,1,1) + zeta_b_zeta*pc_ol(6,1)
+
+pc(15,1,1) = PA(3)*pc(6,1,1)
+
+pc(16,1,1) = PA(1)*pc(7,1,1) + zeta_b_zeta*pc_ol(7,1)
+
+pc(17,1,1) = PA(2)*pc(7,1,1)
+
+pc(18,1,1) = PA(1)*pc(5,1,1) + inv_2zeta*(2*pc(2,1,1)) + zeta_b_zeta*pc_ol(5,1&
+&)
+
+pc(19,1,1) = PA(2)*pc(6,1,1) + inv_2zeta*(2*pc(3,1,1))
+
+pc(20,1,1) = PA(3)*pc(7,1,1) + inv_2zeta*(2*pc(4,1,1))
+
+pc(1,2,1) = PB(1)*preFactorMM(1) - zeta_a_zeta*preFactorOL
+
+pc(2,2,1) = PA(1)*pc(1,2,1) + inv_2zeta*(preFactorMM(1)) + zeta_b_zeta*pc_ol(1&
+&,2)
+
+pc(3,2,1) = PA(2)*pc(1,2,1)
+
+pc(4,2,1) = PA(3)*pc(1,2,1)
+
+pc(5,2,1) = PA(1)*pc(2,2,1) + inv_2zeta*(pc(1,2,1) + pc(2,1,1)) + zeta_b_zeta*&
+&pc_ol(2,2)
+
+pc(6,2,1) = PA(2)*pc(3,2,1) + inv_2zeta*(pc(1,2,1))
+
+pc(7,2,1) = PA(3)*pc(4,2,1) + inv_2zeta*(pc(1,2,1))
+
+pc(8,2,1) = PA(2)*pc(2,2,1)
+
+pc(9,2,1) = PA(3)*pc(2,2,1)
+
+pc(10,2,1) = PA(3)*pc(3,2,1)
+
+pc(11,2,1) = PA(3)*pc(8,2,1)
+
+pc(12,2,1) = PA(2)*pc(5,2,1)
+
+pc(13,2,1) = PA(3)*pc(5,2,1)
+
+pc(14,2,1) = PA(1)*pc(6,2,1) + inv_2zeta*(pc(6,1,1)) + zeta_b_zeta*pc_ol(6,2)
+
+pc(15,2,1) = PA(3)*pc(6,2,1)
+
+pc(16,2,1) = PA(1)*pc(7,2,1) + inv_2zeta*(pc(7,1,1)) + zeta_b_zeta*pc_ol(7,2)
+
+pc(17,2,1) = PA(2)*pc(7,2,1)
+
+pc(18,2,1) = PA(1)*pc(5,2,1) + inv_2zeta*(2*pc(2,2,1) + pc(5,1,1)) + zeta_b_ze&
+&ta*pc_ol(5,2)
+
+pc(19,2,1) = PA(2)*pc(6,2,1) + inv_2zeta*(2*pc(3,2,1))
+
+pc(20,2,1) = PA(3)*pc(7,2,1) + inv_2zeta*(2*pc(4,2,1))
+
+pc(1,3,1) = PB(2)*preFactorMM(1)
+
+pc(2,3,1) = PA(1)*pc(1,3,1) + zeta_b_zeta*pc_ol(1,3)
+
+pc(3,3,1) = PA(2)*pc(1,3,1) + inv_2zeta*(preFactorMM(1))
+
+pc(4,3,1) = PA(3)*pc(1,3,1)
+
+pc(5,3,1) = PA(1)*pc(2,3,1) + inv_2zeta*(pc(1,3,1)) + zeta_b_zeta*pc_ol(2,3)
+
+pc(6,3,1) = PA(2)*pc(3,3,1) + inv_2zeta*(pc(1,3,1) + pc(3,1,1))
+
+pc(7,3,1) = PA(3)*pc(4,3,1) + inv_2zeta*(pc(1,3,1))
+
+pc(8,3,1) = PA(2)*pc(2,3,1) + inv_2zeta*(pc(2,1,1))
+
+pc(9,3,1) = PA(3)*pc(2,3,1)
+
+pc(10,3,1) = PA(3)*pc(3,3,1)
+
+pc(11,3,1) = PA(3)*pc(8,3,1)
+
+pc(12,3,1) = PA(2)*pc(5,3,1) + inv_2zeta*(pc(5,1,1))
+
+pc(13,3,1) = PA(3)*pc(5,3,1)
+
+pc(14,3,1) = PA(1)*pc(6,3,1) + zeta_b_zeta*pc_ol(6,3)
+
+pc(15,3,1) = PA(3)*pc(6,3,1)
+
+pc(16,3,1) = PA(1)*pc(7,3,1) + zeta_b_zeta*pc_ol(7,3)
+
+pc(17,3,1) = PA(2)*pc(7,3,1) + inv_2zeta*(pc(7,1,1))
+
+pc(18,3,1) = PA(1)*pc(5,3,1) + inv_2zeta*(2*pc(2,3,1)) + zeta_b_zeta*pc_ol(5,3&
+&)
+
+pc(19,3,1) = PA(2)*pc(6,3,1) + inv_2zeta*(2*pc(3,3,1) + pc(6,1,1))
+
+pc(20,3,1) = PA(3)*pc(7,3,1) + inv_2zeta*(2*pc(4,3,1))
+
+pc(1,4,1) = PB(3)*preFactorMM(1)
+
+pc(2,4,1) = PA(1)*pc(1,4,1) + zeta_b_zeta*pc_ol(1,4)
+
+pc(3,4,1) = PA(2)*pc(1,4,1)
+
+pc(4,4,1) = PA(3)*pc(1,4,1) + inv_2zeta*(preFactorMM(1))
+
+pc(5,4,1) = PA(1)*pc(2,4,1) + inv_2zeta*(pc(1,4,1)) + zeta_b_zeta*pc_ol(2,4)
+
+pc(6,4,1) = PA(2)*pc(3,4,1) + inv_2zeta*(pc(1,4,1))
+
+pc(7,4,1) = PA(3)*pc(4,4,1) + inv_2zeta*(pc(1,4,1) + pc(4,1,1))
+
+pc(8,4,1) = PA(2)*pc(2,4,1)
+
+pc(9,4,1) = PA(3)*pc(2,4,1) + inv_2zeta*(pc(2,1,1))
+
+pc(10,4,1) = PA(3)*pc(3,4,1) + inv_2zeta*(pc(3,1,1))
+
+pc(11,4,1) = PA(3)*pc(8,4,1) + inv_2zeta*(pc(8,1,1))
+
+pc(12,4,1) = PA(2)*pc(5,4,1)
+
+pc(13,4,1) = PA(3)*pc(5,4,1) + inv_2zeta*(pc(5,1,1))
+
+pc(14,4,1) = PA(1)*pc(6,4,1) + zeta_b_zeta*pc_ol(6,4)
+
+pc(15,4,1) = PA(3)*pc(6,4,1) + inv_2zeta*(pc(6,1,1))
+
+pc(16,4,1) = PA(1)*pc(7,4,1) + zeta_b_zeta*pc_ol(7,4)
+
+pc(17,4,1) = PA(2)*pc(7,4,1)
+
+pc(18,4,1) = PA(1)*pc(5,4,1) + inv_2zeta*(2*pc(2,4,1)) + zeta_b_zeta*pc_ol(5,4&
+&)
+
+pc(19,4,1) = PA(2)*pc(6,4,1) + inv_2zeta*(2*pc(3,4,1))
+
+pc(20,4,1) = PA(3)*pc(7,4,1) + inv_2zeta*(2*pc(4,4,1) + pc(7,1,1))
+
+pc(1,5,1) = PB(1)*pc(1,2,1) + inv_2zeta*(preFactorMM(1)) - zeta_a_zeta*pc_ol(1&
+&,2)
+
+pc(2,5,1) = PA(1)*pc(1,5,1) + inv_2zeta*(2*pc(1,2,1)) + zeta_b_zeta*pc_ol(1,5)
+
+pc(3,5,1) = PA(2)*pc(1,5,1)
+
+pc(4,5,1) = PA(3)*pc(1,5,1)
+
+pc(5,5,1) = PA(1)*pc(2,5,1) + inv_2zeta*(pc(1,5,1) + 2*pc(2,2,1)) + zeta_b_zet&
+&a*pc_ol(2,5)
+
+pc(6,5,1) = PA(2)*pc(3,5,1) + inv_2zeta*(pc(1,5,1))
+
+pc(7,5,1) = PA(3)*pc(4,5,1) + inv_2zeta*(pc(1,5,1))
+
+pc(8,5,1) = PA(2)*pc(2,5,1)
+
+pc(9,5,1) = PA(3)*pc(2,5,1)
+
+pc(10,5,1) = PA(3)*pc(3,5,1)
+
+pc(11,5,1) = PA(3)*pc(8,5,1)
+
+pc(12,5,1) = PA(2)*pc(5,5,1)
+
+pc(13,5,1) = PA(3)*pc(5,5,1)
+
+pc(14,5,1) = PA(1)*pc(6,5,1) + inv_2zeta*(2*pc(6,2,1)) + zeta_b_zeta*pc_ol(6,5&
+&)
+
+pc(15,5,1) = PA(3)*pc(6,5,1)
+
+pc(16,5,1) = PA(1)*pc(7,5,1) + inv_2zeta*(2*pc(7,2,1)) + zeta_b_zeta*pc_ol(7,5&
+&)
+
+pc(17,5,1) = PA(2)*pc(7,5,1)
+
+pc(18,5,1) = PA(1)*pc(5,5,1) + inv_2zeta*(2*pc(2,5,1) + 2*pc(5,2,1)) + zeta_b_&
+&zeta*pc_ol(5,5)
+
+pc(19,5,1) = PA(2)*pc(6,5,1) + inv_2zeta*(2*pc(3,5,1))
+
+pc(20,5,1) = PA(3)*pc(7,5,1) + inv_2zeta*(2*pc(4,5,1))
+
+pc(1,6,1) = PB(2)*pc(1,3,1) + inv_2zeta*(preFactorMM(1))
+
+pc(2,6,1) = PA(1)*pc(1,6,1) + zeta_b_zeta*pc_ol(1,6)
+
+pc(3,6,1) = PA(2)*pc(1,6,1) + inv_2zeta*(2*pc(1,3,1))
+
+pc(4,6,1) = PA(3)*pc(1,6,1)
+
+pc(5,6,1) = PA(1)*pc(2,6,1) + inv_2zeta*(pc(1,6,1)) + zeta_b_zeta*pc_ol(2,6)
+
+pc(6,6,1) = PA(2)*pc(3,6,1) + inv_2zeta*(pc(1,6,1) + 2*pc(3,3,1))
+
+pc(7,6,1) = PA(3)*pc(4,6,1) + inv_2zeta*(pc(1,6,1))
+
+pc(8,6,1) = PA(2)*pc(2,6,1) + inv_2zeta*(2*pc(2,3,1))
+
+pc(9,6,1) = PA(3)*pc(2,6,1)
+
+pc(10,6,1) = PA(3)*pc(3,6,1)
+
+pc(11,6,1) = PA(3)*pc(8,6,1)
+
+pc(12,6,1) = PA(2)*pc(5,6,1) + inv_2zeta*(2*pc(5,3,1))
+
+pc(13,6,1) = PA(3)*pc(5,6,1)
+
+pc(14,6,1) = PA(1)*pc(6,6,1) + zeta_b_zeta*pc_ol(6,6)
+
+pc(15,6,1) = PA(3)*pc(6,6,1)
+
+pc(16,6,1) = PA(1)*pc(7,6,1) + zeta_b_zeta*pc_ol(7,6)
+
+pc(17,6,1) = PA(2)*pc(7,6,1) + inv_2zeta*(2*pc(7,3,1))
+
+pc(18,6,1) = PA(1)*pc(5,6,1) + inv_2zeta*(2*pc(2,6,1)) + zeta_b_zeta*pc_ol(5,6&
+&)
+
+pc(19,6,1) = PA(2)*pc(6,6,1) + inv_2zeta*(2*pc(3,6,1) + 2*pc(6,3,1))
+
+pc(20,6,1) = PA(3)*pc(7,6,1) + inv_2zeta*(2*pc(4,6,1))
+
+pc(1,7,1) = PB(3)*pc(1,4,1) + inv_2zeta*(preFactorMM(1))
+
+pc(2,7,1) = PA(1)*pc(1,7,1) + zeta_b_zeta*pc_ol(1,7)
+
+pc(3,7,1) = PA(2)*pc(1,7,1)
+
+pc(4,7,1) = PA(3)*pc(1,7,1) + inv_2zeta*(2*pc(1,4,1))
+
+pc(5,7,1) = PA(1)*pc(2,7,1) + inv_2zeta*(pc(1,7,1)) + zeta_b_zeta*pc_ol(2,7)
+
+pc(6,7,1) = PA(2)*pc(3,7,1) + inv_2zeta*(pc(1,7,1))
+
+pc(7,7,1) = PA(3)*pc(4,7,1) + inv_2zeta*(pc(1,7,1) + 2*pc(4,4,1))
+
+pc(8,7,1) = PA(2)*pc(2,7,1)
+
+pc(9,7,1) = PA(3)*pc(2,7,1) + inv_2zeta*(2*pc(2,4,1))
+
+pc(10,7,1) = PA(3)*pc(3,7,1) + inv_2zeta*(2*pc(3,4,1))
+
+pc(11,7,1) = PA(3)*pc(8,7,1) + inv_2zeta*(2*pc(8,4,1))
+
+pc(12,7,1) = PA(2)*pc(5,7,1)
+
+pc(13,7,1) = PA(3)*pc(5,7,1) + inv_2zeta*(2*pc(5,4,1))
+
+pc(14,7,1) = PA(1)*pc(6,7,1) + zeta_b_zeta*pc_ol(6,7)
+
+pc(15,7,1) = PA(3)*pc(6,7,1) + inv_2zeta*(2*pc(6,4,1))
+
+pc(16,7,1) = PA(1)*pc(7,7,1) + zeta_b_zeta*pc_ol(7,7)
+
+pc(17,7,1) = PA(2)*pc(7,7,1)
+
+pc(18,7,1) = PA(1)*pc(5,7,1) + inv_2zeta*(2*pc(2,7,1)) + zeta_b_zeta*pc_ol(5,7&
+&)
+
+pc(19,7,1) = PA(2)*pc(6,7,1) + inv_2zeta*(2*pc(3,7,1))
+
+pc(20,7,1) = PA(3)*pc(7,7,1) + inv_2zeta*(2*pc(4,7,1) + 2*pc(7,4,1))
+
+pc(1,8,1) = PB(2)*pc(1,2,1)
+
+pc(2,8,1) = PA(1)*pc(1,8,1) + inv_2zeta*(pc(1,3,1)) + zeta_b_zeta*pc_ol(1,8)
+
+pc(3,8,1) = PA(2)*pc(1,8,1) + inv_2zeta*(pc(1,2,1))
+
+pc(4,8,1) = PA(3)*pc(1,8,1)
+
+pc(5,8,1) = PA(1)*pc(2,8,1) + inv_2zeta*(pc(1,8,1) + pc(2,3,1)) + zeta_b_zeta*&
+&pc_ol(2,8)
+
+pc(6,8,1) = PA(2)*pc(3,8,1) + inv_2zeta*(pc(1,8,1) + pc(3,2,1))
+
+pc(7,8,1) = PA(3)*pc(4,8,1) + inv_2zeta*(pc(1,8,1))
+
+pc(8,8,1) = PA(2)*pc(2,8,1) + inv_2zeta*(pc(2,2,1))
+
+pc(9,8,1) = PA(3)*pc(2,8,1)
+
+pc(10,8,1) = PA(3)*pc(3,8,1)
+
+pc(11,8,1) = PA(3)*pc(8,8,1)
+
+pc(12,8,1) = PA(2)*pc(5,8,1) + inv_2zeta*(pc(5,2,1))
+
+pc(13,8,1) = PA(3)*pc(5,8,1)
+
+pc(14,8,1) = PA(1)*pc(6,8,1) + inv_2zeta*(pc(6,3,1)) + zeta_b_zeta*pc_ol(6,8)
+
+pc(15,8,1) = PA(3)*pc(6,8,1)
+
+pc(16,8,1) = PA(1)*pc(7,8,1) + inv_2zeta*(pc(7,3,1)) + zeta_b_zeta*pc_ol(7,8)
+
+pc(17,8,1) = PA(2)*pc(7,8,1) + inv_2zeta*(pc(7,2,1))
+
+pc(18,8,1) = PA(1)*pc(5,8,1) + inv_2zeta*(2*pc(2,8,1) + pc(5,3,1)) + zeta_b_ze&
+&ta*pc_ol(5,8)
+
+pc(19,8,1) = PA(2)*pc(6,8,1) + inv_2zeta*(2*pc(3,8,1) + pc(6,2,1))
+
+pc(20,8,1) = PA(3)*pc(7,8,1) + inv_2zeta*(2*pc(4,8,1))
+
+pc(1,9,1) = PB(3)*pc(1,2,1)
+
+pc(2,9,1) = PA(1)*pc(1,9,1) + inv_2zeta*(pc(1,4,1)) + zeta_b_zeta*pc_ol(1,9)
+
+pc(3,9,1) = PA(2)*pc(1,9,1)
+
+pc(4,9,1) = PA(3)*pc(1,9,1) + inv_2zeta*(pc(1,2,1))
+
+pc(5,9,1) = PA(1)*pc(2,9,1) + inv_2zeta*(pc(1,9,1) + pc(2,4,1)) + zeta_b_zeta*&
+&pc_ol(2,9)
+
+pc(6,9,1) = PA(2)*pc(3,9,1) + inv_2zeta*(pc(1,9,1))
+
+pc(7,9,1) = PA(3)*pc(4,9,1) + inv_2zeta*(pc(1,9,1) + pc(4,2,1))
+
+pc(8,9,1) = PA(2)*pc(2,9,1)
+
+pc(9,9,1) = PA(3)*pc(2,9,1) + inv_2zeta*(pc(2,2,1))
+
+pc(10,9,1) = PA(3)*pc(3,9,1) + inv_2zeta*(pc(3,2,1))
+
+pc(11,9,1) = PA(3)*pc(8,9,1) + inv_2zeta*(pc(8,2,1))
+
+pc(12,9,1) = PA(2)*pc(5,9,1)
+
+pc(13,9,1) = PA(3)*pc(5,9,1) + inv_2zeta*(pc(5,2,1))
+
+pc(14,9,1) = PA(1)*pc(6,9,1) + inv_2zeta*(pc(6,4,1)) + zeta_b_zeta*pc_ol(6,9)
+
+pc(15,9,1) = PA(3)*pc(6,9,1) + inv_2zeta*(pc(6,2,1))
+
+pc(16,9,1) = PA(1)*pc(7,9,1) + inv_2zeta*(pc(7,4,1)) + zeta_b_zeta*pc_ol(7,9)
+
+pc(17,9,1) = PA(2)*pc(7,9,1)
+
+pc(18,9,1) = PA(1)*pc(5,9,1) + inv_2zeta*(2*pc(2,9,1) + pc(5,4,1)) + zeta_b_ze&
+&ta*pc_ol(5,9)
+
+pc(19,9,1) = PA(2)*pc(6,9,1) + inv_2zeta*(2*pc(3,9,1))
+
+pc(20,9,1) = PA(3)*pc(7,9,1) + inv_2zeta*(2*pc(4,9,1) + pc(7,2,1))
+
+pc(1,10,1) = PB(3)*pc(1,3,1)
+
+pc(2,10,1) = PA(1)*pc(1,10,1) + zeta_b_zeta*pc_ol(1,10)
+
+pc(3,10,1) = PA(2)*pc(1,10,1) + inv_2zeta*(pc(1,4,1))
+
+pc(4,10,1) = PA(3)*pc(1,10,1) + inv_2zeta*(pc(1,3,1))
+
+pc(5,10,1) = PA(1)*pc(2,10,1) + inv_2zeta*(pc(1,10,1)) + zeta_b_zeta*pc_ol(2,1&
+&0)
+
+pc(6,10,1) = PA(2)*pc(3,10,1) + inv_2zeta*(pc(1,10,1) + pc(3,4,1))
+
+pc(7,10,1) = PA(3)*pc(4,10,1) + inv_2zeta*(pc(1,10,1) + pc(4,3,1))
+
+pc(8,10,1) = PA(2)*pc(2,10,1) + inv_2zeta*(pc(2,4,1))
+
+pc(9,10,1) = PA(3)*pc(2,10,1) + inv_2zeta*(pc(2,3,1))
+
+pc(10,10,1) = PA(3)*pc(3,10,1) + inv_2zeta*(pc(3,3,1))
+
+pc(11,10,1) = PA(3)*pc(8,10,1) + inv_2zeta*(pc(8,3,1))
+
+pc(12,10,1) = PA(2)*pc(5,10,1) + inv_2zeta*(pc(5,4,1))
+
+pc(13,10,1) = PA(3)*pc(5,10,1) + inv_2zeta*(pc(5,3,1))
+
+pc(14,10,1) = PA(1)*pc(6,10,1) + zeta_b_zeta*pc_ol(6,10)
+
+pc(15,10,1) = PA(3)*pc(6,10,1) + inv_2zeta*(pc(6,3,1))
+
+pc(16,10,1) = PA(1)*pc(7,10,1) + zeta_b_zeta*pc_ol(7,10)
+
+pc(17,10,1) = PA(2)*pc(7,10,1) + inv_2zeta*(pc(7,4,1))
+
+pc(18,10,1) = PA(1)*pc(5,10,1) + inv_2zeta*(2*pc(2,10,1)) + zeta_b_zeta*pc_ol(&
+&5,10)
+
+pc(19,10,1) = PA(2)*pc(6,10,1) + inv_2zeta*(2*pc(3,10,1) + pc(6,4,1))
+
+pc(20,10,1) = PA(3)*pc(7,10,1) + inv_2zeta*(2*pc(4,10,1) + pc(7,3,1))
+
+pc(1,1,2) = preFactorMM(2)
+
+pc(2,1,2) = PA(1)*preFactorMM(2)
+
+pc(3,1,2) = PA(2)*preFactorMM(2) + zeta_b_zeta*preFactorOL
+
+pc(4,1,2) = PA(3)*preFactorMM(2)
+
+pc(5,1,2) = PA(1)*pc(2,1,2) + inv_2zeta*(preFactorMM(2))
+
+pc(6,1,2) = PA(2)*pc(3,1,2) + inv_2zeta*(preFactorMM(2)) + zeta_b_zeta*pc_ol(3&
+&,1)
+
+pc(7,1,2) = PA(3)*pc(4,1,2) + inv_2zeta*(preFactorMM(2))
+
+pc(8,1,2) = PA(2)*pc(2,1,2) + zeta_b_zeta*pc_ol(2,1)
+
+pc(9,1,2) = PA(3)*pc(2,1,2)
+
+pc(10,1,2) = PA(3)*pc(3,1,2)
+
+pc(11,1,2) = PA(3)*pc(8,1,2)
+
+pc(12,1,2) = PA(2)*pc(5,1,2) + zeta_b_zeta*pc_ol(5,1)
+
+pc(13,1,2) = PA(3)*pc(5,1,2)
+
+pc(14,1,2) = PA(1)*pc(6,1,2)
+
+pc(15,1,2) = PA(3)*pc(6,1,2)
+
+pc(16,1,2) = PA(1)*pc(7,1,2)
+
+pc(17,1,2) = PA(2)*pc(7,1,2) + zeta_b_zeta*pc_ol(7,1)
+
+pc(18,1,2) = PA(1)*pc(5,1,2) + inv_2zeta*(2*pc(2,1,2))
+
+pc(19,1,2) = PA(2)*pc(6,1,2) + inv_2zeta*(2*pc(3,1,2)) + zeta_b_zeta*pc_ol(6,1&
+&)
+
+pc(20,1,2) = PA(3)*pc(7,1,2) + inv_2zeta*(2*pc(4,1,2))
+
+pc(1,2,2) = PB(1)*preFactorMM(2)
+
+pc(2,2,2) = PA(1)*pc(1,2,2) + inv_2zeta*(preFactorMM(2))
+
+pc(3,2,2) = PA(2)*pc(1,2,2) + zeta_b_zeta*pc_ol(1,2)
+
+pc(4,2,2) = PA(3)*pc(1,2,2)
+
+pc(5,2,2) = PA(1)*pc(2,2,2) + inv_2zeta*(pc(1,2,2) + pc(2,1,2))
+
+pc(6,2,2) = PA(2)*pc(3,2,2) + inv_2zeta*(pc(1,2,2)) + zeta_b_zeta*pc_ol(3,2)
+
+pc(7,2,2) = PA(3)*pc(4,2,2) + inv_2zeta*(pc(1,2,2))
+
+pc(8,2,2) = PA(2)*pc(2,2,2) + zeta_b_zeta*pc_ol(2,2)
+
+pc(9,2,2) = PA(3)*pc(2,2,2)
+
+pc(10,2,2) = PA(3)*pc(3,2,2)
+
+pc(11,2,2) = PA(3)*pc(8,2,2)
+
+pc(12,2,2) = PA(2)*pc(5,2,2) + zeta_b_zeta*pc_ol(5,2)
+
+pc(13,2,2) = PA(3)*pc(5,2,2)
+
+pc(14,2,2) = PA(1)*pc(6,2,2) + inv_2zeta*(pc(6,1,2))
+
+pc(15,2,2) = PA(3)*pc(6,2,2)
+
+pc(16,2,2) = PA(1)*pc(7,2,2) + inv_2zeta*(pc(7,1,2))
+
+pc(17,2,2) = PA(2)*pc(7,2,2) + zeta_b_zeta*pc_ol(7,2)
+
+pc(18,2,2) = PA(1)*pc(5,2,2) + inv_2zeta*(2*pc(2,2,2) + pc(5,1,2))
+
+pc(19,2,2) = PA(2)*pc(6,2,2) + inv_2zeta*(2*pc(3,2,2)) + zeta_b_zeta*pc_ol(6,2&
+&)
+
+pc(20,2,2) = PA(3)*pc(7,2,2) + inv_2zeta*(2*pc(4,2,2))
+
+pc(1,3,2) = PB(2)*preFactorMM(2) - zeta_a_zeta*preFactorOL
+
+pc(2,3,2) = PA(1)*pc(1,3,2)
+
+pc(3,3,2) = PA(2)*pc(1,3,2) + inv_2zeta*(preFactorMM(2)) + zeta_b_zeta*pc_ol(1&
+&,3)
+
+pc(4,3,2) = PA(3)*pc(1,3,2)
+
+pc(5,3,2) = PA(1)*pc(2,3,2) + inv_2zeta*(pc(1,3,2))
+
+pc(6,3,2) = PA(2)*pc(3,3,2) + inv_2zeta*(pc(1,3,2) + pc(3,1,2)) + zeta_b_zeta*&
+&pc_ol(3,3)
+
+pc(7,3,2) = PA(3)*pc(4,3,2) + inv_2zeta*(pc(1,3,2))
+
+pc(8,3,2) = PA(2)*pc(2,3,2) + inv_2zeta*(pc(2,1,2)) + zeta_b_zeta*pc_ol(2,3)
+
+pc(9,3,2) = PA(3)*pc(2,3,2)
+
+pc(10,3,2) = PA(3)*pc(3,3,2)
+
+pc(11,3,2) = PA(3)*pc(8,3,2)
+
+pc(12,3,2) = PA(2)*pc(5,3,2) + inv_2zeta*(pc(5,1,2)) + zeta_b_zeta*pc_ol(5,3)
+
+pc(13,3,2) = PA(3)*pc(5,3,2)
+
+pc(14,3,2) = PA(1)*pc(6,3,2)
+
+pc(15,3,2) = PA(3)*pc(6,3,2)
+
+pc(16,3,2) = PA(1)*pc(7,3,2)
+
+pc(17,3,2) = PA(2)*pc(7,3,2) + inv_2zeta*(pc(7,1,2)) + zeta_b_zeta*pc_ol(7,3)
+
+pc(18,3,2) = PA(1)*pc(5,3,2) + inv_2zeta*(2*pc(2,3,2))
+
+pc(19,3,2) = PA(2)*pc(6,3,2) + inv_2zeta*(2*pc(3,3,2) + pc(6,1,2)) + zeta_b_ze&
+&ta*pc_ol(6,3)
+
+pc(20,3,2) = PA(3)*pc(7,3,2) + inv_2zeta*(2*pc(4,3,2))
+
+pc(1,4,2) = PB(3)*preFactorMM(2)
+
+pc(2,4,2) = PA(1)*pc(1,4,2)
+
+pc(3,4,2) = PA(2)*pc(1,4,2) + zeta_b_zeta*pc_ol(1,4)
+
+pc(4,4,2) = PA(3)*pc(1,4,2) + inv_2zeta*(preFactorMM(2))
+
+pc(5,4,2) = PA(1)*pc(2,4,2) + inv_2zeta*(pc(1,4,2))
+
+pc(6,4,2) = PA(2)*pc(3,4,2) + inv_2zeta*(pc(1,4,2)) + zeta_b_zeta*pc_ol(3,4)
+
+pc(7,4,2) = PA(3)*pc(4,4,2) + inv_2zeta*(pc(1,4,2) + pc(4,1,2))
+
+pc(8,4,2) = PA(2)*pc(2,4,2) + zeta_b_zeta*pc_ol(2,4)
+
+pc(9,4,2) = PA(3)*pc(2,4,2) + inv_2zeta*(pc(2,1,2))
+
+pc(10,4,2) = PA(3)*pc(3,4,2) + inv_2zeta*(pc(3,1,2))
+
+pc(11,4,2) = PA(3)*pc(8,4,2) + inv_2zeta*(pc(8,1,2))
+
+pc(12,4,2) = PA(2)*pc(5,4,2) + zeta_b_zeta*pc_ol(5,4)
+
+pc(13,4,2) = PA(3)*pc(5,4,2) + inv_2zeta*(pc(5,1,2))
+
+pc(14,4,2) = PA(1)*pc(6,4,2)
+
+pc(15,4,2) = PA(3)*pc(6,4,2) + inv_2zeta*(pc(6,1,2))
+
+pc(16,4,2) = PA(1)*pc(7,4,2)
+
+pc(17,4,2) = PA(2)*pc(7,4,2) + zeta_b_zeta*pc_ol(7,4)
+
+pc(18,4,2) = PA(1)*pc(5,4,2) + inv_2zeta*(2*pc(2,4,2))
+
+pc(19,4,2) = PA(2)*pc(6,4,2) + inv_2zeta*(2*pc(3,4,2)) + zeta_b_zeta*pc_ol(6,4&
+&)
+
+pc(20,4,2) = PA(3)*pc(7,4,2) + inv_2zeta*(2*pc(4,4,2) + pc(7,1,2))
+
+pc(1,5,2) = PB(1)*pc(1,2,2) + inv_2zeta*(preFactorMM(2))
+
+pc(2,5,2) = PA(1)*pc(1,5,2) + inv_2zeta*(2*pc(1,2,2))
+
+pc(3,5,2) = PA(2)*pc(1,5,2) + zeta_b_zeta*pc_ol(1,5)
+
+pc(4,5,2) = PA(3)*pc(1,5,2)
+
+pc(5,5,2) = PA(1)*pc(2,5,2) + inv_2zeta*(pc(1,5,2) + 2*pc(2,2,2))
+
+pc(6,5,2) = PA(2)*pc(3,5,2) + inv_2zeta*(pc(1,5,2)) + zeta_b_zeta*pc_ol(3,5)
+
+pc(7,5,2) = PA(3)*pc(4,5,2) + inv_2zeta*(pc(1,5,2))
+
+pc(8,5,2) = PA(2)*pc(2,5,2) + zeta_b_zeta*pc_ol(2,5)
+
+pc(9,5,2) = PA(3)*pc(2,5,2)
+
+pc(10,5,2) = PA(3)*pc(3,5,2)
+
+pc(11,5,2) = PA(3)*pc(8,5,2)
+
+pc(12,5,2) = PA(2)*pc(5,5,2) + zeta_b_zeta*pc_ol(5,5)
+
+pc(13,5,2) = PA(3)*pc(5,5,2)
+
+pc(14,5,2) = PA(1)*pc(6,5,2) + inv_2zeta*(2*pc(6,2,2))
+
+pc(15,5,2) = PA(3)*pc(6,5,2)
+
+pc(16,5,2) = PA(1)*pc(7,5,2) + inv_2zeta*(2*pc(7,2,2))
+
+pc(17,5,2) = PA(2)*pc(7,5,2) + zeta_b_zeta*pc_ol(7,5)
+
+pc(18,5,2) = PA(1)*pc(5,5,2) + inv_2zeta*(2*pc(2,5,2) + 2*pc(5,2,2))
+
+pc(19,5,2) = PA(2)*pc(6,5,2) + inv_2zeta*(2*pc(3,5,2)) + zeta_b_zeta*pc_ol(6,5&
+&)
+
+pc(20,5,2) = PA(3)*pc(7,5,2) + inv_2zeta*(2*pc(4,5,2))
+
+pc(1,6,2) = PB(2)*pc(1,3,2) + inv_2zeta*(preFactorMM(2)) - zeta_a_zeta*pc_ol(1&
+&,3)
+
+pc(2,6,2) = PA(1)*pc(1,6,2)
+
+pc(3,6,2) = PA(2)*pc(1,6,2) + inv_2zeta*(2*pc(1,3,2)) + zeta_b_zeta*pc_ol(1,6)
+
+pc(4,6,2) = PA(3)*pc(1,6,2)
+
+pc(5,6,2) = PA(1)*pc(2,6,2) + inv_2zeta*(pc(1,6,2))
+
+pc(6,6,2) = PA(2)*pc(3,6,2) + inv_2zeta*(pc(1,6,2) + 2*pc(3,3,2)) + zeta_b_zet&
+&a*pc_ol(3,6)
+
+pc(7,6,2) = PA(3)*pc(4,6,2) + inv_2zeta*(pc(1,6,2))
+
+pc(8,6,2) = PA(2)*pc(2,6,2) + inv_2zeta*(2*pc(2,3,2)) + zeta_b_zeta*pc_ol(2,6)
+
+pc(9,6,2) = PA(3)*pc(2,6,2)
+
+pc(10,6,2) = PA(3)*pc(3,6,2)
+
+pc(11,6,2) = PA(3)*pc(8,6,2)
+
+pc(12,6,2) = PA(2)*pc(5,6,2) + inv_2zeta*(2*pc(5,3,2)) + zeta_b_zeta*pc_ol(5,6&
+&)
+
+pc(13,6,2) = PA(3)*pc(5,6,2)
+
+pc(14,6,2) = PA(1)*pc(6,6,2)
+
+pc(15,6,2) = PA(3)*pc(6,6,2)
+
+pc(16,6,2) = PA(1)*pc(7,6,2)
+
+pc(17,6,2) = PA(2)*pc(7,6,2) + inv_2zeta*(2*pc(7,3,2)) + zeta_b_zeta*pc_ol(7,6&
+&)
+
+pc(18,6,2) = PA(1)*pc(5,6,2) + inv_2zeta*(2*pc(2,6,2))
+
+pc(19,6,2) = PA(2)*pc(6,6,2) + inv_2zeta*(2*pc(3,6,2) + 2*pc(6,3,2)) + zeta_b_&
+&zeta*pc_ol(6,6)
+
+pc(20,6,2) = PA(3)*pc(7,6,2) + inv_2zeta*(2*pc(4,6,2))
+
+pc(1,7,2) = PB(3)*pc(1,4,2) + inv_2zeta*(preFactorMM(2))
+
+pc(2,7,2) = PA(1)*pc(1,7,2)
+
+pc(3,7,2) = PA(2)*pc(1,7,2) + zeta_b_zeta*pc_ol(1,7)
+
+pc(4,7,2) = PA(3)*pc(1,7,2) + inv_2zeta*(2*pc(1,4,2))
+
+pc(5,7,2) = PA(1)*pc(2,7,2) + inv_2zeta*(pc(1,7,2))
+
+pc(6,7,2) = PA(2)*pc(3,7,2) + inv_2zeta*(pc(1,7,2)) + zeta_b_zeta*pc_ol(3,7)
+
+pc(7,7,2) = PA(3)*pc(4,7,2) + inv_2zeta*(pc(1,7,2) + 2*pc(4,4,2))
+
+pc(8,7,2) = PA(2)*pc(2,7,2) + zeta_b_zeta*pc_ol(2,7)
+
+pc(9,7,2) = PA(3)*pc(2,7,2) + inv_2zeta*(2*pc(2,4,2))
+
+pc(10,7,2) = PA(3)*pc(3,7,2) + inv_2zeta*(2*pc(3,4,2))
+
+pc(11,7,2) = PA(3)*pc(8,7,2) + inv_2zeta*(2*pc(8,4,2))
+
+pc(12,7,2) = PA(2)*pc(5,7,2) + zeta_b_zeta*pc_ol(5,7)
+
+pc(13,7,2) = PA(3)*pc(5,7,2) + inv_2zeta*(2*pc(5,4,2))
+
+pc(14,7,2) = PA(1)*pc(6,7,2)
+
+pc(15,7,2) = PA(3)*pc(6,7,2) + inv_2zeta*(2*pc(6,4,2))
+
+pc(16,7,2) = PA(1)*pc(7,7,2)
+
+pc(17,7,2) = PA(2)*pc(7,7,2) + zeta_b_zeta*pc_ol(7,7)
+
+pc(18,7,2) = PA(1)*pc(5,7,2) + inv_2zeta*(2*pc(2,7,2))
+
+pc(19,7,2) = PA(2)*pc(6,7,2) + inv_2zeta*(2*pc(3,7,2)) + zeta_b_zeta*pc_ol(6,7&
+&)
+
+pc(20,7,2) = PA(3)*pc(7,7,2) + inv_2zeta*(2*pc(4,7,2) + 2*pc(7,4,2))
+
+pc(1,8,2) = PB(2)*pc(1,2,2) - zeta_a_zeta*pc_ol(1,2)
+
+pc(2,8,2) = PA(1)*pc(1,8,2) + inv_2zeta*(pc(1,3,2))
+
+pc(3,8,2) = PA(2)*pc(1,8,2) + inv_2zeta*(pc(1,2,2)) + zeta_b_zeta*pc_ol(1,8)
+
+pc(4,8,2) = PA(3)*pc(1,8,2)
+
+pc(5,8,2) = PA(1)*pc(2,8,2) + inv_2zeta*(pc(1,8,2) + pc(2,3,2))
+
+pc(6,8,2) = PA(2)*pc(3,8,2) + inv_2zeta*(pc(1,8,2) + pc(3,2,2)) + zeta_b_zeta*&
+&pc_ol(3,8)
+
+pc(7,8,2) = PA(3)*pc(4,8,2) + inv_2zeta*(pc(1,8,2))
+
+pc(8,8,2) = PA(2)*pc(2,8,2) + inv_2zeta*(pc(2,2,2)) + zeta_b_zeta*pc_ol(2,8)
+
+pc(9,8,2) = PA(3)*pc(2,8,2)
+
+pc(10,8,2) = PA(3)*pc(3,8,2)
+
+pc(11,8,2) = PA(3)*pc(8,8,2)
+
+pc(12,8,2) = PA(2)*pc(5,8,2) + inv_2zeta*(pc(5,2,2)) + zeta_b_zeta*pc_ol(5,8)
+
+pc(13,8,2) = PA(3)*pc(5,8,2)
+
+pc(14,8,2) = PA(1)*pc(6,8,2) + inv_2zeta*(pc(6,3,2))
+
+pc(15,8,2) = PA(3)*pc(6,8,2)
+
+pc(16,8,2) = PA(1)*pc(7,8,2) + inv_2zeta*(pc(7,3,2))
+
+pc(17,8,2) = PA(2)*pc(7,8,2) + inv_2zeta*(pc(7,2,2)) + zeta_b_zeta*pc_ol(7,8)
+
+pc(18,8,2) = PA(1)*pc(5,8,2) + inv_2zeta*(2*pc(2,8,2) + pc(5,3,2))
+
+pc(19,8,2) = PA(2)*pc(6,8,2) + inv_2zeta*(2*pc(3,8,2) + pc(6,2,2)) + zeta_b_ze&
+&ta*pc_ol(6,8)
+
+pc(20,8,2) = PA(3)*pc(7,8,2) + inv_2zeta*(2*pc(4,8,2))
+
+pc(1,9,2) = PB(3)*pc(1,2,2)
+
+pc(2,9,2) = PA(1)*pc(1,9,2) + inv_2zeta*(pc(1,4,2))
+
+pc(3,9,2) = PA(2)*pc(1,9,2) + zeta_b_zeta*pc_ol(1,9)
+
+pc(4,9,2) = PA(3)*pc(1,9,2) + inv_2zeta*(pc(1,2,2))
+
+pc(5,9,2) = PA(1)*pc(2,9,2) + inv_2zeta*(pc(1,9,2) + pc(2,4,2))
+
+pc(6,9,2) = PA(2)*pc(3,9,2) + inv_2zeta*(pc(1,9,2)) + zeta_b_zeta*pc_ol(3,9)
+
+pc(7,9,2) = PA(3)*pc(4,9,2) + inv_2zeta*(pc(1,9,2) + pc(4,2,2))
+
+pc(8,9,2) = PA(2)*pc(2,9,2) + zeta_b_zeta*pc_ol(2,9)
+
+pc(9,9,2) = PA(3)*pc(2,9,2) + inv_2zeta*(pc(2,2,2))
+
+pc(10,9,2) = PA(3)*pc(3,9,2) + inv_2zeta*(pc(3,2,2))
+
+pc(11,9,2) = PA(3)*pc(8,9,2) + inv_2zeta*(pc(8,2,2))
+
+pc(12,9,2) = PA(2)*pc(5,9,2) + zeta_b_zeta*pc_ol(5,9)
+
+pc(13,9,2) = PA(3)*pc(5,9,2) + inv_2zeta*(pc(5,2,2))
+
+pc(14,9,2) = PA(1)*pc(6,9,2) + inv_2zeta*(pc(6,4,2))
+
+pc(15,9,2) = PA(3)*pc(6,9,2) + inv_2zeta*(pc(6,2,2))
+
+pc(16,9,2) = PA(1)*pc(7,9,2) + inv_2zeta*(pc(7,4,2))
+
+pc(17,9,2) = PA(2)*pc(7,9,2) + zeta_b_zeta*pc_ol(7,9)
+
+pc(18,9,2) = PA(1)*pc(5,9,2) + inv_2zeta*(2*pc(2,9,2) + pc(5,4,2))
+
+pc(19,9,2) = PA(2)*pc(6,9,2) + inv_2zeta*(2*pc(3,9,2)) + zeta_b_zeta*pc_ol(6,9&
+&)
+
+pc(20,9,2) = PA(3)*pc(7,9,2) + inv_2zeta*(2*pc(4,9,2) + pc(7,2,2))
+
+pc(1,10,2) = PB(3)*pc(1,3,2)
+
+pc(2,10,2) = PA(1)*pc(1,10,2)
+
+pc(3,10,2) = PA(2)*pc(1,10,2) + inv_2zeta*(pc(1,4,2)) + zeta_b_zeta*pc_ol(1,10&
+&)
+
+pc(4,10,2) = PA(3)*pc(1,10,2) + inv_2zeta*(pc(1,3,2))
+
+pc(5,10,2) = PA(1)*pc(2,10,2) + inv_2zeta*(pc(1,10,2))
+
+pc(6,10,2) = PA(2)*pc(3,10,2) + inv_2zeta*(pc(1,10,2) + pc(3,4,2)) + zeta_b_ze&
+&ta*pc_ol(3,10)
+
+pc(7,10,2) = PA(3)*pc(4,10,2) + inv_2zeta*(pc(1,10,2) + pc(4,3,2))
+
+pc(8,10,2) = PA(2)*pc(2,10,2) + inv_2zeta*(pc(2,4,2)) + zeta_b_zeta*pc_ol(2,10&
+&)
+
+pc(9,10,2) = PA(3)*pc(2,10,2) + inv_2zeta*(pc(2,3,2))
+
+pc(10,10,2) = PA(3)*pc(3,10,2) + inv_2zeta*(pc(3,3,2))
+
+pc(11,10,2) = PA(3)*pc(8,10,2) + inv_2zeta*(pc(8,3,2))
+
+pc(12,10,2) = PA(2)*pc(5,10,2) + inv_2zeta*(pc(5,4,2)) + zeta_b_zeta*pc_ol(5,1&
+&0)
+
+pc(13,10,2) = PA(3)*pc(5,10,2) + inv_2zeta*(pc(5,3,2))
+
+pc(14,10,2) = PA(1)*pc(6,10,2)
+
+pc(15,10,2) = PA(3)*pc(6,10,2) + inv_2zeta*(pc(6,3,2))
+
+pc(16,10,2) = PA(1)*pc(7,10,2)
+
+pc(17,10,2) = PA(2)*pc(7,10,2) + inv_2zeta*(pc(7,4,2)) + zeta_b_zeta*pc_ol(7,1&
+&0)
+
+pc(18,10,2) = PA(1)*pc(5,10,2) + inv_2zeta*(2*pc(2,10,2))
+
+pc(19,10,2) = PA(2)*pc(6,10,2) + inv_2zeta*(2*pc(3,10,2) + pc(6,4,2)) + zeta_b&
+&_zeta*pc_ol(6,10)
+
+pc(20,10,2) = PA(3)*pc(7,10,2) + inv_2zeta*(2*pc(4,10,2) + pc(7,3,2))
+
+pc(1,1,3) = preFactorMM(3)
+
+pc(2,1,3) = PA(1)*preFactorMM(3)
+
+pc(3,1,3) = PA(2)*preFactorMM(3)
+
+pc(4,1,3) = PA(3)*preFactorMM(3) + zeta_b_zeta*preFactorOL
+
+pc(5,1,3) = PA(1)*pc(2,1,3) + inv_2zeta*(preFactorMM(3))
+
+pc(6,1,3) = PA(2)*pc(3,1,3) + inv_2zeta*(preFactorMM(3))
+
+pc(7,1,3) = PA(3)*pc(4,1,3) + inv_2zeta*(preFactorMM(3)) + zeta_b_zeta*pc_ol(4&
+&,1)
+
+pc(8,1,3) = PA(2)*pc(2,1,3)
+
+pc(9,1,3) = PA(3)*pc(2,1,3) + zeta_b_zeta*pc_ol(2,1)
+
+pc(10,1,3) = PA(3)*pc(3,1,3) + zeta_b_zeta*pc_ol(3,1)
+
+pc(11,1,3) = PA(3)*pc(8,1,3) + zeta_b_zeta*pc_ol(8,1)
+
+pc(12,1,3) = PA(2)*pc(5,1,3)
+
+pc(13,1,3) = PA(3)*pc(5,1,3) + zeta_b_zeta*pc_ol(5,1)
+
+pc(14,1,3) = PA(1)*pc(6,1,3)
+
+pc(15,1,3) = PA(3)*pc(6,1,3) + zeta_b_zeta*pc_ol(6,1)
+
+pc(16,1,3) = PA(1)*pc(7,1,3)
+
+pc(17,1,3) = PA(2)*pc(7,1,3)
+
+pc(18,1,3) = PA(1)*pc(5,1,3) + inv_2zeta*(2*pc(2,1,3))
+
+pc(19,1,3) = PA(2)*pc(6,1,3) + inv_2zeta*(2*pc(3,1,3))
+
+pc(20,1,3) = PA(3)*pc(7,1,3) + inv_2zeta*(2*pc(4,1,3)) + zeta_b_zeta*pc_ol(7,1&
+&)
+
+pc(1,2,3) = PB(1)*preFactorMM(3)
+
+pc(2,2,3) = PA(1)*pc(1,2,3) + inv_2zeta*(preFactorMM(3))
+
+pc(3,2,3) = PA(2)*pc(1,2,3)
+
+pc(4,2,3) = PA(3)*pc(1,2,3) + zeta_b_zeta*pc_ol(1,2)
+
+pc(5,2,3) = PA(1)*pc(2,2,3) + inv_2zeta*(pc(1,2,3) + pc(2,1,3))
+
+pc(6,2,3) = PA(2)*pc(3,2,3) + inv_2zeta*(pc(1,2,3))
+
+pc(7,2,3) = PA(3)*pc(4,2,3) + inv_2zeta*(pc(1,2,3)) + zeta_b_zeta*pc_ol(4,2)
+
+pc(8,2,3) = PA(2)*pc(2,2,3)
+
+pc(9,2,3) = PA(3)*pc(2,2,3) + zeta_b_zeta*pc_ol(2,2)
+
+pc(10,2,3) = PA(3)*pc(3,2,3) + zeta_b_zeta*pc_ol(3,2)
+
+pc(11,2,3) = PA(3)*pc(8,2,3) + zeta_b_zeta*pc_ol(8,2)
+
+pc(12,2,3) = PA(2)*pc(5,2,3)
+
+pc(13,2,3) = PA(3)*pc(5,2,3) + zeta_b_zeta*pc_ol(5,2)
+
+pc(14,2,3) = PA(1)*pc(6,2,3) + inv_2zeta*(pc(6,1,3))
+
+pc(15,2,3) = PA(3)*pc(6,2,3) + zeta_b_zeta*pc_ol(6,2)
+
+pc(16,2,3) = PA(1)*pc(7,2,3) + inv_2zeta*(pc(7,1,3))
+
+pc(17,2,3) = PA(2)*pc(7,2,3)
+
+pc(18,2,3) = PA(1)*pc(5,2,3) + inv_2zeta*(2*pc(2,2,3) + pc(5,1,3))
+
+pc(19,2,3) = PA(2)*pc(6,2,3) + inv_2zeta*(2*pc(3,2,3))
+
+pc(20,2,3) = PA(3)*pc(7,2,3) + inv_2zeta*(2*pc(4,2,3)) + zeta_b_zeta*pc_ol(7,2&
+&)
+
+pc(1,3,3) = PB(2)*preFactorMM(3)
+
+pc(2,3,3) = PA(1)*pc(1,3,3)
+
+pc(3,3,3) = PA(2)*pc(1,3,3) + inv_2zeta*(preFactorMM(3))
+
+pc(4,3,3) = PA(3)*pc(1,3,3) + zeta_b_zeta*pc_ol(1,3)
+
+pc(5,3,3) = PA(1)*pc(2,3,3) + inv_2zeta*(pc(1,3,3))
+
+pc(6,3,3) = PA(2)*pc(3,3,3) + inv_2zeta*(pc(1,3,3) + pc(3,1,3))
+
+pc(7,3,3) = PA(3)*pc(4,3,3) + inv_2zeta*(pc(1,3,3)) + zeta_b_zeta*pc_ol(4,3)
+
+pc(8,3,3) = PA(2)*pc(2,3,3) + inv_2zeta*(pc(2,1,3))
+
+pc(9,3,3) = PA(3)*pc(2,3,3) + zeta_b_zeta*pc_ol(2,3)
+
+pc(10,3,3) = PA(3)*pc(3,3,3) + zeta_b_zeta*pc_ol(3,3)
+
+pc(11,3,3) = PA(3)*pc(8,3,3) + zeta_b_zeta*pc_ol(8,3)
+
+pc(12,3,3) = PA(2)*pc(5,3,3) + inv_2zeta*(pc(5,1,3))
+
+pc(13,3,3) = PA(3)*pc(5,3,3) + zeta_b_zeta*pc_ol(5,3)
+
+pc(14,3,3) = PA(1)*pc(6,3,3)
+
+pc(15,3,3) = PA(3)*pc(6,3,3) + zeta_b_zeta*pc_ol(6,3)
+
+pc(16,3,3) = PA(1)*pc(7,3,3)
+
+pc(17,3,3) = PA(2)*pc(7,3,3) + inv_2zeta*(pc(7,1,3))
+
+pc(18,3,3) = PA(1)*pc(5,3,3) + inv_2zeta*(2*pc(2,3,3))
+
+pc(19,3,3) = PA(2)*pc(6,3,3) + inv_2zeta*(2*pc(3,3,3) + pc(6,1,3))
+
+pc(20,3,3) = PA(3)*pc(7,3,3) + inv_2zeta*(2*pc(4,3,3)) + zeta_b_zeta*pc_ol(7,3&
+&)
+
+pc(1,4,3) = PB(3)*preFactorMM(3) - zeta_a_zeta*preFactorOL
+
+pc(2,4,3) = PA(1)*pc(1,4,3)
+
+pc(3,4,3) = PA(2)*pc(1,4,3)
+
+pc(4,4,3) = PA(3)*pc(1,4,3) + inv_2zeta*(preFactorMM(3)) + zeta_b_zeta*pc_ol(1&
+&,4)
+
+pc(5,4,3) = PA(1)*pc(2,4,3) + inv_2zeta*(pc(1,4,3))
+
+pc(6,4,3) = PA(2)*pc(3,4,3) + inv_2zeta*(pc(1,4,3))
+
+pc(7,4,3) = PA(3)*pc(4,4,3) + inv_2zeta*(pc(1,4,3) + pc(4,1,3)) + zeta_b_zeta*&
+&pc_ol(4,4)
+
+pc(8,4,3) = PA(2)*pc(2,4,3)
+
+pc(9,4,3) = PA(3)*pc(2,4,3) + inv_2zeta*(pc(2,1,3)) + zeta_b_zeta*pc_ol(2,4)
+
+pc(10,4,3) = PA(3)*pc(3,4,3) + inv_2zeta*(pc(3,1,3)) + zeta_b_zeta*pc_ol(3,4)
+
+pc(11,4,3) = PA(3)*pc(8,4,3) + inv_2zeta*(pc(8,1,3)) + zeta_b_zeta*pc_ol(8,4)
+
+pc(12,4,3) = PA(2)*pc(5,4,3)
+
+pc(13,4,3) = PA(3)*pc(5,4,3) + inv_2zeta*(pc(5,1,3)) + zeta_b_zeta*pc_ol(5,4)
+
+pc(14,4,3) = PA(1)*pc(6,4,3)
+
+pc(15,4,3) = PA(3)*pc(6,4,3) + inv_2zeta*(pc(6,1,3)) + zeta_b_zeta*pc_ol(6,4)
+
+pc(16,4,3) = PA(1)*pc(7,4,3)
+
+pc(17,4,3) = PA(2)*pc(7,4,3)
+
+pc(18,4,3) = PA(1)*pc(5,4,3) + inv_2zeta*(2*pc(2,4,3))
+
+pc(19,4,3) = PA(2)*pc(6,4,3) + inv_2zeta*(2*pc(3,4,3))
+
+pc(20,4,3) = PA(3)*pc(7,4,3) + inv_2zeta*(2*pc(4,4,3) + pc(7,1,3)) + zeta_b_ze&
+&ta*pc_ol(7,4)
+
+pc(1,5,3) = PB(1)*pc(1,2,3) + inv_2zeta*(preFactorMM(3))
+
+pc(2,5,3) = PA(1)*pc(1,5,3) + inv_2zeta*(2*pc(1,2,3))
+
+pc(3,5,3) = PA(2)*pc(1,5,3)
+
+pc(4,5,3) = PA(3)*pc(1,5,3) + zeta_b_zeta*pc_ol(1,5)
+
+pc(5,5,3) = PA(1)*pc(2,5,3) + inv_2zeta*(pc(1,5,3) + 2*pc(2,2,3))
+
+pc(6,5,3) = PA(2)*pc(3,5,3) + inv_2zeta*(pc(1,5,3))
+
+pc(7,5,3) = PA(3)*pc(4,5,3) + inv_2zeta*(pc(1,5,3)) + zeta_b_zeta*pc_ol(4,5)
+
+pc(8,5,3) = PA(2)*pc(2,5,3)
+
+pc(9,5,3) = PA(3)*pc(2,5,3) + zeta_b_zeta*pc_ol(2,5)
+
+pc(10,5,3) = PA(3)*pc(3,5,3) + zeta_b_zeta*pc_ol(3,5)
+
+pc(11,5,3) = PA(3)*pc(8,5,3) + zeta_b_zeta*pc_ol(8,5)
+
+pc(12,5,3) = PA(2)*pc(5,5,3)
+
+pc(13,5,3) = PA(3)*pc(5,5,3) + zeta_b_zeta*pc_ol(5,5)
+
+pc(14,5,3) = PA(1)*pc(6,5,3) + inv_2zeta*(2*pc(6,2,3))
+
+pc(15,5,3) = PA(3)*pc(6,5,3) + zeta_b_zeta*pc_ol(6,5)
+
+pc(16,5,3) = PA(1)*pc(7,5,3) + inv_2zeta*(2*pc(7,2,3))
+
+pc(17,5,3) = PA(2)*pc(7,5,3)
+
+pc(18,5,3) = PA(1)*pc(5,5,3) + inv_2zeta*(2*pc(2,5,3) + 2*pc(5,2,3))
+
+pc(19,5,3) = PA(2)*pc(6,5,3) + inv_2zeta*(2*pc(3,5,3))
+
+pc(20,5,3) = PA(3)*pc(7,5,3) + inv_2zeta*(2*pc(4,5,3)) + zeta_b_zeta*pc_ol(7,5&
+&)
+
+pc(1,6,3) = PB(2)*pc(1,3,3) + inv_2zeta*(preFactorMM(3))
+
+pc(2,6,3) = PA(1)*pc(1,6,3)
+
+pc(3,6,3) = PA(2)*pc(1,6,3) + inv_2zeta*(2*pc(1,3,3))
+
+pc(4,6,3) = PA(3)*pc(1,6,3) + zeta_b_zeta*pc_ol(1,6)
+
+pc(5,6,3) = PA(1)*pc(2,6,3) + inv_2zeta*(pc(1,6,3))
+
+pc(6,6,3) = PA(2)*pc(3,6,3) + inv_2zeta*(pc(1,6,3) + 2*pc(3,3,3))
+
+pc(7,6,3) = PA(3)*pc(4,6,3) + inv_2zeta*(pc(1,6,3)) + zeta_b_zeta*pc_ol(4,6)
+
+pc(8,6,3) = PA(2)*pc(2,6,3) + inv_2zeta*(2*pc(2,3,3))
+
+pc(9,6,3) = PA(3)*pc(2,6,3) + zeta_b_zeta*pc_ol(2,6)
+
+pc(10,6,3) = PA(3)*pc(3,6,3) + zeta_b_zeta*pc_ol(3,6)
+
+pc(11,6,3) = PA(3)*pc(8,6,3) + zeta_b_zeta*pc_ol(8,6)
+
+pc(12,6,3) = PA(2)*pc(5,6,3) + inv_2zeta*(2*pc(5,3,3))
+
+pc(13,6,3) = PA(3)*pc(5,6,3) + zeta_b_zeta*pc_ol(5,6)
+
+pc(14,6,3) = PA(1)*pc(6,6,3)
+
+pc(15,6,3) = PA(3)*pc(6,6,3) + zeta_b_zeta*pc_ol(6,6)
+
+pc(16,6,3) = PA(1)*pc(7,6,3)
+
+pc(17,6,3) = PA(2)*pc(7,6,3) + inv_2zeta*(2*pc(7,3,3))
+
+pc(18,6,3) = PA(1)*pc(5,6,3) + inv_2zeta*(2*pc(2,6,3))
+
+pc(19,6,3) = PA(2)*pc(6,6,3) + inv_2zeta*(2*pc(3,6,3) + 2*pc(6,3,3))
+
+pc(20,6,3) = PA(3)*pc(7,6,3) + inv_2zeta*(2*pc(4,6,3)) + zeta_b_zeta*pc_ol(7,6&
+&)
+
+pc(1,7,3) = PB(3)*pc(1,4,3) + inv_2zeta*(preFactorMM(3)) - zeta_a_zeta*pc_ol(1&
+&,4)
+
+pc(2,7,3) = PA(1)*pc(1,7,3)
+
+pc(3,7,3) = PA(2)*pc(1,7,3)
+
+pc(4,7,3) = PA(3)*pc(1,7,3) + inv_2zeta*(2*pc(1,4,3)) + zeta_b_zeta*pc_ol(1,7)
+
+pc(5,7,3) = PA(1)*pc(2,7,3) + inv_2zeta*(pc(1,7,3))
+
+pc(6,7,3) = PA(2)*pc(3,7,3) + inv_2zeta*(pc(1,7,3))
+
+pc(7,7,3) = PA(3)*pc(4,7,3) + inv_2zeta*(pc(1,7,3) + 2*pc(4,4,3)) + zeta_b_zet&
+&a*pc_ol(4,7)
+
+pc(8,7,3) = PA(2)*pc(2,7,3)
+
+pc(9,7,3) = PA(3)*pc(2,7,3) + inv_2zeta*(2*pc(2,4,3)) + zeta_b_zeta*pc_ol(2,7)
+
+pc(10,7,3) = PA(3)*pc(3,7,3) + inv_2zeta*(2*pc(3,4,3)) + zeta_b_zeta*pc_ol(3,7&
+&)
+
+pc(11,7,3) = PA(3)*pc(8,7,3) + inv_2zeta*(2*pc(8,4,3)) + zeta_b_zeta*pc_ol(8,7&
+&)
+
+pc(12,7,3) = PA(2)*pc(5,7,3)
+
+pc(13,7,3) = PA(3)*pc(5,7,3) + inv_2zeta*(2*pc(5,4,3)) + zeta_b_zeta*pc_ol(5,7&
+&)
+
+pc(14,7,3) = PA(1)*pc(6,7,3)
+
+pc(15,7,3) = PA(3)*pc(6,7,3) + inv_2zeta*(2*pc(6,4,3)) + zeta_b_zeta*pc_ol(6,7&
+&)
+
+pc(16,7,3) = PA(1)*pc(7,7,3)
+
+pc(17,7,3) = PA(2)*pc(7,7,3)
+
+pc(18,7,3) = PA(1)*pc(5,7,3) + inv_2zeta*(2*pc(2,7,3))
+
+pc(19,7,3) = PA(2)*pc(6,7,3) + inv_2zeta*(2*pc(3,7,3))
+
+pc(20,7,3) = PA(3)*pc(7,7,3) + inv_2zeta*(2*pc(4,7,3) + 2*pc(7,4,3)) + zeta_b_&
+&zeta*pc_ol(7,7)
+
+pc(1,8,3) = PB(2)*pc(1,2,3)
+
+pc(2,8,3) = PA(1)*pc(1,8,3) + inv_2zeta*(pc(1,3,3))
+
+pc(3,8,3) = PA(2)*pc(1,8,3) + inv_2zeta*(pc(1,2,3))
+
+pc(4,8,3) = PA(3)*pc(1,8,3) + zeta_b_zeta*pc_ol(1,8)
+
+pc(5,8,3) = PA(1)*pc(2,8,3) + inv_2zeta*(pc(1,8,3) + pc(2,3,3))
+
+pc(6,8,3) = PA(2)*pc(3,8,3) + inv_2zeta*(pc(1,8,3) + pc(3,2,3))
+
+pc(7,8,3) = PA(3)*pc(4,8,3) + inv_2zeta*(pc(1,8,3)) + zeta_b_zeta*pc_ol(4,8)
+
+pc(8,8,3) = PA(2)*pc(2,8,3) + inv_2zeta*(pc(2,2,3))
+
+pc(9,8,3) = PA(3)*pc(2,8,3) + zeta_b_zeta*pc_ol(2,8)
+
+pc(10,8,3) = PA(3)*pc(3,8,3) + zeta_b_zeta*pc_ol(3,8)
+
+pc(11,8,3) = PA(3)*pc(8,8,3) + zeta_b_zeta*pc_ol(8,8)
+
+pc(12,8,3) = PA(2)*pc(5,8,3) + inv_2zeta*(pc(5,2,3))
+
+pc(13,8,3) = PA(3)*pc(5,8,3) + zeta_b_zeta*pc_ol(5,8)
+
+pc(14,8,3) = PA(1)*pc(6,8,3) + inv_2zeta*(pc(6,3,3))
+
+pc(15,8,3) = PA(3)*pc(6,8,3) + zeta_b_zeta*pc_ol(6,8)
+
+pc(16,8,3) = PA(1)*pc(7,8,3) + inv_2zeta*(pc(7,3,3))
+
+pc(17,8,3) = PA(2)*pc(7,8,3) + inv_2zeta*(pc(7,2,3))
+
+pc(18,8,3) = PA(1)*pc(5,8,3) + inv_2zeta*(2*pc(2,8,3) + pc(5,3,3))
+
+pc(19,8,3) = PA(2)*pc(6,8,3) + inv_2zeta*(2*pc(3,8,3) + pc(6,2,3))
+
+pc(20,8,3) = PA(3)*pc(7,8,3) + inv_2zeta*(2*pc(4,8,3)) + zeta_b_zeta*pc_ol(7,8&
+&)
+
+pc(1,9,3) = PB(3)*pc(1,2,3) - zeta_a_zeta*pc_ol(1,2)
+
+pc(2,9,3) = PA(1)*pc(1,9,3) + inv_2zeta*(pc(1,4,3))
+
+pc(3,9,3) = PA(2)*pc(1,9,3)
+
+pc(4,9,3) = PA(3)*pc(1,9,3) + inv_2zeta*(pc(1,2,3)) + zeta_b_zeta*pc_ol(1,9)
+
+pc(5,9,3) = PA(1)*pc(2,9,3) + inv_2zeta*(pc(1,9,3) + pc(2,4,3))
+
+pc(6,9,3) = PA(2)*pc(3,9,3) + inv_2zeta*(pc(1,9,3))
+
+pc(7,9,3) = PA(3)*pc(4,9,3) + inv_2zeta*(pc(1,9,3) + pc(4,2,3)) + zeta_b_zeta*&
+&pc_ol(4,9)
+
+pc(8,9,3) = PA(2)*pc(2,9,3)
+
+pc(9,9,3) = PA(3)*pc(2,9,3) + inv_2zeta*(pc(2,2,3)) + zeta_b_zeta*pc_ol(2,9)
+
+pc(10,9,3) = PA(3)*pc(3,9,3) + inv_2zeta*(pc(3,2,3)) + zeta_b_zeta*pc_ol(3,9)
+
+pc(11,9,3) = PA(3)*pc(8,9,3) + inv_2zeta*(pc(8,2,3)) + zeta_b_zeta*pc_ol(8,9)
+
+pc(12,9,3) = PA(2)*pc(5,9,3)
+
+pc(13,9,3) = PA(3)*pc(5,9,3) + inv_2zeta*(pc(5,2,3)) + zeta_b_zeta*pc_ol(5,9)
+
+pc(14,9,3) = PA(1)*pc(6,9,3) + inv_2zeta*(pc(6,4,3))
+
+pc(15,9,3) = PA(3)*pc(6,9,3) + inv_2zeta*(pc(6,2,3)) + zeta_b_zeta*pc_ol(6,9)
+
+pc(16,9,3) = PA(1)*pc(7,9,3) + inv_2zeta*(pc(7,4,3))
+
+pc(17,9,3) = PA(2)*pc(7,9,3)
+
+pc(18,9,3) = PA(1)*pc(5,9,3) + inv_2zeta*(2*pc(2,9,3) + pc(5,4,3))
+
+pc(19,9,3) = PA(2)*pc(6,9,3) + inv_2zeta*(2*pc(3,9,3))
+
+pc(20,9,3) = PA(3)*pc(7,9,3) + inv_2zeta*(2*pc(4,9,3) + pc(7,2,3)) + zeta_b_ze&
+&ta*pc_ol(7,9)
+
+pc(1,10,3) = PB(3)*pc(1,3,3) - zeta_a_zeta*pc_ol(1,3)
+
+pc(2,10,3) = PA(1)*pc(1,10,3)
+
+pc(3,10,3) = PA(2)*pc(1,10,3) + inv_2zeta*(pc(1,4,3))
+
+pc(4,10,3) = PA(3)*pc(1,10,3) + inv_2zeta*(pc(1,3,3)) + zeta_b_zeta*pc_ol(1,10&
+&)
+
+pc(5,10,3) = PA(1)*pc(2,10,3) + inv_2zeta*(pc(1,10,3))
+
+pc(6,10,3) = PA(2)*pc(3,10,3) + inv_2zeta*(pc(1,10,3) + pc(3,4,3))
+
+pc(7,10,3) = PA(3)*pc(4,10,3) + inv_2zeta*(pc(1,10,3) + pc(4,3,3)) + zeta_b_ze&
+&ta*pc_ol(4,10)
+
+pc(8,10,3) = PA(2)*pc(2,10,3) + inv_2zeta*(pc(2,4,3))
+
+pc(9,10,3) = PA(3)*pc(2,10,3) + inv_2zeta*(pc(2,3,3)) + zeta_b_zeta*pc_ol(2,10&
+&)
+
+pc(10,10,3) = PA(3)*pc(3,10,3) + inv_2zeta*(pc(3,3,3)) + zeta_b_zeta*pc_ol(3,1&
+&0)
+
+pc(11,10,3) = PA(3)*pc(8,10,3) + inv_2zeta*(pc(8,3,3)) + zeta_b_zeta*pc_ol(8,1&
+&0)
+
+pc(12,10,3) = PA(2)*pc(5,10,3) + inv_2zeta*(pc(5,4,3))
+
+pc(13,10,3) = PA(3)*pc(5,10,3) + inv_2zeta*(pc(5,3,3)) + zeta_b_zeta*pc_ol(5,1&
+&0)
+
+pc(14,10,3) = PA(1)*pc(6,10,3)
+
+pc(15,10,3) = PA(3)*pc(6,10,3) + inv_2zeta*(pc(6,3,3)) + zeta_b_zeta*pc_ol(6,1&
+&0)
+
+pc(16,10,3) = PA(1)*pc(7,10,3)
+
+pc(17,10,3) = PA(2)*pc(7,10,3) + inv_2zeta*(pc(7,4,3))
+
+pc(18,10,3) = PA(1)*pc(5,10,3) + inv_2zeta*(2*pc(2,10,3))
+
+pc(19,10,3) = PA(2)*pc(6,10,3) + inv_2zeta*(2*pc(3,10,3) + pc(6,4,3))
+
+pc(20,10,3) = PA(3)*pc(7,10,3) + inv_2zeta*(2*pc(4,10,3) + pc(7,3,3)) + zeta_b&
+&_zeta*pc_ol(7,10)
+
+sh(1,1,1) = pc(1,1,1)
+
+sh(2,1,1) = pc(2,1,1)
+
+sh(3,1,1) = pc(3,1,1)
+
+sh(4,1,1) = pc(4,1,1)
+
+sh(5,1,1) = pc(8,1,1)
+
+sh(6,1,1) = pc(9,1,1)
+
+sh(7,1,1) = pc(10,1,1)
+
+sh(8,1,1) = pc(5,1,1) - pc(6,1,1)
+
+sh(9,1,1) = 2*pc(7,1,1) - pc(5,1,1) - pc(6,1,1)
+
+sh(10,1,1) = pc(11,1,1)
+
+sh(11,1,1) = pc(13,1,1) - pc(15,1,1)
+
+sh(12,1,1) = pc(18,1,1) - 3*pc(14,1,1)
+
+sh(13,1,1) = 3*pc(12,1,1) - pc(19,1,1)
+
+sh(14,1,1) = 2*pc(20,1,1) - 3*pc(13,1,1) - 3*pc(15,1,1)
+
+sh(15,1,1) = 4*pc(16,1,1) - pc(18,1,1) - pc(14,1,1)
+
+sh(16,1,1) = 4*pc(17,1,1) - pc(12,1,1) - pc(19,1,1)
+
+sh(1,2,1) = pc(1,2,1)
+
+sh(2,2,1) = pc(2,2,1)
+
+sh(3,2,1) = pc(3,2,1)
+
+sh(4,2,1) = pc(4,2,1)
+
+sh(5,2,1) = pc(8,2,1)
+
+sh(6,2,1) = pc(9,2,1)
+
+sh(7,2,1) = pc(10,2,1)
+
+sh(8,2,1) = pc(5,2,1) - pc(6,2,1)
+
+sh(9,2,1) = 2*pc(7,2,1) - pc(5,2,1) - pc(6,2,1)
+
+sh(10,2,1) = pc(11,2,1)
+
+sh(11,2,1) = pc(13,2,1) - pc(15,2,1)
+
+sh(12,2,1) = pc(18,2,1) - 3*pc(14,2,1)
+
+sh(13,2,1) = 3*pc(12,2,1) - pc(19,2,1)
+
+sh(14,2,1) = 2*pc(20,2,1) - 3*pc(13,2,1) - 3*pc(15,2,1)
+
+sh(15,2,1) = 4*pc(16,2,1) - pc(18,2,1) - pc(14,2,1)
+
+sh(16,2,1) = 4*pc(17,2,1) - pc(12,2,1) - pc(19,2,1)
+
+sh(1,3,1) = pc(1,3,1)
+
+sh(2,3,1) = pc(2,3,1)
+
+sh(3,3,1) = pc(3,3,1)
+
+sh(4,3,1) = pc(4,3,1)
+
+sh(5,3,1) = pc(8,3,1)
+
+sh(6,3,1) = pc(9,3,1)
+
+sh(7,3,1) = pc(10,3,1)
+
+sh(8,3,1) = pc(5,3,1) - pc(6,3,1)
+
+sh(9,3,1) = 2*pc(7,3,1) - pc(5,3,1) - pc(6,3,1)
+
+sh(10,3,1) = pc(11,3,1)
+
+sh(11,3,1) = pc(13,3,1) - pc(15,3,1)
+
+sh(12,3,1) = pc(18,3,1) - 3*pc(14,3,1)
+
+sh(13,3,1) = 3*pc(12,3,1) - pc(19,3,1)
+
+sh(14,3,1) = 2*pc(20,3,1) - 3*pc(13,3,1) - 3*pc(15,3,1)
+
+sh(15,3,1) = 4*pc(16,3,1) - pc(18,3,1) - pc(14,3,1)
+
+sh(16,3,1) = 4*pc(17,3,1) - pc(12,3,1) - pc(19,3,1)
+
+sh(1,4,1) = pc(1,4,1)
+
+sh(2,4,1) = pc(2,4,1)
+
+sh(3,4,1) = pc(3,4,1)
+
+sh(4,4,1) = pc(4,4,1)
+
+sh(5,4,1) = pc(8,4,1)
+
+sh(6,4,1) = pc(9,4,1)
+
+sh(7,4,1) = pc(10,4,1)
+
+sh(8,4,1) = pc(5,4,1) - pc(6,4,1)
+
+sh(9,4,1) = 2*pc(7,4,1) - pc(5,4,1) - pc(6,4,1)
+
+sh(10,4,1) = pc(11,4,1)
+
+sh(11,4,1) = pc(13,4,1) - pc(15,4,1)
+
+sh(12,4,1) = pc(18,4,1) - 3*pc(14,4,1)
+
+sh(13,4,1) = 3*pc(12,4,1) - pc(19,4,1)
+
+sh(14,4,1) = 2*pc(20,4,1) - 3*pc(13,4,1) - 3*pc(15,4,1)
+
+sh(15,4,1) = 4*pc(16,4,1) - pc(18,4,1) - pc(14,4,1)
+
+sh(16,4,1) = 4*pc(17,4,1) - pc(12,4,1) - pc(19,4,1)
+
+sh(1,5,1) = pc(1,8,1)
+
+sh(2,5,1) = pc(2,8,1)
+
+sh(3,5,1) = pc(3,8,1)
+
+sh(4,5,1) = pc(4,8,1)
+
+sh(5,5,1) = pc(8,8,1)
+
+sh(6,5,1) = pc(9,8,1)
+
+sh(7,5,1) = pc(10,8,1)
+
+sh(8,5,1) = pc(5,8,1) - pc(6,8,1)
+
+sh(9,5,1) = 2*pc(7,8,1) - pc(5,8,1) - pc(6,8,1)
+
+sh(10,5,1) = pc(11,8,1)
+
+sh(11,5,1) = pc(13,8,1) - pc(15,8,1)
+
+sh(12,5,1) = pc(18,8,1) - 3*pc(14,8,1)
+
+sh(13,5,1) = 3*pc(12,8,1) - pc(19,8,1)
+
+sh(14,5,1) = 2*pc(20,8,1) - 3*pc(13,8,1) - 3*pc(15,8,1)
+
+sh(15,5,1) = 4*pc(16,8,1) - pc(18,8,1) - pc(14,8,1)
+
+sh(16,5,1) = 4*pc(17,8,1) - pc(12,8,1) - pc(19,8,1)
+
+sh(1,6,1) = pc(1,9,1)
+
+sh(2,6,1) = pc(2,9,1)
+
+sh(3,6,1) = pc(3,9,1)
+
+sh(4,6,1) = pc(4,9,1)
+
+sh(5,6,1) = pc(8,9,1)
+
+sh(6,6,1) = pc(9,9,1)
+
+sh(7,6,1) = pc(10,9,1)
+
+sh(8,6,1) = pc(5,9,1) - pc(6,9,1)
+
+sh(9,6,1) = 2*pc(7,9,1) - pc(5,9,1) - pc(6,9,1)
+
+sh(10,6,1) = pc(11,9,1)
+
+sh(11,6,1) = pc(13,9,1) - pc(15,9,1)
+
+sh(12,6,1) = pc(18,9,1) - 3*pc(14,9,1)
+
+sh(13,6,1) = 3*pc(12,9,1) - pc(19,9,1)
+
+sh(14,6,1) = 2*pc(20,9,1) - 3*pc(13,9,1) - 3*pc(15,9,1)
+
+sh(15,6,1) = 4*pc(16,9,1) - pc(18,9,1) - pc(14,9,1)
+
+sh(16,6,1) = 4*pc(17,9,1) - pc(12,9,1) - pc(19,9,1)
+
+sh(1,7,1) = pc(1,10,1)
+
+sh(2,7,1) = pc(2,10,1)
+
+sh(3,7,1) = pc(3,10,1)
+
+sh(4,7,1) = pc(4,10,1)
+
+sh(5,7,1) = pc(8,10,1)
+
+sh(6,7,1) = pc(9,10,1)
+
+sh(7,7,1) = pc(10,10,1)
+
+sh(8,7,1) = pc(5,10,1) - pc(6,10,1)
+
+sh(9,7,1) = 2*pc(7,10,1) - pc(5,10,1) - pc(6,10,1)
+
+sh(10,7,1) = pc(11,10,1)
+
+sh(11,7,1) = pc(13,10,1) - pc(15,10,1)
+
+sh(12,7,1) = pc(18,10,1) - 3*pc(14,10,1)
+
+sh(13,7,1) = 3*pc(12,10,1) - pc(19,10,1)
+
+sh(14,7,1) = 2*pc(20,10,1) - 3*pc(13,10,1) - 3*pc(15,10,1)
+
+sh(15,7,1) = 4*pc(16,10,1) - pc(18,10,1) - pc(14,10,1)
+
+sh(16,7,1) = 4*pc(17,10,1) - pc(12,10,1) - pc(19,10,1)
+
+sh(1,8,1) = pc(1,5,1) - pc(1,6,1)
+
+sh(2,8,1) = pc(2,5,1) - pc(2,6,1)
+
+sh(3,8,1) = pc(3,5,1) - pc(3,6,1)
+
+sh(4,8,1) = pc(4,5,1) - pc(4,6,1)
+
+sh(5,8,1) = pc(8,5,1) - pc(8,6,1)
+
+sh(6,8,1) = pc(9,5,1) - pc(9,6,1)
+
+sh(7,8,1) = pc(10,5,1) - pc(10,6,1)
+
+sh(8,8,1) = pc(5,5,1) - pc(5,6,1) - pc(6,5,1) + pc(6,6,1)
+
+sh(9,8,1) = 2*pc(7,5,1) - 2*pc(7,6,1) - pc(5,5,1) + pc(5,6,1) - pc(6,5,1) + pc&
+&(6,6,1)
+
+sh(10,8,1) = pc(11,5,1) - pc(11,6,1)
+
+sh(11,8,1) = pc(13,5,1) - pc(13,6,1) - pc(15,5,1) + pc(15,6,1)
+
+sh(12,8,1) = pc(18,5,1) - pc(18,6,1) - 3*pc(14,5,1) + 3*pc(14,6,1)
+
+sh(13,8,1) = 3*pc(12,5,1) - 3*pc(12,6,1) - pc(19,5,1) + pc(19,6,1)
+
+sh(14,8,1) = 2*pc(20,5,1) - 2*pc(20,6,1) - 3*pc(13,5,1) + 3*pc(13,6,1) - 3*pc(&
+&15,5,1) + 3*pc(15,6,1)
+
+sh(15,8,1) = 4*pc(16,5,1) - 4*pc(16,6,1) - pc(18,5,1) + pc(18,6,1) - pc(14,5,1&
+&) + pc(14,6,1)
+
+sh(16,8,1) = 4*pc(17,5,1) - 4*pc(17,6,1) - pc(12,5,1) + pc(12,6,1) - pc(19,5,1&
+&) + pc(19,6,1)
+
+sh(1,9,1) = 2*pc(1,7,1) - pc(1,5,1) - pc(1,6,1)
+
+sh(2,9,1) = 2*pc(2,7,1) - pc(2,5,1) - pc(2,6,1)
+
+sh(3,9,1) = 2*pc(3,7,1) - pc(3,5,1) - pc(3,6,1)
+
+sh(4,9,1) = 2*pc(4,7,1) - pc(4,5,1) - pc(4,6,1)
+
+sh(5,9,1) = 2*pc(8,7,1) - pc(8,5,1) - pc(8,6,1)
+
+sh(6,9,1) = 2*pc(9,7,1) - pc(9,5,1) - pc(9,6,1)
+
+sh(7,9,1) = 2*pc(10,7,1) - pc(10,5,1) - pc(10,6,1)
+
+sh(8,9,1) = 2*pc(5,7,1) - pc(5,5,1) - pc(5,6,1) - 2*pc(6,7,1) + pc(6,5,1) + pc&
+&(6,6,1)
+
+sh(9,9,1) = 4*pc(7,7,1) - 2*pc(7,5,1) - 2*pc(7,6,1) - 2*pc(5,7,1) + pc(5,5,1) &
+&+ pc(5,6,1) - 2*pc(6,7,1) + pc(6,5,1) + pc(6,6,1)
+
+sh(10,9,1) = 2*pc(11,7,1) - pc(11,5,1) - pc(11,6,1)
+
+sh(11,9,1) = 2*pc(13,7,1) - pc(13,5,1) - pc(13,6,1) - 2*pc(15,7,1) + pc(15,5,1&
+&) + pc(15,6,1)
+
+sh(12,9,1) = 2*pc(18,7,1) - pc(18,5,1) - pc(18,6,1) - 6*pc(14,7,1) + 3*pc(14,5&
+&,1) + 3*pc(14,6,1)
+
+sh(13,9,1) = 6*pc(12,7,1) - 3*pc(12,5,1) - 3*pc(12,6,1) - 2*pc(19,7,1) + pc(19&
+&,5,1) + pc(19,6,1)
+
+sh(14,9,1) = 4*pc(20,7,1) - 2*pc(20,5,1) - 2*pc(20,6,1) - 6*pc(13,7,1) + 3*pc(&
+&13,5,1) + 3*pc(13,6,1) - 6*pc(15,7,1) + 3*pc(15,5,1) + 3*pc(15,6,1)
+
+sh(15,9,1) = 8*pc(16,7,1) - 4*pc(16,5,1) - 4*pc(16,6,1) - 2*pc(18,7,1) + pc(18&
+&,5,1) + pc(18,6,1) - 2*pc(14,7,1) + pc(14,5,1) + pc(14,6,1)
+
+sh(16,9,1) = 8*pc(17,7,1) - 4*pc(17,5,1) - 4*pc(17,6,1) - 2*pc(12,7,1) + pc(12&
+&,5,1) + pc(12,6,1) - 2*pc(19,7,1) + pc(19,5,1) + pc(19,6,1)
+
+sh(1,1,2) = pc(1,1,2)
+
+sh(2,1,2) = pc(2,1,2)
+
+sh(3,1,2) = pc(3,1,2)
+
+sh(4,1,2) = pc(4,1,2)
+
+sh(5,1,2) = pc(8,1,2)
+
+sh(6,1,2) = pc(9,1,2)
+
+sh(7,1,2) = pc(10,1,2)
+
+sh(8,1,2) = pc(5,1,2) - pc(6,1,2)
+
+sh(9,1,2) = 2*pc(7,1,2) - pc(5,1,2) - pc(6,1,2)
+
+sh(10,1,2) = pc(11,1,2)
+
+sh(11,1,2) = pc(13,1,2) - pc(15,1,2)
+
+sh(12,1,2) = pc(18,1,2) - 3*pc(14,1,2)
+
+sh(13,1,2) = 3*pc(12,1,2) - pc(19,1,2)
+
+sh(14,1,2) = 2*pc(20,1,2) - 3*pc(13,1,2) - 3*pc(15,1,2)
+
+sh(15,1,2) = 4*pc(16,1,2) - pc(18,1,2) - pc(14,1,2)
+
+sh(16,1,2) = 4*pc(17,1,2) - pc(12,1,2) - pc(19,1,2)
+
+sh(1,2,2) = pc(1,2,2)
+
+sh(2,2,2) = pc(2,2,2)
+
+sh(3,2,2) = pc(3,2,2)
+
+sh(4,2,2) = pc(4,2,2)
+
+sh(5,2,2) = pc(8,2,2)
+
+sh(6,2,2) = pc(9,2,2)
+
+sh(7,2,2) = pc(10,2,2)
+
+sh(8,2,2) = pc(5,2,2) - pc(6,2,2)
+
+sh(9,2,2) = 2*pc(7,2,2) - pc(5,2,2) - pc(6,2,2)
+
+sh(10,2,2) = pc(11,2,2)
+
+sh(11,2,2) = pc(13,2,2) - pc(15,2,2)
+
+sh(12,2,2) = pc(18,2,2) - 3*pc(14,2,2)
+
+sh(13,2,2) = 3*pc(12,2,2) - pc(19,2,2)
+
+sh(14,2,2) = 2*pc(20,2,2) - 3*pc(13,2,2) - 3*pc(15,2,2)
+
+sh(15,2,2) = 4*pc(16,2,2) - pc(18,2,2) - pc(14,2,2)
+
+sh(16,2,2) = 4*pc(17,2,2) - pc(12,2,2) - pc(19,2,2)
+
+sh(1,3,2) = pc(1,3,2)
+
+sh(2,3,2) = pc(2,3,2)
+
+sh(3,3,2) = pc(3,3,2)
+
+sh(4,3,2) = pc(4,3,2)
+
+sh(5,3,2) = pc(8,3,2)
+
+sh(6,3,2) = pc(9,3,2)
+
+sh(7,3,2) = pc(10,3,2)
+
+sh(8,3,2) = pc(5,3,2) - pc(6,3,2)
+
+sh(9,3,2) = 2*pc(7,3,2) - pc(5,3,2) - pc(6,3,2)
+
+sh(10,3,2) = pc(11,3,2)
+
+sh(11,3,2) = pc(13,3,2) - pc(15,3,2)
+
+sh(12,3,2) = pc(18,3,2) - 3*pc(14,3,2)
+
+sh(13,3,2) = 3*pc(12,3,2) - pc(19,3,2)
+
+sh(14,3,2) = 2*pc(20,3,2) - 3*pc(13,3,2) - 3*pc(15,3,2)
+
+sh(15,3,2) = 4*pc(16,3,2) - pc(18,3,2) - pc(14,3,2)
+
+sh(16,3,2) = 4*pc(17,3,2) - pc(12,3,2) - pc(19,3,2)
+
+sh(1,4,2) = pc(1,4,2)
+
+sh(2,4,2) = pc(2,4,2)
+
+sh(3,4,2) = pc(3,4,2)
+
+sh(4,4,2) = pc(4,4,2)
+
+sh(5,4,2) = pc(8,4,2)
+
+sh(6,4,2) = pc(9,4,2)
+
+sh(7,4,2) = pc(10,4,2)
+
+sh(8,4,2) = pc(5,4,2) - pc(6,4,2)
+
+sh(9,4,2) = 2*pc(7,4,2) - pc(5,4,2) - pc(6,4,2)
+
+sh(10,4,2) = pc(11,4,2)
+
+sh(11,4,2) = pc(13,4,2) - pc(15,4,2)
+
+sh(12,4,2) = pc(18,4,2) - 3*pc(14,4,2)
+
+sh(13,4,2) = 3*pc(12,4,2) - pc(19,4,2)
+
+sh(14,4,2) = 2*pc(20,4,2) - 3*pc(13,4,2) - 3*pc(15,4,2)
+
+sh(15,4,2) = 4*pc(16,4,2) - pc(18,4,2) - pc(14,4,2)
+
+sh(16,4,2) = 4*pc(17,4,2) - pc(12,4,2) - pc(19,4,2)
+
+sh(1,5,2) = pc(1,8,2)
+
+sh(2,5,2) = pc(2,8,2)
+
+sh(3,5,2) = pc(3,8,2)
+
+sh(4,5,2) = pc(4,8,2)
+
+sh(5,5,2) = pc(8,8,2)
+
+sh(6,5,2) = pc(9,8,2)
+
+sh(7,5,2) = pc(10,8,2)
+
+sh(8,5,2) = pc(5,8,2) - pc(6,8,2)
+
+sh(9,5,2) = 2*pc(7,8,2) - pc(5,8,2) - pc(6,8,2)
+
+sh(10,5,2) = pc(11,8,2)
+
+sh(11,5,2) = pc(13,8,2) - pc(15,8,2)
+
+sh(12,5,2) = pc(18,8,2) - 3*pc(14,8,2)
+
+sh(13,5,2) = 3*pc(12,8,2) - pc(19,8,2)
+
+sh(14,5,2) = 2*pc(20,8,2) - 3*pc(13,8,2) - 3*pc(15,8,2)
+
+sh(15,5,2) = 4*pc(16,8,2) - pc(18,8,2) - pc(14,8,2)
+
+sh(16,5,2) = 4*pc(17,8,2) - pc(12,8,2) - pc(19,8,2)
+
+sh(1,6,2) = pc(1,9,2)
+
+sh(2,6,2) = pc(2,9,2)
+
+sh(3,6,2) = pc(3,9,2)
+
+sh(4,6,2) = pc(4,9,2)
+
+sh(5,6,2) = pc(8,9,2)
+
+sh(6,6,2) = pc(9,9,2)
+
+sh(7,6,2) = pc(10,9,2)
+
+sh(8,6,2) = pc(5,9,2) - pc(6,9,2)
+
+sh(9,6,2) = 2*pc(7,9,2) - pc(5,9,2) - pc(6,9,2)
+
+sh(10,6,2) = pc(11,9,2)
+
+sh(11,6,2) = pc(13,9,2) - pc(15,9,2)
+
+sh(12,6,2) = pc(18,9,2) - 3*pc(14,9,2)
+
+sh(13,6,2) = 3*pc(12,9,2) - pc(19,9,2)
+
+sh(14,6,2) = 2*pc(20,9,2) - 3*pc(13,9,2) - 3*pc(15,9,2)
+
+sh(15,6,2) = 4*pc(16,9,2) - pc(18,9,2) - pc(14,9,2)
+
+sh(16,6,2) = 4*pc(17,9,2) - pc(12,9,2) - pc(19,9,2)
+
+sh(1,7,2) = pc(1,10,2)
+
+sh(2,7,2) = pc(2,10,2)
+
+sh(3,7,2) = pc(3,10,2)
+
+sh(4,7,2) = pc(4,10,2)
+
+sh(5,7,2) = pc(8,10,2)
+
+sh(6,7,2) = pc(9,10,2)
+
+sh(7,7,2) = pc(10,10,2)
+
+sh(8,7,2) = pc(5,10,2) - pc(6,10,2)
+
+sh(9,7,2) = 2*pc(7,10,2) - pc(5,10,2) - pc(6,10,2)
+
+sh(10,7,2) = pc(11,10,2)
+
+sh(11,7,2) = pc(13,10,2) - pc(15,10,2)
+
+sh(12,7,2) = pc(18,10,2) - 3*pc(14,10,2)
+
+sh(13,7,2) = 3*pc(12,10,2) - pc(19,10,2)
+
+sh(14,7,2) = 2*pc(20,10,2) - 3*pc(13,10,2) - 3*pc(15,10,2)
+
+sh(15,7,2) = 4*pc(16,10,2) - pc(18,10,2) - pc(14,10,2)
+
+sh(16,7,2) = 4*pc(17,10,2) - pc(12,10,2) - pc(19,10,2)
+
+sh(1,8,2) = pc(1,5,2) - pc(1,6,2)
+
+sh(2,8,2) = pc(2,5,2) - pc(2,6,2)
+
+sh(3,8,2) = pc(3,5,2) - pc(3,6,2)
+
+sh(4,8,2) = pc(4,5,2) - pc(4,6,2)
+
+sh(5,8,2) = pc(8,5,2) - pc(8,6,2)
+
+sh(6,8,2) = pc(9,5,2) - pc(9,6,2)
+
+sh(7,8,2) = pc(10,5,2) - pc(10,6,2)
+
+sh(8,8,2) = pc(5,5,2) - pc(5,6,2) - pc(6,5,2) + pc(6,6,2)
+
+sh(9,8,2) = 2*pc(7,5,2) - 2*pc(7,6,2) - pc(5,5,2) + pc(5,6,2) - pc(6,5,2) + pc&
+&(6,6,2)
+
+sh(10,8,2) = pc(11,5,2) - pc(11,6,2)
+
+sh(11,8,2) = pc(13,5,2) - pc(13,6,2) - pc(15,5,2) + pc(15,6,2)
+
+sh(12,8,2) = pc(18,5,2) - pc(18,6,2) - 3*pc(14,5,2) + 3*pc(14,6,2)
+
+sh(13,8,2) = 3*pc(12,5,2) - 3*pc(12,6,2) - pc(19,5,2) + pc(19,6,2)
+
+sh(14,8,2) = 2*pc(20,5,2) - 2*pc(20,6,2) - 3*pc(13,5,2) + 3*pc(13,6,2) - 3*pc(&
+&15,5,2) + 3*pc(15,6,2)
+
+sh(15,8,2) = 4*pc(16,5,2) - 4*pc(16,6,2) - pc(18,5,2) + pc(18,6,2) - pc(14,5,2&
+&) + pc(14,6,2)
+
+sh(16,8,2) = 4*pc(17,5,2) - 4*pc(17,6,2) - pc(12,5,2) + pc(12,6,2) - pc(19,5,2&
+&) + pc(19,6,2)
+
+sh(1,9,2) = 2*pc(1,7,2) - pc(1,5,2) - pc(1,6,2)
+
+sh(2,9,2) = 2*pc(2,7,2) - pc(2,5,2) - pc(2,6,2)
+
+sh(3,9,2) = 2*pc(3,7,2) - pc(3,5,2) - pc(3,6,2)
+
+sh(4,9,2) = 2*pc(4,7,2) - pc(4,5,2) - pc(4,6,2)
+
+sh(5,9,2) = 2*pc(8,7,2) - pc(8,5,2) - pc(8,6,2)
+
+sh(6,9,2) = 2*pc(9,7,2) - pc(9,5,2) - pc(9,6,2)
+
+sh(7,9,2) = 2*pc(10,7,2) - pc(10,5,2) - pc(10,6,2)
+
+sh(8,9,2) = 2*pc(5,7,2) - pc(5,5,2) - pc(5,6,2) - 2*pc(6,7,2) + pc(6,5,2) + pc&
+&(6,6,2)
+
+sh(9,9,2) = 4*pc(7,7,2) - 2*pc(7,5,2) - 2*pc(7,6,2) - 2*pc(5,7,2) + pc(5,5,2) &
+&+ pc(5,6,2) - 2*pc(6,7,2) + pc(6,5,2) + pc(6,6,2)
+
+sh(10,9,2) = 2*pc(11,7,2) - pc(11,5,2) - pc(11,6,2)
+
+sh(11,9,2) = 2*pc(13,7,2) - pc(13,5,2) - pc(13,6,2) - 2*pc(15,7,2) + pc(15,5,2&
+&) + pc(15,6,2)
+
+sh(12,9,2) = 2*pc(18,7,2) - pc(18,5,2) - pc(18,6,2) - 6*pc(14,7,2) + 3*pc(14,5&
+&,2) + 3*pc(14,6,2)
+
+sh(13,9,2) = 6*pc(12,7,2) - 3*pc(12,5,2) - 3*pc(12,6,2) - 2*pc(19,7,2) + pc(19&
+&,5,2) + pc(19,6,2)
+
+sh(14,9,2) = 4*pc(20,7,2) - 2*pc(20,5,2) - 2*pc(20,6,2) - 6*pc(13,7,2) + 3*pc(&
+&13,5,2) + 3*pc(13,6,2) - 6*pc(15,7,2) + 3*pc(15,5,2) + 3*pc(15,6,2)
+
+sh(15,9,2) = 8*pc(16,7,2) - 4*pc(16,5,2) - 4*pc(16,6,2) - 2*pc(18,7,2) + pc(18&
+&,5,2) + pc(18,6,2) - 2*pc(14,7,2) + pc(14,5,2) + pc(14,6,2)
+
+sh(16,9,2) = 8*pc(17,7,2) - 4*pc(17,5,2) - 4*pc(17,6,2) - 2*pc(12,7,2) + pc(12&
+&,5,2) + pc(12,6,2) - 2*pc(19,7,2) + pc(19,5,2) + pc(19,6,2)
+
+sh(1,1,3) = pc(1,1,3)
+
+sh(2,1,3) = pc(2,1,3)
+
+sh(3,1,3) = pc(3,1,3)
+
+sh(4,1,3) = pc(4,1,3)
+
+sh(5,1,3) = pc(8,1,3)
+
+sh(6,1,3) = pc(9,1,3)
+
+sh(7,1,3) = pc(10,1,3)
+
+sh(8,1,3) = pc(5,1,3) - pc(6,1,3)
+
+sh(9,1,3) = 2*pc(7,1,3) - pc(5,1,3) - pc(6,1,3)
+
+sh(10,1,3) = pc(11,1,3)
+
+sh(11,1,3) = pc(13,1,3) - pc(15,1,3)
+
+sh(12,1,3) = pc(18,1,3) - 3*pc(14,1,3)
+
+sh(13,1,3) = 3*pc(12,1,3) - pc(19,1,3)
+
+sh(14,1,3) = 2*pc(20,1,3) - 3*pc(13,1,3) - 3*pc(15,1,3)
+
+sh(15,1,3) = 4*pc(16,1,3) - pc(18,1,3) - pc(14,1,3)
+
+sh(16,1,3) = 4*pc(17,1,3) - pc(12,1,3) - pc(19,1,3)
+
+sh(1,2,3) = pc(1,2,3)
+
+sh(2,2,3) = pc(2,2,3)
+
+sh(3,2,3) = pc(3,2,3)
+
+sh(4,2,3) = pc(4,2,3)
+
+sh(5,2,3) = pc(8,2,3)
+
+sh(6,2,3) = pc(9,2,3)
+
+sh(7,2,3) = pc(10,2,3)
+
+sh(8,2,3) = pc(5,2,3) - pc(6,2,3)
+
+sh(9,2,3) = 2*pc(7,2,3) - pc(5,2,3) - pc(6,2,3)
+
+sh(10,2,3) = pc(11,2,3)
+
+sh(11,2,3) = pc(13,2,3) - pc(15,2,3)
+
+sh(12,2,3) = pc(18,2,3) - 3*pc(14,2,3)
+
+sh(13,2,3) = 3*pc(12,2,3) - pc(19,2,3)
+
+sh(14,2,3) = 2*pc(20,2,3) - 3*pc(13,2,3) - 3*pc(15,2,3)
+
+sh(15,2,3) = 4*pc(16,2,3) - pc(18,2,3) - pc(14,2,3)
+
+sh(16,2,3) = 4*pc(17,2,3) - pc(12,2,3) - pc(19,2,3)
+
+sh(1,3,3) = pc(1,3,3)
+
+sh(2,3,3) = pc(2,3,3)
+
+sh(3,3,3) = pc(3,3,3)
+
+sh(4,3,3) = pc(4,3,3)
+
+sh(5,3,3) = pc(8,3,3)
+
+sh(6,3,3) = pc(9,3,3)
+
+sh(7,3,3) = pc(10,3,3)
+
+sh(8,3,3) = pc(5,3,3) - pc(6,3,3)
+
+sh(9,3,3) = 2*pc(7,3,3) - pc(5,3,3) - pc(6,3,3)
+
+sh(10,3,3) = pc(11,3,3)
+
+sh(11,3,3) = pc(13,3,3) - pc(15,3,3)
+
+sh(12,3,3) = pc(18,3,3) - 3*pc(14,3,3)
+
+sh(13,3,3) = 3*pc(12,3,3) - pc(19,3,3)
+
+sh(14,3,3) = 2*pc(20,3,3) - 3*pc(13,3,3) - 3*pc(15,3,3)
+
+sh(15,3,3) = 4*pc(16,3,3) - pc(18,3,3) - pc(14,3,3)
+
+sh(16,3,3) = 4*pc(17,3,3) - pc(12,3,3) - pc(19,3,3)
+
+sh(1,4,3) = pc(1,4,3)
+
+sh(2,4,3) = pc(2,4,3)
+
+sh(3,4,3) = pc(3,4,3)
+
+sh(4,4,3) = pc(4,4,3)
+
+sh(5,4,3) = pc(8,4,3)
+
+sh(6,4,3) = pc(9,4,3)
+
+sh(7,4,3) = pc(10,4,3)
+
+sh(8,4,3) = pc(5,4,3) - pc(6,4,3)
+
+sh(9,4,3) = 2*pc(7,4,3) - pc(5,4,3) - pc(6,4,3)
+
+sh(10,4,3) = pc(11,4,3)
+
+sh(11,4,3) = pc(13,4,3) - pc(15,4,3)
+
+sh(12,4,3) = pc(18,4,3) - 3*pc(14,4,3)
+
+sh(13,4,3) = 3*pc(12,4,3) - pc(19,4,3)
+
+sh(14,4,3) = 2*pc(20,4,3) - 3*pc(13,4,3) - 3*pc(15,4,3)
+
+sh(15,4,3) = 4*pc(16,4,3) - pc(18,4,3) - pc(14,4,3)
+
+sh(16,4,3) = 4*pc(17,4,3) - pc(12,4,3) - pc(19,4,3)
+
+sh(1,5,3) = pc(1,8,3)
+
+sh(2,5,3) = pc(2,8,3)
+
+sh(3,5,3) = pc(3,8,3)
+
+sh(4,5,3) = pc(4,8,3)
+
+sh(5,5,3) = pc(8,8,3)
+
+sh(6,5,3) = pc(9,8,3)
+
+sh(7,5,3) = pc(10,8,3)
+
+sh(8,5,3) = pc(5,8,3) - pc(6,8,3)
+
+sh(9,5,3) = 2*pc(7,8,3) - pc(5,8,3) - pc(6,8,3)
+
+sh(10,5,3) = pc(11,8,3)
+
+sh(11,5,3) = pc(13,8,3) - pc(15,8,3)
+
+sh(12,5,3) = pc(18,8,3) - 3*pc(14,8,3)
+
+sh(13,5,3) = 3*pc(12,8,3) - pc(19,8,3)
+
+sh(14,5,3) = 2*pc(20,8,3) - 3*pc(13,8,3) - 3*pc(15,8,3)
+
+sh(15,5,3) = 4*pc(16,8,3) - pc(18,8,3) - pc(14,8,3)
+
+sh(16,5,3) = 4*pc(17,8,3) - pc(12,8,3) - pc(19,8,3)
+
+sh(1,6,3) = pc(1,9,3)
+
+sh(2,6,3) = pc(2,9,3)
+
+sh(3,6,3) = pc(3,9,3)
+
+sh(4,6,3) = pc(4,9,3)
+
+sh(5,6,3) = pc(8,9,3)
+
+sh(6,6,3) = pc(9,9,3)
+
+sh(7,6,3) = pc(10,9,3)
+
+sh(8,6,3) = pc(5,9,3) - pc(6,9,3)
+
+sh(9,6,3) = 2*pc(7,9,3) - pc(5,9,3) - pc(6,9,3)
+
+sh(10,6,3) = pc(11,9,3)
+
+sh(11,6,3) = pc(13,9,3) - pc(15,9,3)
+
+sh(12,6,3) = pc(18,9,3) - 3*pc(14,9,3)
+
+sh(13,6,3) = 3*pc(12,9,3) - pc(19,9,3)
+
+sh(14,6,3) = 2*pc(20,9,3) - 3*pc(13,9,3) - 3*pc(15,9,3)
+
+sh(15,6,3) = 4*pc(16,9,3) - pc(18,9,3) - pc(14,9,3)
+
+sh(16,6,3) = 4*pc(17,9,3) - pc(12,9,3) - pc(19,9,3)
+
+sh(1,7,3) = pc(1,10,3)
+
+sh(2,7,3) = pc(2,10,3)
+
+sh(3,7,3) = pc(3,10,3)
+
+sh(4,7,3) = pc(4,10,3)
+
+sh(5,7,3) = pc(8,10,3)
+
+sh(6,7,3) = pc(9,10,3)
+
+sh(7,7,3) = pc(10,10,3)
+
+sh(8,7,3) = pc(5,10,3) - pc(6,10,3)
+
+sh(9,7,3) = 2*pc(7,10,3) - pc(5,10,3) - pc(6,10,3)
+
+sh(10,7,3) = pc(11,10,3)
+
+sh(11,7,3) = pc(13,10,3) - pc(15,10,3)
+
+sh(12,7,3) = pc(18,10,3) - 3*pc(14,10,3)
+
+sh(13,7,3) = 3*pc(12,10,3) - pc(19,10,3)
+
+sh(14,7,3) = 2*pc(20,10,3) - 3*pc(13,10,3) - 3*pc(15,10,3)
+
+sh(15,7,3) = 4*pc(16,10,3) - pc(18,10,3) - pc(14,10,3)
+
+sh(16,7,3) = 4*pc(17,10,3) - pc(12,10,3) - pc(19,10,3)
+
+sh(1,8,3) = pc(1,5,3) - pc(1,6,3)
+
+sh(2,8,3) = pc(2,5,3) - pc(2,6,3)
+
+sh(3,8,3) = pc(3,5,3) - pc(3,6,3)
+
+sh(4,8,3) = pc(4,5,3) - pc(4,6,3)
+
+sh(5,8,3) = pc(8,5,3) - pc(8,6,3)
+
+sh(6,8,3) = pc(9,5,3) - pc(9,6,3)
+
+sh(7,8,3) = pc(10,5,3) - pc(10,6,3)
+
+sh(8,8,3) = pc(5,5,3) - pc(5,6,3) - pc(6,5,3) + pc(6,6,3)
+
+sh(9,8,3) = 2*pc(7,5,3) - 2*pc(7,6,3) - pc(5,5,3) + pc(5,6,3) - pc(6,5,3) + pc&
+&(6,6,3)
+
+sh(10,8,3) = pc(11,5,3) - pc(11,6,3)
+
+sh(11,8,3) = pc(13,5,3) - pc(13,6,3) - pc(15,5,3) + pc(15,6,3)
+
+sh(12,8,3) = pc(18,5,3) - pc(18,6,3) - 3*pc(14,5,3) + 3*pc(14,6,3)
+
+sh(13,8,3) = 3*pc(12,5,3) - 3*pc(12,6,3) - pc(19,5,3) + pc(19,6,3)
+
+sh(14,8,3) = 2*pc(20,5,3) - 2*pc(20,6,3) - 3*pc(13,5,3) + 3*pc(13,6,3) - 3*pc(&
+&15,5,3) + 3*pc(15,6,3)
+
+sh(15,8,3) = 4*pc(16,5,3) - 4*pc(16,6,3) - pc(18,5,3) + pc(18,6,3) - pc(14,5,3&
+&) + pc(14,6,3)
+
+sh(16,8,3) = 4*pc(17,5,3) - 4*pc(17,6,3) - pc(12,5,3) + pc(12,6,3) - pc(19,5,3&
+&) + pc(19,6,3)
+
+sh(1,9,3) = 2*pc(1,7,3) - pc(1,5,3) - pc(1,6,3)
+
+sh(2,9,3) = 2*pc(2,7,3) - pc(2,5,3) - pc(2,6,3)
+
+sh(3,9,3) = 2*pc(3,7,3) - pc(3,5,3) - pc(3,6,3)
+
+sh(4,9,3) = 2*pc(4,7,3) - pc(4,5,3) - pc(4,6,3)
+
+sh(5,9,3) = 2*pc(8,7,3) - pc(8,5,3) - pc(8,6,3)
+
+sh(6,9,3) = 2*pc(9,7,3) - pc(9,5,3) - pc(9,6,3)
+
+sh(7,9,3) = 2*pc(10,7,3) - pc(10,5,3) - pc(10,6,3)
+
+sh(8,9,3) = 2*pc(5,7,3) - pc(5,5,3) - pc(5,6,3) - 2*pc(6,7,3) + pc(6,5,3) + pc&
+&(6,6,3)
+
+sh(9,9,3) = 4*pc(7,7,3) - 2*pc(7,5,3) - 2*pc(7,6,3) - 2*pc(5,7,3) + pc(5,5,3) &
+&+ pc(5,6,3) - 2*pc(6,7,3) + pc(6,5,3) + pc(6,6,3)
+
+sh(10,9,3) = 2*pc(11,7,3) - pc(11,5,3) - pc(11,6,3)
+
+sh(11,9,3) = 2*pc(13,7,3) - pc(13,5,3) - pc(13,6,3) - 2*pc(15,7,3) + pc(15,5,3&
+&) + pc(15,6,3)
+
+sh(12,9,3) = 2*pc(18,7,3) - pc(18,5,3) - pc(18,6,3) - 6*pc(14,7,3) + 3*pc(14,5&
+&,3) + 3*pc(14,6,3)
+
+sh(13,9,3) = 6*pc(12,7,3) - 3*pc(12,5,3) - 3*pc(12,6,3) - 2*pc(19,7,3) + pc(19&
+&,5,3) + pc(19,6,3)
+
+sh(14,9,3) = 4*pc(20,7,3) - 2*pc(20,5,3) - 2*pc(20,6,3) - 6*pc(13,7,3) + 3*pc(&
+&13,5,3) + 3*pc(13,6,3) - 6*pc(15,7,3) + 3*pc(15,5,3) + 3*pc(15,6,3)
+
+sh(15,9,3) = 8*pc(16,7,3) - 4*pc(16,5,3) - 4*pc(16,6,3) - 2*pc(18,7,3) + pc(18&
+&,5,3) + pc(18,6,3) - 2*pc(14,7,3) + pc(14,5,3) + pc(14,6,3)
+
+sh(16,9,3) = 8*pc(17,7,3) - 4*pc(17,5,3) - 4*pc(17,6,3) - 2*pc(12,7,3) + pc(12&
+&,5,3) + pc(12,6,3) - 2*pc(19,7,3) + pc(19,5,3) + pc(19,6,3)
+
+
+else ! switch 136; 1000 1000
+
+pc_ol(1,1) = preFactorOL
+
+pc_ol(2,1) = PA(1)*preFactorOL
+
+pc_ol(3,1) = PA(2)*preFactorOL
+
+pc_ol(4,1) = PA(3)*preFactorOL
+
+pc_ol(5,1) = PA(1)*pc_ol(2,1) + inv_2zeta*(preFactorOL)
+
+pc_ol(6,1) = PA(2)*pc_ol(3,1) + inv_2zeta*(preFactorOL)
+
+pc_ol(7,1) = PA(3)*pc_ol(4,1) + inv_2zeta*(preFactorOL)
+
+pc_ol(8,1) = PA(2)*pc_ol(2,1)
+
+pc_ol(9,1) = PA(3)*pc_ol(2,1)
+
+pc_ol(10,1) = PA(3)*pc_ol(3,1)
+
+pc_ol(11,1) = PA(3)*pc_ol(8,1)
+
+pc_ol(12,1) = PA(2)*pc_ol(5,1)
+
+pc_ol(13,1) = PA(3)*pc_ol(5,1)
+
+pc_ol(14,1) = PA(1)*pc_ol(6,1)
+
+pc_ol(15,1) = PA(3)*pc_ol(6,1)
+
+pc_ol(16,1) = PA(1)*pc_ol(7,1)
+
+pc_ol(17,1) = PA(2)*pc_ol(7,1)
+
+pc_ol(18,1) = PA(1)*pc_ol(5,1) + inv_2zeta*(2*pc_ol(2,1))
+
+pc_ol(19,1) = PA(2)*pc_ol(6,1) + inv_2zeta*(2*pc_ol(3,1))
+
+pc_ol(20,1) = PA(3)*pc_ol(7,1) + inv_2zeta*(2*pc_ol(4,1))
+
+pc_ol(1,2) = PB(1)*preFactorOL
+
+pc_ol(2,2) = PA(1)*pc_ol(1,2) + inv_2zeta*(preFactorOL)
+
+pc_ol(3,2) = PA(2)*pc_ol(1,2)
+
+pc_ol(4,2) = PA(3)*pc_ol(1,2)
+
+pc_ol(5,2) = PA(1)*pc_ol(2,2) + inv_2zeta*(pc_ol(1,2) + pc_ol(2,1))
+
+pc_ol(6,2) = PA(2)*pc_ol(3,2) + inv_2zeta*(pc_ol(1,2))
+
+pc_ol(7,2) = PA(3)*pc_ol(4,2) + inv_2zeta*(pc_ol(1,2))
+
+pc_ol(8,2) = PA(2)*pc_ol(2,2)
+
+pc_ol(9,2) = PA(3)*pc_ol(2,2)
+
+pc_ol(10,2) = PA(3)*pc_ol(3,2)
+
+pc_ol(11,2) = PA(3)*pc_ol(8,2)
+
+pc_ol(12,2) = PA(2)*pc_ol(5,2)
+
+pc_ol(13,2) = PA(3)*pc_ol(5,2)
+
+pc_ol(14,2) = PA(1)*pc_ol(6,2) + inv_2zeta*(pc_ol(6,1))
+
+pc_ol(15,2) = PA(3)*pc_ol(6,2)
+
+pc_ol(16,2) = PA(1)*pc_ol(7,2) + inv_2zeta*(pc_ol(7,1))
+
+pc_ol(17,2) = PA(2)*pc_ol(7,2)
+
+pc_ol(18,2) = PA(1)*pc_ol(5,2) + inv_2zeta*(2*pc_ol(2,2) + pc_ol(5,1))
+
+pc_ol(19,2) = PA(2)*pc_ol(6,2) + inv_2zeta*(2*pc_ol(3,2))
+
+pc_ol(20,2) = PA(3)*pc_ol(7,2) + inv_2zeta*(2*pc_ol(4,2))
+
+pc_ol(1,3) = PB(2)*preFactorOL
+
+pc_ol(2,3) = PA(1)*pc_ol(1,3)
+
+pc_ol(3,3) = PA(2)*pc_ol(1,3) + inv_2zeta*(preFactorOL)
+
+pc_ol(4,3) = PA(3)*pc_ol(1,3)
+
+pc_ol(5,3) = PA(1)*pc_ol(2,3) + inv_2zeta*(pc_ol(1,3))
+
+pc_ol(6,3) = PA(2)*pc_ol(3,3) + inv_2zeta*(pc_ol(1,3) + pc_ol(3,1))
+
+pc_ol(7,3) = PA(3)*pc_ol(4,3) + inv_2zeta*(pc_ol(1,3))
+
+pc_ol(8,3) = PA(2)*pc_ol(2,3) + inv_2zeta*(pc_ol(2,1))
+
+pc_ol(9,3) = PA(3)*pc_ol(2,3)
+
+pc_ol(10,3) = PA(3)*pc_ol(3,3)
+
+pc_ol(11,3) = PA(3)*pc_ol(8,3)
+
+pc_ol(12,3) = PA(2)*pc_ol(5,3) + inv_2zeta*(pc_ol(5,1))
+
+pc_ol(13,3) = PA(3)*pc_ol(5,3)
+
+pc_ol(14,3) = PA(1)*pc_ol(6,3)
+
+pc_ol(15,3) = PA(3)*pc_ol(6,3)
+
+pc_ol(16,3) = PA(1)*pc_ol(7,3)
+
+pc_ol(17,3) = PA(2)*pc_ol(7,3) + inv_2zeta*(pc_ol(7,1))
+
+pc_ol(18,3) = PA(1)*pc_ol(5,3) + inv_2zeta*(2*pc_ol(2,3))
+
+pc_ol(19,3) = PA(2)*pc_ol(6,3) + inv_2zeta*(2*pc_ol(3,3) + pc_ol(6,1))
+
+pc_ol(20,3) = PA(3)*pc_ol(7,3) + inv_2zeta*(2*pc_ol(4,3))
+
+pc_ol(1,4) = PB(3)*preFactorOL
+
+pc_ol(2,4) = PA(1)*pc_ol(1,4)
+
+pc_ol(3,4) = PA(2)*pc_ol(1,4)
+
+pc_ol(4,4) = PA(3)*pc_ol(1,4) + inv_2zeta*(preFactorOL)
+
+pc_ol(5,4) = PA(1)*pc_ol(2,4) + inv_2zeta*(pc_ol(1,4))
+
+pc_ol(6,4) = PA(2)*pc_ol(3,4) + inv_2zeta*(pc_ol(1,4))
+
+pc_ol(7,4) = PA(3)*pc_ol(4,4) + inv_2zeta*(pc_ol(1,4) + pc_ol(4,1))
+
+pc_ol(8,4) = PA(2)*pc_ol(2,4)
+
+pc_ol(9,4) = PA(3)*pc_ol(2,4) + inv_2zeta*(pc_ol(2,1))
+
+pc_ol(10,4) = PA(3)*pc_ol(3,4) + inv_2zeta*(pc_ol(3,1))
+
+pc_ol(11,4) = PA(3)*pc_ol(8,4) + inv_2zeta*(pc_ol(8,1))
+
+pc_ol(12,4) = PA(2)*pc_ol(5,4)
+
+pc_ol(13,4) = PA(3)*pc_ol(5,4) + inv_2zeta*(pc_ol(5,1))
+
+pc_ol(14,4) = PA(1)*pc_ol(6,4)
+
+pc_ol(15,4) = PA(3)*pc_ol(6,4) + inv_2zeta*(pc_ol(6,1))
+
+pc_ol(16,4) = PA(1)*pc_ol(7,4)
+
+pc_ol(17,4) = PA(2)*pc_ol(7,4)
+
+pc_ol(18,4) = PA(1)*pc_ol(5,4) + inv_2zeta*(2*pc_ol(2,4))
+
+pc_ol(19,4) = PA(2)*pc_ol(6,4) + inv_2zeta*(2*pc_ol(3,4))
+
+pc_ol(20,4) = PA(3)*pc_ol(7,4) + inv_2zeta*(2*pc_ol(4,4) + pc_ol(7,1))
+
+pc_ol(1,5) = PB(1)*pc_ol(1,2) + inv_2zeta*(preFactorOL)
+
+pc_ol(2,5) = PA(1)*pc_ol(1,5) + inv_2zeta*(2*pc_ol(1,2))
+
+pc_ol(3,5) = PA(2)*pc_ol(1,5)
+
+pc_ol(4,5) = PA(3)*pc_ol(1,5)
+
+pc_ol(5,5) = PA(1)*pc_ol(2,5) + inv_2zeta*(pc_ol(1,5) + 2*pc_ol(2,2))
+
+pc_ol(6,5) = PA(2)*pc_ol(3,5) + inv_2zeta*(pc_ol(1,5))
+
+pc_ol(7,5) = PA(3)*pc_ol(4,5) + inv_2zeta*(pc_ol(1,5))
+
+pc_ol(8,5) = PA(2)*pc_ol(2,5)
+
+pc_ol(9,5) = PA(3)*pc_ol(2,5)
+
+pc_ol(10,5) = PA(3)*pc_ol(3,5)
+
+pc_ol(11,5) = PA(3)*pc_ol(8,5)
+
+pc_ol(12,5) = PA(2)*pc_ol(5,5)
+
+pc_ol(13,5) = PA(3)*pc_ol(5,5)
+
+pc_ol(14,5) = PA(1)*pc_ol(6,5) + inv_2zeta*(2*pc_ol(6,2))
+
+pc_ol(15,5) = PA(3)*pc_ol(6,5)
+
+pc_ol(16,5) = PA(1)*pc_ol(7,5) + inv_2zeta*(2*pc_ol(7,2))
+
+pc_ol(17,5) = PA(2)*pc_ol(7,5)
+
+pc_ol(18,5) = PA(1)*pc_ol(5,5) + inv_2zeta*(2*pc_ol(2,5) + 2*pc_ol(5,2))
+
+pc_ol(19,5) = PA(2)*pc_ol(6,5) + inv_2zeta*(2*pc_ol(3,5))
+
+pc_ol(20,5) = PA(3)*pc_ol(7,5) + inv_2zeta*(2*pc_ol(4,5))
+
+pc_ol(1,6) = PB(2)*pc_ol(1,3) + inv_2zeta*(preFactorOL)
+
+pc_ol(2,6) = PA(1)*pc_ol(1,6)
+
+pc_ol(3,6) = PA(2)*pc_ol(1,6) + inv_2zeta*(2*pc_ol(1,3))
+
+pc_ol(4,6) = PA(3)*pc_ol(1,6)
+
+pc_ol(5,6) = PA(1)*pc_ol(2,6) + inv_2zeta*(pc_ol(1,6))
+
+pc_ol(6,6) = PA(2)*pc_ol(3,6) + inv_2zeta*(pc_ol(1,6) + 2*pc_ol(3,3))
+
+pc_ol(7,6) = PA(3)*pc_ol(4,6) + inv_2zeta*(pc_ol(1,6))
+
+pc_ol(8,6) = PA(2)*pc_ol(2,6) + inv_2zeta*(2*pc_ol(2,3))
+
+pc_ol(9,6) = PA(3)*pc_ol(2,6)
+
+pc_ol(10,6) = PA(3)*pc_ol(3,6)
+
+pc_ol(11,6) = PA(3)*pc_ol(8,6)
+
+pc_ol(12,6) = PA(2)*pc_ol(5,6) + inv_2zeta*(2*pc_ol(5,3))
+
+pc_ol(13,6) = PA(3)*pc_ol(5,6)
+
+pc_ol(14,6) = PA(1)*pc_ol(6,6)
+
+pc_ol(15,6) = PA(3)*pc_ol(6,6)
+
+pc_ol(16,6) = PA(1)*pc_ol(7,6)
+
+pc_ol(17,6) = PA(2)*pc_ol(7,6) + inv_2zeta*(2*pc_ol(7,3))
+
+pc_ol(18,6) = PA(1)*pc_ol(5,6) + inv_2zeta*(2*pc_ol(2,6))
+
+pc_ol(19,6) = PA(2)*pc_ol(6,6) + inv_2zeta*(2*pc_ol(3,6) + 2*pc_ol(6,3))
+
+pc_ol(20,6) = PA(3)*pc_ol(7,6) + inv_2zeta*(2*pc_ol(4,6))
+
+pc_ol(1,7) = PB(3)*pc_ol(1,4) + inv_2zeta*(preFactorOL)
+
+pc_ol(2,7) = PA(1)*pc_ol(1,7)
+
+pc_ol(3,7) = PA(2)*pc_ol(1,7)
+
+pc_ol(4,7) = PA(3)*pc_ol(1,7) + inv_2zeta*(2*pc_ol(1,4))
+
+pc_ol(5,7) = PA(1)*pc_ol(2,7) + inv_2zeta*(pc_ol(1,7))
+
+pc_ol(6,7) = PA(2)*pc_ol(3,7) + inv_2zeta*(pc_ol(1,7))
+
+pc_ol(7,7) = PA(3)*pc_ol(4,7) + inv_2zeta*(pc_ol(1,7) + 2*pc_ol(4,4))
+
+pc_ol(8,7) = PA(2)*pc_ol(2,7)
+
+pc_ol(9,7) = PA(3)*pc_ol(2,7) + inv_2zeta*(2*pc_ol(2,4))
+
+pc_ol(10,7) = PA(3)*pc_ol(3,7) + inv_2zeta*(2*pc_ol(3,4))
+
+pc_ol(11,7) = PA(3)*pc_ol(8,7) + inv_2zeta*(2*pc_ol(8,4))
+
+pc_ol(12,7) = PA(2)*pc_ol(5,7)
+
+pc_ol(13,7) = PA(3)*pc_ol(5,7) + inv_2zeta*(2*pc_ol(5,4))
+
+pc_ol(14,7) = PA(1)*pc_ol(6,7)
+
+pc_ol(15,7) = PA(3)*pc_ol(6,7) + inv_2zeta*(2*pc_ol(6,4))
+
+pc_ol(16,7) = PA(1)*pc_ol(7,7)
+
+pc_ol(17,7) = PA(2)*pc_ol(7,7)
+
+pc_ol(18,7) = PA(1)*pc_ol(5,7) + inv_2zeta*(2*pc_ol(2,7))
+
+pc_ol(19,7) = PA(2)*pc_ol(6,7) + inv_2zeta*(2*pc_ol(3,7))
+
+pc_ol(20,7) = PA(3)*pc_ol(7,7) + inv_2zeta*(2*pc_ol(4,7) + 2*pc_ol(7,4))
+
+pc_ol(1,8) = PB(2)*pc_ol(1,2)
+
+pc_ol(2,8) = PA(1)*pc_ol(1,8) + inv_2zeta*(pc_ol(1,3))
+
+pc_ol(3,8) = PA(2)*pc_ol(1,8) + inv_2zeta*(pc_ol(1,2))
+
+pc_ol(4,8) = PA(3)*pc_ol(1,8)
+
+pc_ol(5,8) = PA(1)*pc_ol(2,8) + inv_2zeta*(pc_ol(1,8) + pc_ol(2,3))
+
+pc_ol(6,8) = PA(2)*pc_ol(3,8) + inv_2zeta*(pc_ol(1,8) + pc_ol(3,2))
+
+pc_ol(7,8) = PA(3)*pc_ol(4,8) + inv_2zeta*(pc_ol(1,8))
+
+pc_ol(8,8) = PA(2)*pc_ol(2,8) + inv_2zeta*(pc_ol(2,2))
+
+pc_ol(9,8) = PA(3)*pc_ol(2,8)
+
+pc_ol(10,8) = PA(3)*pc_ol(3,8)
+
+pc_ol(11,8) = PA(3)*pc_ol(8,8)
+
+pc_ol(12,8) = PA(2)*pc_ol(5,8) + inv_2zeta*(pc_ol(5,2))
+
+pc_ol(13,8) = PA(3)*pc_ol(5,8)
+
+pc_ol(14,8) = PA(1)*pc_ol(6,8) + inv_2zeta*(pc_ol(6,3))
+
+pc_ol(15,8) = PA(3)*pc_ol(6,8)
+
+pc_ol(16,8) = PA(1)*pc_ol(7,8) + inv_2zeta*(pc_ol(7,3))
+
+pc_ol(17,8) = PA(2)*pc_ol(7,8) + inv_2zeta*(pc_ol(7,2))
+
+pc_ol(18,8) = PA(1)*pc_ol(5,8) + inv_2zeta*(2*pc_ol(2,8) + pc_ol(5,3))
+
+pc_ol(19,8) = PA(2)*pc_ol(6,8) + inv_2zeta*(2*pc_ol(3,8) + pc_ol(6,2))
+
+pc_ol(20,8) = PA(3)*pc_ol(7,8) + inv_2zeta*(2*pc_ol(4,8))
+
+pc_ol(1,9) = PB(3)*pc_ol(1,2)
+
+pc_ol(2,9) = PA(1)*pc_ol(1,9) + inv_2zeta*(pc_ol(1,4))
+
+pc_ol(3,9) = PA(2)*pc_ol(1,9)
+
+pc_ol(4,9) = PA(3)*pc_ol(1,9) + inv_2zeta*(pc_ol(1,2))
+
+pc_ol(5,9) = PA(1)*pc_ol(2,9) + inv_2zeta*(pc_ol(1,9) + pc_ol(2,4))
+
+pc_ol(6,9) = PA(2)*pc_ol(3,9) + inv_2zeta*(pc_ol(1,9))
+
+pc_ol(7,9) = PA(3)*pc_ol(4,9) + inv_2zeta*(pc_ol(1,9) + pc_ol(4,2))
+
+pc_ol(8,9) = PA(2)*pc_ol(2,9)
+
+pc_ol(9,9) = PA(3)*pc_ol(2,9) + inv_2zeta*(pc_ol(2,2))
+
+pc_ol(10,9) = PA(3)*pc_ol(3,9) + inv_2zeta*(pc_ol(3,2))
+
+pc_ol(11,9) = PA(3)*pc_ol(8,9) + inv_2zeta*(pc_ol(8,2))
+
+pc_ol(12,9) = PA(2)*pc_ol(5,9)
+
+pc_ol(13,9) = PA(3)*pc_ol(5,9) + inv_2zeta*(pc_ol(5,2))
+
+pc_ol(14,9) = PA(1)*pc_ol(6,9) + inv_2zeta*(pc_ol(6,4))
+
+pc_ol(15,9) = PA(3)*pc_ol(6,9) + inv_2zeta*(pc_ol(6,2))
+
+pc_ol(16,9) = PA(1)*pc_ol(7,9) + inv_2zeta*(pc_ol(7,4))
+
+pc_ol(17,9) = PA(2)*pc_ol(7,9)
+
+pc_ol(18,9) = PA(1)*pc_ol(5,9) + inv_2zeta*(2*pc_ol(2,9) + pc_ol(5,4))
+
+pc_ol(19,9) = PA(2)*pc_ol(6,9) + inv_2zeta*(2*pc_ol(3,9))
+
+pc_ol(20,9) = PA(3)*pc_ol(7,9) + inv_2zeta*(2*pc_ol(4,9) + pc_ol(7,2))
+
+pc_ol(1,10) = PB(3)*pc_ol(1,3)
+
+pc_ol(2,10) = PA(1)*pc_ol(1,10)
+
+pc_ol(3,10) = PA(2)*pc_ol(1,10) + inv_2zeta*(pc_ol(1,4))
+
+pc_ol(4,10) = PA(3)*pc_ol(1,10) + inv_2zeta*(pc_ol(1,3))
+
+pc_ol(5,10) = PA(1)*pc_ol(2,10) + inv_2zeta*(pc_ol(1,10))
+
+pc_ol(6,10) = PA(2)*pc_ol(3,10) + inv_2zeta*(pc_ol(1,10) + pc_ol(3,4))
+
+pc_ol(7,10) = PA(3)*pc_ol(4,10) + inv_2zeta*(pc_ol(1,10) + pc_ol(4,3))
+
+pc_ol(8,10) = PA(2)*pc_ol(2,10) + inv_2zeta*(pc_ol(2,4))
+
+pc_ol(9,10) = PA(3)*pc_ol(2,10) + inv_2zeta*(pc_ol(2,3))
+
+pc_ol(10,10) = PA(3)*pc_ol(3,10) + inv_2zeta*(pc_ol(3,3))
+
+pc_ol(11,10) = PA(3)*pc_ol(8,10) + inv_2zeta*(pc_ol(8,3))
+
+pc_ol(12,10) = PA(2)*pc_ol(5,10) + inv_2zeta*(pc_ol(5,4))
+
+pc_ol(13,10) = PA(3)*pc_ol(5,10) + inv_2zeta*(pc_ol(5,3))
+
+pc_ol(14,10) = PA(1)*pc_ol(6,10)
+
+pc_ol(15,10) = PA(3)*pc_ol(6,10) + inv_2zeta*(pc_ol(6,3))
+
+pc_ol(16,10) = PA(1)*pc_ol(7,10)
+
+pc_ol(17,10) = PA(2)*pc_ol(7,10) + inv_2zeta*(pc_ol(7,4))
+
+pc_ol(18,10) = PA(1)*pc_ol(5,10) + inv_2zeta*(2*pc_ol(2,10))
+
+pc_ol(19,10) = PA(2)*pc_ol(6,10) + inv_2zeta*(2*pc_ol(3,10) + pc_ol(6,4))
+
+pc_ol(20,10) = PA(3)*pc_ol(7,10) + inv_2zeta*(2*pc_ol(4,10) + pc_ol(7,3))
+
+pc_ol(1,11) = PB(3)*pc_ol(1,8)
+
+pc_ol(2,11) = PA(1)*pc_ol(1,11) + inv_2zeta*(pc_ol(1,10))
+
+pc_ol(3,11) = PA(2)*pc_ol(1,11) + inv_2zeta*(pc_ol(1,9))
+
+pc_ol(4,11) = PA(3)*pc_ol(1,11) + inv_2zeta*(pc_ol(1,8))
+
+pc_ol(5,11) = PA(1)*pc_ol(2,11) + inv_2zeta*(pc_ol(1,11) + pc_ol(2,10))
+
+pc_ol(6,11) = PA(2)*pc_ol(3,11) + inv_2zeta*(pc_ol(1,11) + pc_ol(3,9))
+
+pc_ol(7,11) = PA(3)*pc_ol(4,11) + inv_2zeta*(pc_ol(1,11) + pc_ol(4,8))
+
+pc_ol(8,11) = PA(2)*pc_ol(2,11) + inv_2zeta*(pc_ol(2,9))
+
+pc_ol(9,11) = PA(3)*pc_ol(2,11) + inv_2zeta*(pc_ol(2,8))
+
+pc_ol(10,11) = PA(3)*pc_ol(3,11) + inv_2zeta*(pc_ol(3,8))
+
+pc_ol(11,11) = PA(3)*pc_ol(8,11) + inv_2zeta*(pc_ol(8,8))
+
+pc_ol(12,11) = PA(2)*pc_ol(5,11) + inv_2zeta*(pc_ol(5,9))
+
+pc_ol(13,11) = PA(3)*pc_ol(5,11) + inv_2zeta*(pc_ol(5,8))
+
+pc_ol(14,11) = PA(1)*pc_ol(6,11) + inv_2zeta*(pc_ol(6,10))
+
+pc_ol(15,11) = PA(3)*pc_ol(6,11) + inv_2zeta*(pc_ol(6,8))
+
+pc_ol(16,11) = PA(1)*pc_ol(7,11) + inv_2zeta*(pc_ol(7,10))
+
+pc_ol(17,11) = PA(2)*pc_ol(7,11) + inv_2zeta*(pc_ol(7,9))
+
+pc_ol(18,11) = PA(1)*pc_ol(5,11) + inv_2zeta*(2*pc_ol(2,11) + pc_ol(5,10))
+
+pc_ol(19,11) = PA(2)*pc_ol(6,11) + inv_2zeta*(2*pc_ol(3,11) + pc_ol(6,9))
+
+pc_ol(20,11) = PA(3)*pc_ol(7,11) + inv_2zeta*(2*pc_ol(4,11) + pc_ol(7,8))
+
+pc_ol(1,12) = PB(2)*pc_ol(1,5)
+
+pc_ol(2,12) = PA(1)*pc_ol(1,12) + inv_2zeta*(2*pc_ol(1,8))
+
+pc_ol(3,12) = PA(2)*pc_ol(1,12) + inv_2zeta*(pc_ol(1,5))
+
+pc_ol(4,12) = PA(3)*pc_ol(1,12)
+
+pc_ol(5,12) = PA(1)*pc_ol(2,12) + inv_2zeta*(pc_ol(1,12) + 2*pc_ol(2,8))
+
+pc_ol(6,12) = PA(2)*pc_ol(3,12) + inv_2zeta*(pc_ol(1,12) + pc_ol(3,5))
+
+pc_ol(7,12) = PA(3)*pc_ol(4,12) + inv_2zeta*(pc_ol(1,12))
+
+pc_ol(8,12) = PA(2)*pc_ol(2,12) + inv_2zeta*(pc_ol(2,5))
+
+pc_ol(9,12) = PA(3)*pc_ol(2,12)
+
+pc_ol(10,12) = PA(3)*pc_ol(3,12)
+
+pc_ol(11,12) = PA(3)*pc_ol(8,12)
+
+pc_ol(12,12) = PA(2)*pc_ol(5,12) + inv_2zeta*(pc_ol(5,5))
+
+pc_ol(13,12) = PA(3)*pc_ol(5,12)
+
+pc_ol(14,12) = PA(1)*pc_ol(6,12) + inv_2zeta*(2*pc_ol(6,8))
+
+pc_ol(15,12) = PA(3)*pc_ol(6,12)
+
+pc_ol(16,12) = PA(1)*pc_ol(7,12) + inv_2zeta*(2*pc_ol(7,8))
+
+pc_ol(17,12) = PA(2)*pc_ol(7,12) + inv_2zeta*(pc_ol(7,5))
+
+pc_ol(18,12) = PA(1)*pc_ol(5,12) + inv_2zeta*(2*pc_ol(2,12) + 2*pc_ol(5,8))
+
+pc_ol(19,12) = PA(2)*pc_ol(6,12) + inv_2zeta*(2*pc_ol(3,12) + pc_ol(6,5))
+
+pc_ol(20,12) = PA(3)*pc_ol(7,12) + inv_2zeta*(2*pc_ol(4,12))
+
+pc_ol(1,13) = PB(3)*pc_ol(1,5)
+
+pc_ol(2,13) = PA(1)*pc_ol(1,13) + inv_2zeta*(2*pc_ol(1,9))
+
+pc_ol(3,13) = PA(2)*pc_ol(1,13)
+
+pc_ol(4,13) = PA(3)*pc_ol(1,13) + inv_2zeta*(pc_ol(1,5))
+
+pc_ol(5,13) = PA(1)*pc_ol(2,13) + inv_2zeta*(pc_ol(1,13) + 2*pc_ol(2,9))
+
+pc_ol(6,13) = PA(2)*pc_ol(3,13) + inv_2zeta*(pc_ol(1,13))
+
+pc_ol(7,13) = PA(3)*pc_ol(4,13) + inv_2zeta*(pc_ol(1,13) + pc_ol(4,5))
+
+pc_ol(8,13) = PA(2)*pc_ol(2,13)
+
+pc_ol(9,13) = PA(3)*pc_ol(2,13) + inv_2zeta*(pc_ol(2,5))
+
+pc_ol(10,13) = PA(3)*pc_ol(3,13) + inv_2zeta*(pc_ol(3,5))
+
+pc_ol(11,13) = PA(3)*pc_ol(8,13) + inv_2zeta*(pc_ol(8,5))
+
+pc_ol(12,13) = PA(2)*pc_ol(5,13)
+
+pc_ol(13,13) = PA(3)*pc_ol(5,13) + inv_2zeta*(pc_ol(5,5))
+
+pc_ol(14,13) = PA(1)*pc_ol(6,13) + inv_2zeta*(2*pc_ol(6,9))
+
+pc_ol(15,13) = PA(3)*pc_ol(6,13) + inv_2zeta*(pc_ol(6,5))
+
+pc_ol(16,13) = PA(1)*pc_ol(7,13) + inv_2zeta*(2*pc_ol(7,9))
+
+pc_ol(17,13) = PA(2)*pc_ol(7,13)
+
+pc_ol(18,13) = PA(1)*pc_ol(5,13) + inv_2zeta*(2*pc_ol(2,13) + 2*pc_ol(5,9))
+
+pc_ol(19,13) = PA(2)*pc_ol(6,13) + inv_2zeta*(2*pc_ol(3,13))
+
+pc_ol(20,13) = PA(3)*pc_ol(7,13) + inv_2zeta*(2*pc_ol(4,13) + pc_ol(7,5))
+
+pc_ol(1,14) = PB(1)*pc_ol(1,6)
+
+pc_ol(2,14) = PA(1)*pc_ol(1,14) + inv_2zeta*(pc_ol(1,6))
+
+pc_ol(3,14) = PA(2)*pc_ol(1,14) + inv_2zeta*(2*pc_ol(1,8))
+
+pc_ol(4,14) = PA(3)*pc_ol(1,14)
+
+pc_ol(5,14) = PA(1)*pc_ol(2,14) + inv_2zeta*(pc_ol(1,14) + pc_ol(2,6))
+
+pc_ol(6,14) = PA(2)*pc_ol(3,14) + inv_2zeta*(pc_ol(1,14) + 2*pc_ol(3,8))
+
+pc_ol(7,14) = PA(3)*pc_ol(4,14) + inv_2zeta*(pc_ol(1,14))
+
+pc_ol(8,14) = PA(2)*pc_ol(2,14) + inv_2zeta*(2*pc_ol(2,8))
+
+pc_ol(9,14) = PA(3)*pc_ol(2,14)
+
+pc_ol(10,14) = PA(3)*pc_ol(3,14)
+
+pc_ol(11,14) = PA(3)*pc_ol(8,14)
+
+pc_ol(12,14) = PA(2)*pc_ol(5,14) + inv_2zeta*(2*pc_ol(5,8))
+
+pc_ol(13,14) = PA(3)*pc_ol(5,14)
+
+pc_ol(14,14) = PA(1)*pc_ol(6,14) + inv_2zeta*(pc_ol(6,6))
+
+pc_ol(15,14) = PA(3)*pc_ol(6,14)
+
+pc_ol(16,14) = PA(1)*pc_ol(7,14) + inv_2zeta*(pc_ol(7,6))
+
+pc_ol(17,14) = PA(2)*pc_ol(7,14) + inv_2zeta*(2*pc_ol(7,8))
+
+pc_ol(18,14) = PA(1)*pc_ol(5,14) + inv_2zeta*(2*pc_ol(2,14) + pc_ol(5,6))
+
+pc_ol(19,14) = PA(2)*pc_ol(6,14) + inv_2zeta*(2*pc_ol(3,14) + 2*pc_ol(6,8))
+
+pc_ol(20,14) = PA(3)*pc_ol(7,14) + inv_2zeta*(2*pc_ol(4,14))
+
+pc_ol(1,15) = PB(3)*pc_ol(1,6)
+
+pc_ol(2,15) = PA(1)*pc_ol(1,15)
+
+pc_ol(3,15) = PA(2)*pc_ol(1,15) + inv_2zeta*(2*pc_ol(1,10))
+
+pc_ol(4,15) = PA(3)*pc_ol(1,15) + inv_2zeta*(pc_ol(1,6))
+
+pc_ol(5,15) = PA(1)*pc_ol(2,15) + inv_2zeta*(pc_ol(1,15))
+
+pc_ol(6,15) = PA(2)*pc_ol(3,15) + inv_2zeta*(pc_ol(1,15) + 2*pc_ol(3,10))
+
+pc_ol(7,15) = PA(3)*pc_ol(4,15) + inv_2zeta*(pc_ol(1,15) + pc_ol(4,6))
+
+pc_ol(8,15) = PA(2)*pc_ol(2,15) + inv_2zeta*(2*pc_ol(2,10))
+
+pc_ol(9,15) = PA(3)*pc_ol(2,15) + inv_2zeta*(pc_ol(2,6))
+
+pc_ol(10,15) = PA(3)*pc_ol(3,15) + inv_2zeta*(pc_ol(3,6))
+
+pc_ol(11,15) = PA(3)*pc_ol(8,15) + inv_2zeta*(pc_ol(8,6))
+
+pc_ol(12,15) = PA(2)*pc_ol(5,15) + inv_2zeta*(2*pc_ol(5,10))
+
+pc_ol(13,15) = PA(3)*pc_ol(5,15) + inv_2zeta*(pc_ol(5,6))
+
+pc_ol(14,15) = PA(1)*pc_ol(6,15)
+
+pc_ol(15,15) = PA(3)*pc_ol(6,15) + inv_2zeta*(pc_ol(6,6))
+
+pc_ol(16,15) = PA(1)*pc_ol(7,15)
+
+pc_ol(17,15) = PA(2)*pc_ol(7,15) + inv_2zeta*(2*pc_ol(7,10))
+
+pc_ol(18,15) = PA(1)*pc_ol(5,15) + inv_2zeta*(2*pc_ol(2,15))
+
+pc_ol(19,15) = PA(2)*pc_ol(6,15) + inv_2zeta*(2*pc_ol(3,15) + 2*pc_ol(6,10))
+
+pc_ol(20,15) = PA(3)*pc_ol(7,15) + inv_2zeta*(2*pc_ol(4,15) + pc_ol(7,6))
+
+pc_ol(1,16) = PB(1)*pc_ol(1,7)
+
+pc_ol(2,16) = PA(1)*pc_ol(1,16) + inv_2zeta*(pc_ol(1,7))
+
+pc_ol(3,16) = PA(2)*pc_ol(1,16)
+
+pc_ol(4,16) = PA(3)*pc_ol(1,16) + inv_2zeta*(2*pc_ol(1,9))
+
+pc_ol(5,16) = PA(1)*pc_ol(2,16) + inv_2zeta*(pc_ol(1,16) + pc_ol(2,7))
+
+pc_ol(6,16) = PA(2)*pc_ol(3,16) + inv_2zeta*(pc_ol(1,16))
+
+pc_ol(7,16) = PA(3)*pc_ol(4,16) + inv_2zeta*(pc_ol(1,16) + 2*pc_ol(4,9))
+
+pc_ol(8,16) = PA(2)*pc_ol(2,16)
+
+pc_ol(9,16) = PA(3)*pc_ol(2,16) + inv_2zeta*(2*pc_ol(2,9))
+
+pc_ol(10,16) = PA(3)*pc_ol(3,16) + inv_2zeta*(2*pc_ol(3,9))
+
+pc_ol(11,16) = PA(3)*pc_ol(8,16) + inv_2zeta*(2*pc_ol(8,9))
+
+pc_ol(12,16) = PA(2)*pc_ol(5,16)
+
+pc_ol(13,16) = PA(3)*pc_ol(5,16) + inv_2zeta*(2*pc_ol(5,9))
+
+pc_ol(14,16) = PA(1)*pc_ol(6,16) + inv_2zeta*(pc_ol(6,7))
+
+pc_ol(15,16) = PA(3)*pc_ol(6,16) + inv_2zeta*(2*pc_ol(6,9))
+
+pc_ol(16,16) = PA(1)*pc_ol(7,16) + inv_2zeta*(pc_ol(7,7))
+
+pc_ol(17,16) = PA(2)*pc_ol(7,16)
+
+pc_ol(18,16) = PA(1)*pc_ol(5,16) + inv_2zeta*(2*pc_ol(2,16) + pc_ol(5,7))
+
+pc_ol(19,16) = PA(2)*pc_ol(6,16) + inv_2zeta*(2*pc_ol(3,16))
+
+pc_ol(20,16) = PA(3)*pc_ol(7,16) + inv_2zeta*(2*pc_ol(4,16) + 2*pc_ol(7,9))
+
+pc_ol(1,17) = PB(2)*pc_ol(1,7)
+
+pc_ol(2,17) = PA(1)*pc_ol(1,17)
+
+pc_ol(3,17) = PA(2)*pc_ol(1,17) + inv_2zeta*(pc_ol(1,7))
+
+pc_ol(4,17) = PA(3)*pc_ol(1,17) + inv_2zeta*(2*pc_ol(1,10))
+
+pc_ol(5,17) = PA(1)*pc_ol(2,17) + inv_2zeta*(pc_ol(1,17))
+
+pc_ol(6,17) = PA(2)*pc_ol(3,17) + inv_2zeta*(pc_ol(1,17) + pc_ol(3,7))
+
+pc_ol(7,17) = PA(3)*pc_ol(4,17) + inv_2zeta*(pc_ol(1,17) + 2*pc_ol(4,10))
+
+pc_ol(8,17) = PA(2)*pc_ol(2,17) + inv_2zeta*(pc_ol(2,7))
+
+pc_ol(9,17) = PA(3)*pc_ol(2,17) + inv_2zeta*(2*pc_ol(2,10))
+
+pc_ol(10,17) = PA(3)*pc_ol(3,17) + inv_2zeta*(2*pc_ol(3,10))
+
+pc_ol(11,17) = PA(3)*pc_ol(8,17) + inv_2zeta*(2*pc_ol(8,10))
+
+pc_ol(12,17) = PA(2)*pc_ol(5,17) + inv_2zeta*(pc_ol(5,7))
+
+pc_ol(13,17) = PA(3)*pc_ol(5,17) + inv_2zeta*(2*pc_ol(5,10))
+
+pc_ol(14,17) = PA(1)*pc_ol(6,17)
+
+pc_ol(15,17) = PA(3)*pc_ol(6,17) + inv_2zeta*(2*pc_ol(6,10))
+
+pc_ol(16,17) = PA(1)*pc_ol(7,17)
+
+pc_ol(17,17) = PA(2)*pc_ol(7,17) + inv_2zeta*(pc_ol(7,7))
+
+pc_ol(18,17) = PA(1)*pc_ol(5,17) + inv_2zeta*(2*pc_ol(2,17))
+
+pc_ol(19,17) = PA(2)*pc_ol(6,17) + inv_2zeta*(2*pc_ol(3,17) + pc_ol(6,7))
+
+pc_ol(20,17) = PA(3)*pc_ol(7,17) + inv_2zeta*(2*pc_ol(4,17) + 2*pc_ol(7,10))
+
+pc_ol(1,18) = PB(1)*pc_ol(1,5) + inv_2zeta*(2*pc_ol(1,2))
+
+pc_ol(2,18) = PA(1)*pc_ol(1,18) + inv_2zeta*(3*pc_ol(1,5))
+
+pc_ol(3,18) = PA(2)*pc_ol(1,18)
+
+pc_ol(4,18) = PA(3)*pc_ol(1,18)
+
+pc_ol(5,18) = PA(1)*pc_ol(2,18) + inv_2zeta*(pc_ol(1,18) + 3*pc_ol(2,5))
+
+pc_ol(6,18) = PA(2)*pc_ol(3,18) + inv_2zeta*(pc_ol(1,18))
+
+pc_ol(7,18) = PA(3)*pc_ol(4,18) + inv_2zeta*(pc_ol(1,18))
+
+pc_ol(8,18) = PA(2)*pc_ol(2,18)
+
+pc_ol(9,18) = PA(3)*pc_ol(2,18)
+
+pc_ol(10,18) = PA(3)*pc_ol(3,18)
+
+pc_ol(11,18) = PA(3)*pc_ol(8,18)
+
+pc_ol(12,18) = PA(2)*pc_ol(5,18)
+
+pc_ol(13,18) = PA(3)*pc_ol(5,18)
+
+pc_ol(14,18) = PA(1)*pc_ol(6,18) + inv_2zeta*(3*pc_ol(6,5))
+
+pc_ol(15,18) = PA(3)*pc_ol(6,18)
+
+pc_ol(16,18) = PA(1)*pc_ol(7,18) + inv_2zeta*(3*pc_ol(7,5))
+
+pc_ol(17,18) = PA(2)*pc_ol(7,18)
+
+pc_ol(18,18) = PA(1)*pc_ol(5,18) + inv_2zeta*(2*pc_ol(2,18) + 3*pc_ol(5,5))
+
+pc_ol(19,18) = PA(2)*pc_ol(6,18) + inv_2zeta*(2*pc_ol(3,18))
+
+pc_ol(20,18) = PA(3)*pc_ol(7,18) + inv_2zeta*(2*pc_ol(4,18))
+
+pc_ol(1,19) = PB(2)*pc_ol(1,6) + inv_2zeta*(2*pc_ol(1,3))
+
+pc_ol(2,19) = PA(1)*pc_ol(1,19)
+
+pc_ol(3,19) = PA(2)*pc_ol(1,19) + inv_2zeta*(3*pc_ol(1,6))
+
+pc_ol(4,19) = PA(3)*pc_ol(1,19)
+
+pc_ol(5,19) = PA(1)*pc_ol(2,19) + inv_2zeta*(pc_ol(1,19))
+
+pc_ol(6,19) = PA(2)*pc_ol(3,19) + inv_2zeta*(pc_ol(1,19) + 3*pc_ol(3,6))
+
+pc_ol(7,19) = PA(3)*pc_ol(4,19) + inv_2zeta*(pc_ol(1,19))
+
+pc_ol(8,19) = PA(2)*pc_ol(2,19) + inv_2zeta*(3*pc_ol(2,6))
+
+pc_ol(9,19) = PA(3)*pc_ol(2,19)
+
+pc_ol(10,19) = PA(3)*pc_ol(3,19)
+
+pc_ol(11,19) = PA(3)*pc_ol(8,19)
+
+pc_ol(12,19) = PA(2)*pc_ol(5,19) + inv_2zeta*(3*pc_ol(5,6))
+
+pc_ol(13,19) = PA(3)*pc_ol(5,19)
+
+pc_ol(14,19) = PA(1)*pc_ol(6,19)
+
+pc_ol(15,19) = PA(3)*pc_ol(6,19)
+
+pc_ol(16,19) = PA(1)*pc_ol(7,19)
+
+pc_ol(17,19) = PA(2)*pc_ol(7,19) + inv_2zeta*(3*pc_ol(7,6))
+
+pc_ol(18,19) = PA(1)*pc_ol(5,19) + inv_2zeta*(2*pc_ol(2,19))
+
+pc_ol(19,19) = PA(2)*pc_ol(6,19) + inv_2zeta*(2*pc_ol(3,19) + 3*pc_ol(6,6))
+
+pc_ol(20,19) = PA(3)*pc_ol(7,19) + inv_2zeta*(2*pc_ol(4,19))
+
+pc_ol(1,20) = PB(3)*pc_ol(1,7) + inv_2zeta*(2*pc_ol(1,4))
+
+pc_ol(2,20) = PA(1)*pc_ol(1,20)
+
+pc_ol(3,20) = PA(2)*pc_ol(1,20)
+
+pc_ol(4,20) = PA(3)*pc_ol(1,20) + inv_2zeta*(3*pc_ol(1,7))
+
+pc_ol(5,20) = PA(1)*pc_ol(2,20) + inv_2zeta*(pc_ol(1,20))
+
+pc_ol(6,20) = PA(2)*pc_ol(3,20) + inv_2zeta*(pc_ol(1,20))
+
+pc_ol(7,20) = PA(3)*pc_ol(4,20) + inv_2zeta*(pc_ol(1,20) + 3*pc_ol(4,7))
+
+pc_ol(8,20) = PA(2)*pc_ol(2,20)
+
+pc_ol(9,20) = PA(3)*pc_ol(2,20) + inv_2zeta*(3*pc_ol(2,7))
+
+pc_ol(10,20) = PA(3)*pc_ol(3,20) + inv_2zeta*(3*pc_ol(3,7))
+
+pc_ol(11,20) = PA(3)*pc_ol(8,20) + inv_2zeta*(3*pc_ol(8,7))
+
+pc_ol(12,20) = PA(2)*pc_ol(5,20)
+
+pc_ol(13,20) = PA(3)*pc_ol(5,20) + inv_2zeta*(3*pc_ol(5,7))
+
+pc_ol(14,20) = PA(1)*pc_ol(6,20)
+
+pc_ol(15,20) = PA(3)*pc_ol(6,20) + inv_2zeta*(3*pc_ol(6,7))
+
+pc_ol(16,20) = PA(1)*pc_ol(7,20)
+
+pc_ol(17,20) = PA(2)*pc_ol(7,20)
+
+pc_ol(18,20) = PA(1)*pc_ol(5,20) + inv_2zeta*(2*pc_ol(2,20))
+
+pc_ol(19,20) = PA(2)*pc_ol(6,20) + inv_2zeta*(2*pc_ol(3,20))
+
+pc_ol(20,20) = PA(3)*pc_ol(7,20) + inv_2zeta*(2*pc_ol(4,20) + 3*pc_ol(7,7))
+
+pc(1,1,1) = preFactorMM(1)
+
+pc(2,1,1) = PA(1)*preFactorMM(1) + zeta_b_zeta*preFactorOL
+
+pc(3,1,1) = PA(2)*preFactorMM(1)
+
+pc(4,1,1) = PA(3)*preFactorMM(1)
+
+pc(5,1,1) = PA(1)*pc(2,1,1) + inv_2zeta*(preFactorMM(1)) + zeta_b_zeta*pc_ol(2&
+&,1)
+
+pc(6,1,1) = PA(2)*pc(3,1,1) + inv_2zeta*(preFactorMM(1))
+
+pc(7,1,1) = PA(3)*pc(4,1,1) + inv_2zeta*(preFactorMM(1))
+
+pc(8,1,1) = PA(2)*pc(2,1,1)
+
+pc(9,1,1) = PA(3)*pc(2,1,1)
+
+pc(10,1,1) = PA(3)*pc(3,1,1)
+
+pc(11,1,1) = PA(3)*pc(8,1,1)
+
+pc(12,1,1) = PA(2)*pc(5,1,1)
+
+pc(13,1,1) = PA(3)*pc(5,1,1)
+
+pc(14,1,1) = PA(1)*pc(6,1,1) + zeta_b_zeta*pc_ol(6,1)
+
+pc(15,1,1) = PA(3)*pc(6,1,1)
+
+pc(16,1,1) = PA(1)*pc(7,1,1) + zeta_b_zeta*pc_ol(7,1)
+
+pc(17,1,1) = PA(2)*pc(7,1,1)
+
+pc(18,1,1) = PA(1)*pc(5,1,1) + inv_2zeta*(2*pc(2,1,1)) + zeta_b_zeta*pc_ol(5,1&
+&)
+
+pc(19,1,1) = PA(2)*pc(6,1,1) + inv_2zeta*(2*pc(3,1,1))
+
+pc(20,1,1) = PA(3)*pc(7,1,1) + inv_2zeta*(2*pc(4,1,1))
+
+pc(1,2,1) = PB(1)*preFactorMM(1) - zeta_a_zeta*preFactorOL
+
+pc(2,2,1) = PA(1)*pc(1,2,1) + inv_2zeta*(preFactorMM(1)) + zeta_b_zeta*pc_ol(1&
+&,2)
+
+pc(3,2,1) = PA(2)*pc(1,2,1)
+
+pc(4,2,1) = PA(3)*pc(1,2,1)
+
+pc(5,2,1) = PA(1)*pc(2,2,1) + inv_2zeta*(pc(1,2,1) + pc(2,1,1)) + zeta_b_zeta*&
+&pc_ol(2,2)
+
+pc(6,2,1) = PA(2)*pc(3,2,1) + inv_2zeta*(pc(1,2,1))
+
+pc(7,2,1) = PA(3)*pc(4,2,1) + inv_2zeta*(pc(1,2,1))
+
+pc(8,2,1) = PA(2)*pc(2,2,1)
+
+pc(9,2,1) = PA(3)*pc(2,2,1)
+
+pc(10,2,1) = PA(3)*pc(3,2,1)
+
+pc(11,2,1) = PA(3)*pc(8,2,1)
+
+pc(12,2,1) = PA(2)*pc(5,2,1)
+
+pc(13,2,1) = PA(3)*pc(5,2,1)
+
+pc(14,2,1) = PA(1)*pc(6,2,1) + inv_2zeta*(pc(6,1,1)) + zeta_b_zeta*pc_ol(6,2)
+
+pc(15,2,1) = PA(3)*pc(6,2,1)
+
+pc(16,2,1) = PA(1)*pc(7,2,1) + inv_2zeta*(pc(7,1,1)) + zeta_b_zeta*pc_ol(7,2)
+
+pc(17,2,1) = PA(2)*pc(7,2,1)
+
+pc(18,2,1) = PA(1)*pc(5,2,1) + inv_2zeta*(2*pc(2,2,1) + pc(5,1,1)) + zeta_b_ze&
+&ta*pc_ol(5,2)
+
+pc(19,2,1) = PA(2)*pc(6,2,1) + inv_2zeta*(2*pc(3,2,1))
+
+pc(20,2,1) = PA(3)*pc(7,2,1) + inv_2zeta*(2*pc(4,2,1))
+
+pc(1,3,1) = PB(2)*preFactorMM(1)
+
+pc(2,3,1) = PA(1)*pc(1,3,1) + zeta_b_zeta*pc_ol(1,3)
+
+pc(3,3,1) = PA(2)*pc(1,3,1) + inv_2zeta*(preFactorMM(1))
+
+pc(4,3,1) = PA(3)*pc(1,3,1)
+
+pc(5,3,1) = PA(1)*pc(2,3,1) + inv_2zeta*(pc(1,3,1)) + zeta_b_zeta*pc_ol(2,3)
+
+pc(6,3,1) = PA(2)*pc(3,3,1) + inv_2zeta*(pc(1,3,1) + pc(3,1,1))
+
+pc(7,3,1) = PA(3)*pc(4,3,1) + inv_2zeta*(pc(1,3,1))
+
+pc(8,3,1) = PA(2)*pc(2,3,1) + inv_2zeta*(pc(2,1,1))
+
+pc(9,3,1) = PA(3)*pc(2,3,1)
+
+pc(10,3,1) = PA(3)*pc(3,3,1)
+
+pc(11,3,1) = PA(3)*pc(8,3,1)
+
+pc(12,3,1) = PA(2)*pc(5,3,1) + inv_2zeta*(pc(5,1,1))
+
+pc(13,3,1) = PA(3)*pc(5,3,1)
+
+pc(14,3,1) = PA(1)*pc(6,3,1) + zeta_b_zeta*pc_ol(6,3)
+
+pc(15,3,1) = PA(3)*pc(6,3,1)
+
+pc(16,3,1) = PA(1)*pc(7,3,1) + zeta_b_zeta*pc_ol(7,3)
+
+pc(17,3,1) = PA(2)*pc(7,3,1) + inv_2zeta*(pc(7,1,1))
+
+pc(18,3,1) = PA(1)*pc(5,3,1) + inv_2zeta*(2*pc(2,3,1)) + zeta_b_zeta*pc_ol(5,3&
+&)
+
+pc(19,3,1) = PA(2)*pc(6,3,1) + inv_2zeta*(2*pc(3,3,1) + pc(6,1,1))
+
+pc(20,3,1) = PA(3)*pc(7,3,1) + inv_2zeta*(2*pc(4,3,1))
+
+pc(1,4,1) = PB(3)*preFactorMM(1)
+
+pc(2,4,1) = PA(1)*pc(1,4,1) + zeta_b_zeta*pc_ol(1,4)
+
+pc(3,4,1) = PA(2)*pc(1,4,1)
+
+pc(4,4,1) = PA(3)*pc(1,4,1) + inv_2zeta*(preFactorMM(1))
+
+pc(5,4,1) = PA(1)*pc(2,4,1) + inv_2zeta*(pc(1,4,1)) + zeta_b_zeta*pc_ol(2,4)
+
+pc(6,4,1) = PA(2)*pc(3,4,1) + inv_2zeta*(pc(1,4,1))
+
+pc(7,4,1) = PA(3)*pc(4,4,1) + inv_2zeta*(pc(1,4,1) + pc(4,1,1))
+
+pc(8,4,1) = PA(2)*pc(2,4,1)
+
+pc(9,4,1) = PA(3)*pc(2,4,1) + inv_2zeta*(pc(2,1,1))
+
+pc(10,4,1) = PA(3)*pc(3,4,1) + inv_2zeta*(pc(3,1,1))
+
+pc(11,4,1) = PA(3)*pc(8,4,1) + inv_2zeta*(pc(8,1,1))
+
+pc(12,4,1) = PA(2)*pc(5,4,1)
+
+pc(13,4,1) = PA(3)*pc(5,4,1) + inv_2zeta*(pc(5,1,1))
+
+pc(14,4,1) = PA(1)*pc(6,4,1) + zeta_b_zeta*pc_ol(6,4)
+
+pc(15,4,1) = PA(3)*pc(6,4,1) + inv_2zeta*(pc(6,1,1))
+
+pc(16,4,1) = PA(1)*pc(7,4,1) + zeta_b_zeta*pc_ol(7,4)
+
+pc(17,4,1) = PA(2)*pc(7,4,1)
+
+pc(18,4,1) = PA(1)*pc(5,4,1) + inv_2zeta*(2*pc(2,4,1)) + zeta_b_zeta*pc_ol(5,4&
+&)
+
+pc(19,4,1) = PA(2)*pc(6,4,1) + inv_2zeta*(2*pc(3,4,1))
+
+pc(20,4,1) = PA(3)*pc(7,4,1) + inv_2zeta*(2*pc(4,4,1) + pc(7,1,1))
+
+pc(1,5,1) = PB(1)*pc(1,2,1) + inv_2zeta*(preFactorMM(1)) - zeta_a_zeta*pc_ol(1&
+&,2)
+
+pc(2,5,1) = PA(1)*pc(1,5,1) + inv_2zeta*(2*pc(1,2,1)) + zeta_b_zeta*pc_ol(1,5)
+
+pc(3,5,1) = PA(2)*pc(1,5,1)
+
+pc(4,5,1) = PA(3)*pc(1,5,1)
+
+pc(5,5,1) = PA(1)*pc(2,5,1) + inv_2zeta*(pc(1,5,1) + 2*pc(2,2,1)) + zeta_b_zet&
+&a*pc_ol(2,5)
+
+pc(6,5,1) = PA(2)*pc(3,5,1) + inv_2zeta*(pc(1,5,1))
+
+pc(7,5,1) = PA(3)*pc(4,5,1) + inv_2zeta*(pc(1,5,1))
+
+pc(8,5,1) = PA(2)*pc(2,5,1)
+
+pc(9,5,1) = PA(3)*pc(2,5,1)
+
+pc(10,5,1) = PA(3)*pc(3,5,1)
+
+pc(11,5,1) = PA(3)*pc(8,5,1)
+
+pc(12,5,1) = PA(2)*pc(5,5,1)
+
+pc(13,5,1) = PA(3)*pc(5,5,1)
+
+pc(14,5,1) = PA(1)*pc(6,5,1) + inv_2zeta*(2*pc(6,2,1)) + zeta_b_zeta*pc_ol(6,5&
+&)
+
+pc(15,5,1) = PA(3)*pc(6,5,1)
+
+pc(16,5,1) = PA(1)*pc(7,5,1) + inv_2zeta*(2*pc(7,2,1)) + zeta_b_zeta*pc_ol(7,5&
+&)
+
+pc(17,5,1) = PA(2)*pc(7,5,1)
+
+pc(18,5,1) = PA(1)*pc(5,5,1) + inv_2zeta*(2*pc(2,5,1) + 2*pc(5,2,1)) + zeta_b_&
+&zeta*pc_ol(5,5)
+
+pc(19,5,1) = PA(2)*pc(6,5,1) + inv_2zeta*(2*pc(3,5,1))
+
+pc(20,5,1) = PA(3)*pc(7,5,1) + inv_2zeta*(2*pc(4,5,1))
+
+pc(1,6,1) = PB(2)*pc(1,3,1) + inv_2zeta*(preFactorMM(1))
+
+pc(2,6,1) = PA(1)*pc(1,6,1) + zeta_b_zeta*pc_ol(1,6)
+
+pc(3,6,1) = PA(2)*pc(1,6,1) + inv_2zeta*(2*pc(1,3,1))
+
+pc(4,6,1) = PA(3)*pc(1,6,1)
+
+pc(5,6,1) = PA(1)*pc(2,6,1) + inv_2zeta*(pc(1,6,1)) + zeta_b_zeta*pc_ol(2,6)
+
+pc(6,6,1) = PA(2)*pc(3,6,1) + inv_2zeta*(pc(1,6,1) + 2*pc(3,3,1))
+
+pc(7,6,1) = PA(3)*pc(4,6,1) + inv_2zeta*(pc(1,6,1))
+
+pc(8,6,1) = PA(2)*pc(2,6,1) + inv_2zeta*(2*pc(2,3,1))
+
+pc(9,6,1) = PA(3)*pc(2,6,1)
+
+pc(10,6,1) = PA(3)*pc(3,6,1)
+
+pc(11,6,1) = PA(3)*pc(8,6,1)
+
+pc(12,6,1) = PA(2)*pc(5,6,1) + inv_2zeta*(2*pc(5,3,1))
+
+pc(13,6,1) = PA(3)*pc(5,6,1)
+
+pc(14,6,1) = PA(1)*pc(6,6,1) + zeta_b_zeta*pc_ol(6,6)
+
+pc(15,6,1) = PA(3)*pc(6,6,1)
+
+pc(16,6,1) = PA(1)*pc(7,6,1) + zeta_b_zeta*pc_ol(7,6)
+
+pc(17,6,1) = PA(2)*pc(7,6,1) + inv_2zeta*(2*pc(7,3,1))
+
+pc(18,6,1) = PA(1)*pc(5,6,1) + inv_2zeta*(2*pc(2,6,1)) + zeta_b_zeta*pc_ol(5,6&
+&)
+
+pc(19,6,1) = PA(2)*pc(6,6,1) + inv_2zeta*(2*pc(3,6,1) + 2*pc(6,3,1))
+
+pc(20,6,1) = PA(3)*pc(7,6,1) + inv_2zeta*(2*pc(4,6,1))
+
+pc(1,7,1) = PB(3)*pc(1,4,1) + inv_2zeta*(preFactorMM(1))
+
+pc(2,7,1) = PA(1)*pc(1,7,1) + zeta_b_zeta*pc_ol(1,7)
+
+pc(3,7,1) = PA(2)*pc(1,7,1)
+
+pc(4,7,1) = PA(3)*pc(1,7,1) + inv_2zeta*(2*pc(1,4,1))
+
+pc(5,7,1) = PA(1)*pc(2,7,1) + inv_2zeta*(pc(1,7,1)) + zeta_b_zeta*pc_ol(2,7)
+
+pc(6,7,1) = PA(2)*pc(3,7,1) + inv_2zeta*(pc(1,7,1))
+
+pc(7,7,1) = PA(3)*pc(4,7,1) + inv_2zeta*(pc(1,7,1) + 2*pc(4,4,1))
+
+pc(8,7,1) = PA(2)*pc(2,7,1)
+
+pc(9,7,1) = PA(3)*pc(2,7,1) + inv_2zeta*(2*pc(2,4,1))
+
+pc(10,7,1) = PA(3)*pc(3,7,1) + inv_2zeta*(2*pc(3,4,1))
+
+pc(11,7,1) = PA(3)*pc(8,7,1) + inv_2zeta*(2*pc(8,4,1))
+
+pc(12,7,1) = PA(2)*pc(5,7,1)
+
+pc(13,7,1) = PA(3)*pc(5,7,1) + inv_2zeta*(2*pc(5,4,1))
+
+pc(14,7,1) = PA(1)*pc(6,7,1) + zeta_b_zeta*pc_ol(6,7)
+
+pc(15,7,1) = PA(3)*pc(6,7,1) + inv_2zeta*(2*pc(6,4,1))
+
+pc(16,7,1) = PA(1)*pc(7,7,1) + zeta_b_zeta*pc_ol(7,7)
+
+pc(17,7,1) = PA(2)*pc(7,7,1)
+
+pc(18,7,1) = PA(1)*pc(5,7,1) + inv_2zeta*(2*pc(2,7,1)) + zeta_b_zeta*pc_ol(5,7&
+&)
+
+pc(19,7,1) = PA(2)*pc(6,7,1) + inv_2zeta*(2*pc(3,7,1))
+
+pc(20,7,1) = PA(3)*pc(7,7,1) + inv_2zeta*(2*pc(4,7,1) + 2*pc(7,4,1))
+
+pc(1,8,1) = PB(2)*pc(1,2,1)
+
+pc(2,8,1) = PA(1)*pc(1,8,1) + inv_2zeta*(pc(1,3,1)) + zeta_b_zeta*pc_ol(1,8)
+
+pc(3,8,1) = PA(2)*pc(1,8,1) + inv_2zeta*(pc(1,2,1))
+
+pc(4,8,1) = PA(3)*pc(1,8,1)
+
+pc(5,8,1) = PA(1)*pc(2,8,1) + inv_2zeta*(pc(1,8,1) + pc(2,3,1)) + zeta_b_zeta*&
+&pc_ol(2,8)
+
+pc(6,8,1) = PA(2)*pc(3,8,1) + inv_2zeta*(pc(1,8,1) + pc(3,2,1))
+
+pc(7,8,1) = PA(3)*pc(4,8,1) + inv_2zeta*(pc(1,8,1))
+
+pc(8,8,1) = PA(2)*pc(2,8,1) + inv_2zeta*(pc(2,2,1))
+
+pc(9,8,1) = PA(3)*pc(2,8,1)
+
+pc(10,8,1) = PA(3)*pc(3,8,1)
+
+pc(11,8,1) = PA(3)*pc(8,8,1)
+
+pc(12,8,1) = PA(2)*pc(5,8,1) + inv_2zeta*(pc(5,2,1))
+
+pc(13,8,1) = PA(3)*pc(5,8,1)
+
+pc(14,8,1) = PA(1)*pc(6,8,1) + inv_2zeta*(pc(6,3,1)) + zeta_b_zeta*pc_ol(6,8)
+
+pc(15,8,1) = PA(3)*pc(6,8,1)
+
+pc(16,8,1) = PA(1)*pc(7,8,1) + inv_2zeta*(pc(7,3,1)) + zeta_b_zeta*pc_ol(7,8)
+
+pc(17,8,1) = PA(2)*pc(7,8,1) + inv_2zeta*(pc(7,2,1))
+
+pc(18,8,1) = PA(1)*pc(5,8,1) + inv_2zeta*(2*pc(2,8,1) + pc(5,3,1)) + zeta_b_ze&
+&ta*pc_ol(5,8)
+
+pc(19,8,1) = PA(2)*pc(6,8,1) + inv_2zeta*(2*pc(3,8,1) + pc(6,2,1))
+
+pc(20,8,1) = PA(3)*pc(7,8,1) + inv_2zeta*(2*pc(4,8,1))
+
+pc(1,9,1) = PB(3)*pc(1,2,1)
+
+pc(2,9,1) = PA(1)*pc(1,9,1) + inv_2zeta*(pc(1,4,1)) + zeta_b_zeta*pc_ol(1,9)
+
+pc(3,9,1) = PA(2)*pc(1,9,1)
+
+pc(4,9,1) = PA(3)*pc(1,9,1) + inv_2zeta*(pc(1,2,1))
+
+pc(5,9,1) = PA(1)*pc(2,9,1) + inv_2zeta*(pc(1,9,1) + pc(2,4,1)) + zeta_b_zeta*&
+&pc_ol(2,9)
+
+pc(6,9,1) = PA(2)*pc(3,9,1) + inv_2zeta*(pc(1,9,1))
+
+pc(7,9,1) = PA(3)*pc(4,9,1) + inv_2zeta*(pc(1,9,1) + pc(4,2,1))
+
+pc(8,9,1) = PA(2)*pc(2,9,1)
+
+pc(9,9,1) = PA(3)*pc(2,9,1) + inv_2zeta*(pc(2,2,1))
+
+pc(10,9,1) = PA(3)*pc(3,9,1) + inv_2zeta*(pc(3,2,1))
+
+pc(11,9,1) = PA(3)*pc(8,9,1) + inv_2zeta*(pc(8,2,1))
+
+pc(12,9,1) = PA(2)*pc(5,9,1)
+
+pc(13,9,1) = PA(3)*pc(5,9,1) + inv_2zeta*(pc(5,2,1))
+
+pc(14,9,1) = PA(1)*pc(6,9,1) + inv_2zeta*(pc(6,4,1)) + zeta_b_zeta*pc_ol(6,9)
+
+pc(15,9,1) = PA(3)*pc(6,9,1) + inv_2zeta*(pc(6,2,1))
+
+pc(16,9,1) = PA(1)*pc(7,9,1) + inv_2zeta*(pc(7,4,1)) + zeta_b_zeta*pc_ol(7,9)
+
+pc(17,9,1) = PA(2)*pc(7,9,1)
+
+pc(18,9,1) = PA(1)*pc(5,9,1) + inv_2zeta*(2*pc(2,9,1) + pc(5,4,1)) + zeta_b_ze&
+&ta*pc_ol(5,9)
+
+pc(19,9,1) = PA(2)*pc(6,9,1) + inv_2zeta*(2*pc(3,9,1))
+
+pc(20,9,1) = PA(3)*pc(7,9,1) + inv_2zeta*(2*pc(4,9,1) + pc(7,2,1))
+
+pc(1,10,1) = PB(3)*pc(1,3,1)
+
+pc(2,10,1) = PA(1)*pc(1,10,1) + zeta_b_zeta*pc_ol(1,10)
+
+pc(3,10,1) = PA(2)*pc(1,10,1) + inv_2zeta*(pc(1,4,1))
+
+pc(4,10,1) = PA(3)*pc(1,10,1) + inv_2zeta*(pc(1,3,1))
+
+pc(5,10,1) = PA(1)*pc(2,10,1) + inv_2zeta*(pc(1,10,1)) + zeta_b_zeta*pc_ol(2,1&
+&0)
+
+pc(6,10,1) = PA(2)*pc(3,10,1) + inv_2zeta*(pc(1,10,1) + pc(3,4,1))
+
+pc(7,10,1) = PA(3)*pc(4,10,1) + inv_2zeta*(pc(1,10,1) + pc(4,3,1))
+
+pc(8,10,1) = PA(2)*pc(2,10,1) + inv_2zeta*(pc(2,4,1))
+
+pc(9,10,1) = PA(3)*pc(2,10,1) + inv_2zeta*(pc(2,3,1))
+
+pc(10,10,1) = PA(3)*pc(3,10,1) + inv_2zeta*(pc(3,3,1))
+
+pc(11,10,1) = PA(3)*pc(8,10,1) + inv_2zeta*(pc(8,3,1))
+
+pc(12,10,1) = PA(2)*pc(5,10,1) + inv_2zeta*(pc(5,4,1))
+
+pc(13,10,1) = PA(3)*pc(5,10,1) + inv_2zeta*(pc(5,3,1))
+
+pc(14,10,1) = PA(1)*pc(6,10,1) + zeta_b_zeta*pc_ol(6,10)
+
+pc(15,10,1) = PA(3)*pc(6,10,1) + inv_2zeta*(pc(6,3,1))
+
+pc(16,10,1) = PA(1)*pc(7,10,1) + zeta_b_zeta*pc_ol(7,10)
+
+pc(17,10,1) = PA(2)*pc(7,10,1) + inv_2zeta*(pc(7,4,1))
+
+pc(18,10,1) = PA(1)*pc(5,10,1) + inv_2zeta*(2*pc(2,10,1)) + zeta_b_zeta*pc_ol(&
+&5,10)
+
+pc(19,10,1) = PA(2)*pc(6,10,1) + inv_2zeta*(2*pc(3,10,1) + pc(6,4,1))
+
+pc(20,10,1) = PA(3)*pc(7,10,1) + inv_2zeta*(2*pc(4,10,1) + pc(7,3,1))
+
+pc(1,11,1) = PB(3)*pc(1,8,1)
+
+pc(2,11,1) = PA(1)*pc(1,11,1) + inv_2zeta*(pc(1,10,1)) + zeta_b_zeta*pc_ol(1,1&
+&1)
+
+pc(3,11,1) = PA(2)*pc(1,11,1) + inv_2zeta*(pc(1,9,1))
+
+pc(4,11,1) = PA(3)*pc(1,11,1) + inv_2zeta*(pc(1,8,1))
+
+pc(5,11,1) = PA(1)*pc(2,11,1) + inv_2zeta*(pc(1,11,1) + pc(2,10,1)) + zeta_b_z&
+&eta*pc_ol(2,11)
+
+pc(6,11,1) = PA(2)*pc(3,11,1) + inv_2zeta*(pc(1,11,1) + pc(3,9,1))
+
+pc(7,11,1) = PA(3)*pc(4,11,1) + inv_2zeta*(pc(1,11,1) + pc(4,8,1))
+
+pc(8,11,1) = PA(2)*pc(2,11,1) + inv_2zeta*(pc(2,9,1))
+
+pc(9,11,1) = PA(3)*pc(2,11,1) + inv_2zeta*(pc(2,8,1))
+
+pc(10,11,1) = PA(3)*pc(3,11,1) + inv_2zeta*(pc(3,8,1))
+
+pc(11,11,1) = PA(3)*pc(8,11,1) + inv_2zeta*(pc(8,8,1))
+
+pc(12,11,1) = PA(2)*pc(5,11,1) + inv_2zeta*(pc(5,9,1))
+
+pc(13,11,1) = PA(3)*pc(5,11,1) + inv_2zeta*(pc(5,8,1))
+
+pc(14,11,1) = PA(1)*pc(6,11,1) + inv_2zeta*(pc(6,10,1)) + zeta_b_zeta*pc_ol(6,&
+&11)
+
+pc(15,11,1) = PA(3)*pc(6,11,1) + inv_2zeta*(pc(6,8,1))
+
+pc(16,11,1) = PA(1)*pc(7,11,1) + inv_2zeta*(pc(7,10,1)) + zeta_b_zeta*pc_ol(7,&
+&11)
+
+pc(17,11,1) = PA(2)*pc(7,11,1) + inv_2zeta*(pc(7,9,1))
+
+pc(18,11,1) = PA(1)*pc(5,11,1) + inv_2zeta*(2*pc(2,11,1) + pc(5,10,1)) + zeta_&
+&b_zeta*pc_ol(5,11)
+
+pc(19,11,1) = PA(2)*pc(6,11,1) + inv_2zeta*(2*pc(3,11,1) + pc(6,9,1))
+
+pc(20,11,1) = PA(3)*pc(7,11,1) + inv_2zeta*(2*pc(4,11,1) + pc(7,8,1))
+
+pc(1,12,1) = PB(2)*pc(1,5,1)
+
+pc(2,12,1) = PA(1)*pc(1,12,1) + inv_2zeta*(2*pc(1,8,1)) + zeta_b_zeta*pc_ol(1,&
+&12)
+
+pc(3,12,1) = PA(2)*pc(1,12,1) + inv_2zeta*(pc(1,5,1))
+
+pc(4,12,1) = PA(3)*pc(1,12,1)
+
+pc(5,12,1) = PA(1)*pc(2,12,1) + inv_2zeta*(pc(1,12,1) + 2*pc(2,8,1)) + zeta_b_&
+&zeta*pc_ol(2,12)
+
+pc(6,12,1) = PA(2)*pc(3,12,1) + inv_2zeta*(pc(1,12,1) + pc(3,5,1))
+
+pc(7,12,1) = PA(3)*pc(4,12,1) + inv_2zeta*(pc(1,12,1))
+
+pc(8,12,1) = PA(2)*pc(2,12,1) + inv_2zeta*(pc(2,5,1))
+
+pc(9,12,1) = PA(3)*pc(2,12,1)
+
+pc(10,12,1) = PA(3)*pc(3,12,1)
+
+pc(11,12,1) = PA(3)*pc(8,12,1)
+
+pc(12,12,1) = PA(2)*pc(5,12,1) + inv_2zeta*(pc(5,5,1))
+
+pc(13,12,1) = PA(3)*pc(5,12,1)
+
+pc(14,12,1) = PA(1)*pc(6,12,1) + inv_2zeta*(2*pc(6,8,1)) + zeta_b_zeta*pc_ol(6&
+&,12)
+
+pc(15,12,1) = PA(3)*pc(6,12,1)
+
+pc(16,12,1) = PA(1)*pc(7,12,1) + inv_2zeta*(2*pc(7,8,1)) + zeta_b_zeta*pc_ol(7&
+&,12)
+
+pc(17,12,1) = PA(2)*pc(7,12,1) + inv_2zeta*(pc(7,5,1))
+
+pc(18,12,1) = PA(1)*pc(5,12,1) + inv_2zeta*(2*pc(2,12,1) + 2*pc(5,8,1)) + zeta&
+&_b_zeta*pc_ol(5,12)
+
+pc(19,12,1) = PA(2)*pc(6,12,1) + inv_2zeta*(2*pc(3,12,1) + pc(6,5,1))
+
+pc(20,12,1) = PA(3)*pc(7,12,1) + inv_2zeta*(2*pc(4,12,1))
+
+pc(1,13,1) = PB(3)*pc(1,5,1)
+
+pc(2,13,1) = PA(1)*pc(1,13,1) + inv_2zeta*(2*pc(1,9,1)) + zeta_b_zeta*pc_ol(1,&
+&13)
+
+pc(3,13,1) = PA(2)*pc(1,13,1)
+
+pc(4,13,1) = PA(3)*pc(1,13,1) + inv_2zeta*(pc(1,5,1))
+
+pc(5,13,1) = PA(1)*pc(2,13,1) + inv_2zeta*(pc(1,13,1) + 2*pc(2,9,1)) + zeta_b_&
+&zeta*pc_ol(2,13)
+
+pc(6,13,1) = PA(2)*pc(3,13,1) + inv_2zeta*(pc(1,13,1))
+
+pc(7,13,1) = PA(3)*pc(4,13,1) + inv_2zeta*(pc(1,13,1) + pc(4,5,1))
+
+pc(8,13,1) = PA(2)*pc(2,13,1)
+
+pc(9,13,1) = PA(3)*pc(2,13,1) + inv_2zeta*(pc(2,5,1))
+
+pc(10,13,1) = PA(3)*pc(3,13,1) + inv_2zeta*(pc(3,5,1))
+
+pc(11,13,1) = PA(3)*pc(8,13,1) + inv_2zeta*(pc(8,5,1))
+
+pc(12,13,1) = PA(2)*pc(5,13,1)
+
+pc(13,13,1) = PA(3)*pc(5,13,1) + inv_2zeta*(pc(5,5,1))
+
+pc(14,13,1) = PA(1)*pc(6,13,1) + inv_2zeta*(2*pc(6,9,1)) + zeta_b_zeta*pc_ol(6&
+&,13)
+
+pc(15,13,1) = PA(3)*pc(6,13,1) + inv_2zeta*(pc(6,5,1))
+
+pc(16,13,1) = PA(1)*pc(7,13,1) + inv_2zeta*(2*pc(7,9,1)) + zeta_b_zeta*pc_ol(7&
+&,13)
+
+pc(17,13,1) = PA(2)*pc(7,13,1)
+
+pc(18,13,1) = PA(1)*pc(5,13,1) + inv_2zeta*(2*pc(2,13,1) + 2*pc(5,9,1)) + zeta&
+&_b_zeta*pc_ol(5,13)
+
+pc(19,13,1) = PA(2)*pc(6,13,1) + inv_2zeta*(2*pc(3,13,1))
+
+pc(20,13,1) = PA(3)*pc(7,13,1) + inv_2zeta*(2*pc(4,13,1) + pc(7,5,1))
+
+pc(1,14,1) = PB(1)*pc(1,6,1) - zeta_a_zeta*pc_ol(1,6)
+
+pc(2,14,1) = PA(1)*pc(1,14,1) + inv_2zeta*(pc(1,6,1)) + zeta_b_zeta*pc_ol(1,14&
+&)
+
+pc(3,14,1) = PA(2)*pc(1,14,1) + inv_2zeta*(2*pc(1,8,1))
+
+pc(4,14,1) = PA(3)*pc(1,14,1)
+
+pc(5,14,1) = PA(1)*pc(2,14,1) + inv_2zeta*(pc(1,14,1) + pc(2,6,1)) + zeta_b_ze&
+&ta*pc_ol(2,14)
+
+pc(6,14,1) = PA(2)*pc(3,14,1) + inv_2zeta*(pc(1,14,1) + 2*pc(3,8,1))
+
+pc(7,14,1) = PA(3)*pc(4,14,1) + inv_2zeta*(pc(1,14,1))
+
+pc(8,14,1) = PA(2)*pc(2,14,1) + inv_2zeta*(2*pc(2,8,1))
+
+pc(9,14,1) = PA(3)*pc(2,14,1)
+
+pc(10,14,1) = PA(3)*pc(3,14,1)
+
+pc(11,14,1) = PA(3)*pc(8,14,1)
+
+pc(12,14,1) = PA(2)*pc(5,14,1) + inv_2zeta*(2*pc(5,8,1))
+
+pc(13,14,1) = PA(3)*pc(5,14,1)
+
+pc(14,14,1) = PA(1)*pc(6,14,1) + inv_2zeta*(pc(6,6,1)) + zeta_b_zeta*pc_ol(6,1&
+&4)
+
+pc(15,14,1) = PA(3)*pc(6,14,1)
+
+pc(16,14,1) = PA(1)*pc(7,14,1) + inv_2zeta*(pc(7,6,1)) + zeta_b_zeta*pc_ol(7,1&
+&4)
+
+pc(17,14,1) = PA(2)*pc(7,14,1) + inv_2zeta*(2*pc(7,8,1))
+
+pc(18,14,1) = PA(1)*pc(5,14,1) + inv_2zeta*(2*pc(2,14,1) + pc(5,6,1)) + zeta_b&
+&_zeta*pc_ol(5,14)
+
+pc(19,14,1) = PA(2)*pc(6,14,1) + inv_2zeta*(2*pc(3,14,1) + 2*pc(6,8,1))
+
+pc(20,14,1) = PA(3)*pc(7,14,1) + inv_2zeta*(2*pc(4,14,1))
+
+pc(1,15,1) = PB(3)*pc(1,6,1)
+
+pc(2,15,1) = PA(1)*pc(1,15,1) + zeta_b_zeta*pc_ol(1,15)
+
+pc(3,15,1) = PA(2)*pc(1,15,1) + inv_2zeta*(2*pc(1,10,1))
+
+pc(4,15,1) = PA(3)*pc(1,15,1) + inv_2zeta*(pc(1,6,1))
+
+pc(5,15,1) = PA(1)*pc(2,15,1) + inv_2zeta*(pc(1,15,1)) + zeta_b_zeta*pc_ol(2,1&
+&5)
+
+pc(6,15,1) = PA(2)*pc(3,15,1) + inv_2zeta*(pc(1,15,1) + 2*pc(3,10,1))
+
+pc(7,15,1) = PA(3)*pc(4,15,1) + inv_2zeta*(pc(1,15,1) + pc(4,6,1))
+
+pc(8,15,1) = PA(2)*pc(2,15,1) + inv_2zeta*(2*pc(2,10,1))
+
+pc(9,15,1) = PA(3)*pc(2,15,1) + inv_2zeta*(pc(2,6,1))
+
+pc(10,15,1) = PA(3)*pc(3,15,1) + inv_2zeta*(pc(3,6,1))
+
+pc(11,15,1) = PA(3)*pc(8,15,1) + inv_2zeta*(pc(8,6,1))
+
+pc(12,15,1) = PA(2)*pc(5,15,1) + inv_2zeta*(2*pc(5,10,1))
+
+pc(13,15,1) = PA(3)*pc(5,15,1) + inv_2zeta*(pc(5,6,1))
+
+pc(14,15,1) = PA(1)*pc(6,15,1) + zeta_b_zeta*pc_ol(6,15)
+
+pc(15,15,1) = PA(3)*pc(6,15,1) + inv_2zeta*(pc(6,6,1))
+
+pc(16,15,1) = PA(1)*pc(7,15,1) + zeta_b_zeta*pc_ol(7,15)
+
+pc(17,15,1) = PA(2)*pc(7,15,1) + inv_2zeta*(2*pc(7,10,1))
+
+pc(18,15,1) = PA(1)*pc(5,15,1) + inv_2zeta*(2*pc(2,15,1)) + zeta_b_zeta*pc_ol(&
+&5,15)
+
+pc(19,15,1) = PA(2)*pc(6,15,1) + inv_2zeta*(2*pc(3,15,1) + 2*pc(6,10,1))
+
+pc(20,15,1) = PA(3)*pc(7,15,1) + inv_2zeta*(2*pc(4,15,1) + pc(7,6,1))
+
+pc(1,16,1) = PB(1)*pc(1,7,1) - zeta_a_zeta*pc_ol(1,7)
+
+pc(2,16,1) = PA(1)*pc(1,16,1) + inv_2zeta*(pc(1,7,1)) + zeta_b_zeta*pc_ol(1,16&
+&)
+
+pc(3,16,1) = PA(2)*pc(1,16,1)
+
+pc(4,16,1) = PA(3)*pc(1,16,1) + inv_2zeta*(2*pc(1,9,1))
+
+pc(5,16,1) = PA(1)*pc(2,16,1) + inv_2zeta*(pc(1,16,1) + pc(2,7,1)) + zeta_b_ze&
+&ta*pc_ol(2,16)
+
+pc(6,16,1) = PA(2)*pc(3,16,1) + inv_2zeta*(pc(1,16,1))
+
+pc(7,16,1) = PA(3)*pc(4,16,1) + inv_2zeta*(pc(1,16,1) + 2*pc(4,9,1))
+
+pc(8,16,1) = PA(2)*pc(2,16,1)
+
+pc(9,16,1) = PA(3)*pc(2,16,1) + inv_2zeta*(2*pc(2,9,1))
+
+pc(10,16,1) = PA(3)*pc(3,16,1) + inv_2zeta*(2*pc(3,9,1))
+
+pc(11,16,1) = PA(3)*pc(8,16,1) + inv_2zeta*(2*pc(8,9,1))
+
+pc(12,16,1) = PA(2)*pc(5,16,1)
+
+pc(13,16,1) = PA(3)*pc(5,16,1) + inv_2zeta*(2*pc(5,9,1))
+
+pc(14,16,1) = PA(1)*pc(6,16,1) + inv_2zeta*(pc(6,7,1)) + zeta_b_zeta*pc_ol(6,1&
+&6)
+
+pc(15,16,1) = PA(3)*pc(6,16,1) + inv_2zeta*(2*pc(6,9,1))
+
+pc(16,16,1) = PA(1)*pc(7,16,1) + inv_2zeta*(pc(7,7,1)) + zeta_b_zeta*pc_ol(7,1&
+&6)
+
+pc(17,16,1) = PA(2)*pc(7,16,1)
+
+pc(18,16,1) = PA(1)*pc(5,16,1) + inv_2zeta*(2*pc(2,16,1) + pc(5,7,1)) + zeta_b&
+&_zeta*pc_ol(5,16)
+
+pc(19,16,1) = PA(2)*pc(6,16,1) + inv_2zeta*(2*pc(3,16,1))
+
+pc(20,16,1) = PA(3)*pc(7,16,1) + inv_2zeta*(2*pc(4,16,1) + 2*pc(7,9,1))
+
+pc(1,17,1) = PB(2)*pc(1,7,1)
+
+pc(2,17,1) = PA(1)*pc(1,17,1) + zeta_b_zeta*pc_ol(1,17)
+
+pc(3,17,1) = PA(2)*pc(1,17,1) + inv_2zeta*(pc(1,7,1))
+
+pc(4,17,1) = PA(3)*pc(1,17,1) + inv_2zeta*(2*pc(1,10,1))
+
+pc(5,17,1) = PA(1)*pc(2,17,1) + inv_2zeta*(pc(1,17,1)) + zeta_b_zeta*pc_ol(2,1&
+&7)
+
+pc(6,17,1) = PA(2)*pc(3,17,1) + inv_2zeta*(pc(1,17,1) + pc(3,7,1))
+
+pc(7,17,1) = PA(3)*pc(4,17,1) + inv_2zeta*(pc(1,17,1) + 2*pc(4,10,1))
+
+pc(8,17,1) = PA(2)*pc(2,17,1) + inv_2zeta*(pc(2,7,1))
+
+pc(9,17,1) = PA(3)*pc(2,17,1) + inv_2zeta*(2*pc(2,10,1))
+
+pc(10,17,1) = PA(3)*pc(3,17,1) + inv_2zeta*(2*pc(3,10,1))
+
+pc(11,17,1) = PA(3)*pc(8,17,1) + inv_2zeta*(2*pc(8,10,1))
+
+pc(12,17,1) = PA(2)*pc(5,17,1) + inv_2zeta*(pc(5,7,1))
+
+pc(13,17,1) = PA(3)*pc(5,17,1) + inv_2zeta*(2*pc(5,10,1))
+
+pc(14,17,1) = PA(1)*pc(6,17,1) + zeta_b_zeta*pc_ol(6,17)
+
+pc(15,17,1) = PA(3)*pc(6,17,1) + inv_2zeta*(2*pc(6,10,1))
+
+pc(16,17,1) = PA(1)*pc(7,17,1) + zeta_b_zeta*pc_ol(7,17)
+
+pc(17,17,1) = PA(2)*pc(7,17,1) + inv_2zeta*(pc(7,7,1))
+
+pc(18,17,1) = PA(1)*pc(5,17,1) + inv_2zeta*(2*pc(2,17,1)) + zeta_b_zeta*pc_ol(&
+&5,17)
+
+pc(19,17,1) = PA(2)*pc(6,17,1) + inv_2zeta*(2*pc(3,17,1) + pc(6,7,1))
+
+pc(20,17,1) = PA(3)*pc(7,17,1) + inv_2zeta*(2*pc(4,17,1) + 2*pc(7,10,1))
+
+pc(1,18,1) = PB(1)*pc(1,5,1) + inv_2zeta*(2*pc(1,2,1)) - zeta_a_zeta*pc_ol(1,5&
+&)
+
+pc(2,18,1) = PA(1)*pc(1,18,1) + inv_2zeta*(3*pc(1,5,1)) + zeta_b_zeta*pc_ol(1,&
+&18)
+
+pc(3,18,1) = PA(2)*pc(1,18,1)
+
+pc(4,18,1) = PA(3)*pc(1,18,1)
+
+pc(5,18,1) = PA(1)*pc(2,18,1) + inv_2zeta*(pc(1,18,1) + 3*pc(2,5,1)) + zeta_b_&
+&zeta*pc_ol(2,18)
+
+pc(6,18,1) = PA(2)*pc(3,18,1) + inv_2zeta*(pc(1,18,1))
+
+pc(7,18,1) = PA(3)*pc(4,18,1) + inv_2zeta*(pc(1,18,1))
+
+pc(8,18,1) = PA(2)*pc(2,18,1)
+
+pc(9,18,1) = PA(3)*pc(2,18,1)
+
+pc(10,18,1) = PA(3)*pc(3,18,1)
+
+pc(11,18,1) = PA(3)*pc(8,18,1)
+
+pc(12,18,1) = PA(2)*pc(5,18,1)
+
+pc(13,18,1) = PA(3)*pc(5,18,1)
+
+pc(14,18,1) = PA(1)*pc(6,18,1) + inv_2zeta*(3*pc(6,5,1)) + zeta_b_zeta*pc_ol(6&
+&,18)
+
+pc(15,18,1) = PA(3)*pc(6,18,1)
+
+pc(16,18,1) = PA(1)*pc(7,18,1) + inv_2zeta*(3*pc(7,5,1)) + zeta_b_zeta*pc_ol(7&
+&,18)
+
+pc(17,18,1) = PA(2)*pc(7,18,1)
+
+pc(18,18,1) = PA(1)*pc(5,18,1) + inv_2zeta*(2*pc(2,18,1) + 3*pc(5,5,1)) + zeta&
+&_b_zeta*pc_ol(5,18)
+
+pc(19,18,1) = PA(2)*pc(6,18,1) + inv_2zeta*(2*pc(3,18,1))
+
+pc(20,18,1) = PA(3)*pc(7,18,1) + inv_2zeta*(2*pc(4,18,1))
+
+pc(1,19,1) = PB(2)*pc(1,6,1) + inv_2zeta*(2*pc(1,3,1))
+
+pc(2,19,1) = PA(1)*pc(1,19,1) + zeta_b_zeta*pc_ol(1,19)
+
+pc(3,19,1) = PA(2)*pc(1,19,1) + inv_2zeta*(3*pc(1,6,1))
+
+pc(4,19,1) = PA(3)*pc(1,19,1)
+
+pc(5,19,1) = PA(1)*pc(2,19,1) + inv_2zeta*(pc(1,19,1)) + zeta_b_zeta*pc_ol(2,1&
+&9)
+
+pc(6,19,1) = PA(2)*pc(3,19,1) + inv_2zeta*(pc(1,19,1) + 3*pc(3,6,1))
+
+pc(7,19,1) = PA(3)*pc(4,19,1) + inv_2zeta*(pc(1,19,1))
+
+pc(8,19,1) = PA(2)*pc(2,19,1) + inv_2zeta*(3*pc(2,6,1))
+
+pc(9,19,1) = PA(3)*pc(2,19,1)
+
+pc(10,19,1) = PA(3)*pc(3,19,1)
+
+pc(11,19,1) = PA(3)*pc(8,19,1)
+
+pc(12,19,1) = PA(2)*pc(5,19,1) + inv_2zeta*(3*pc(5,6,1))
+
+pc(13,19,1) = PA(3)*pc(5,19,1)
+
+pc(14,19,1) = PA(1)*pc(6,19,1) + zeta_b_zeta*pc_ol(6,19)
+
+pc(15,19,1) = PA(3)*pc(6,19,1)
+
+pc(16,19,1) = PA(1)*pc(7,19,1) + zeta_b_zeta*pc_ol(7,19)
+
+pc(17,19,1) = PA(2)*pc(7,19,1) + inv_2zeta*(3*pc(7,6,1))
+
+pc(18,19,1) = PA(1)*pc(5,19,1) + inv_2zeta*(2*pc(2,19,1)) + zeta_b_zeta*pc_ol(&
+&5,19)
+
+pc(19,19,1) = PA(2)*pc(6,19,1) + inv_2zeta*(2*pc(3,19,1) + 3*pc(6,6,1))
+
+pc(20,19,1) = PA(3)*pc(7,19,1) + inv_2zeta*(2*pc(4,19,1))
+
+pc(1,20,1) = PB(3)*pc(1,7,1) + inv_2zeta*(2*pc(1,4,1))
+
+pc(2,20,1) = PA(1)*pc(1,20,1) + zeta_b_zeta*pc_ol(1,20)
+
+pc(3,20,1) = PA(2)*pc(1,20,1)
+
+pc(4,20,1) = PA(3)*pc(1,20,1) + inv_2zeta*(3*pc(1,7,1))
+
+pc(5,20,1) = PA(1)*pc(2,20,1) + inv_2zeta*(pc(1,20,1)) + zeta_b_zeta*pc_ol(2,2&
+&0)
+
+pc(6,20,1) = PA(2)*pc(3,20,1) + inv_2zeta*(pc(1,20,1))
+
+pc(7,20,1) = PA(3)*pc(4,20,1) + inv_2zeta*(pc(1,20,1) + 3*pc(4,7,1))
+
+pc(8,20,1) = PA(2)*pc(2,20,1)
+
+pc(9,20,1) = PA(3)*pc(2,20,1) + inv_2zeta*(3*pc(2,7,1))
+
+pc(10,20,1) = PA(3)*pc(3,20,1) + inv_2zeta*(3*pc(3,7,1))
+
+pc(11,20,1) = PA(3)*pc(8,20,1) + inv_2zeta*(3*pc(8,7,1))
+
+pc(12,20,1) = PA(2)*pc(5,20,1)
+
+pc(13,20,1) = PA(3)*pc(5,20,1) + inv_2zeta*(3*pc(5,7,1))
+
+pc(14,20,1) = PA(1)*pc(6,20,1) + zeta_b_zeta*pc_ol(6,20)
+
+pc(15,20,1) = PA(3)*pc(6,20,1) + inv_2zeta*(3*pc(6,7,1))
+
+pc(16,20,1) = PA(1)*pc(7,20,1) + zeta_b_zeta*pc_ol(7,20)
+
+pc(17,20,1) = PA(2)*pc(7,20,1)
+
+pc(18,20,1) = PA(1)*pc(5,20,1) + inv_2zeta*(2*pc(2,20,1)) + zeta_b_zeta*pc_ol(&
+&5,20)
+
+pc(19,20,1) = PA(2)*pc(6,20,1) + inv_2zeta*(2*pc(3,20,1))
+
+pc(20,20,1) = PA(3)*pc(7,20,1) + inv_2zeta*(2*pc(4,20,1) + 3*pc(7,7,1))
+
+pc(1,1,2) = preFactorMM(2)
+
+pc(2,1,2) = PA(1)*preFactorMM(2)
+
+pc(3,1,2) = PA(2)*preFactorMM(2) + zeta_b_zeta*preFactorOL
+
+pc(4,1,2) = PA(3)*preFactorMM(2)
+
+pc(5,1,2) = PA(1)*pc(2,1,2) + inv_2zeta*(preFactorMM(2))
+
+pc(6,1,2) = PA(2)*pc(3,1,2) + inv_2zeta*(preFactorMM(2)) + zeta_b_zeta*pc_ol(3&
+&,1)
+
+pc(7,1,2) = PA(3)*pc(4,1,2) + inv_2zeta*(preFactorMM(2))
+
+pc(8,1,2) = PA(2)*pc(2,1,2) + zeta_b_zeta*pc_ol(2,1)
+
+pc(9,1,2) = PA(3)*pc(2,1,2)
+
+pc(10,1,2) = PA(3)*pc(3,1,2)
+
+pc(11,1,2) = PA(3)*pc(8,1,2)
+
+pc(12,1,2) = PA(2)*pc(5,1,2) + zeta_b_zeta*pc_ol(5,1)
+
+pc(13,1,2) = PA(3)*pc(5,1,2)
+
+pc(14,1,2) = PA(1)*pc(6,1,2)
+
+pc(15,1,2) = PA(3)*pc(6,1,2)
+
+pc(16,1,2) = PA(1)*pc(7,1,2)
+
+pc(17,1,2) = PA(2)*pc(7,1,2) + zeta_b_zeta*pc_ol(7,1)
+
+pc(18,1,2) = PA(1)*pc(5,1,2) + inv_2zeta*(2*pc(2,1,2))
+
+pc(19,1,2) = PA(2)*pc(6,1,2) + inv_2zeta*(2*pc(3,1,2)) + zeta_b_zeta*pc_ol(6,1&
+&)
+
+pc(20,1,2) = PA(3)*pc(7,1,2) + inv_2zeta*(2*pc(4,1,2))
+
+pc(1,2,2) = PB(1)*preFactorMM(2)
+
+pc(2,2,2) = PA(1)*pc(1,2,2) + inv_2zeta*(preFactorMM(2))
+
+pc(3,2,2) = PA(2)*pc(1,2,2) + zeta_b_zeta*pc_ol(1,2)
+
+pc(4,2,2) = PA(3)*pc(1,2,2)
+
+pc(5,2,2) = PA(1)*pc(2,2,2) + inv_2zeta*(pc(1,2,2) + pc(2,1,2))
+
+pc(6,2,2) = PA(2)*pc(3,2,2) + inv_2zeta*(pc(1,2,2)) + zeta_b_zeta*pc_ol(3,2)
+
+pc(7,2,2) = PA(3)*pc(4,2,2) + inv_2zeta*(pc(1,2,2))
+
+pc(8,2,2) = PA(2)*pc(2,2,2) + zeta_b_zeta*pc_ol(2,2)
+
+pc(9,2,2) = PA(3)*pc(2,2,2)
+
+pc(10,2,2) = PA(3)*pc(3,2,2)
+
+pc(11,2,2) = PA(3)*pc(8,2,2)
+
+pc(12,2,2) = PA(2)*pc(5,2,2) + zeta_b_zeta*pc_ol(5,2)
+
+pc(13,2,2) = PA(3)*pc(5,2,2)
+
+pc(14,2,2) = PA(1)*pc(6,2,2) + inv_2zeta*(pc(6,1,2))
+
+pc(15,2,2) = PA(3)*pc(6,2,2)
+
+pc(16,2,2) = PA(1)*pc(7,2,2) + inv_2zeta*(pc(7,1,2))
+
+pc(17,2,2) = PA(2)*pc(7,2,2) + zeta_b_zeta*pc_ol(7,2)
+
+pc(18,2,2) = PA(1)*pc(5,2,2) + inv_2zeta*(2*pc(2,2,2) + pc(5,1,2))
+
+pc(19,2,2) = PA(2)*pc(6,2,2) + inv_2zeta*(2*pc(3,2,2)) + zeta_b_zeta*pc_ol(6,2&
+&)
+
+pc(20,2,2) = PA(3)*pc(7,2,2) + inv_2zeta*(2*pc(4,2,2))
+
+pc(1,3,2) = PB(2)*preFactorMM(2) - zeta_a_zeta*preFactorOL
+
+pc(2,3,2) = PA(1)*pc(1,3,2)
+
+pc(3,3,2) = PA(2)*pc(1,3,2) + inv_2zeta*(preFactorMM(2)) + zeta_b_zeta*pc_ol(1&
+&,3)
+
+pc(4,3,2) = PA(3)*pc(1,3,2)
+
+pc(5,3,2) = PA(1)*pc(2,3,2) + inv_2zeta*(pc(1,3,2))
+
+pc(6,3,2) = PA(2)*pc(3,3,2) + inv_2zeta*(pc(1,3,2) + pc(3,1,2)) + zeta_b_zeta*&
+&pc_ol(3,3)
+
+pc(7,3,2) = PA(3)*pc(4,3,2) + inv_2zeta*(pc(1,3,2))
+
+pc(8,3,2) = PA(2)*pc(2,3,2) + inv_2zeta*(pc(2,1,2)) + zeta_b_zeta*pc_ol(2,3)
+
+pc(9,3,2) = PA(3)*pc(2,3,2)
+
+pc(10,3,2) = PA(3)*pc(3,3,2)
+
+pc(11,3,2) = PA(3)*pc(8,3,2)
+
+pc(12,3,2) = PA(2)*pc(5,3,2) + inv_2zeta*(pc(5,1,2)) + zeta_b_zeta*pc_ol(5,3)
+
+pc(13,3,2) = PA(3)*pc(5,3,2)
+
+pc(14,3,2) = PA(1)*pc(6,3,2)
+
+pc(15,3,2) = PA(3)*pc(6,3,2)
+
+pc(16,3,2) = PA(1)*pc(7,3,2)
+
+pc(17,3,2) = PA(2)*pc(7,3,2) + inv_2zeta*(pc(7,1,2)) + zeta_b_zeta*pc_ol(7,3)
+
+pc(18,3,2) = PA(1)*pc(5,3,2) + inv_2zeta*(2*pc(2,3,2))
+
+pc(19,3,2) = PA(2)*pc(6,3,2) + inv_2zeta*(2*pc(3,3,2) + pc(6,1,2)) + zeta_b_ze&
+&ta*pc_ol(6,3)
+
+pc(20,3,2) = PA(3)*pc(7,3,2) + inv_2zeta*(2*pc(4,3,2))
+
+pc(1,4,2) = PB(3)*preFactorMM(2)
+
+pc(2,4,2) = PA(1)*pc(1,4,2)
+
+pc(3,4,2) = PA(2)*pc(1,4,2) + zeta_b_zeta*pc_ol(1,4)
+
+pc(4,4,2) = PA(3)*pc(1,4,2) + inv_2zeta*(preFactorMM(2))
+
+pc(5,4,2) = PA(1)*pc(2,4,2) + inv_2zeta*(pc(1,4,2))
+
+pc(6,4,2) = PA(2)*pc(3,4,2) + inv_2zeta*(pc(1,4,2)) + zeta_b_zeta*pc_ol(3,4)
+
+pc(7,4,2) = PA(3)*pc(4,4,2) + inv_2zeta*(pc(1,4,2) + pc(4,1,2))
+
+pc(8,4,2) = PA(2)*pc(2,4,2) + zeta_b_zeta*pc_ol(2,4)
+
+pc(9,4,2) = PA(3)*pc(2,4,2) + inv_2zeta*(pc(2,1,2))
+
+pc(10,4,2) = PA(3)*pc(3,4,2) + inv_2zeta*(pc(3,1,2))
+
+pc(11,4,2) = PA(3)*pc(8,4,2) + inv_2zeta*(pc(8,1,2))
+
+pc(12,4,2) = PA(2)*pc(5,4,2) + zeta_b_zeta*pc_ol(5,4)
+
+pc(13,4,2) = PA(3)*pc(5,4,2) + inv_2zeta*(pc(5,1,2))
+
+pc(14,4,2) = PA(1)*pc(6,4,2)
+
+pc(15,4,2) = PA(3)*pc(6,4,2) + inv_2zeta*(pc(6,1,2))
+
+pc(16,4,2) = PA(1)*pc(7,4,2)
+
+pc(17,4,2) = PA(2)*pc(7,4,2) + zeta_b_zeta*pc_ol(7,4)
+
+pc(18,4,2) = PA(1)*pc(5,4,2) + inv_2zeta*(2*pc(2,4,2))
+
+pc(19,4,2) = PA(2)*pc(6,4,2) + inv_2zeta*(2*pc(3,4,2)) + zeta_b_zeta*pc_ol(6,4&
+&)
+
+pc(20,4,2) = PA(3)*pc(7,4,2) + inv_2zeta*(2*pc(4,4,2) + pc(7,1,2))
+
+pc(1,5,2) = PB(1)*pc(1,2,2) + inv_2zeta*(preFactorMM(2))
+
+pc(2,5,2) = PA(1)*pc(1,5,2) + inv_2zeta*(2*pc(1,2,2))
+
+pc(3,5,2) = PA(2)*pc(1,5,2) + zeta_b_zeta*pc_ol(1,5)
+
+pc(4,5,2) = PA(3)*pc(1,5,2)
+
+pc(5,5,2) = PA(1)*pc(2,5,2) + inv_2zeta*(pc(1,5,2) + 2*pc(2,2,2))
+
+pc(6,5,2) = PA(2)*pc(3,5,2) + inv_2zeta*(pc(1,5,2)) + zeta_b_zeta*pc_ol(3,5)
+
+pc(7,5,2) = PA(3)*pc(4,5,2) + inv_2zeta*(pc(1,5,2))
+
+pc(8,5,2) = PA(2)*pc(2,5,2) + zeta_b_zeta*pc_ol(2,5)
+
+pc(9,5,2) = PA(3)*pc(2,5,2)
+
+pc(10,5,2) = PA(3)*pc(3,5,2)
+
+pc(11,5,2) = PA(3)*pc(8,5,2)
+
+pc(12,5,2) = PA(2)*pc(5,5,2) + zeta_b_zeta*pc_ol(5,5)
+
+pc(13,5,2) = PA(3)*pc(5,5,2)
+
+pc(14,5,2) = PA(1)*pc(6,5,2) + inv_2zeta*(2*pc(6,2,2))
+
+pc(15,5,2) = PA(3)*pc(6,5,2)
+
+pc(16,5,2) = PA(1)*pc(7,5,2) + inv_2zeta*(2*pc(7,2,2))
+
+pc(17,5,2) = PA(2)*pc(7,5,2) + zeta_b_zeta*pc_ol(7,5)
+
+pc(18,5,2) = PA(1)*pc(5,5,2) + inv_2zeta*(2*pc(2,5,2) + 2*pc(5,2,2))
+
+pc(19,5,2) = PA(2)*pc(6,5,2) + inv_2zeta*(2*pc(3,5,2)) + zeta_b_zeta*pc_ol(6,5&
+&)
+
+pc(20,5,2) = PA(3)*pc(7,5,2) + inv_2zeta*(2*pc(4,5,2))
+
+pc(1,6,2) = PB(2)*pc(1,3,2) + inv_2zeta*(preFactorMM(2)) - zeta_a_zeta*pc_ol(1&
+&,3)
+
+pc(2,6,2) = PA(1)*pc(1,6,2)
+
+pc(3,6,2) = PA(2)*pc(1,6,2) + inv_2zeta*(2*pc(1,3,2)) + zeta_b_zeta*pc_ol(1,6)
+
+pc(4,6,2) = PA(3)*pc(1,6,2)
+
+pc(5,6,2) = PA(1)*pc(2,6,2) + inv_2zeta*(pc(1,6,2))
+
+pc(6,6,2) = PA(2)*pc(3,6,2) + inv_2zeta*(pc(1,6,2) + 2*pc(3,3,2)) + zeta_b_zet&
+&a*pc_ol(3,6)
+
+pc(7,6,2) = PA(3)*pc(4,6,2) + inv_2zeta*(pc(1,6,2))
+
+pc(8,6,2) = PA(2)*pc(2,6,2) + inv_2zeta*(2*pc(2,3,2)) + zeta_b_zeta*pc_ol(2,6)
+
+pc(9,6,2) = PA(3)*pc(2,6,2)
+
+pc(10,6,2) = PA(3)*pc(3,6,2)
+
+pc(11,6,2) = PA(3)*pc(8,6,2)
+
+pc(12,6,2) = PA(2)*pc(5,6,2) + inv_2zeta*(2*pc(5,3,2)) + zeta_b_zeta*pc_ol(5,6&
+&)
+
+pc(13,6,2) = PA(3)*pc(5,6,2)
+
+pc(14,6,2) = PA(1)*pc(6,6,2)
+
+pc(15,6,2) = PA(3)*pc(6,6,2)
+
+pc(16,6,2) = PA(1)*pc(7,6,2)
+
+pc(17,6,2) = PA(2)*pc(7,6,2) + inv_2zeta*(2*pc(7,3,2)) + zeta_b_zeta*pc_ol(7,6&
+&)
+
+pc(18,6,2) = PA(1)*pc(5,6,2) + inv_2zeta*(2*pc(2,6,2))
+
+pc(19,6,2) = PA(2)*pc(6,6,2) + inv_2zeta*(2*pc(3,6,2) + 2*pc(6,3,2)) + zeta_b_&
+&zeta*pc_ol(6,6)
+
+pc(20,6,2) = PA(3)*pc(7,6,2) + inv_2zeta*(2*pc(4,6,2))
+
+pc(1,7,2) = PB(3)*pc(1,4,2) + inv_2zeta*(preFactorMM(2))
+
+pc(2,7,2) = PA(1)*pc(1,7,2)
+
+pc(3,7,2) = PA(2)*pc(1,7,2) + zeta_b_zeta*pc_ol(1,7)
+
+pc(4,7,2) = PA(3)*pc(1,7,2) + inv_2zeta*(2*pc(1,4,2))
+
+pc(5,7,2) = PA(1)*pc(2,7,2) + inv_2zeta*(pc(1,7,2))
+
+pc(6,7,2) = PA(2)*pc(3,7,2) + inv_2zeta*(pc(1,7,2)) + zeta_b_zeta*pc_ol(3,7)
+
+pc(7,7,2) = PA(3)*pc(4,7,2) + inv_2zeta*(pc(1,7,2) + 2*pc(4,4,2))
+
+pc(8,7,2) = PA(2)*pc(2,7,2) + zeta_b_zeta*pc_ol(2,7)
+
+pc(9,7,2) = PA(3)*pc(2,7,2) + inv_2zeta*(2*pc(2,4,2))
+
+pc(10,7,2) = PA(3)*pc(3,7,2) + inv_2zeta*(2*pc(3,4,2))
+
+pc(11,7,2) = PA(3)*pc(8,7,2) + inv_2zeta*(2*pc(8,4,2))
+
+pc(12,7,2) = PA(2)*pc(5,7,2) + zeta_b_zeta*pc_ol(5,7)
+
+pc(13,7,2) = PA(3)*pc(5,7,2) + inv_2zeta*(2*pc(5,4,2))
+
+pc(14,7,2) = PA(1)*pc(6,7,2)
+
+pc(15,7,2) = PA(3)*pc(6,7,2) + inv_2zeta*(2*pc(6,4,2))
+
+pc(16,7,2) = PA(1)*pc(7,7,2)
+
+pc(17,7,2) = PA(2)*pc(7,7,2) + zeta_b_zeta*pc_ol(7,7)
+
+pc(18,7,2) = PA(1)*pc(5,7,2) + inv_2zeta*(2*pc(2,7,2))
+
+pc(19,7,2) = PA(2)*pc(6,7,2) + inv_2zeta*(2*pc(3,7,2)) + zeta_b_zeta*pc_ol(6,7&
+&)
+
+pc(20,7,2) = PA(3)*pc(7,7,2) + inv_2zeta*(2*pc(4,7,2) + 2*pc(7,4,2))
+
+pc(1,8,2) = PB(2)*pc(1,2,2) - zeta_a_zeta*pc_ol(1,2)
+
+pc(2,8,2) = PA(1)*pc(1,8,2) + inv_2zeta*(pc(1,3,2))
+
+pc(3,8,2) = PA(2)*pc(1,8,2) + inv_2zeta*(pc(1,2,2)) + zeta_b_zeta*pc_ol(1,8)
+
+pc(4,8,2) = PA(3)*pc(1,8,2)
+
+pc(5,8,2) = PA(1)*pc(2,8,2) + inv_2zeta*(pc(1,8,2) + pc(2,3,2))
+
+pc(6,8,2) = PA(2)*pc(3,8,2) + inv_2zeta*(pc(1,8,2) + pc(3,2,2)) + zeta_b_zeta*&
+&pc_ol(3,8)
+
+pc(7,8,2) = PA(3)*pc(4,8,2) + inv_2zeta*(pc(1,8,2))
+
+pc(8,8,2) = PA(2)*pc(2,8,2) + inv_2zeta*(pc(2,2,2)) + zeta_b_zeta*pc_ol(2,8)
+
+pc(9,8,2) = PA(3)*pc(2,8,2)
+
+pc(10,8,2) = PA(3)*pc(3,8,2)
+
+pc(11,8,2) = PA(3)*pc(8,8,2)
+
+pc(12,8,2) = PA(2)*pc(5,8,2) + inv_2zeta*(pc(5,2,2)) + zeta_b_zeta*pc_ol(5,8)
+
+pc(13,8,2) = PA(3)*pc(5,8,2)
+
+pc(14,8,2) = PA(1)*pc(6,8,2) + inv_2zeta*(pc(6,3,2))
+
+pc(15,8,2) = PA(3)*pc(6,8,2)
+
+pc(16,8,2) = PA(1)*pc(7,8,2) + inv_2zeta*(pc(7,3,2))
+
+pc(17,8,2) = PA(2)*pc(7,8,2) + inv_2zeta*(pc(7,2,2)) + zeta_b_zeta*pc_ol(7,8)
+
+pc(18,8,2) = PA(1)*pc(5,8,2) + inv_2zeta*(2*pc(2,8,2) + pc(5,3,2))
+
+pc(19,8,2) = PA(2)*pc(6,8,2) + inv_2zeta*(2*pc(3,8,2) + pc(6,2,2)) + zeta_b_ze&
+&ta*pc_ol(6,8)
+
+pc(20,8,2) = PA(3)*pc(7,8,2) + inv_2zeta*(2*pc(4,8,2))
+
+pc(1,9,2) = PB(3)*pc(1,2,2)
+
+pc(2,9,2) = PA(1)*pc(1,9,2) + inv_2zeta*(pc(1,4,2))
+
+pc(3,9,2) = PA(2)*pc(1,9,2) + zeta_b_zeta*pc_ol(1,9)
+
+pc(4,9,2) = PA(3)*pc(1,9,2) + inv_2zeta*(pc(1,2,2))
+
+pc(5,9,2) = PA(1)*pc(2,9,2) + inv_2zeta*(pc(1,9,2) + pc(2,4,2))
+
+pc(6,9,2) = PA(2)*pc(3,9,2) + inv_2zeta*(pc(1,9,2)) + zeta_b_zeta*pc_ol(3,9)
+
+pc(7,9,2) = PA(3)*pc(4,9,2) + inv_2zeta*(pc(1,9,2) + pc(4,2,2))
+
+pc(8,9,2) = PA(2)*pc(2,9,2) + zeta_b_zeta*pc_ol(2,9)
+
+pc(9,9,2) = PA(3)*pc(2,9,2) + inv_2zeta*(pc(2,2,2))
+
+pc(10,9,2) = PA(3)*pc(3,9,2) + inv_2zeta*(pc(3,2,2))
+
+pc(11,9,2) = PA(3)*pc(8,9,2) + inv_2zeta*(pc(8,2,2))
+
+pc(12,9,2) = PA(2)*pc(5,9,2) + zeta_b_zeta*pc_ol(5,9)
+
+pc(13,9,2) = PA(3)*pc(5,9,2) + inv_2zeta*(pc(5,2,2))
+
+pc(14,9,2) = PA(1)*pc(6,9,2) + inv_2zeta*(pc(6,4,2))
+
+pc(15,9,2) = PA(3)*pc(6,9,2) + inv_2zeta*(pc(6,2,2))
+
+pc(16,9,2) = PA(1)*pc(7,9,2) + inv_2zeta*(pc(7,4,2))
+
+pc(17,9,2) = PA(2)*pc(7,9,2) + zeta_b_zeta*pc_ol(7,9)
+
+pc(18,9,2) = PA(1)*pc(5,9,2) + inv_2zeta*(2*pc(2,9,2) + pc(5,4,2))
+
+pc(19,9,2) = PA(2)*pc(6,9,2) + inv_2zeta*(2*pc(3,9,2)) + zeta_b_zeta*pc_ol(6,9&
+&)
+
+pc(20,9,2) = PA(3)*pc(7,9,2) + inv_2zeta*(2*pc(4,9,2) + pc(7,2,2))
+
+pc(1,10,2) = PB(3)*pc(1,3,2)
+
+pc(2,10,2) = PA(1)*pc(1,10,2)
+
+pc(3,10,2) = PA(2)*pc(1,10,2) + inv_2zeta*(pc(1,4,2)) + zeta_b_zeta*pc_ol(1,10&
+&)
+
+pc(4,10,2) = PA(3)*pc(1,10,2) + inv_2zeta*(pc(1,3,2))
+
+pc(5,10,2) = PA(1)*pc(2,10,2) + inv_2zeta*(pc(1,10,2))
+
+pc(6,10,2) = PA(2)*pc(3,10,2) + inv_2zeta*(pc(1,10,2) + pc(3,4,2)) + zeta_b_ze&
+&ta*pc_ol(3,10)
+
+pc(7,10,2) = PA(3)*pc(4,10,2) + inv_2zeta*(pc(1,10,2) + pc(4,3,2))
+
+pc(8,10,2) = PA(2)*pc(2,10,2) + inv_2zeta*(pc(2,4,2)) + zeta_b_zeta*pc_ol(2,10&
+&)
+
+pc(9,10,2) = PA(3)*pc(2,10,2) + inv_2zeta*(pc(2,3,2))
+
+pc(10,10,2) = PA(3)*pc(3,10,2) + inv_2zeta*(pc(3,3,2))
+
+pc(11,10,2) = PA(3)*pc(8,10,2) + inv_2zeta*(pc(8,3,2))
+
+pc(12,10,2) = PA(2)*pc(5,10,2) + inv_2zeta*(pc(5,4,2)) + zeta_b_zeta*pc_ol(5,1&
+&0)
+
+pc(13,10,2) = PA(3)*pc(5,10,2) + inv_2zeta*(pc(5,3,2))
+
+pc(14,10,2) = PA(1)*pc(6,10,2)
+
+pc(15,10,2) = PA(3)*pc(6,10,2) + inv_2zeta*(pc(6,3,2))
+
+pc(16,10,2) = PA(1)*pc(7,10,2)
+
+pc(17,10,2) = PA(2)*pc(7,10,2) + inv_2zeta*(pc(7,4,2)) + zeta_b_zeta*pc_ol(7,1&
+&0)
+
+pc(18,10,2) = PA(1)*pc(5,10,2) + inv_2zeta*(2*pc(2,10,2))
+
+pc(19,10,2) = PA(2)*pc(6,10,2) + inv_2zeta*(2*pc(3,10,2) + pc(6,4,2)) + zeta_b&
+&_zeta*pc_ol(6,10)
+
+pc(20,10,2) = PA(3)*pc(7,10,2) + inv_2zeta*(2*pc(4,10,2) + pc(7,3,2))
+
+pc(1,11,2) = PB(3)*pc(1,8,2)
+
+pc(2,11,2) = PA(1)*pc(1,11,2) + inv_2zeta*(pc(1,10,2))
+
+pc(3,11,2) = PA(2)*pc(1,11,2) + inv_2zeta*(pc(1,9,2)) + zeta_b_zeta*pc_ol(1,11&
+&)
+
+pc(4,11,2) = PA(3)*pc(1,11,2) + inv_2zeta*(pc(1,8,2))
+
+pc(5,11,2) = PA(1)*pc(2,11,2) + inv_2zeta*(pc(1,11,2) + pc(2,10,2))
+
+pc(6,11,2) = PA(2)*pc(3,11,2) + inv_2zeta*(pc(1,11,2) + pc(3,9,2)) + zeta_b_ze&
+&ta*pc_ol(3,11)
+
+pc(7,11,2) = PA(3)*pc(4,11,2) + inv_2zeta*(pc(1,11,2) + pc(4,8,2))
+
+pc(8,11,2) = PA(2)*pc(2,11,2) + inv_2zeta*(pc(2,9,2)) + zeta_b_zeta*pc_ol(2,11&
+&)
+
+pc(9,11,2) = PA(3)*pc(2,11,2) + inv_2zeta*(pc(2,8,2))
+
+pc(10,11,2) = PA(3)*pc(3,11,2) + inv_2zeta*(pc(3,8,2))
+
+pc(11,11,2) = PA(3)*pc(8,11,2) + inv_2zeta*(pc(8,8,2))
+
+pc(12,11,2) = PA(2)*pc(5,11,2) + inv_2zeta*(pc(5,9,2)) + zeta_b_zeta*pc_ol(5,1&
+&1)
+
+pc(13,11,2) = PA(3)*pc(5,11,2) + inv_2zeta*(pc(5,8,2))
+
+pc(14,11,2) = PA(1)*pc(6,11,2) + inv_2zeta*(pc(6,10,2))
+
+pc(15,11,2) = PA(3)*pc(6,11,2) + inv_2zeta*(pc(6,8,2))
+
+pc(16,11,2) = PA(1)*pc(7,11,2) + inv_2zeta*(pc(7,10,2))
+
+pc(17,11,2) = PA(2)*pc(7,11,2) + inv_2zeta*(pc(7,9,2)) + zeta_b_zeta*pc_ol(7,1&
+&1)
+
+pc(18,11,2) = PA(1)*pc(5,11,2) + inv_2zeta*(2*pc(2,11,2) + pc(5,10,2))
+
+pc(19,11,2) = PA(2)*pc(6,11,2) + inv_2zeta*(2*pc(3,11,2) + pc(6,9,2)) + zeta_b&
+&_zeta*pc_ol(6,11)
+
+pc(20,11,2) = PA(3)*pc(7,11,2) + inv_2zeta*(2*pc(4,11,2) + pc(7,8,2))
+
+pc(1,12,2) = PB(2)*pc(1,5,2) - zeta_a_zeta*pc_ol(1,5)
+
+pc(2,12,2) = PA(1)*pc(1,12,2) + inv_2zeta*(2*pc(1,8,2))
+
+pc(3,12,2) = PA(2)*pc(1,12,2) + inv_2zeta*(pc(1,5,2)) + zeta_b_zeta*pc_ol(1,12&
+&)
+
+pc(4,12,2) = PA(3)*pc(1,12,2)
+
+pc(5,12,2) = PA(1)*pc(2,12,2) + inv_2zeta*(pc(1,12,2) + 2*pc(2,8,2))
+
+pc(6,12,2) = PA(2)*pc(3,12,2) + inv_2zeta*(pc(1,12,2) + pc(3,5,2)) + zeta_b_ze&
+&ta*pc_ol(3,12)
+
+pc(7,12,2) = PA(3)*pc(4,12,2) + inv_2zeta*(pc(1,12,2))
+
+pc(8,12,2) = PA(2)*pc(2,12,2) + inv_2zeta*(pc(2,5,2)) + zeta_b_zeta*pc_ol(2,12&
+&)
+
+pc(9,12,2) = PA(3)*pc(2,12,2)
+
+pc(10,12,2) = PA(3)*pc(3,12,2)
+
+pc(11,12,2) = PA(3)*pc(8,12,2)
+
+pc(12,12,2) = PA(2)*pc(5,12,2) + inv_2zeta*(pc(5,5,2)) + zeta_b_zeta*pc_ol(5,1&
+&2)
+
+pc(13,12,2) = PA(3)*pc(5,12,2)
+
+pc(14,12,2) = PA(1)*pc(6,12,2) + inv_2zeta*(2*pc(6,8,2))
+
+pc(15,12,2) = PA(3)*pc(6,12,2)
+
+pc(16,12,2) = PA(1)*pc(7,12,2) + inv_2zeta*(2*pc(7,8,2))
+
+pc(17,12,2) = PA(2)*pc(7,12,2) + inv_2zeta*(pc(7,5,2)) + zeta_b_zeta*pc_ol(7,1&
+&2)
+
+pc(18,12,2) = PA(1)*pc(5,12,2) + inv_2zeta*(2*pc(2,12,2) + 2*pc(5,8,2))
+
+pc(19,12,2) = PA(2)*pc(6,12,2) + inv_2zeta*(2*pc(3,12,2) + pc(6,5,2)) + zeta_b&
+&_zeta*pc_ol(6,12)
+
+pc(20,12,2) = PA(3)*pc(7,12,2) + inv_2zeta*(2*pc(4,12,2))
+
+pc(1,13,2) = PB(3)*pc(1,5,2)
+
+pc(2,13,2) = PA(1)*pc(1,13,2) + inv_2zeta*(2*pc(1,9,2))
+
+pc(3,13,2) = PA(2)*pc(1,13,2) + zeta_b_zeta*pc_ol(1,13)
+
+pc(4,13,2) = PA(3)*pc(1,13,2) + inv_2zeta*(pc(1,5,2))
+
+pc(5,13,2) = PA(1)*pc(2,13,2) + inv_2zeta*(pc(1,13,2) + 2*pc(2,9,2))
+
+pc(6,13,2) = PA(2)*pc(3,13,2) + inv_2zeta*(pc(1,13,2)) + zeta_b_zeta*pc_ol(3,1&
+&3)
+
+pc(7,13,2) = PA(3)*pc(4,13,2) + inv_2zeta*(pc(1,13,2) + pc(4,5,2))
+
+pc(8,13,2) = PA(2)*pc(2,13,2) + zeta_b_zeta*pc_ol(2,13)
+
+pc(9,13,2) = PA(3)*pc(2,13,2) + inv_2zeta*(pc(2,5,2))
+
+pc(10,13,2) = PA(3)*pc(3,13,2) + inv_2zeta*(pc(3,5,2))
+
+pc(11,13,2) = PA(3)*pc(8,13,2) + inv_2zeta*(pc(8,5,2))
+
+pc(12,13,2) = PA(2)*pc(5,13,2) + zeta_b_zeta*pc_ol(5,13)
+
+pc(13,13,2) = PA(3)*pc(5,13,2) + inv_2zeta*(pc(5,5,2))
+
+pc(14,13,2) = PA(1)*pc(6,13,2) + inv_2zeta*(2*pc(6,9,2))
+
+pc(15,13,2) = PA(3)*pc(6,13,2) + inv_2zeta*(pc(6,5,2))
+
+pc(16,13,2) = PA(1)*pc(7,13,2) + inv_2zeta*(2*pc(7,9,2))
+
+pc(17,13,2) = PA(2)*pc(7,13,2) + zeta_b_zeta*pc_ol(7,13)
+
+pc(18,13,2) = PA(1)*pc(5,13,2) + inv_2zeta*(2*pc(2,13,2) + 2*pc(5,9,2))
+
+pc(19,13,2) = PA(2)*pc(6,13,2) + inv_2zeta*(2*pc(3,13,2)) + zeta_b_zeta*pc_ol(&
+&6,13)
+
+pc(20,13,2) = PA(3)*pc(7,13,2) + inv_2zeta*(2*pc(4,13,2) + pc(7,5,2))
+
+pc(1,14,2) = PB(1)*pc(1,6,2)
+
+pc(2,14,2) = PA(1)*pc(1,14,2) + inv_2zeta*(pc(1,6,2))
+
+pc(3,14,2) = PA(2)*pc(1,14,2) + inv_2zeta*(2*pc(1,8,2)) + zeta_b_zeta*pc_ol(1,&
+&14)
+
+pc(4,14,2) = PA(3)*pc(1,14,2)
+
+pc(5,14,2) = PA(1)*pc(2,14,2) + inv_2zeta*(pc(1,14,2) + pc(2,6,2))
+
+pc(6,14,2) = PA(2)*pc(3,14,2) + inv_2zeta*(pc(1,14,2) + 2*pc(3,8,2)) + zeta_b_&
+&zeta*pc_ol(3,14)
+
+pc(7,14,2) = PA(3)*pc(4,14,2) + inv_2zeta*(pc(1,14,2))
+
+pc(8,14,2) = PA(2)*pc(2,14,2) + inv_2zeta*(2*pc(2,8,2)) + zeta_b_zeta*pc_ol(2,&
+&14)
+
+pc(9,14,2) = PA(3)*pc(2,14,2)
+
+pc(10,14,2) = PA(3)*pc(3,14,2)
+
+pc(11,14,2) = PA(3)*pc(8,14,2)
+
+pc(12,14,2) = PA(2)*pc(5,14,2) + inv_2zeta*(2*pc(5,8,2)) + zeta_b_zeta*pc_ol(5&
+&,14)
+
+pc(13,14,2) = PA(3)*pc(5,14,2)
+
+pc(14,14,2) = PA(1)*pc(6,14,2) + inv_2zeta*(pc(6,6,2))
+
+pc(15,14,2) = PA(3)*pc(6,14,2)
+
+pc(16,14,2) = PA(1)*pc(7,14,2) + inv_2zeta*(pc(7,6,2))
+
+pc(17,14,2) = PA(2)*pc(7,14,2) + inv_2zeta*(2*pc(7,8,2)) + zeta_b_zeta*pc_ol(7&
+&,14)
+
+pc(18,14,2) = PA(1)*pc(5,14,2) + inv_2zeta*(2*pc(2,14,2) + pc(5,6,2))
+
+pc(19,14,2) = PA(2)*pc(6,14,2) + inv_2zeta*(2*pc(3,14,2) + 2*pc(6,8,2)) + zeta&
+&_b_zeta*pc_ol(6,14)
+
+pc(20,14,2) = PA(3)*pc(7,14,2) + inv_2zeta*(2*pc(4,14,2))
+
+pc(1,15,2) = PB(3)*pc(1,6,2)
+
+pc(2,15,2) = PA(1)*pc(1,15,2)
+
+pc(3,15,2) = PA(2)*pc(1,15,2) + inv_2zeta*(2*pc(1,10,2)) + zeta_b_zeta*pc_ol(1&
+&,15)
+
+pc(4,15,2) = PA(3)*pc(1,15,2) + inv_2zeta*(pc(1,6,2))
+
+pc(5,15,2) = PA(1)*pc(2,15,2) + inv_2zeta*(pc(1,15,2))
+
+pc(6,15,2) = PA(2)*pc(3,15,2) + inv_2zeta*(pc(1,15,2) + 2*pc(3,10,2)) + zeta_b&
+&_zeta*pc_ol(3,15)
+
+pc(7,15,2) = PA(3)*pc(4,15,2) + inv_2zeta*(pc(1,15,2) + pc(4,6,2))
+
+pc(8,15,2) = PA(2)*pc(2,15,2) + inv_2zeta*(2*pc(2,10,2)) + zeta_b_zeta*pc_ol(2&
+&,15)
+
+pc(9,15,2) = PA(3)*pc(2,15,2) + inv_2zeta*(pc(2,6,2))
+
+pc(10,15,2) = PA(3)*pc(3,15,2) + inv_2zeta*(pc(3,6,2))
+
+pc(11,15,2) = PA(3)*pc(8,15,2) + inv_2zeta*(pc(8,6,2))
+
+pc(12,15,2) = PA(2)*pc(5,15,2) + inv_2zeta*(2*pc(5,10,2)) + zeta_b_zeta*pc_ol(&
+&5,15)
+
+pc(13,15,2) = PA(3)*pc(5,15,2) + inv_2zeta*(pc(5,6,2))
+
+pc(14,15,2) = PA(1)*pc(6,15,2)
+
+pc(15,15,2) = PA(3)*pc(6,15,2) + inv_2zeta*(pc(6,6,2))
+
+pc(16,15,2) = PA(1)*pc(7,15,2)
+
+pc(17,15,2) = PA(2)*pc(7,15,2) + inv_2zeta*(2*pc(7,10,2)) + zeta_b_zeta*pc_ol(&
+&7,15)
+
+pc(18,15,2) = PA(1)*pc(5,15,2) + inv_2zeta*(2*pc(2,15,2))
+
+pc(19,15,2) = PA(2)*pc(6,15,2) + inv_2zeta*(2*pc(3,15,2) + 2*pc(6,10,2)) + zet&
+&a_b_zeta*pc_ol(6,15)
+
+pc(20,15,2) = PA(3)*pc(7,15,2) + inv_2zeta*(2*pc(4,15,2) + pc(7,6,2))
+
+pc(1,16,2) = PB(1)*pc(1,7,2)
+
+pc(2,16,2) = PA(1)*pc(1,16,2) + inv_2zeta*(pc(1,7,2))
+
+pc(3,16,2) = PA(2)*pc(1,16,2) + zeta_b_zeta*pc_ol(1,16)
+
+pc(4,16,2) = PA(3)*pc(1,16,2) + inv_2zeta*(2*pc(1,9,2))
+
+pc(5,16,2) = PA(1)*pc(2,16,2) + inv_2zeta*(pc(1,16,2) + pc(2,7,2))
+
+pc(6,16,2) = PA(2)*pc(3,16,2) + inv_2zeta*(pc(1,16,2)) + zeta_b_zeta*pc_ol(3,1&
+&6)
+
+pc(7,16,2) = PA(3)*pc(4,16,2) + inv_2zeta*(pc(1,16,2) + 2*pc(4,9,2))
+
+pc(8,16,2) = PA(2)*pc(2,16,2) + zeta_b_zeta*pc_ol(2,16)
+
+pc(9,16,2) = PA(3)*pc(2,16,2) + inv_2zeta*(2*pc(2,9,2))
+
+pc(10,16,2) = PA(3)*pc(3,16,2) + inv_2zeta*(2*pc(3,9,2))
+
+pc(11,16,2) = PA(3)*pc(8,16,2) + inv_2zeta*(2*pc(8,9,2))
+
+pc(12,16,2) = PA(2)*pc(5,16,2) + zeta_b_zeta*pc_ol(5,16)
+
+pc(13,16,2) = PA(3)*pc(5,16,2) + inv_2zeta*(2*pc(5,9,2))
+
+pc(14,16,2) = PA(1)*pc(6,16,2) + inv_2zeta*(pc(6,7,2))
+
+pc(15,16,2) = PA(3)*pc(6,16,2) + inv_2zeta*(2*pc(6,9,2))
+
+pc(16,16,2) = PA(1)*pc(7,16,2) + inv_2zeta*(pc(7,7,2))
+
+pc(17,16,2) = PA(2)*pc(7,16,2) + zeta_b_zeta*pc_ol(7,16)
+
+pc(18,16,2) = PA(1)*pc(5,16,2) + inv_2zeta*(2*pc(2,16,2) + pc(5,7,2))
+
+pc(19,16,2) = PA(2)*pc(6,16,2) + inv_2zeta*(2*pc(3,16,2)) + zeta_b_zeta*pc_ol(&
+&6,16)
+
+pc(20,16,2) = PA(3)*pc(7,16,2) + inv_2zeta*(2*pc(4,16,2) + 2*pc(7,9,2))
+
+pc(1,17,2) = PB(2)*pc(1,7,2) - zeta_a_zeta*pc_ol(1,7)
+
+pc(2,17,2) = PA(1)*pc(1,17,2)
+
+pc(3,17,2) = PA(2)*pc(1,17,2) + inv_2zeta*(pc(1,7,2)) + zeta_b_zeta*pc_ol(1,17&
+&)
+
+pc(4,17,2) = PA(3)*pc(1,17,2) + inv_2zeta*(2*pc(1,10,2))
+
+pc(5,17,2) = PA(1)*pc(2,17,2) + inv_2zeta*(pc(1,17,2))
+
+pc(6,17,2) = PA(2)*pc(3,17,2) + inv_2zeta*(pc(1,17,2) + pc(3,7,2)) + zeta_b_ze&
+&ta*pc_ol(3,17)
+
+pc(7,17,2) = PA(3)*pc(4,17,2) + inv_2zeta*(pc(1,17,2) + 2*pc(4,10,2))
+
+pc(8,17,2) = PA(2)*pc(2,17,2) + inv_2zeta*(pc(2,7,2)) + zeta_b_zeta*pc_ol(2,17&
+&)
+
+pc(9,17,2) = PA(3)*pc(2,17,2) + inv_2zeta*(2*pc(2,10,2))
+
+pc(10,17,2) = PA(3)*pc(3,17,2) + inv_2zeta*(2*pc(3,10,2))
+
+pc(11,17,2) = PA(3)*pc(8,17,2) + inv_2zeta*(2*pc(8,10,2))
+
+pc(12,17,2) = PA(2)*pc(5,17,2) + inv_2zeta*(pc(5,7,2)) + zeta_b_zeta*pc_ol(5,1&
+&7)
+
+pc(13,17,2) = PA(3)*pc(5,17,2) + inv_2zeta*(2*pc(5,10,2))
+
+pc(14,17,2) = PA(1)*pc(6,17,2)
+
+pc(15,17,2) = PA(3)*pc(6,17,2) + inv_2zeta*(2*pc(6,10,2))
+
+pc(16,17,2) = PA(1)*pc(7,17,2)
+
+pc(17,17,2) = PA(2)*pc(7,17,2) + inv_2zeta*(pc(7,7,2)) + zeta_b_zeta*pc_ol(7,1&
+&7)
+
+pc(18,17,2) = PA(1)*pc(5,17,2) + inv_2zeta*(2*pc(2,17,2))
+
+pc(19,17,2) = PA(2)*pc(6,17,2) + inv_2zeta*(2*pc(3,17,2) + pc(6,7,2)) + zeta_b&
+&_zeta*pc_ol(6,17)
+
+pc(20,17,2) = PA(3)*pc(7,17,2) + inv_2zeta*(2*pc(4,17,2) + 2*pc(7,10,2))
+
+pc(1,18,2) = PB(1)*pc(1,5,2) + inv_2zeta*(2*pc(1,2,2))
+
+pc(2,18,2) = PA(1)*pc(1,18,2) + inv_2zeta*(3*pc(1,5,2))
+
+pc(3,18,2) = PA(2)*pc(1,18,2) + zeta_b_zeta*pc_ol(1,18)
+
+pc(4,18,2) = PA(3)*pc(1,18,2)
+
+pc(5,18,2) = PA(1)*pc(2,18,2) + inv_2zeta*(pc(1,18,2) + 3*pc(2,5,2))
+
+pc(6,18,2) = PA(2)*pc(3,18,2) + inv_2zeta*(pc(1,18,2)) + zeta_b_zeta*pc_ol(3,1&
+&8)
+
+pc(7,18,2) = PA(3)*pc(4,18,2) + inv_2zeta*(pc(1,18,2))
+
+pc(8,18,2) = PA(2)*pc(2,18,2) + zeta_b_zeta*pc_ol(2,18)
+
+pc(9,18,2) = PA(3)*pc(2,18,2)
+
+pc(10,18,2) = PA(3)*pc(3,18,2)
+
+pc(11,18,2) = PA(3)*pc(8,18,2)
+
+pc(12,18,2) = PA(2)*pc(5,18,2) + zeta_b_zeta*pc_ol(5,18)
+
+pc(13,18,2) = PA(3)*pc(5,18,2)
+
+pc(14,18,2) = PA(1)*pc(6,18,2) + inv_2zeta*(3*pc(6,5,2))
+
+pc(15,18,2) = PA(3)*pc(6,18,2)
+
+pc(16,18,2) = PA(1)*pc(7,18,2) + inv_2zeta*(3*pc(7,5,2))
+
+pc(17,18,2) = PA(2)*pc(7,18,2) + zeta_b_zeta*pc_ol(7,18)
+
+pc(18,18,2) = PA(1)*pc(5,18,2) + inv_2zeta*(2*pc(2,18,2) + 3*pc(5,5,2))
+
+pc(19,18,2) = PA(2)*pc(6,18,2) + inv_2zeta*(2*pc(3,18,2)) + zeta_b_zeta*pc_ol(&
+&6,18)
+
+pc(20,18,2) = PA(3)*pc(7,18,2) + inv_2zeta*(2*pc(4,18,2))
+
+pc(1,19,2) = PB(2)*pc(1,6,2) + inv_2zeta*(2*pc(1,3,2)) - zeta_a_zeta*pc_ol(1,6&
+&)
+
+pc(2,19,2) = PA(1)*pc(1,19,2)
+
+pc(3,19,2) = PA(2)*pc(1,19,2) + inv_2zeta*(3*pc(1,6,2)) + zeta_b_zeta*pc_ol(1,&
+&19)
+
+pc(4,19,2) = PA(3)*pc(1,19,2)
+
+pc(5,19,2) = PA(1)*pc(2,19,2) + inv_2zeta*(pc(1,19,2))
+
+pc(6,19,2) = PA(2)*pc(3,19,2) + inv_2zeta*(pc(1,19,2) + 3*pc(3,6,2)) + zeta_b_&
+&zeta*pc_ol(3,19)
+
+pc(7,19,2) = PA(3)*pc(4,19,2) + inv_2zeta*(pc(1,19,2))
+
+pc(8,19,2) = PA(2)*pc(2,19,2) + inv_2zeta*(3*pc(2,6,2)) + zeta_b_zeta*pc_ol(2,&
+&19)
+
+pc(9,19,2) = PA(3)*pc(2,19,2)
+
+pc(10,19,2) = PA(3)*pc(3,19,2)
+
+pc(11,19,2) = PA(3)*pc(8,19,2)
+
+pc(12,19,2) = PA(2)*pc(5,19,2) + inv_2zeta*(3*pc(5,6,2)) + zeta_b_zeta*pc_ol(5&
+&,19)
+
+pc(13,19,2) = PA(3)*pc(5,19,2)
+
+pc(14,19,2) = PA(1)*pc(6,19,2)
+
+pc(15,19,2) = PA(3)*pc(6,19,2)
+
+pc(16,19,2) = PA(1)*pc(7,19,2)
+
+pc(17,19,2) = PA(2)*pc(7,19,2) + inv_2zeta*(3*pc(7,6,2)) + zeta_b_zeta*pc_ol(7&
+&,19)
+
+pc(18,19,2) = PA(1)*pc(5,19,2) + inv_2zeta*(2*pc(2,19,2))
+
+pc(19,19,2) = PA(2)*pc(6,19,2) + inv_2zeta*(2*pc(3,19,2) + 3*pc(6,6,2)) + zeta&
+&_b_zeta*pc_ol(6,19)
+
+pc(20,19,2) = PA(3)*pc(7,19,2) + inv_2zeta*(2*pc(4,19,2))
+
+pc(1,20,2) = PB(3)*pc(1,7,2) + inv_2zeta*(2*pc(1,4,2))
+
+pc(2,20,2) = PA(1)*pc(1,20,2)
+
+pc(3,20,2) = PA(2)*pc(1,20,2) + zeta_b_zeta*pc_ol(1,20)
+
+pc(4,20,2) = PA(3)*pc(1,20,2) + inv_2zeta*(3*pc(1,7,2))
+
+pc(5,20,2) = PA(1)*pc(2,20,2) + inv_2zeta*(pc(1,20,2))
+
+pc(6,20,2) = PA(2)*pc(3,20,2) + inv_2zeta*(pc(1,20,2)) + zeta_b_zeta*pc_ol(3,2&
+&0)
+
+pc(7,20,2) = PA(3)*pc(4,20,2) + inv_2zeta*(pc(1,20,2) + 3*pc(4,7,2))
+
+pc(8,20,2) = PA(2)*pc(2,20,2) + zeta_b_zeta*pc_ol(2,20)
+
+pc(9,20,2) = PA(3)*pc(2,20,2) + inv_2zeta*(3*pc(2,7,2))
+
+pc(10,20,2) = PA(3)*pc(3,20,2) + inv_2zeta*(3*pc(3,7,2))
+
+pc(11,20,2) = PA(3)*pc(8,20,2) + inv_2zeta*(3*pc(8,7,2))
+
+pc(12,20,2) = PA(2)*pc(5,20,2) + zeta_b_zeta*pc_ol(5,20)
+
+pc(13,20,2) = PA(3)*pc(5,20,2) + inv_2zeta*(3*pc(5,7,2))
+
+pc(14,20,2) = PA(1)*pc(6,20,2)
+
+pc(15,20,2) = PA(3)*pc(6,20,2) + inv_2zeta*(3*pc(6,7,2))
+
+pc(16,20,2) = PA(1)*pc(7,20,2)
+
+pc(17,20,2) = PA(2)*pc(7,20,2) + zeta_b_zeta*pc_ol(7,20)
+
+pc(18,20,2) = PA(1)*pc(5,20,2) + inv_2zeta*(2*pc(2,20,2))
+
+pc(19,20,2) = PA(2)*pc(6,20,2) + inv_2zeta*(2*pc(3,20,2)) + zeta_b_zeta*pc_ol(&
+&6,20)
+
+pc(20,20,2) = PA(3)*pc(7,20,2) + inv_2zeta*(2*pc(4,20,2) + 3*pc(7,7,2))
+
+pc(1,1,3) = preFactorMM(3)
+
+pc(2,1,3) = PA(1)*preFactorMM(3)
+
+pc(3,1,3) = PA(2)*preFactorMM(3)
+
+pc(4,1,3) = PA(3)*preFactorMM(3) + zeta_b_zeta*preFactorOL
+
+pc(5,1,3) = PA(1)*pc(2,1,3) + inv_2zeta*(preFactorMM(3))
+
+pc(6,1,3) = PA(2)*pc(3,1,3) + inv_2zeta*(preFactorMM(3))
+
+pc(7,1,3) = PA(3)*pc(4,1,3) + inv_2zeta*(preFactorMM(3)) + zeta_b_zeta*pc_ol(4&
+&,1)
+
+pc(8,1,3) = PA(2)*pc(2,1,3)
+
+pc(9,1,3) = PA(3)*pc(2,1,3) + zeta_b_zeta*pc_ol(2,1)
+
+pc(10,1,3) = PA(3)*pc(3,1,3) + zeta_b_zeta*pc_ol(3,1)
+
+pc(11,1,3) = PA(3)*pc(8,1,3) + zeta_b_zeta*pc_ol(8,1)
+
+pc(12,1,3) = PA(2)*pc(5,1,3)
+
+pc(13,1,3) = PA(3)*pc(5,1,3) + zeta_b_zeta*pc_ol(5,1)
+
+pc(14,1,3) = PA(1)*pc(6,1,3)
+
+pc(15,1,3) = PA(3)*pc(6,1,3) + zeta_b_zeta*pc_ol(6,1)
+
+pc(16,1,3) = PA(1)*pc(7,1,3)
+
+pc(17,1,3) = PA(2)*pc(7,1,3)
+
+pc(18,1,3) = PA(1)*pc(5,1,3) + inv_2zeta*(2*pc(2,1,3))
+
+pc(19,1,3) = PA(2)*pc(6,1,3) + inv_2zeta*(2*pc(3,1,3))
+
+pc(20,1,3) = PA(3)*pc(7,1,3) + inv_2zeta*(2*pc(4,1,3)) + zeta_b_zeta*pc_ol(7,1&
+&)
+
+pc(1,2,3) = PB(1)*preFactorMM(3)
+
+pc(2,2,3) = PA(1)*pc(1,2,3) + inv_2zeta*(preFactorMM(3))
+
+pc(3,2,3) = PA(2)*pc(1,2,3)
+
+pc(4,2,3) = PA(3)*pc(1,2,3) + zeta_b_zeta*pc_ol(1,2)
+
+pc(5,2,3) = PA(1)*pc(2,2,3) + inv_2zeta*(pc(1,2,3) + pc(2,1,3))
+
+pc(6,2,3) = PA(2)*pc(3,2,3) + inv_2zeta*(pc(1,2,3))
+
+pc(7,2,3) = PA(3)*pc(4,2,3) + inv_2zeta*(pc(1,2,3)) + zeta_b_zeta*pc_ol(4,2)
+
+pc(8,2,3) = PA(2)*pc(2,2,3)
+
+pc(9,2,3) = PA(3)*pc(2,2,3) + zeta_b_zeta*pc_ol(2,2)
+
+pc(10,2,3) = PA(3)*pc(3,2,3) + zeta_b_zeta*pc_ol(3,2)
+
+pc(11,2,3) = PA(3)*pc(8,2,3) + zeta_b_zeta*pc_ol(8,2)
+
+pc(12,2,3) = PA(2)*pc(5,2,3)
+
+pc(13,2,3) = PA(3)*pc(5,2,3) + zeta_b_zeta*pc_ol(5,2)
+
+pc(14,2,3) = PA(1)*pc(6,2,3) + inv_2zeta*(pc(6,1,3))
+
+pc(15,2,3) = PA(3)*pc(6,2,3) + zeta_b_zeta*pc_ol(6,2)
+
+pc(16,2,3) = PA(1)*pc(7,2,3) + inv_2zeta*(pc(7,1,3))
+
+pc(17,2,3) = PA(2)*pc(7,2,3)
+
+pc(18,2,3) = PA(1)*pc(5,2,3) + inv_2zeta*(2*pc(2,2,3) + pc(5,1,3))
+
+pc(19,2,3) = PA(2)*pc(6,2,3) + inv_2zeta*(2*pc(3,2,3))
+
+pc(20,2,3) = PA(3)*pc(7,2,3) + inv_2zeta*(2*pc(4,2,3)) + zeta_b_zeta*pc_ol(7,2&
+&)
+
+pc(1,3,3) = PB(2)*preFactorMM(3)
+
+pc(2,3,3) = PA(1)*pc(1,3,3)
+
+pc(3,3,3) = PA(2)*pc(1,3,3) + inv_2zeta*(preFactorMM(3))
+
+pc(4,3,3) = PA(3)*pc(1,3,3) + zeta_b_zeta*pc_ol(1,3)
+
+pc(5,3,3) = PA(1)*pc(2,3,3) + inv_2zeta*(pc(1,3,3))
+
+pc(6,3,3) = PA(2)*pc(3,3,3) + inv_2zeta*(pc(1,3,3) + pc(3,1,3))
+
+pc(7,3,3) = PA(3)*pc(4,3,3) + inv_2zeta*(pc(1,3,3)) + zeta_b_zeta*pc_ol(4,3)
+
+pc(8,3,3) = PA(2)*pc(2,3,3) + inv_2zeta*(pc(2,1,3))
+
+pc(9,3,3) = PA(3)*pc(2,3,3) + zeta_b_zeta*pc_ol(2,3)
+
+pc(10,3,3) = PA(3)*pc(3,3,3) + zeta_b_zeta*pc_ol(3,3)
+
+pc(11,3,3) = PA(3)*pc(8,3,3) + zeta_b_zeta*pc_ol(8,3)
+
+pc(12,3,3) = PA(2)*pc(5,3,3) + inv_2zeta*(pc(5,1,3))
+
+pc(13,3,3) = PA(3)*pc(5,3,3) + zeta_b_zeta*pc_ol(5,3)
+
+pc(14,3,3) = PA(1)*pc(6,3,3)
+
+pc(15,3,3) = PA(3)*pc(6,3,3) + zeta_b_zeta*pc_ol(6,3)
+
+pc(16,3,3) = PA(1)*pc(7,3,3)
+
+pc(17,3,3) = PA(2)*pc(7,3,3) + inv_2zeta*(pc(7,1,3))
+
+pc(18,3,3) = PA(1)*pc(5,3,3) + inv_2zeta*(2*pc(2,3,3))
+
+pc(19,3,3) = PA(2)*pc(6,3,3) + inv_2zeta*(2*pc(3,3,3) + pc(6,1,3))
+
+pc(20,3,3) = PA(3)*pc(7,3,3) + inv_2zeta*(2*pc(4,3,3)) + zeta_b_zeta*pc_ol(7,3&
+&)
+
+pc(1,4,3) = PB(3)*preFactorMM(3) - zeta_a_zeta*preFactorOL
+
+pc(2,4,3) = PA(1)*pc(1,4,3)
+
+pc(3,4,3) = PA(2)*pc(1,4,3)
+
+pc(4,4,3) = PA(3)*pc(1,4,3) + inv_2zeta*(preFactorMM(3)) + zeta_b_zeta*pc_ol(1&
+&,4)
+
+pc(5,4,3) = PA(1)*pc(2,4,3) + inv_2zeta*(pc(1,4,3))
+
+pc(6,4,3) = PA(2)*pc(3,4,3) + inv_2zeta*(pc(1,4,3))
+
+pc(7,4,3) = PA(3)*pc(4,4,3) + inv_2zeta*(pc(1,4,3) + pc(4,1,3)) + zeta_b_zeta*&
+&pc_ol(4,4)
+
+pc(8,4,3) = PA(2)*pc(2,4,3)
+
+pc(9,4,3) = PA(3)*pc(2,4,3) + inv_2zeta*(pc(2,1,3)) + zeta_b_zeta*pc_ol(2,4)
+
+pc(10,4,3) = PA(3)*pc(3,4,3) + inv_2zeta*(pc(3,1,3)) + zeta_b_zeta*pc_ol(3,4)
+
+pc(11,4,3) = PA(3)*pc(8,4,3) + inv_2zeta*(pc(8,1,3)) + zeta_b_zeta*pc_ol(8,4)
+
+pc(12,4,3) = PA(2)*pc(5,4,3)
+
+pc(13,4,3) = PA(3)*pc(5,4,3) + inv_2zeta*(pc(5,1,3)) + zeta_b_zeta*pc_ol(5,4)
+
+pc(14,4,3) = PA(1)*pc(6,4,3)
+
+pc(15,4,3) = PA(3)*pc(6,4,3) + inv_2zeta*(pc(6,1,3)) + zeta_b_zeta*pc_ol(6,4)
+
+pc(16,4,3) = PA(1)*pc(7,4,3)
+
+pc(17,4,3) = PA(2)*pc(7,4,3)
+
+pc(18,4,3) = PA(1)*pc(5,4,3) + inv_2zeta*(2*pc(2,4,3))
+
+pc(19,4,3) = PA(2)*pc(6,4,3) + inv_2zeta*(2*pc(3,4,3))
+
+pc(20,4,3) = PA(3)*pc(7,4,3) + inv_2zeta*(2*pc(4,4,3) + pc(7,1,3)) + zeta_b_ze&
+&ta*pc_ol(7,4)
+
+pc(1,5,3) = PB(1)*pc(1,2,3) + inv_2zeta*(preFactorMM(3))
+
+pc(2,5,3) = PA(1)*pc(1,5,3) + inv_2zeta*(2*pc(1,2,3))
+
+pc(3,5,3) = PA(2)*pc(1,5,3)
+
+pc(4,5,3) = PA(3)*pc(1,5,3) + zeta_b_zeta*pc_ol(1,5)
+
+pc(5,5,3) = PA(1)*pc(2,5,3) + inv_2zeta*(pc(1,5,3) + 2*pc(2,2,3))
+
+pc(6,5,3) = PA(2)*pc(3,5,3) + inv_2zeta*(pc(1,5,3))
+
+pc(7,5,3) = PA(3)*pc(4,5,3) + inv_2zeta*(pc(1,5,3)) + zeta_b_zeta*pc_ol(4,5)
+
+pc(8,5,3) = PA(2)*pc(2,5,3)
+
+pc(9,5,3) = PA(3)*pc(2,5,3) + zeta_b_zeta*pc_ol(2,5)
+
+pc(10,5,3) = PA(3)*pc(3,5,3) + zeta_b_zeta*pc_ol(3,5)
+
+pc(11,5,3) = PA(3)*pc(8,5,3) + zeta_b_zeta*pc_ol(8,5)
+
+pc(12,5,3) = PA(2)*pc(5,5,3)
+
+pc(13,5,3) = PA(3)*pc(5,5,3) + zeta_b_zeta*pc_ol(5,5)
+
+pc(14,5,3) = PA(1)*pc(6,5,3) + inv_2zeta*(2*pc(6,2,3))
+
+pc(15,5,3) = PA(3)*pc(6,5,3) + zeta_b_zeta*pc_ol(6,5)
+
+pc(16,5,3) = PA(1)*pc(7,5,3) + inv_2zeta*(2*pc(7,2,3))
+
+pc(17,5,3) = PA(2)*pc(7,5,3)
+
+pc(18,5,3) = PA(1)*pc(5,5,3) + inv_2zeta*(2*pc(2,5,3) + 2*pc(5,2,3))
+
+pc(19,5,3) = PA(2)*pc(6,5,3) + inv_2zeta*(2*pc(3,5,3))
+
+pc(20,5,3) = PA(3)*pc(7,5,3) + inv_2zeta*(2*pc(4,5,3)) + zeta_b_zeta*pc_ol(7,5&
+&)
+
+pc(1,6,3) = PB(2)*pc(1,3,3) + inv_2zeta*(preFactorMM(3))
+
+pc(2,6,3) = PA(1)*pc(1,6,3)
+
+pc(3,6,3) = PA(2)*pc(1,6,3) + inv_2zeta*(2*pc(1,3,3))
+
+pc(4,6,3) = PA(3)*pc(1,6,3) + zeta_b_zeta*pc_ol(1,6)
+
+pc(5,6,3) = PA(1)*pc(2,6,3) + inv_2zeta*(pc(1,6,3))
+
+pc(6,6,3) = PA(2)*pc(3,6,3) + inv_2zeta*(pc(1,6,3) + 2*pc(3,3,3))
+
+pc(7,6,3) = PA(3)*pc(4,6,3) + inv_2zeta*(pc(1,6,3)) + zeta_b_zeta*pc_ol(4,6)
+
+pc(8,6,3) = PA(2)*pc(2,6,3) + inv_2zeta*(2*pc(2,3,3))
+
+pc(9,6,3) = PA(3)*pc(2,6,3) + zeta_b_zeta*pc_ol(2,6)
+
+pc(10,6,3) = PA(3)*pc(3,6,3) + zeta_b_zeta*pc_ol(3,6)
+
+pc(11,6,3) = PA(3)*pc(8,6,3) + zeta_b_zeta*pc_ol(8,6)
+
+pc(12,6,3) = PA(2)*pc(5,6,3) + inv_2zeta*(2*pc(5,3,3))
+
+pc(13,6,3) = PA(3)*pc(5,6,3) + zeta_b_zeta*pc_ol(5,6)
+
+pc(14,6,3) = PA(1)*pc(6,6,3)
+
+pc(15,6,3) = PA(3)*pc(6,6,3) + zeta_b_zeta*pc_ol(6,6)
+
+pc(16,6,3) = PA(1)*pc(7,6,3)
+
+pc(17,6,3) = PA(2)*pc(7,6,3) + inv_2zeta*(2*pc(7,3,3))
+
+pc(18,6,3) = PA(1)*pc(5,6,3) + inv_2zeta*(2*pc(2,6,3))
+
+pc(19,6,3) = PA(2)*pc(6,6,3) + inv_2zeta*(2*pc(3,6,3) + 2*pc(6,3,3))
+
+pc(20,6,3) = PA(3)*pc(7,6,3) + inv_2zeta*(2*pc(4,6,3)) + zeta_b_zeta*pc_ol(7,6&
+&)
+
+pc(1,7,3) = PB(3)*pc(1,4,3) + inv_2zeta*(preFactorMM(3)) - zeta_a_zeta*pc_ol(1&
+&,4)
+
+pc(2,7,3) = PA(1)*pc(1,7,3)
+
+pc(3,7,3) = PA(2)*pc(1,7,3)
+
+pc(4,7,3) = PA(3)*pc(1,7,3) + inv_2zeta*(2*pc(1,4,3)) + zeta_b_zeta*pc_ol(1,7)
+
+pc(5,7,3) = PA(1)*pc(2,7,3) + inv_2zeta*(pc(1,7,3))
+
+pc(6,7,3) = PA(2)*pc(3,7,3) + inv_2zeta*(pc(1,7,3))
+
+pc(7,7,3) = PA(3)*pc(4,7,3) + inv_2zeta*(pc(1,7,3) + 2*pc(4,4,3)) + zeta_b_zet&
+&a*pc_ol(4,7)
+
+pc(8,7,3) = PA(2)*pc(2,7,3)
+
+pc(9,7,3) = PA(3)*pc(2,7,3) + inv_2zeta*(2*pc(2,4,3)) + zeta_b_zeta*pc_ol(2,7)
+
+pc(10,7,3) = PA(3)*pc(3,7,3) + inv_2zeta*(2*pc(3,4,3)) + zeta_b_zeta*pc_ol(3,7&
+&)
+
+pc(11,7,3) = PA(3)*pc(8,7,3) + inv_2zeta*(2*pc(8,4,3)) + zeta_b_zeta*pc_ol(8,7&
+&)
+
+pc(12,7,3) = PA(2)*pc(5,7,3)
+
+pc(13,7,3) = PA(3)*pc(5,7,3) + inv_2zeta*(2*pc(5,4,3)) + zeta_b_zeta*pc_ol(5,7&
+&)
+
+pc(14,7,3) = PA(1)*pc(6,7,3)
+
+pc(15,7,3) = PA(3)*pc(6,7,3) + inv_2zeta*(2*pc(6,4,3)) + zeta_b_zeta*pc_ol(6,7&
+&)
+
+pc(16,7,3) = PA(1)*pc(7,7,3)
+
+pc(17,7,3) = PA(2)*pc(7,7,3)
+
+pc(18,7,3) = PA(1)*pc(5,7,3) + inv_2zeta*(2*pc(2,7,3))
+
+pc(19,7,3) = PA(2)*pc(6,7,3) + inv_2zeta*(2*pc(3,7,3))
+
+pc(20,7,3) = PA(3)*pc(7,7,3) + inv_2zeta*(2*pc(4,7,3) + 2*pc(7,4,3)) + zeta_b_&
+&zeta*pc_ol(7,7)
+
+pc(1,8,3) = PB(2)*pc(1,2,3)
+
+pc(2,8,3) = PA(1)*pc(1,8,3) + inv_2zeta*(pc(1,3,3))
+
+pc(3,8,3) = PA(2)*pc(1,8,3) + inv_2zeta*(pc(1,2,3))
+
+pc(4,8,3) = PA(3)*pc(1,8,3) + zeta_b_zeta*pc_ol(1,8)
+
+pc(5,8,3) = PA(1)*pc(2,8,3) + inv_2zeta*(pc(1,8,3) + pc(2,3,3))
+
+pc(6,8,3) = PA(2)*pc(3,8,3) + inv_2zeta*(pc(1,8,3) + pc(3,2,3))
+
+pc(7,8,3) = PA(3)*pc(4,8,3) + inv_2zeta*(pc(1,8,3)) + zeta_b_zeta*pc_ol(4,8)
+
+pc(8,8,3) = PA(2)*pc(2,8,3) + inv_2zeta*(pc(2,2,3))
+
+pc(9,8,3) = PA(3)*pc(2,8,3) + zeta_b_zeta*pc_ol(2,8)
+
+pc(10,8,3) = PA(3)*pc(3,8,3) + zeta_b_zeta*pc_ol(3,8)
+
+pc(11,8,3) = PA(3)*pc(8,8,3) + zeta_b_zeta*pc_ol(8,8)
+
+pc(12,8,3) = PA(2)*pc(5,8,3) + inv_2zeta*(pc(5,2,3))
+
+pc(13,8,3) = PA(3)*pc(5,8,3) + zeta_b_zeta*pc_ol(5,8)
+
+pc(14,8,3) = PA(1)*pc(6,8,3) + inv_2zeta*(pc(6,3,3))
+
+pc(15,8,3) = PA(3)*pc(6,8,3) + zeta_b_zeta*pc_ol(6,8)
+
+pc(16,8,3) = PA(1)*pc(7,8,3) + inv_2zeta*(pc(7,3,3))
+
+pc(17,8,3) = PA(2)*pc(7,8,3) + inv_2zeta*(pc(7,2,3))
+
+pc(18,8,3) = PA(1)*pc(5,8,3) + inv_2zeta*(2*pc(2,8,3) + pc(5,3,3))
+
+pc(19,8,3) = PA(2)*pc(6,8,3) + inv_2zeta*(2*pc(3,8,3) + pc(6,2,3))
+
+pc(20,8,3) = PA(3)*pc(7,8,3) + inv_2zeta*(2*pc(4,8,3)) + zeta_b_zeta*pc_ol(7,8&
+&)
+
+pc(1,9,3) = PB(3)*pc(1,2,3) - zeta_a_zeta*pc_ol(1,2)
+
+pc(2,9,3) = PA(1)*pc(1,9,3) + inv_2zeta*(pc(1,4,3))
+
+pc(3,9,3) = PA(2)*pc(1,9,3)
+
+pc(4,9,3) = PA(3)*pc(1,9,3) + inv_2zeta*(pc(1,2,3)) + zeta_b_zeta*pc_ol(1,9)
+
+pc(5,9,3) = PA(1)*pc(2,9,3) + inv_2zeta*(pc(1,9,3) + pc(2,4,3))
+
+pc(6,9,3) = PA(2)*pc(3,9,3) + inv_2zeta*(pc(1,9,3))
+
+pc(7,9,3) = PA(3)*pc(4,9,3) + inv_2zeta*(pc(1,9,3) + pc(4,2,3)) + zeta_b_zeta*&
+&pc_ol(4,9)
+
+pc(8,9,3) = PA(2)*pc(2,9,3)
+
+pc(9,9,3) = PA(3)*pc(2,9,3) + inv_2zeta*(pc(2,2,3)) + zeta_b_zeta*pc_ol(2,9)
+
+pc(10,9,3) = PA(3)*pc(3,9,3) + inv_2zeta*(pc(3,2,3)) + zeta_b_zeta*pc_ol(3,9)
+
+pc(11,9,3) = PA(3)*pc(8,9,3) + inv_2zeta*(pc(8,2,3)) + zeta_b_zeta*pc_ol(8,9)
+
+pc(12,9,3) = PA(2)*pc(5,9,3)
+
+pc(13,9,3) = PA(3)*pc(5,9,3) + inv_2zeta*(pc(5,2,3)) + zeta_b_zeta*pc_ol(5,9)
+
+pc(14,9,3) = PA(1)*pc(6,9,3) + inv_2zeta*(pc(6,4,3))
+
+pc(15,9,3) = PA(3)*pc(6,9,3) + inv_2zeta*(pc(6,2,3)) + zeta_b_zeta*pc_ol(6,9)
+
+pc(16,9,3) = PA(1)*pc(7,9,3) + inv_2zeta*(pc(7,4,3))
+
+pc(17,9,3) = PA(2)*pc(7,9,3)
+
+pc(18,9,3) = PA(1)*pc(5,9,3) + inv_2zeta*(2*pc(2,9,3) + pc(5,4,3))
+
+pc(19,9,3) = PA(2)*pc(6,9,3) + inv_2zeta*(2*pc(3,9,3))
+
+pc(20,9,3) = PA(3)*pc(7,9,3) + inv_2zeta*(2*pc(4,9,3) + pc(7,2,3)) + zeta_b_ze&
+&ta*pc_ol(7,9)
+
+pc(1,10,3) = PB(3)*pc(1,3,3) - zeta_a_zeta*pc_ol(1,3)
+
+pc(2,10,3) = PA(1)*pc(1,10,3)
+
+pc(3,10,3) = PA(2)*pc(1,10,3) + inv_2zeta*(pc(1,4,3))
+
+pc(4,10,3) = PA(3)*pc(1,10,3) + inv_2zeta*(pc(1,3,3)) + zeta_b_zeta*pc_ol(1,10&
+&)
+
+pc(5,10,3) = PA(1)*pc(2,10,3) + inv_2zeta*(pc(1,10,3))
+
+pc(6,10,3) = PA(2)*pc(3,10,3) + inv_2zeta*(pc(1,10,3) + pc(3,4,3))
+
+pc(7,10,3) = PA(3)*pc(4,10,3) + inv_2zeta*(pc(1,10,3) + pc(4,3,3)) + zeta_b_ze&
+&ta*pc_ol(4,10)
+
+pc(8,10,3) = PA(2)*pc(2,10,3) + inv_2zeta*(pc(2,4,3))
+
+pc(9,10,3) = PA(3)*pc(2,10,3) + inv_2zeta*(pc(2,3,3)) + zeta_b_zeta*pc_ol(2,10&
+&)
+
+pc(10,10,3) = PA(3)*pc(3,10,3) + inv_2zeta*(pc(3,3,3)) + zeta_b_zeta*pc_ol(3,1&
+&0)
+
+pc(11,10,3) = PA(3)*pc(8,10,3) + inv_2zeta*(pc(8,3,3)) + zeta_b_zeta*pc_ol(8,1&
+&0)
+
+pc(12,10,3) = PA(2)*pc(5,10,3) + inv_2zeta*(pc(5,4,3))
+
+pc(13,10,3) = PA(3)*pc(5,10,3) + inv_2zeta*(pc(5,3,3)) + zeta_b_zeta*pc_ol(5,1&
+&0)
+
+pc(14,10,3) = PA(1)*pc(6,10,3)
+
+pc(15,10,3) = PA(3)*pc(6,10,3) + inv_2zeta*(pc(6,3,3)) + zeta_b_zeta*pc_ol(6,1&
+&0)
+
+pc(16,10,3) = PA(1)*pc(7,10,3)
+
+pc(17,10,3) = PA(2)*pc(7,10,3) + inv_2zeta*(pc(7,4,3))
+
+pc(18,10,3) = PA(1)*pc(5,10,3) + inv_2zeta*(2*pc(2,10,3))
+
+pc(19,10,3) = PA(2)*pc(6,10,3) + inv_2zeta*(2*pc(3,10,3) + pc(6,4,3))
+
+pc(20,10,3) = PA(3)*pc(7,10,3) + inv_2zeta*(2*pc(4,10,3) + pc(7,3,3)) + zeta_b&
+&_zeta*pc_ol(7,10)
+
+pc(1,11,3) = PB(3)*pc(1,8,3) - zeta_a_zeta*pc_ol(1,8)
+
+pc(2,11,3) = PA(1)*pc(1,11,3) + inv_2zeta*(pc(1,10,3))
+
+pc(3,11,3) = PA(2)*pc(1,11,3) + inv_2zeta*(pc(1,9,3))
+
+pc(4,11,3) = PA(3)*pc(1,11,3) + inv_2zeta*(pc(1,8,3)) + zeta_b_zeta*pc_ol(1,11&
+&)
+
+pc(5,11,3) = PA(1)*pc(2,11,3) + inv_2zeta*(pc(1,11,3) + pc(2,10,3))
+
+pc(6,11,3) = PA(2)*pc(3,11,3) + inv_2zeta*(pc(1,11,3) + pc(3,9,3))
+
+pc(7,11,3) = PA(3)*pc(4,11,3) + inv_2zeta*(pc(1,11,3) + pc(4,8,3)) + zeta_b_ze&
+&ta*pc_ol(4,11)
+
+pc(8,11,3) = PA(2)*pc(2,11,3) + inv_2zeta*(pc(2,9,3))
+
+pc(9,11,3) = PA(3)*pc(2,11,3) + inv_2zeta*(pc(2,8,3)) + zeta_b_zeta*pc_ol(2,11&
+&)
+
+pc(10,11,3) = PA(3)*pc(3,11,3) + inv_2zeta*(pc(3,8,3)) + zeta_b_zeta*pc_ol(3,1&
+&1)
+
+pc(11,11,3) = PA(3)*pc(8,11,3) + inv_2zeta*(pc(8,8,3)) + zeta_b_zeta*pc_ol(8,1&
+&1)
+
+pc(12,11,3) = PA(2)*pc(5,11,3) + inv_2zeta*(pc(5,9,3))
+
+pc(13,11,3) = PA(3)*pc(5,11,3) + inv_2zeta*(pc(5,8,3)) + zeta_b_zeta*pc_ol(5,1&
+&1)
+
+pc(14,11,3) = PA(1)*pc(6,11,3) + inv_2zeta*(pc(6,10,3))
+
+pc(15,11,3) = PA(3)*pc(6,11,3) + inv_2zeta*(pc(6,8,3)) + zeta_b_zeta*pc_ol(6,1&
+&1)
+
+pc(16,11,3) = PA(1)*pc(7,11,3) + inv_2zeta*(pc(7,10,3))
+
+pc(17,11,3) = PA(2)*pc(7,11,3) + inv_2zeta*(pc(7,9,3))
+
+pc(18,11,3) = PA(1)*pc(5,11,3) + inv_2zeta*(2*pc(2,11,3) + pc(5,10,3))
+
+pc(19,11,3) = PA(2)*pc(6,11,3) + inv_2zeta*(2*pc(3,11,3) + pc(6,9,3))
+
+pc(20,11,3) = PA(3)*pc(7,11,3) + inv_2zeta*(2*pc(4,11,3) + pc(7,8,3)) + zeta_b&
+&_zeta*pc_ol(7,11)
+
+pc(1,12,3) = PB(2)*pc(1,5,3)
+
+pc(2,12,3) = PA(1)*pc(1,12,3) + inv_2zeta*(2*pc(1,8,3))
+
+pc(3,12,3) = PA(2)*pc(1,12,3) + inv_2zeta*(pc(1,5,3))
+
+pc(4,12,3) = PA(3)*pc(1,12,3) + zeta_b_zeta*pc_ol(1,12)
+
+pc(5,12,3) = PA(1)*pc(2,12,3) + inv_2zeta*(pc(1,12,3) + 2*pc(2,8,3))
+
+pc(6,12,3) = PA(2)*pc(3,12,3) + inv_2zeta*(pc(1,12,3) + pc(3,5,3))
+
+pc(7,12,3) = PA(3)*pc(4,12,3) + inv_2zeta*(pc(1,12,3)) + zeta_b_zeta*pc_ol(4,1&
+&2)
+
+pc(8,12,3) = PA(2)*pc(2,12,3) + inv_2zeta*(pc(2,5,3))
+
+pc(9,12,3) = PA(3)*pc(2,12,3) + zeta_b_zeta*pc_ol(2,12)
+
+pc(10,12,3) = PA(3)*pc(3,12,3) + zeta_b_zeta*pc_ol(3,12)
+
+pc(11,12,3) = PA(3)*pc(8,12,3) + zeta_b_zeta*pc_ol(8,12)
+
+pc(12,12,3) = PA(2)*pc(5,12,3) + inv_2zeta*(pc(5,5,3))
+
+pc(13,12,3) = PA(3)*pc(5,12,3) + zeta_b_zeta*pc_ol(5,12)
+
+pc(14,12,3) = PA(1)*pc(6,12,3) + inv_2zeta*(2*pc(6,8,3))
+
+pc(15,12,3) = PA(3)*pc(6,12,3) + zeta_b_zeta*pc_ol(6,12)
+
+pc(16,12,3) = PA(1)*pc(7,12,3) + inv_2zeta*(2*pc(7,8,3))
+
+pc(17,12,3) = PA(2)*pc(7,12,3) + inv_2zeta*(pc(7,5,3))
+
+pc(18,12,3) = PA(1)*pc(5,12,3) + inv_2zeta*(2*pc(2,12,3) + 2*pc(5,8,3))
+
+pc(19,12,3) = PA(2)*pc(6,12,3) + inv_2zeta*(2*pc(3,12,3) + pc(6,5,3))
+
+pc(20,12,3) = PA(3)*pc(7,12,3) + inv_2zeta*(2*pc(4,12,3)) + zeta_b_zeta*pc_ol(&
+&7,12)
+
+pc(1,13,3) = PB(3)*pc(1,5,3) - zeta_a_zeta*pc_ol(1,5)
+
+pc(2,13,3) = PA(1)*pc(1,13,3) + inv_2zeta*(2*pc(1,9,3))
+
+pc(3,13,3) = PA(2)*pc(1,13,3)
+
+pc(4,13,3) = PA(3)*pc(1,13,3) + inv_2zeta*(pc(1,5,3)) + zeta_b_zeta*pc_ol(1,13&
+&)
+
+pc(5,13,3) = PA(1)*pc(2,13,3) + inv_2zeta*(pc(1,13,3) + 2*pc(2,9,3))
+
+pc(6,13,3) = PA(2)*pc(3,13,3) + inv_2zeta*(pc(1,13,3))
+
+pc(7,13,3) = PA(3)*pc(4,13,3) + inv_2zeta*(pc(1,13,3) + pc(4,5,3)) + zeta_b_ze&
+&ta*pc_ol(4,13)
+
+pc(8,13,3) = PA(2)*pc(2,13,3)
+
+pc(9,13,3) = PA(3)*pc(2,13,3) + inv_2zeta*(pc(2,5,3)) + zeta_b_zeta*pc_ol(2,13&
+&)
+
+pc(10,13,3) = PA(3)*pc(3,13,3) + inv_2zeta*(pc(3,5,3)) + zeta_b_zeta*pc_ol(3,1&
+&3)
+
+pc(11,13,3) = PA(3)*pc(8,13,3) + inv_2zeta*(pc(8,5,3)) + zeta_b_zeta*pc_ol(8,1&
+&3)
+
+pc(12,13,3) = PA(2)*pc(5,13,3)
+
+pc(13,13,3) = PA(3)*pc(5,13,3) + inv_2zeta*(pc(5,5,3)) + zeta_b_zeta*pc_ol(5,1&
+&3)
+
+pc(14,13,3) = PA(1)*pc(6,13,3) + inv_2zeta*(2*pc(6,9,3))
+
+pc(15,13,3) = PA(3)*pc(6,13,3) + inv_2zeta*(pc(6,5,3)) + zeta_b_zeta*pc_ol(6,1&
+&3)
+
+pc(16,13,3) = PA(1)*pc(7,13,3) + inv_2zeta*(2*pc(7,9,3))
+
+pc(17,13,3) = PA(2)*pc(7,13,3)
+
+pc(18,13,3) = PA(1)*pc(5,13,3) + inv_2zeta*(2*pc(2,13,3) + 2*pc(5,9,3))
+
+pc(19,13,3) = PA(2)*pc(6,13,3) + inv_2zeta*(2*pc(3,13,3))
+
+pc(20,13,3) = PA(3)*pc(7,13,3) + inv_2zeta*(2*pc(4,13,3) + pc(7,5,3)) + zeta_b&
+&_zeta*pc_ol(7,13)
+
+pc(1,14,3) = PB(1)*pc(1,6,3)
+
+pc(2,14,3) = PA(1)*pc(1,14,3) + inv_2zeta*(pc(1,6,3))
+
+pc(3,14,3) = PA(2)*pc(1,14,3) + inv_2zeta*(2*pc(1,8,3))
+
+pc(4,14,3) = PA(3)*pc(1,14,3) + zeta_b_zeta*pc_ol(1,14)
+
+pc(5,14,3) = PA(1)*pc(2,14,3) + inv_2zeta*(pc(1,14,3) + pc(2,6,3))
+
+pc(6,14,3) = PA(2)*pc(3,14,3) + inv_2zeta*(pc(1,14,3) + 2*pc(3,8,3))
+
+pc(7,14,3) = PA(3)*pc(4,14,3) + inv_2zeta*(pc(1,14,3)) + zeta_b_zeta*pc_ol(4,1&
+&4)
+
+pc(8,14,3) = PA(2)*pc(2,14,3) + inv_2zeta*(2*pc(2,8,3))
+
+pc(9,14,3) = PA(3)*pc(2,14,3) + zeta_b_zeta*pc_ol(2,14)
+
+pc(10,14,3) = PA(3)*pc(3,14,3) + zeta_b_zeta*pc_ol(3,14)
+
+pc(11,14,3) = PA(3)*pc(8,14,3) + zeta_b_zeta*pc_ol(8,14)
+
+pc(12,14,3) = PA(2)*pc(5,14,3) + inv_2zeta*(2*pc(5,8,3))
+
+pc(13,14,3) = PA(3)*pc(5,14,3) + zeta_b_zeta*pc_ol(5,14)
+
+pc(14,14,3) = PA(1)*pc(6,14,3) + inv_2zeta*(pc(6,6,3))
+
+pc(15,14,3) = PA(3)*pc(6,14,3) + zeta_b_zeta*pc_ol(6,14)
+
+pc(16,14,3) = PA(1)*pc(7,14,3) + inv_2zeta*(pc(7,6,3))
+
+pc(17,14,3) = PA(2)*pc(7,14,3) + inv_2zeta*(2*pc(7,8,3))
+
+pc(18,14,3) = PA(1)*pc(5,14,3) + inv_2zeta*(2*pc(2,14,3) + pc(5,6,3))
+
+pc(19,14,3) = PA(2)*pc(6,14,3) + inv_2zeta*(2*pc(3,14,3) + 2*pc(6,8,3))
+
+pc(20,14,3) = PA(3)*pc(7,14,3) + inv_2zeta*(2*pc(4,14,3)) + zeta_b_zeta*pc_ol(&
+&7,14)
+
+pc(1,15,3) = PB(3)*pc(1,6,3) - zeta_a_zeta*pc_ol(1,6)
+
+pc(2,15,3) = PA(1)*pc(1,15,3)
+
+pc(3,15,3) = PA(2)*pc(1,15,3) + inv_2zeta*(2*pc(1,10,3))
+
+pc(4,15,3) = PA(3)*pc(1,15,3) + inv_2zeta*(pc(1,6,3)) + zeta_b_zeta*pc_ol(1,15&
+&)
+
+pc(5,15,3) = PA(1)*pc(2,15,3) + inv_2zeta*(pc(1,15,3))
+
+pc(6,15,3) = PA(2)*pc(3,15,3) + inv_2zeta*(pc(1,15,3) + 2*pc(3,10,3))
+
+pc(7,15,3) = PA(3)*pc(4,15,3) + inv_2zeta*(pc(1,15,3) + pc(4,6,3)) + zeta_b_ze&
+&ta*pc_ol(4,15)
+
+pc(8,15,3) = PA(2)*pc(2,15,3) + inv_2zeta*(2*pc(2,10,3))
+
+pc(9,15,3) = PA(3)*pc(2,15,3) + inv_2zeta*(pc(2,6,3)) + zeta_b_zeta*pc_ol(2,15&
+&)
+
+pc(10,15,3) = PA(3)*pc(3,15,3) + inv_2zeta*(pc(3,6,3)) + zeta_b_zeta*pc_ol(3,1&
+&5)
+
+pc(11,15,3) = PA(3)*pc(8,15,3) + inv_2zeta*(pc(8,6,3)) + zeta_b_zeta*pc_ol(8,1&
+&5)
+
+pc(12,15,3) = PA(2)*pc(5,15,3) + inv_2zeta*(2*pc(5,10,3))
+
+pc(13,15,3) = PA(3)*pc(5,15,3) + inv_2zeta*(pc(5,6,3)) + zeta_b_zeta*pc_ol(5,1&
+&5)
+
+pc(14,15,3) = PA(1)*pc(6,15,3)
+
+pc(15,15,3) = PA(3)*pc(6,15,3) + inv_2zeta*(pc(6,6,3)) + zeta_b_zeta*pc_ol(6,1&
+&5)
+
+pc(16,15,3) = PA(1)*pc(7,15,3)
+
+pc(17,15,3) = PA(2)*pc(7,15,3) + inv_2zeta*(2*pc(7,10,3))
+
+pc(18,15,3) = PA(1)*pc(5,15,3) + inv_2zeta*(2*pc(2,15,3))
+
+pc(19,15,3) = PA(2)*pc(6,15,3) + inv_2zeta*(2*pc(3,15,3) + 2*pc(6,10,3))
+
+pc(20,15,3) = PA(3)*pc(7,15,3) + inv_2zeta*(2*pc(4,15,3) + pc(7,6,3)) + zeta_b&
+&_zeta*pc_ol(7,15)
+
+pc(1,16,3) = PB(1)*pc(1,7,3)
+
+pc(2,16,3) = PA(1)*pc(1,16,3) + inv_2zeta*(pc(1,7,3))
+
+pc(3,16,3) = PA(2)*pc(1,16,3)
+
+pc(4,16,3) = PA(3)*pc(1,16,3) + inv_2zeta*(2*pc(1,9,3)) + zeta_b_zeta*pc_ol(1,&
+&16)
+
+pc(5,16,3) = PA(1)*pc(2,16,3) + inv_2zeta*(pc(1,16,3) + pc(2,7,3))
+
+pc(6,16,3) = PA(2)*pc(3,16,3) + inv_2zeta*(pc(1,16,3))
+
+pc(7,16,3) = PA(3)*pc(4,16,3) + inv_2zeta*(pc(1,16,3) + 2*pc(4,9,3)) + zeta_b_&
+&zeta*pc_ol(4,16)
+
+pc(8,16,3) = PA(2)*pc(2,16,3)
+
+pc(9,16,3) = PA(3)*pc(2,16,3) + inv_2zeta*(2*pc(2,9,3)) + zeta_b_zeta*pc_ol(2,&
+&16)
+
+pc(10,16,3) = PA(3)*pc(3,16,3) + inv_2zeta*(2*pc(3,9,3)) + zeta_b_zeta*pc_ol(3&
+&,16)
+
+pc(11,16,3) = PA(3)*pc(8,16,3) + inv_2zeta*(2*pc(8,9,3)) + zeta_b_zeta*pc_ol(8&
+&,16)
+
+pc(12,16,3) = PA(2)*pc(5,16,3)
+
+pc(13,16,3) = PA(3)*pc(5,16,3) + inv_2zeta*(2*pc(5,9,3)) + zeta_b_zeta*pc_ol(5&
+&,16)
+
+pc(14,16,3) = PA(1)*pc(6,16,3) + inv_2zeta*(pc(6,7,3))
+
+pc(15,16,3) = PA(3)*pc(6,16,3) + inv_2zeta*(2*pc(6,9,3)) + zeta_b_zeta*pc_ol(6&
+&,16)
+
+pc(16,16,3) = PA(1)*pc(7,16,3) + inv_2zeta*(pc(7,7,3))
+
+pc(17,16,3) = PA(2)*pc(7,16,3)
+
+pc(18,16,3) = PA(1)*pc(5,16,3) + inv_2zeta*(2*pc(2,16,3) + pc(5,7,3))
+
+pc(19,16,3) = PA(2)*pc(6,16,3) + inv_2zeta*(2*pc(3,16,3))
+
+pc(20,16,3) = PA(3)*pc(7,16,3) + inv_2zeta*(2*pc(4,16,3) + 2*pc(7,9,3)) + zeta&
+&_b_zeta*pc_ol(7,16)
+
+pc(1,17,3) = PB(2)*pc(1,7,3)
+
+pc(2,17,3) = PA(1)*pc(1,17,3)
+
+pc(3,17,3) = PA(2)*pc(1,17,3) + inv_2zeta*(pc(1,7,3))
+
+pc(4,17,3) = PA(3)*pc(1,17,3) + inv_2zeta*(2*pc(1,10,3)) + zeta_b_zeta*pc_ol(1&
+&,17)
+
+pc(5,17,3) = PA(1)*pc(2,17,3) + inv_2zeta*(pc(1,17,3))
+
+pc(6,17,3) = PA(2)*pc(3,17,3) + inv_2zeta*(pc(1,17,3) + pc(3,7,3))
+
+pc(7,17,3) = PA(3)*pc(4,17,3) + inv_2zeta*(pc(1,17,3) + 2*pc(4,10,3)) + zeta_b&
+&_zeta*pc_ol(4,17)
+
+pc(8,17,3) = PA(2)*pc(2,17,3) + inv_2zeta*(pc(2,7,3))
+
+pc(9,17,3) = PA(3)*pc(2,17,3) + inv_2zeta*(2*pc(2,10,3)) + zeta_b_zeta*pc_ol(2&
+&,17)
+
+pc(10,17,3) = PA(3)*pc(3,17,3) + inv_2zeta*(2*pc(3,10,3)) + zeta_b_zeta*pc_ol(&
+&3,17)
+
+pc(11,17,3) = PA(3)*pc(8,17,3) + inv_2zeta*(2*pc(8,10,3)) + zeta_b_zeta*pc_ol(&
+&8,17)
+
+pc(12,17,3) = PA(2)*pc(5,17,3) + inv_2zeta*(pc(5,7,3))
+
+pc(13,17,3) = PA(3)*pc(5,17,3) + inv_2zeta*(2*pc(5,10,3)) + zeta_b_zeta*pc_ol(&
+&5,17)
+
+pc(14,17,3) = PA(1)*pc(6,17,3)
+
+pc(15,17,3) = PA(3)*pc(6,17,3) + inv_2zeta*(2*pc(6,10,3)) + zeta_b_zeta*pc_ol(&
+&6,17)
+
+pc(16,17,3) = PA(1)*pc(7,17,3)
+
+pc(17,17,3) = PA(2)*pc(7,17,3) + inv_2zeta*(pc(7,7,3))
+
+pc(18,17,3) = PA(1)*pc(5,17,3) + inv_2zeta*(2*pc(2,17,3))
+
+pc(19,17,3) = PA(2)*pc(6,17,3) + inv_2zeta*(2*pc(3,17,3) + pc(6,7,3))
+
+pc(20,17,3) = PA(3)*pc(7,17,3) + inv_2zeta*(2*pc(4,17,3) + 2*pc(7,10,3)) + zet&
+&a_b_zeta*pc_ol(7,17)
+
+pc(1,18,3) = PB(1)*pc(1,5,3) + inv_2zeta*(2*pc(1,2,3))
+
+pc(2,18,3) = PA(1)*pc(1,18,3) + inv_2zeta*(3*pc(1,5,3))
+
+pc(3,18,3) = PA(2)*pc(1,18,3)
+
+pc(4,18,3) = PA(3)*pc(1,18,3) + zeta_b_zeta*pc_ol(1,18)
+
+pc(5,18,3) = PA(1)*pc(2,18,3) + inv_2zeta*(pc(1,18,3) + 3*pc(2,5,3))
+
+pc(6,18,3) = PA(2)*pc(3,18,3) + inv_2zeta*(pc(1,18,3))
+
+pc(7,18,3) = PA(3)*pc(4,18,3) + inv_2zeta*(pc(1,18,3)) + zeta_b_zeta*pc_ol(4,1&
+&8)
+
+pc(8,18,3) = PA(2)*pc(2,18,3)
+
+pc(9,18,3) = PA(3)*pc(2,18,3) + zeta_b_zeta*pc_ol(2,18)
+
+pc(10,18,3) = PA(3)*pc(3,18,3) + zeta_b_zeta*pc_ol(3,18)
+
+pc(11,18,3) = PA(3)*pc(8,18,3) + zeta_b_zeta*pc_ol(8,18)
+
+pc(12,18,3) = PA(2)*pc(5,18,3)
+
+pc(13,18,3) = PA(3)*pc(5,18,3) + zeta_b_zeta*pc_ol(5,18)
+
+pc(14,18,3) = PA(1)*pc(6,18,3) + inv_2zeta*(3*pc(6,5,3))
+
+pc(15,18,3) = PA(3)*pc(6,18,3) + zeta_b_zeta*pc_ol(6,18)
+
+pc(16,18,3) = PA(1)*pc(7,18,3) + inv_2zeta*(3*pc(7,5,3))
+
+pc(17,18,3) = PA(2)*pc(7,18,3)
+
+pc(18,18,3) = PA(1)*pc(5,18,3) + inv_2zeta*(2*pc(2,18,3) + 3*pc(5,5,3))
+
+pc(19,18,3) = PA(2)*pc(6,18,3) + inv_2zeta*(2*pc(3,18,3))
+
+pc(20,18,3) = PA(3)*pc(7,18,3) + inv_2zeta*(2*pc(4,18,3)) + zeta_b_zeta*pc_ol(&
+&7,18)
+
+pc(1,19,3) = PB(2)*pc(1,6,3) + inv_2zeta*(2*pc(1,3,3))
+
+pc(2,19,3) = PA(1)*pc(1,19,3)
+
+pc(3,19,3) = PA(2)*pc(1,19,3) + inv_2zeta*(3*pc(1,6,3))
+
+pc(4,19,3) = PA(3)*pc(1,19,3) + zeta_b_zeta*pc_ol(1,19)
+
+pc(5,19,3) = PA(1)*pc(2,19,3) + inv_2zeta*(pc(1,19,3))
+
+pc(6,19,3) = PA(2)*pc(3,19,3) + inv_2zeta*(pc(1,19,3) + 3*pc(3,6,3))
+
+pc(7,19,3) = PA(3)*pc(4,19,3) + inv_2zeta*(pc(1,19,3)) + zeta_b_zeta*pc_ol(4,1&
+&9)
+
+pc(8,19,3) = PA(2)*pc(2,19,3) + inv_2zeta*(3*pc(2,6,3))
+
+pc(9,19,3) = PA(3)*pc(2,19,3) + zeta_b_zeta*pc_ol(2,19)
+
+pc(10,19,3) = PA(3)*pc(3,19,3) + zeta_b_zeta*pc_ol(3,19)
+
+pc(11,19,3) = PA(3)*pc(8,19,3) + zeta_b_zeta*pc_ol(8,19)
+
+pc(12,19,3) = PA(2)*pc(5,19,3) + inv_2zeta*(3*pc(5,6,3))
+
+pc(13,19,3) = PA(3)*pc(5,19,3) + zeta_b_zeta*pc_ol(5,19)
+
+pc(14,19,3) = PA(1)*pc(6,19,3)
+
+pc(15,19,3) = PA(3)*pc(6,19,3) + zeta_b_zeta*pc_ol(6,19)
+
+pc(16,19,3) = PA(1)*pc(7,19,3)
+
+pc(17,19,3) = PA(2)*pc(7,19,3) + inv_2zeta*(3*pc(7,6,3))
+
+pc(18,19,3) = PA(1)*pc(5,19,3) + inv_2zeta*(2*pc(2,19,3))
+
+pc(19,19,3) = PA(2)*pc(6,19,3) + inv_2zeta*(2*pc(3,19,3) + 3*pc(6,6,3))
+
+pc(20,19,3) = PA(3)*pc(7,19,3) + inv_2zeta*(2*pc(4,19,3)) + zeta_b_zeta*pc_ol(&
+&7,19)
+
+pc(1,20,3) = PB(3)*pc(1,7,3) + inv_2zeta*(2*pc(1,4,3)) - zeta_a_zeta*pc_ol(1,7&
+&)
+
+pc(2,20,3) = PA(1)*pc(1,20,3)
+
+pc(3,20,3) = PA(2)*pc(1,20,3)
+
+pc(4,20,3) = PA(3)*pc(1,20,3) + inv_2zeta*(3*pc(1,7,3)) + zeta_b_zeta*pc_ol(1,&
+&20)
+
+pc(5,20,3) = PA(1)*pc(2,20,3) + inv_2zeta*(pc(1,20,3))
+
+pc(6,20,3) = PA(2)*pc(3,20,3) + inv_2zeta*(pc(1,20,3))
+
+pc(7,20,3) = PA(3)*pc(4,20,3) + inv_2zeta*(pc(1,20,3) + 3*pc(4,7,3)) + zeta_b_&
+&zeta*pc_ol(4,20)
+
+pc(8,20,3) = PA(2)*pc(2,20,3)
+
+pc(9,20,3) = PA(3)*pc(2,20,3) + inv_2zeta*(3*pc(2,7,3)) + zeta_b_zeta*pc_ol(2,&
+&20)
+
+pc(10,20,3) = PA(3)*pc(3,20,3) + inv_2zeta*(3*pc(3,7,3)) + zeta_b_zeta*pc_ol(3&
+&,20)
+
+pc(11,20,3) = PA(3)*pc(8,20,3) + inv_2zeta*(3*pc(8,7,3)) + zeta_b_zeta*pc_ol(8&
+&,20)
+
+pc(12,20,3) = PA(2)*pc(5,20,3)
+
+pc(13,20,3) = PA(3)*pc(5,20,3) + inv_2zeta*(3*pc(5,7,3)) + zeta_b_zeta*pc_ol(5&
+&,20)
+
+pc(14,20,3) = PA(1)*pc(6,20,3)
+
+pc(15,20,3) = PA(3)*pc(6,20,3) + inv_2zeta*(3*pc(6,7,3)) + zeta_b_zeta*pc_ol(6&
+&,20)
+
+pc(16,20,3) = PA(1)*pc(7,20,3)
+
+pc(17,20,3) = PA(2)*pc(7,20,3)
+
+pc(18,20,3) = PA(1)*pc(5,20,3) + inv_2zeta*(2*pc(2,20,3))
+
+pc(19,20,3) = PA(2)*pc(6,20,3) + inv_2zeta*(2*pc(3,20,3))
+
+pc(20,20,3) = PA(3)*pc(7,20,3) + inv_2zeta*(2*pc(4,20,3) + 3*pc(7,7,3)) + zeta&
+&_b_zeta*pc_ol(7,20)
+
+sh(1,1,1) = pc(1,1,1)
+
+sh(2,1,1) = pc(2,1,1)
+
+sh(3,1,1) = pc(3,1,1)
+
+sh(4,1,1) = pc(4,1,1)
+
+sh(5,1,1) = pc(8,1,1)
+
+sh(6,1,1) = pc(9,1,1)
+
+sh(7,1,1) = pc(10,1,1)
+
+sh(8,1,1) = pc(5,1,1) - pc(6,1,1)
+
+sh(9,1,1) = 2*pc(7,1,1) - pc(5,1,1) - pc(6,1,1)
+
+sh(10,1,1) = pc(11,1,1)
+
+sh(11,1,1) = pc(13,1,1) - pc(15,1,1)
+
+sh(12,1,1) = pc(18,1,1) - 3*pc(14,1,1)
+
+sh(13,1,1) = 3*pc(12,1,1) - pc(19,1,1)
+
+sh(14,1,1) = 2*pc(20,1,1) - 3*pc(13,1,1) - 3*pc(15,1,1)
+
+sh(15,1,1) = 4*pc(16,1,1) - pc(18,1,1) - pc(14,1,1)
+
+sh(16,1,1) = 4*pc(17,1,1) - pc(12,1,1) - pc(19,1,1)
+
+sh(1,2,1) = pc(1,2,1)
+
+sh(2,2,1) = pc(2,2,1)
+
+sh(3,2,1) = pc(3,2,1)
+
+sh(4,2,1) = pc(4,2,1)
+
+sh(5,2,1) = pc(8,2,1)
+
+sh(6,2,1) = pc(9,2,1)
+
+sh(7,2,1) = pc(10,2,1)
+
+sh(8,2,1) = pc(5,2,1) - pc(6,2,1)
+
+sh(9,2,1) = 2*pc(7,2,1) - pc(5,2,1) - pc(6,2,1)
+
+sh(10,2,1) = pc(11,2,1)
+
+sh(11,2,1) = pc(13,2,1) - pc(15,2,1)
+
+sh(12,2,1) = pc(18,2,1) - 3*pc(14,2,1)
+
+sh(13,2,1) = 3*pc(12,2,1) - pc(19,2,1)
+
+sh(14,2,1) = 2*pc(20,2,1) - 3*pc(13,2,1) - 3*pc(15,2,1)
+
+sh(15,2,1) = 4*pc(16,2,1) - pc(18,2,1) - pc(14,2,1)
+
+sh(16,2,1) = 4*pc(17,2,1) - pc(12,2,1) - pc(19,2,1)
+
+sh(1,3,1) = pc(1,3,1)
+
+sh(2,3,1) = pc(2,3,1)
+
+sh(3,3,1) = pc(3,3,1)
+
+sh(4,3,1) = pc(4,3,1)
+
+sh(5,3,1) = pc(8,3,1)
+
+sh(6,3,1) = pc(9,3,1)
+
+sh(7,3,1) = pc(10,3,1)
+
+sh(8,3,1) = pc(5,3,1) - pc(6,3,1)
+
+sh(9,3,1) = 2*pc(7,3,1) - pc(5,3,1) - pc(6,3,1)
+
+sh(10,3,1) = pc(11,3,1)
+
+sh(11,3,1) = pc(13,3,1) - pc(15,3,1)
+
+sh(12,3,1) = pc(18,3,1) - 3*pc(14,3,1)
+
+sh(13,3,1) = 3*pc(12,3,1) - pc(19,3,1)
+
+sh(14,3,1) = 2*pc(20,3,1) - 3*pc(13,3,1) - 3*pc(15,3,1)
+
+sh(15,3,1) = 4*pc(16,3,1) - pc(18,3,1) - pc(14,3,1)
+
+sh(16,3,1) = 4*pc(17,3,1) - pc(12,3,1) - pc(19,3,1)
+
+sh(1,4,1) = pc(1,4,1)
+
+sh(2,4,1) = pc(2,4,1)
+
+sh(3,4,1) = pc(3,4,1)
+
+sh(4,4,1) = pc(4,4,1)
+
+sh(5,4,1) = pc(8,4,1)
+
+sh(6,4,1) = pc(9,4,1)
+
+sh(7,4,1) = pc(10,4,1)
+
+sh(8,4,1) = pc(5,4,1) - pc(6,4,1)
+
+sh(9,4,1) = 2*pc(7,4,1) - pc(5,4,1) - pc(6,4,1)
+
+sh(10,4,1) = pc(11,4,1)
+
+sh(11,4,1) = pc(13,4,1) - pc(15,4,1)
+
+sh(12,4,1) = pc(18,4,1) - 3*pc(14,4,1)
+
+sh(13,4,1) = 3*pc(12,4,1) - pc(19,4,1)
+
+sh(14,4,1) = 2*pc(20,4,1) - 3*pc(13,4,1) - 3*pc(15,4,1)
+
+sh(15,4,1) = 4*pc(16,4,1) - pc(18,4,1) - pc(14,4,1)
+
+sh(16,4,1) = 4*pc(17,4,1) - pc(12,4,1) - pc(19,4,1)
+
+sh(1,5,1) = pc(1,8,1)
+
+sh(2,5,1) = pc(2,8,1)
+
+sh(3,5,1) = pc(3,8,1)
+
+sh(4,5,1) = pc(4,8,1)
+
+sh(5,5,1) = pc(8,8,1)
+
+sh(6,5,1) = pc(9,8,1)
+
+sh(7,5,1) = pc(10,8,1)
+
+sh(8,5,1) = pc(5,8,1) - pc(6,8,1)
+
+sh(9,5,1) = 2*pc(7,8,1) - pc(5,8,1) - pc(6,8,1)
+
+sh(10,5,1) = pc(11,8,1)
+
+sh(11,5,1) = pc(13,8,1) - pc(15,8,1)
+
+sh(12,5,1) = pc(18,8,1) - 3*pc(14,8,1)
+
+sh(13,5,1) = 3*pc(12,8,1) - pc(19,8,1)
+
+sh(14,5,1) = 2*pc(20,8,1) - 3*pc(13,8,1) - 3*pc(15,8,1)
+
+sh(15,5,1) = 4*pc(16,8,1) - pc(18,8,1) - pc(14,8,1)
+
+sh(16,5,1) = 4*pc(17,8,1) - pc(12,8,1) - pc(19,8,1)
+
+sh(1,6,1) = pc(1,9,1)
+
+sh(2,6,1) = pc(2,9,1)
+
+sh(3,6,1) = pc(3,9,1)
+
+sh(4,6,1) = pc(4,9,1)
+
+sh(5,6,1) = pc(8,9,1)
+
+sh(6,6,1) = pc(9,9,1)
+
+sh(7,6,1) = pc(10,9,1)
+
+sh(8,6,1) = pc(5,9,1) - pc(6,9,1)
+
+sh(9,6,1) = 2*pc(7,9,1) - pc(5,9,1) - pc(6,9,1)
+
+sh(10,6,1) = pc(11,9,1)
+
+sh(11,6,1) = pc(13,9,1) - pc(15,9,1)
+
+sh(12,6,1) = pc(18,9,1) - 3*pc(14,9,1)
+
+sh(13,6,1) = 3*pc(12,9,1) - pc(19,9,1)
+
+sh(14,6,1) = 2*pc(20,9,1) - 3*pc(13,9,1) - 3*pc(15,9,1)
+
+sh(15,6,1) = 4*pc(16,9,1) - pc(18,9,1) - pc(14,9,1)
+
+sh(16,6,1) = 4*pc(17,9,1) - pc(12,9,1) - pc(19,9,1)
+
+sh(1,7,1) = pc(1,10,1)
+
+sh(2,7,1) = pc(2,10,1)
+
+sh(3,7,1) = pc(3,10,1)
+
+sh(4,7,1) = pc(4,10,1)
+
+sh(5,7,1) = pc(8,10,1)
+
+sh(6,7,1) = pc(9,10,1)
+
+sh(7,7,1) = pc(10,10,1)
+
+sh(8,7,1) = pc(5,10,1) - pc(6,10,1)
+
+sh(9,7,1) = 2*pc(7,10,1) - pc(5,10,1) - pc(6,10,1)
+
+sh(10,7,1) = pc(11,10,1)
+
+sh(11,7,1) = pc(13,10,1) - pc(15,10,1)
+
+sh(12,7,1) = pc(18,10,1) - 3*pc(14,10,1)
+
+sh(13,7,1) = 3*pc(12,10,1) - pc(19,10,1)
+
+sh(14,7,1) = 2*pc(20,10,1) - 3*pc(13,10,1) - 3*pc(15,10,1)
+
+sh(15,7,1) = 4*pc(16,10,1) - pc(18,10,1) - pc(14,10,1)
+
+sh(16,7,1) = 4*pc(17,10,1) - pc(12,10,1) - pc(19,10,1)
+
+sh(1,8,1) = pc(1,5,1) - pc(1,6,1)
+
+sh(2,8,1) = pc(2,5,1) - pc(2,6,1)
+
+sh(3,8,1) = pc(3,5,1) - pc(3,6,1)
+
+sh(4,8,1) = pc(4,5,1) - pc(4,6,1)
+
+sh(5,8,1) = pc(8,5,1) - pc(8,6,1)
+
+sh(6,8,1) = pc(9,5,1) - pc(9,6,1)
+
+sh(7,8,1) = pc(10,5,1) - pc(10,6,1)
+
+sh(8,8,1) = pc(5,5,1) - pc(5,6,1) - pc(6,5,1) + pc(6,6,1)
+
+sh(9,8,1) = 2*pc(7,5,1) - 2*pc(7,6,1) - pc(5,5,1) + pc(5,6,1) - pc(6,5,1) + pc&
+&(6,6,1)
+
+sh(10,8,1) = pc(11,5,1) - pc(11,6,1)
+
+sh(11,8,1) = pc(13,5,1) - pc(13,6,1) - pc(15,5,1) + pc(15,6,1)
+
+sh(12,8,1) = pc(18,5,1) - pc(18,6,1) - 3*pc(14,5,1) + 3*pc(14,6,1)
+
+sh(13,8,1) = 3*pc(12,5,1) - 3*pc(12,6,1) - pc(19,5,1) + pc(19,6,1)
+
+sh(14,8,1) = 2*pc(20,5,1) - 2*pc(20,6,1) - 3*pc(13,5,1) + 3*pc(13,6,1) - 3*pc(&
+&15,5,1) + 3*pc(15,6,1)
+
+sh(15,8,1) = 4*pc(16,5,1) - 4*pc(16,6,1) - pc(18,5,1) + pc(18,6,1) - pc(14,5,1&
+&) + pc(14,6,1)
+
+sh(16,8,1) = 4*pc(17,5,1) - 4*pc(17,6,1) - pc(12,5,1) + pc(12,6,1) - pc(19,5,1&
+&) + pc(19,6,1)
+
+sh(1,9,1) = 2*pc(1,7,1) - pc(1,5,1) - pc(1,6,1)
+
+sh(2,9,1) = 2*pc(2,7,1) - pc(2,5,1) - pc(2,6,1)
+
+sh(3,9,1) = 2*pc(3,7,1) - pc(3,5,1) - pc(3,6,1)
+
+sh(4,9,1) = 2*pc(4,7,1) - pc(4,5,1) - pc(4,6,1)
+
+sh(5,9,1) = 2*pc(8,7,1) - pc(8,5,1) - pc(8,6,1)
+
+sh(6,9,1) = 2*pc(9,7,1) - pc(9,5,1) - pc(9,6,1)
+
+sh(7,9,1) = 2*pc(10,7,1) - pc(10,5,1) - pc(10,6,1)
+
+sh(8,9,1) = 2*pc(5,7,1) - pc(5,5,1) - pc(5,6,1) - 2*pc(6,7,1) + pc(6,5,1) + pc&
+&(6,6,1)
+
+sh(9,9,1) = 4*pc(7,7,1) - 2*pc(7,5,1) - 2*pc(7,6,1) - 2*pc(5,7,1) + pc(5,5,1) &
+&+ pc(5,6,1) - 2*pc(6,7,1) + pc(6,5,1) + pc(6,6,1)
+
+sh(10,9,1) = 2*pc(11,7,1) - pc(11,5,1) - pc(11,6,1)
+
+sh(11,9,1) = 2*pc(13,7,1) - pc(13,5,1) - pc(13,6,1) - 2*pc(15,7,1) + pc(15,5,1&
+&) + pc(15,6,1)
+
+sh(12,9,1) = 2*pc(18,7,1) - pc(18,5,1) - pc(18,6,1) - 6*pc(14,7,1) + 3*pc(14,5&
+&,1) + 3*pc(14,6,1)
+
+sh(13,9,1) = 6*pc(12,7,1) - 3*pc(12,5,1) - 3*pc(12,6,1) - 2*pc(19,7,1) + pc(19&
+&,5,1) + pc(19,6,1)
+
+sh(14,9,1) = 4*pc(20,7,1) - 2*pc(20,5,1) - 2*pc(20,6,1) - 6*pc(13,7,1) + 3*pc(&
+&13,5,1) + 3*pc(13,6,1) - 6*pc(15,7,1) + 3*pc(15,5,1) + 3*pc(15,6,1)
+
+sh(15,9,1) = 8*pc(16,7,1) - 4*pc(16,5,1) - 4*pc(16,6,1) - 2*pc(18,7,1) + pc(18&
+&,5,1) + pc(18,6,1) - 2*pc(14,7,1) + pc(14,5,1) + pc(14,6,1)
+
+sh(16,9,1) = 8*pc(17,7,1) - 4*pc(17,5,1) - 4*pc(17,6,1) - 2*pc(12,7,1) + pc(12&
+&,5,1) + pc(12,6,1) - 2*pc(19,7,1) + pc(19,5,1) + pc(19,6,1)
+
+sh(1,10,1) = pc(1,11,1)
+
+sh(2,10,1) = pc(2,11,1)
+
+sh(3,10,1) = pc(3,11,1)
+
+sh(4,10,1) = pc(4,11,1)
+
+sh(5,10,1) = pc(8,11,1)
+
+sh(6,10,1) = pc(9,11,1)
+
+sh(7,10,1) = pc(10,11,1)
+
+sh(8,10,1) = pc(5,11,1) - pc(6,11,1)
+
+sh(9,10,1) = 2*pc(7,11,1) - pc(5,11,1) - pc(6,11,1)
+
+sh(10,10,1) = pc(11,11,1)
+
+sh(11,10,1) = pc(13,11,1) - pc(15,11,1)
+
+sh(12,10,1) = pc(18,11,1) - 3*pc(14,11,1)
+
+sh(13,10,1) = 3*pc(12,11,1) - pc(19,11,1)
+
+sh(14,10,1) = 2*pc(20,11,1) - 3*pc(13,11,1) - 3*pc(15,11,1)
+
+sh(15,10,1) = 4*pc(16,11,1) - pc(18,11,1) - pc(14,11,1)
+
+sh(16,10,1) = 4*pc(17,11,1) - pc(12,11,1) - pc(19,11,1)
+
+sh(1,11,1) = pc(1,13,1) - pc(1,15,1)
+
+sh(2,11,1) = pc(2,13,1) - pc(2,15,1)
+
+sh(3,11,1) = pc(3,13,1) - pc(3,15,1)
+
+sh(4,11,1) = pc(4,13,1) - pc(4,15,1)
+
+sh(5,11,1) = pc(8,13,1) - pc(8,15,1)
+
+sh(6,11,1) = pc(9,13,1) - pc(9,15,1)
+
+sh(7,11,1) = pc(10,13,1) - pc(10,15,1)
+
+sh(8,11,1) = pc(5,13,1) - pc(5,15,1) - pc(6,13,1) + pc(6,15,1)
+
+sh(9,11,1) = 2*pc(7,13,1) - 2*pc(7,15,1) - pc(5,13,1) + pc(5,15,1) - pc(6,13,1&
+&) + pc(6,15,1)
+
+sh(10,11,1) = pc(11,13,1) - pc(11,15,1)
+
+sh(11,11,1) = pc(13,13,1) - pc(13,15,1) - pc(15,13,1) + pc(15,15,1)
+
+sh(12,11,1) = pc(18,13,1) - pc(18,15,1) - 3*pc(14,13,1) + 3*pc(14,15,1)
+
+sh(13,11,1) = 3*pc(12,13,1) - 3*pc(12,15,1) - pc(19,13,1) + pc(19,15,1)
+
+sh(14,11,1) = 2*pc(20,13,1) - 2*pc(20,15,1) - 3*pc(13,13,1) + 3*pc(13,15,1) - &
+&3*pc(15,13,1) + 3*pc(15,15,1)
+
+sh(15,11,1) = 4*pc(16,13,1) - 4*pc(16,15,1) - pc(18,13,1) + pc(18,15,1) - pc(1&
+&4,13,1) + pc(14,15,1)
+
+sh(16,11,1) = 4*pc(17,13,1) - 4*pc(17,15,1) - pc(12,13,1) + pc(12,15,1) - pc(1&
+&9,13,1) + pc(19,15,1)
+
+sh(1,12,1) = pc(1,18,1) - 3*pc(1,14,1)
+
+sh(2,12,1) = pc(2,18,1) - 3*pc(2,14,1)
+
+sh(3,12,1) = pc(3,18,1) - 3*pc(3,14,1)
+
+sh(4,12,1) = pc(4,18,1) - 3*pc(4,14,1)
+
+sh(5,12,1) = pc(8,18,1) - 3*pc(8,14,1)
+
+sh(6,12,1) = pc(9,18,1) - 3*pc(9,14,1)
+
+sh(7,12,1) = pc(10,18,1) - 3*pc(10,14,1)
+
+sh(8,12,1) = pc(5,18,1) - 3*pc(5,14,1) - pc(6,18,1) + 3*pc(6,14,1)
+
+sh(9,12,1) = 2*pc(7,18,1) - 6*pc(7,14,1) - pc(5,18,1) + 3*pc(5,14,1) - pc(6,18&
+&,1) + 3*pc(6,14,1)
+
+sh(10,12,1) = pc(11,18,1) - 3*pc(11,14,1)
+
+sh(11,12,1) = pc(13,18,1) - 3*pc(13,14,1) - pc(15,18,1) + 3*pc(15,14,1)
+
+sh(12,12,1) = pc(18,18,1) - 3*pc(18,14,1) - 3*pc(14,18,1) + 9*pc(14,14,1)
+
+sh(13,12,1) = 3*pc(12,18,1) - 9*pc(12,14,1) - pc(19,18,1) + 3*pc(19,14,1)
+
+sh(14,12,1) = 2*pc(20,18,1) - 6*pc(20,14,1) - 3*pc(13,18,1) + 9*pc(13,14,1) - &
+&3*pc(15,18,1) + 9*pc(15,14,1)
+
+sh(15,12,1) = 4*pc(16,18,1) - 12*pc(16,14,1) - pc(18,18,1) + 3*pc(18,14,1) - p&
+&c(14,18,1) + 3*pc(14,14,1)
+
+sh(16,12,1) = 4*pc(17,18,1) - 12*pc(17,14,1) - pc(12,18,1) + 3*pc(12,14,1) - p&
+&c(19,18,1) + 3*pc(19,14,1)
+
+sh(1,13,1) = 3*pc(1,12,1) - pc(1,19,1)
+
+sh(2,13,1) = 3*pc(2,12,1) - pc(2,19,1)
+
+sh(3,13,1) = 3*pc(3,12,1) - pc(3,19,1)
+
+sh(4,13,1) = 3*pc(4,12,1) - pc(4,19,1)
+
+sh(5,13,1) = 3*pc(8,12,1) - pc(8,19,1)
+
+sh(6,13,1) = 3*pc(9,12,1) - pc(9,19,1)
+
+sh(7,13,1) = 3*pc(10,12,1) - pc(10,19,1)
+
+sh(8,13,1) = 3*pc(5,12,1) - pc(5,19,1) - 3*pc(6,12,1) + pc(6,19,1)
+
+sh(9,13,1) = 6*pc(7,12,1) - 2*pc(7,19,1) - 3*pc(5,12,1) + pc(5,19,1) - 3*pc(6,&
+&12,1) + pc(6,19,1)
+
+sh(10,13,1) = 3*pc(11,12,1) - pc(11,19,1)
+
+sh(11,13,1) = 3*pc(13,12,1) - pc(13,19,1) - 3*pc(15,12,1) + pc(15,19,1)
+
+sh(12,13,1) = 3*pc(18,12,1) - pc(18,19,1) - 9*pc(14,12,1) + 3*pc(14,19,1)
+
+sh(13,13,1) = 9*pc(12,12,1) - 3*pc(12,19,1) - 3*pc(19,12,1) + pc(19,19,1)
+
+sh(14,13,1) = 6*pc(20,12,1) - 2*pc(20,19,1) - 9*pc(13,12,1) + 3*pc(13,19,1) - &
+&9*pc(15,12,1) + 3*pc(15,19,1)
+
+sh(15,13,1) = 12*pc(16,12,1) - 4*pc(16,19,1) - 3*pc(18,12,1) + pc(18,19,1) - 3&
+&*pc(14,12,1) + pc(14,19,1)
+
+sh(16,13,1) = 12*pc(17,12,1) - 4*pc(17,19,1) - 3*pc(12,12,1) + pc(12,19,1) - 3&
+&*pc(19,12,1) + pc(19,19,1)
+
+sh(1,14,1) = 2*pc(1,20,1) - 3*pc(1,13,1) - 3*pc(1,15,1)
+
+sh(2,14,1) = 2*pc(2,20,1) - 3*pc(2,13,1) - 3*pc(2,15,1)
+
+sh(3,14,1) = 2*pc(3,20,1) - 3*pc(3,13,1) - 3*pc(3,15,1)
+
+sh(4,14,1) = 2*pc(4,20,1) - 3*pc(4,13,1) - 3*pc(4,15,1)
+
+sh(5,14,1) = 2*pc(8,20,1) - 3*pc(8,13,1) - 3*pc(8,15,1)
+
+sh(6,14,1) = 2*pc(9,20,1) - 3*pc(9,13,1) - 3*pc(9,15,1)
+
+sh(7,14,1) = 2*pc(10,20,1) - 3*pc(10,13,1) - 3*pc(10,15,1)
+
+sh(8,14,1) = 2*pc(5,20,1) - 3*pc(5,13,1) - 3*pc(5,15,1) - 2*pc(6,20,1) + 3*pc(&
+&6,13,1) + 3*pc(6,15,1)
+
+sh(9,14,1) = 4*pc(7,20,1) - 6*pc(7,13,1) - 6*pc(7,15,1) - 2*pc(5,20,1) + 3*pc(&
+&5,13,1) + 3*pc(5,15,1) - 2*pc(6,20,1) + 3*pc(6,13,1) + 3*pc(6,15,1)
+
+sh(10,14,1) = 2*pc(11,20,1) - 3*pc(11,13,1) - 3*pc(11,15,1)
+
+sh(11,14,1) = 2*pc(13,20,1) - 3*pc(13,13,1) - 3*pc(13,15,1) - 2*pc(15,20,1) + &
+&3*pc(15,13,1) + 3*pc(15,15,1)
+
+sh(12,14,1) = 2*pc(18,20,1) - 3*pc(18,13,1) - 3*pc(18,15,1) - 6*pc(14,20,1) + &
+&9*pc(14,13,1) + 9*pc(14,15,1)
+
+sh(13,14,1) = 6*pc(12,20,1) - 9*pc(12,13,1) - 9*pc(12,15,1) - 2*pc(19,20,1) + &
+&3*pc(19,13,1) + 3*pc(19,15,1)
+
+sh(14,14,1) = 4*pc(20,20,1) - 6*pc(20,13,1) - 6*pc(20,15,1) - 6*pc(13,20,1) + &
+&9*pc(13,13,1) + 9*pc(13,15,1) - 6*pc(15,20,1) + 9*pc(15,13,1) + 9*pc(15,15,1)
+
+sh(15,14,1) = 8*pc(16,20,1) - 12*pc(16,13,1) - 12*pc(16,15,1) - 2*pc(18,20,1) &
+&+ 3*pc(18,13,1) + 3*pc(18,15,1) - 2*pc(14,20,1) + 3*pc(14,13,1) + 3*pc(14,15,1&
+&)
+
+sh(16,14,1) = 8*pc(17,20,1) - 12*pc(17,13,1) - 12*pc(17,15,1) - 2*pc(12,20,1) &
+&+ 3*pc(12,13,1) + 3*pc(12,15,1) - 2*pc(19,20,1) + 3*pc(19,13,1) + 3*pc(19,15,1&
+&)
+
+sh(1,15,1) = 4*pc(1,16,1) - pc(1,18,1) - pc(1,14,1)
+
+sh(2,15,1) = 4*pc(2,16,1) - pc(2,18,1) - pc(2,14,1)
+
+sh(3,15,1) = 4*pc(3,16,1) - pc(3,18,1) - pc(3,14,1)
+
+sh(4,15,1) = 4*pc(4,16,1) - pc(4,18,1) - pc(4,14,1)
+
+sh(5,15,1) = 4*pc(8,16,1) - pc(8,18,1) - pc(8,14,1)
+
+sh(6,15,1) = 4*pc(9,16,1) - pc(9,18,1) - pc(9,14,1)
+
+sh(7,15,1) = 4*pc(10,16,1) - pc(10,18,1) - pc(10,14,1)
+
+sh(8,15,1) = 4*pc(5,16,1) - pc(5,18,1) - pc(5,14,1) - 4*pc(6,16,1) + pc(6,18,1&
+&) + pc(6,14,1)
+
+sh(9,15,1) = 8*pc(7,16,1) - 2*pc(7,18,1) - 2*pc(7,14,1) - 4*pc(5,16,1) + pc(5,&
+&18,1) + pc(5,14,1) - 4*pc(6,16,1) + pc(6,18,1) + pc(6,14,1)
+
+sh(10,15,1) = 4*pc(11,16,1) - pc(11,18,1) - pc(11,14,1)
+
+sh(11,15,1) = 4*pc(13,16,1) - pc(13,18,1) - pc(13,14,1) - 4*pc(15,16,1) + pc(1&
+&5,18,1) + pc(15,14,1)
+
+sh(12,15,1) = 4*pc(18,16,1) - pc(18,18,1) - pc(18,14,1) - 12*pc(14,16,1) + 3*p&
+&c(14,18,1) + 3*pc(14,14,1)
+
+sh(13,15,1) = 12*pc(12,16,1) - 3*pc(12,18,1) - 3*pc(12,14,1) - 4*pc(19,16,1) +&
+& pc(19,18,1) + pc(19,14,1)
+
+sh(14,15,1) = 8*pc(20,16,1) - 2*pc(20,18,1) - 2*pc(20,14,1) - 12*pc(13,16,1) +&
+& 3*pc(13,18,1) + 3*pc(13,14,1) - 12*pc(15,16,1) + 3*pc(15,18,1) + 3*pc(15,14,1&
+&)
+
+sh(15,15,1) = 16*pc(16,16,1) - 4*pc(16,18,1) - 4*pc(16,14,1) - 4*pc(18,16,1) +&
+& pc(18,18,1) + pc(18,14,1) - 4*pc(14,16,1) + pc(14,18,1) + pc(14,14,1)
+
+sh(16,15,1) = 16*pc(17,16,1) - 4*pc(17,18,1) - 4*pc(17,14,1) - 4*pc(12,16,1) +&
+& pc(12,18,1) + pc(12,14,1) - 4*pc(19,16,1) + pc(19,18,1) + pc(19,14,1)
+
+sh(1,16,1) = 4*pc(1,17,1) - pc(1,12,1) - pc(1,19,1)
+
+sh(2,16,1) = 4*pc(2,17,1) - pc(2,12,1) - pc(2,19,1)
+
+sh(3,16,1) = 4*pc(3,17,1) - pc(3,12,1) - pc(3,19,1)
+
+sh(4,16,1) = 4*pc(4,17,1) - pc(4,12,1) - pc(4,19,1)
+
+sh(5,16,1) = 4*pc(8,17,1) - pc(8,12,1) - pc(8,19,1)
+
+sh(6,16,1) = 4*pc(9,17,1) - pc(9,12,1) - pc(9,19,1)
+
+sh(7,16,1) = 4*pc(10,17,1) - pc(10,12,1) - pc(10,19,1)
+
+sh(8,16,1) = 4*pc(5,17,1) - pc(5,12,1) - pc(5,19,1) - 4*pc(6,17,1) + pc(6,12,1&
+&) + pc(6,19,1)
+
+sh(9,16,1) = 8*pc(7,17,1) - 2*pc(7,12,1) - 2*pc(7,19,1) - 4*pc(5,17,1) + pc(5,&
+&12,1) + pc(5,19,1) - 4*pc(6,17,1) + pc(6,12,1) + pc(6,19,1)
+
+sh(10,16,1) = 4*pc(11,17,1) - pc(11,12,1) - pc(11,19,1)
+
+sh(11,16,1) = 4*pc(13,17,1) - pc(13,12,1) - pc(13,19,1) - 4*pc(15,17,1) + pc(1&
+&5,12,1) + pc(15,19,1)
+
+sh(12,16,1) = 4*pc(18,17,1) - pc(18,12,1) - pc(18,19,1) - 12*pc(14,17,1) + 3*p&
+&c(14,12,1) + 3*pc(14,19,1)
+
+sh(13,16,1) = 12*pc(12,17,1) - 3*pc(12,12,1) - 3*pc(12,19,1) - 4*pc(19,17,1) +&
+& pc(19,12,1) + pc(19,19,1)
+
+sh(14,16,1) = 8*pc(20,17,1) - 2*pc(20,12,1) - 2*pc(20,19,1) - 12*pc(13,17,1) +&
+& 3*pc(13,12,1) + 3*pc(13,19,1) - 12*pc(15,17,1) + 3*pc(15,12,1) + 3*pc(15,19,1&
+&)
+
+sh(15,16,1) = 16*pc(16,17,1) - 4*pc(16,12,1) - 4*pc(16,19,1) - 4*pc(18,17,1) +&
+& pc(18,12,1) + pc(18,19,1) - 4*pc(14,17,1) + pc(14,12,1) + pc(14,19,1)
+
+sh(16,16,1) = 16*pc(17,17,1) - 4*pc(17,12,1) - 4*pc(17,19,1) - 4*pc(12,17,1) +&
+& pc(12,12,1) + pc(12,19,1) - 4*pc(19,17,1) + pc(19,12,1) + pc(19,19,1)
+
+sh(1,1,2) = pc(1,1,2)
+
+sh(2,1,2) = pc(2,1,2)
+
+sh(3,1,2) = pc(3,1,2)
+
+sh(4,1,2) = pc(4,1,2)
+
+sh(5,1,2) = pc(8,1,2)
+
+sh(6,1,2) = pc(9,1,2)
+
+sh(7,1,2) = pc(10,1,2)
+
+sh(8,1,2) = pc(5,1,2) - pc(6,1,2)
+
+sh(9,1,2) = 2*pc(7,1,2) - pc(5,1,2) - pc(6,1,2)
+
+sh(10,1,2) = pc(11,1,2)
+
+sh(11,1,2) = pc(13,1,2) - pc(15,1,2)
+
+sh(12,1,2) = pc(18,1,2) - 3*pc(14,1,2)
+
+sh(13,1,2) = 3*pc(12,1,2) - pc(19,1,2)
+
+sh(14,1,2) = 2*pc(20,1,2) - 3*pc(13,1,2) - 3*pc(15,1,2)
+
+sh(15,1,2) = 4*pc(16,1,2) - pc(18,1,2) - pc(14,1,2)
+
+sh(16,1,2) = 4*pc(17,1,2) - pc(12,1,2) - pc(19,1,2)
+
+sh(1,2,2) = pc(1,2,2)
+
+sh(2,2,2) = pc(2,2,2)
+
+sh(3,2,2) = pc(3,2,2)
+
+sh(4,2,2) = pc(4,2,2)
+
+sh(5,2,2) = pc(8,2,2)
+
+sh(6,2,2) = pc(9,2,2)
+
+sh(7,2,2) = pc(10,2,2)
+
+sh(8,2,2) = pc(5,2,2) - pc(6,2,2)
+
+sh(9,2,2) = 2*pc(7,2,2) - pc(5,2,2) - pc(6,2,2)
+
+sh(10,2,2) = pc(11,2,2)
+
+sh(11,2,2) = pc(13,2,2) - pc(15,2,2)
+
+sh(12,2,2) = pc(18,2,2) - 3*pc(14,2,2)
+
+sh(13,2,2) = 3*pc(12,2,2) - pc(19,2,2)
+
+sh(14,2,2) = 2*pc(20,2,2) - 3*pc(13,2,2) - 3*pc(15,2,2)
+
+sh(15,2,2) = 4*pc(16,2,2) - pc(18,2,2) - pc(14,2,2)
+
+sh(16,2,2) = 4*pc(17,2,2) - pc(12,2,2) - pc(19,2,2)
+
+sh(1,3,2) = pc(1,3,2)
+
+sh(2,3,2) = pc(2,3,2)
+
+sh(3,3,2) = pc(3,3,2)
+
+sh(4,3,2) = pc(4,3,2)
+
+sh(5,3,2) = pc(8,3,2)
+
+sh(6,3,2) = pc(9,3,2)
+
+sh(7,3,2) = pc(10,3,2)
+
+sh(8,3,2) = pc(5,3,2) - pc(6,3,2)
+
+sh(9,3,2) = 2*pc(7,3,2) - pc(5,3,2) - pc(6,3,2)
+
+sh(10,3,2) = pc(11,3,2)
+
+sh(11,3,2) = pc(13,3,2) - pc(15,3,2)
+
+sh(12,3,2) = pc(18,3,2) - 3*pc(14,3,2)
+
+sh(13,3,2) = 3*pc(12,3,2) - pc(19,3,2)
+
+sh(14,3,2) = 2*pc(20,3,2) - 3*pc(13,3,2) - 3*pc(15,3,2)
+
+sh(15,3,2) = 4*pc(16,3,2) - pc(18,3,2) - pc(14,3,2)
+
+sh(16,3,2) = 4*pc(17,3,2) - pc(12,3,2) - pc(19,3,2)
+
+sh(1,4,2) = pc(1,4,2)
+
+sh(2,4,2) = pc(2,4,2)
+
+sh(3,4,2) = pc(3,4,2)
+
+sh(4,4,2) = pc(4,4,2)
+
+sh(5,4,2) = pc(8,4,2)
+
+sh(6,4,2) = pc(9,4,2)
+
+sh(7,4,2) = pc(10,4,2)
+
+sh(8,4,2) = pc(5,4,2) - pc(6,4,2)
+
+sh(9,4,2) = 2*pc(7,4,2) - pc(5,4,2) - pc(6,4,2)
+
+sh(10,4,2) = pc(11,4,2)
+
+sh(11,4,2) = pc(13,4,2) - pc(15,4,2)
+
+sh(12,4,2) = pc(18,4,2) - 3*pc(14,4,2)
+
+sh(13,4,2) = 3*pc(12,4,2) - pc(19,4,2)
+
+sh(14,4,2) = 2*pc(20,4,2) - 3*pc(13,4,2) - 3*pc(15,4,2)
+
+sh(15,4,2) = 4*pc(16,4,2) - pc(18,4,2) - pc(14,4,2)
+
+sh(16,4,2) = 4*pc(17,4,2) - pc(12,4,2) - pc(19,4,2)
+
+sh(1,5,2) = pc(1,8,2)
+
+sh(2,5,2) = pc(2,8,2)
+
+sh(3,5,2) = pc(3,8,2)
+
+sh(4,5,2) = pc(4,8,2)
+
+sh(5,5,2) = pc(8,8,2)
+
+sh(6,5,2) = pc(9,8,2)
+
+sh(7,5,2) = pc(10,8,2)
+
+sh(8,5,2) = pc(5,8,2) - pc(6,8,2)
+
+sh(9,5,2) = 2*pc(7,8,2) - pc(5,8,2) - pc(6,8,2)
+
+sh(10,5,2) = pc(11,8,2)
+
+sh(11,5,2) = pc(13,8,2) - pc(15,8,2)
+
+sh(12,5,2) = pc(18,8,2) - 3*pc(14,8,2)
+
+sh(13,5,2) = 3*pc(12,8,2) - pc(19,8,2)
+
+sh(14,5,2) = 2*pc(20,8,2) - 3*pc(13,8,2) - 3*pc(15,8,2)
+
+sh(15,5,2) = 4*pc(16,8,2) - pc(18,8,2) - pc(14,8,2)
+
+sh(16,5,2) = 4*pc(17,8,2) - pc(12,8,2) - pc(19,8,2)
+
+sh(1,6,2) = pc(1,9,2)
+
+sh(2,6,2) = pc(2,9,2)
+
+sh(3,6,2) = pc(3,9,2)
+
+sh(4,6,2) = pc(4,9,2)
+
+sh(5,6,2) = pc(8,9,2)
+
+sh(6,6,2) = pc(9,9,2)
+
+sh(7,6,2) = pc(10,9,2)
+
+sh(8,6,2) = pc(5,9,2) - pc(6,9,2)
+
+sh(9,6,2) = 2*pc(7,9,2) - pc(5,9,2) - pc(6,9,2)
+
+sh(10,6,2) = pc(11,9,2)
+
+sh(11,6,2) = pc(13,9,2) - pc(15,9,2)
+
+sh(12,6,2) = pc(18,9,2) - 3*pc(14,9,2)
+
+sh(13,6,2) = 3*pc(12,9,2) - pc(19,9,2)
+
+sh(14,6,2) = 2*pc(20,9,2) - 3*pc(13,9,2) - 3*pc(15,9,2)
+
+sh(15,6,2) = 4*pc(16,9,2) - pc(18,9,2) - pc(14,9,2)
+
+sh(16,6,2) = 4*pc(17,9,2) - pc(12,9,2) - pc(19,9,2)
+
+sh(1,7,2) = pc(1,10,2)
+
+sh(2,7,2) = pc(2,10,2)
+
+sh(3,7,2) = pc(3,10,2)
+
+sh(4,7,2) = pc(4,10,2)
+
+sh(5,7,2) = pc(8,10,2)
+
+sh(6,7,2) = pc(9,10,2)
+
+sh(7,7,2) = pc(10,10,2)
+
+sh(8,7,2) = pc(5,10,2) - pc(6,10,2)
+
+sh(9,7,2) = 2*pc(7,10,2) - pc(5,10,2) - pc(6,10,2)
+
+sh(10,7,2) = pc(11,10,2)
+
+sh(11,7,2) = pc(13,10,2) - pc(15,10,2)
+
+sh(12,7,2) = pc(18,10,2) - 3*pc(14,10,2)
+
+sh(13,7,2) = 3*pc(12,10,2) - pc(19,10,2)
+
+sh(14,7,2) = 2*pc(20,10,2) - 3*pc(13,10,2) - 3*pc(15,10,2)
+
+sh(15,7,2) = 4*pc(16,10,2) - pc(18,10,2) - pc(14,10,2)
+
+sh(16,7,2) = 4*pc(17,10,2) - pc(12,10,2) - pc(19,10,2)
+
+sh(1,8,2) = pc(1,5,2) - pc(1,6,2)
+
+sh(2,8,2) = pc(2,5,2) - pc(2,6,2)
+
+sh(3,8,2) = pc(3,5,2) - pc(3,6,2)
+
+sh(4,8,2) = pc(4,5,2) - pc(4,6,2)
+
+sh(5,8,2) = pc(8,5,2) - pc(8,6,2)
+
+sh(6,8,2) = pc(9,5,2) - pc(9,6,2)
+
+sh(7,8,2) = pc(10,5,2) - pc(10,6,2)
+
+sh(8,8,2) = pc(5,5,2) - pc(5,6,2) - pc(6,5,2) + pc(6,6,2)
+
+sh(9,8,2) = 2*pc(7,5,2) - 2*pc(7,6,2) - pc(5,5,2) + pc(5,6,2) - pc(6,5,2) + pc&
+&(6,6,2)
+
+sh(10,8,2) = pc(11,5,2) - pc(11,6,2)
+
+sh(11,8,2) = pc(13,5,2) - pc(13,6,2) - pc(15,5,2) + pc(15,6,2)
+
+sh(12,8,2) = pc(18,5,2) - pc(18,6,2) - 3*pc(14,5,2) + 3*pc(14,6,2)
+
+sh(13,8,2) = 3*pc(12,5,2) - 3*pc(12,6,2) - pc(19,5,2) + pc(19,6,2)
+
+sh(14,8,2) = 2*pc(20,5,2) - 2*pc(20,6,2) - 3*pc(13,5,2) + 3*pc(13,6,2) - 3*pc(&
+&15,5,2) + 3*pc(15,6,2)
+
+sh(15,8,2) = 4*pc(16,5,2) - 4*pc(16,6,2) - pc(18,5,2) + pc(18,6,2) - pc(14,5,2&
+&) + pc(14,6,2)
+
+sh(16,8,2) = 4*pc(17,5,2) - 4*pc(17,6,2) - pc(12,5,2) + pc(12,6,2) - pc(19,5,2&
+&) + pc(19,6,2)
+
+sh(1,9,2) = 2*pc(1,7,2) - pc(1,5,2) - pc(1,6,2)
+
+sh(2,9,2) = 2*pc(2,7,2) - pc(2,5,2) - pc(2,6,2)
+
+sh(3,9,2) = 2*pc(3,7,2) - pc(3,5,2) - pc(3,6,2)
+
+sh(4,9,2) = 2*pc(4,7,2) - pc(4,5,2) - pc(4,6,2)
+
+sh(5,9,2) = 2*pc(8,7,2) - pc(8,5,2) - pc(8,6,2)
+
+sh(6,9,2) = 2*pc(9,7,2) - pc(9,5,2) - pc(9,6,2)
+
+sh(7,9,2) = 2*pc(10,7,2) - pc(10,5,2) - pc(10,6,2)
+
+sh(8,9,2) = 2*pc(5,7,2) - pc(5,5,2) - pc(5,6,2) - 2*pc(6,7,2) + pc(6,5,2) + pc&
+&(6,6,2)
+
+sh(9,9,2) = 4*pc(7,7,2) - 2*pc(7,5,2) - 2*pc(7,6,2) - 2*pc(5,7,2) + pc(5,5,2) &
+&+ pc(5,6,2) - 2*pc(6,7,2) + pc(6,5,2) + pc(6,6,2)
+
+sh(10,9,2) = 2*pc(11,7,2) - pc(11,5,2) - pc(11,6,2)
+
+sh(11,9,2) = 2*pc(13,7,2) - pc(13,5,2) - pc(13,6,2) - 2*pc(15,7,2) + pc(15,5,2&
+&) + pc(15,6,2)
+
+sh(12,9,2) = 2*pc(18,7,2) - pc(18,5,2) - pc(18,6,2) - 6*pc(14,7,2) + 3*pc(14,5&
+&,2) + 3*pc(14,6,2)
+
+sh(13,9,2) = 6*pc(12,7,2) - 3*pc(12,5,2) - 3*pc(12,6,2) - 2*pc(19,7,2) + pc(19&
+&,5,2) + pc(19,6,2)
+
+sh(14,9,2) = 4*pc(20,7,2) - 2*pc(20,5,2) - 2*pc(20,6,2) - 6*pc(13,7,2) + 3*pc(&
+&13,5,2) + 3*pc(13,6,2) - 6*pc(15,7,2) + 3*pc(15,5,2) + 3*pc(15,6,2)
+
+sh(15,9,2) = 8*pc(16,7,2) - 4*pc(16,5,2) - 4*pc(16,6,2) - 2*pc(18,7,2) + pc(18&
+&,5,2) + pc(18,6,2) - 2*pc(14,7,2) + pc(14,5,2) + pc(14,6,2)
+
+sh(16,9,2) = 8*pc(17,7,2) - 4*pc(17,5,2) - 4*pc(17,6,2) - 2*pc(12,7,2) + pc(12&
+&,5,2) + pc(12,6,2) - 2*pc(19,7,2) + pc(19,5,2) + pc(19,6,2)
+
+sh(1,10,2) = pc(1,11,2)
+
+sh(2,10,2) = pc(2,11,2)
+
+sh(3,10,2) = pc(3,11,2)
+
+sh(4,10,2) = pc(4,11,2)
+
+sh(5,10,2) = pc(8,11,2)
+
+sh(6,10,2) = pc(9,11,2)
+
+sh(7,10,2) = pc(10,11,2)
+
+sh(8,10,2) = pc(5,11,2) - pc(6,11,2)
+
+sh(9,10,2) = 2*pc(7,11,2) - pc(5,11,2) - pc(6,11,2)
+
+sh(10,10,2) = pc(11,11,2)
+
+sh(11,10,2) = pc(13,11,2) - pc(15,11,2)
+
+sh(12,10,2) = pc(18,11,2) - 3*pc(14,11,2)
+
+sh(13,10,2) = 3*pc(12,11,2) - pc(19,11,2)
+
+sh(14,10,2) = 2*pc(20,11,2) - 3*pc(13,11,2) - 3*pc(15,11,2)
+
+sh(15,10,2) = 4*pc(16,11,2) - pc(18,11,2) - pc(14,11,2)
+
+sh(16,10,2) = 4*pc(17,11,2) - pc(12,11,2) - pc(19,11,2)
+
+sh(1,11,2) = pc(1,13,2) - pc(1,15,2)
+
+sh(2,11,2) = pc(2,13,2) - pc(2,15,2)
+
+sh(3,11,2) = pc(3,13,2) - pc(3,15,2)
+
+sh(4,11,2) = pc(4,13,2) - pc(4,15,2)
+
+sh(5,11,2) = pc(8,13,2) - pc(8,15,2)
+
+sh(6,11,2) = pc(9,13,2) - pc(9,15,2)
+
+sh(7,11,2) = pc(10,13,2) - pc(10,15,2)
+
+sh(8,11,2) = pc(5,13,2) - pc(5,15,2) - pc(6,13,2) + pc(6,15,2)
+
+sh(9,11,2) = 2*pc(7,13,2) - 2*pc(7,15,2) - pc(5,13,2) + pc(5,15,2) - pc(6,13,2&
+&) + pc(6,15,2)
+
+sh(10,11,2) = pc(11,13,2) - pc(11,15,2)
+
+sh(11,11,2) = pc(13,13,2) - pc(13,15,2) - pc(15,13,2) + pc(15,15,2)
+
+sh(12,11,2) = pc(18,13,2) - pc(18,15,2) - 3*pc(14,13,2) + 3*pc(14,15,2)
+
+sh(13,11,2) = 3*pc(12,13,2) - 3*pc(12,15,2) - pc(19,13,2) + pc(19,15,2)
+
+sh(14,11,2) = 2*pc(20,13,2) - 2*pc(20,15,2) - 3*pc(13,13,2) + 3*pc(13,15,2) - &
+&3*pc(15,13,2) + 3*pc(15,15,2)
+
+sh(15,11,2) = 4*pc(16,13,2) - 4*pc(16,15,2) - pc(18,13,2) + pc(18,15,2) - pc(1&
+&4,13,2) + pc(14,15,2)
+
+sh(16,11,2) = 4*pc(17,13,2) - 4*pc(17,15,2) - pc(12,13,2) + pc(12,15,2) - pc(1&
+&9,13,2) + pc(19,15,2)
+
+sh(1,12,2) = pc(1,18,2) - 3*pc(1,14,2)
+
+sh(2,12,2) = pc(2,18,2) - 3*pc(2,14,2)
+
+sh(3,12,2) = pc(3,18,2) - 3*pc(3,14,2)
+
+sh(4,12,2) = pc(4,18,2) - 3*pc(4,14,2)
+
+sh(5,12,2) = pc(8,18,2) - 3*pc(8,14,2)
+
+sh(6,12,2) = pc(9,18,2) - 3*pc(9,14,2)
+
+sh(7,12,2) = pc(10,18,2) - 3*pc(10,14,2)
+
+sh(8,12,2) = pc(5,18,2) - 3*pc(5,14,2) - pc(6,18,2) + 3*pc(6,14,2)
+
+sh(9,12,2) = 2*pc(7,18,2) - 6*pc(7,14,2) - pc(5,18,2) + 3*pc(5,14,2) - pc(6,18&
+&,2) + 3*pc(6,14,2)
+
+sh(10,12,2) = pc(11,18,2) - 3*pc(11,14,2)
+
+sh(11,12,2) = pc(13,18,2) - 3*pc(13,14,2) - pc(15,18,2) + 3*pc(15,14,2)
+
+sh(12,12,2) = pc(18,18,2) - 3*pc(18,14,2) - 3*pc(14,18,2) + 9*pc(14,14,2)
+
+sh(13,12,2) = 3*pc(12,18,2) - 9*pc(12,14,2) - pc(19,18,2) + 3*pc(19,14,2)
+
+sh(14,12,2) = 2*pc(20,18,2) - 6*pc(20,14,2) - 3*pc(13,18,2) + 9*pc(13,14,2) - &
+&3*pc(15,18,2) + 9*pc(15,14,2)
+
+sh(15,12,2) = 4*pc(16,18,2) - 12*pc(16,14,2) - pc(18,18,2) + 3*pc(18,14,2) - p&
+&c(14,18,2) + 3*pc(14,14,2)
+
+sh(16,12,2) = 4*pc(17,18,2) - 12*pc(17,14,2) - pc(12,18,2) + 3*pc(12,14,2) - p&
+&c(19,18,2) + 3*pc(19,14,2)
+
+sh(1,13,2) = 3*pc(1,12,2) - pc(1,19,2)
+
+sh(2,13,2) = 3*pc(2,12,2) - pc(2,19,2)
+
+sh(3,13,2) = 3*pc(3,12,2) - pc(3,19,2)
+
+sh(4,13,2) = 3*pc(4,12,2) - pc(4,19,2)
+
+sh(5,13,2) = 3*pc(8,12,2) - pc(8,19,2)
+
+sh(6,13,2) = 3*pc(9,12,2) - pc(9,19,2)
+
+sh(7,13,2) = 3*pc(10,12,2) - pc(10,19,2)
+
+sh(8,13,2) = 3*pc(5,12,2) - pc(5,19,2) - 3*pc(6,12,2) + pc(6,19,2)
+
+sh(9,13,2) = 6*pc(7,12,2) - 2*pc(7,19,2) - 3*pc(5,12,2) + pc(5,19,2) - 3*pc(6,&
+&12,2) + pc(6,19,2)
+
+sh(10,13,2) = 3*pc(11,12,2) - pc(11,19,2)
+
+sh(11,13,2) = 3*pc(13,12,2) - pc(13,19,2) - 3*pc(15,12,2) + pc(15,19,2)
+
+sh(12,13,2) = 3*pc(18,12,2) - pc(18,19,2) - 9*pc(14,12,2) + 3*pc(14,19,2)
+
+sh(13,13,2) = 9*pc(12,12,2) - 3*pc(12,19,2) - 3*pc(19,12,2) + pc(19,19,2)
+
+sh(14,13,2) = 6*pc(20,12,2) - 2*pc(20,19,2) - 9*pc(13,12,2) + 3*pc(13,19,2) - &
+&9*pc(15,12,2) + 3*pc(15,19,2)
+
+sh(15,13,2) = 12*pc(16,12,2) - 4*pc(16,19,2) - 3*pc(18,12,2) + pc(18,19,2) - 3&
+&*pc(14,12,2) + pc(14,19,2)
+
+sh(16,13,2) = 12*pc(17,12,2) - 4*pc(17,19,2) - 3*pc(12,12,2) + pc(12,19,2) - 3&
+&*pc(19,12,2) + pc(19,19,2)
+
+sh(1,14,2) = 2*pc(1,20,2) - 3*pc(1,13,2) - 3*pc(1,15,2)
+
+sh(2,14,2) = 2*pc(2,20,2) - 3*pc(2,13,2) - 3*pc(2,15,2)
+
+sh(3,14,2) = 2*pc(3,20,2) - 3*pc(3,13,2) - 3*pc(3,15,2)
+
+sh(4,14,2) = 2*pc(4,20,2) - 3*pc(4,13,2) - 3*pc(4,15,2)
+
+sh(5,14,2) = 2*pc(8,20,2) - 3*pc(8,13,2) - 3*pc(8,15,2)
+
+sh(6,14,2) = 2*pc(9,20,2) - 3*pc(9,13,2) - 3*pc(9,15,2)
+
+sh(7,14,2) = 2*pc(10,20,2) - 3*pc(10,13,2) - 3*pc(10,15,2)
+
+sh(8,14,2) = 2*pc(5,20,2) - 3*pc(5,13,2) - 3*pc(5,15,2) - 2*pc(6,20,2) + 3*pc(&
+&6,13,2) + 3*pc(6,15,2)
+
+sh(9,14,2) = 4*pc(7,20,2) - 6*pc(7,13,2) - 6*pc(7,15,2) - 2*pc(5,20,2) + 3*pc(&
+&5,13,2) + 3*pc(5,15,2) - 2*pc(6,20,2) + 3*pc(6,13,2) + 3*pc(6,15,2)
+
+sh(10,14,2) = 2*pc(11,20,2) - 3*pc(11,13,2) - 3*pc(11,15,2)
+
+sh(11,14,2) = 2*pc(13,20,2) - 3*pc(13,13,2) - 3*pc(13,15,2) - 2*pc(15,20,2) + &
+&3*pc(15,13,2) + 3*pc(15,15,2)
+
+sh(12,14,2) = 2*pc(18,20,2) - 3*pc(18,13,2) - 3*pc(18,15,2) - 6*pc(14,20,2) + &
+&9*pc(14,13,2) + 9*pc(14,15,2)
+
+sh(13,14,2) = 6*pc(12,20,2) - 9*pc(12,13,2) - 9*pc(12,15,2) - 2*pc(19,20,2) + &
+&3*pc(19,13,2) + 3*pc(19,15,2)
+
+sh(14,14,2) = 4*pc(20,20,2) - 6*pc(20,13,2) - 6*pc(20,15,2) - 6*pc(13,20,2) + &
+&9*pc(13,13,2) + 9*pc(13,15,2) - 6*pc(15,20,2) + 9*pc(15,13,2) + 9*pc(15,15,2)
+
+sh(15,14,2) = 8*pc(16,20,2) - 12*pc(16,13,2) - 12*pc(16,15,2) - 2*pc(18,20,2) &
+&+ 3*pc(18,13,2) + 3*pc(18,15,2) - 2*pc(14,20,2) + 3*pc(14,13,2) + 3*pc(14,15,2&
+&)
+
+sh(16,14,2) = 8*pc(17,20,2) - 12*pc(17,13,2) - 12*pc(17,15,2) - 2*pc(12,20,2) &
+&+ 3*pc(12,13,2) + 3*pc(12,15,2) - 2*pc(19,20,2) + 3*pc(19,13,2) + 3*pc(19,15,2&
+&)
+
+sh(1,15,2) = 4*pc(1,16,2) - pc(1,18,2) - pc(1,14,2)
+
+sh(2,15,2) = 4*pc(2,16,2) - pc(2,18,2) - pc(2,14,2)
+
+sh(3,15,2) = 4*pc(3,16,2) - pc(3,18,2) - pc(3,14,2)
+
+sh(4,15,2) = 4*pc(4,16,2) - pc(4,18,2) - pc(4,14,2)
+
+sh(5,15,2) = 4*pc(8,16,2) - pc(8,18,2) - pc(8,14,2)
+
+sh(6,15,2) = 4*pc(9,16,2) - pc(9,18,2) - pc(9,14,2)
+
+sh(7,15,2) = 4*pc(10,16,2) - pc(10,18,2) - pc(10,14,2)
+
+sh(8,15,2) = 4*pc(5,16,2) - pc(5,18,2) - pc(5,14,2) - 4*pc(6,16,2) + pc(6,18,2&
+&) + pc(6,14,2)
+
+sh(9,15,2) = 8*pc(7,16,2) - 2*pc(7,18,2) - 2*pc(7,14,2) - 4*pc(5,16,2) + pc(5,&
+&18,2) + pc(5,14,2) - 4*pc(6,16,2) + pc(6,18,2) + pc(6,14,2)
+
+sh(10,15,2) = 4*pc(11,16,2) - pc(11,18,2) - pc(11,14,2)
+
+sh(11,15,2) = 4*pc(13,16,2) - pc(13,18,2) - pc(13,14,2) - 4*pc(15,16,2) + pc(1&
+&5,18,2) + pc(15,14,2)
+
+sh(12,15,2) = 4*pc(18,16,2) - pc(18,18,2) - pc(18,14,2) - 12*pc(14,16,2) + 3*p&
+&c(14,18,2) + 3*pc(14,14,2)
+
+sh(13,15,2) = 12*pc(12,16,2) - 3*pc(12,18,2) - 3*pc(12,14,2) - 4*pc(19,16,2) +&
+& pc(19,18,2) + pc(19,14,2)
+
+sh(14,15,2) = 8*pc(20,16,2) - 2*pc(20,18,2) - 2*pc(20,14,2) - 12*pc(13,16,2) +&
+& 3*pc(13,18,2) + 3*pc(13,14,2) - 12*pc(15,16,2) + 3*pc(15,18,2) + 3*pc(15,14,2&
+&)
+
+sh(15,15,2) = 16*pc(16,16,2) - 4*pc(16,18,2) - 4*pc(16,14,2) - 4*pc(18,16,2) +&
+& pc(18,18,2) + pc(18,14,2) - 4*pc(14,16,2) + pc(14,18,2) + pc(14,14,2)
+
+sh(16,15,2) = 16*pc(17,16,2) - 4*pc(17,18,2) - 4*pc(17,14,2) - 4*pc(12,16,2) +&
+& pc(12,18,2) + pc(12,14,2) - 4*pc(19,16,2) + pc(19,18,2) + pc(19,14,2)
+
+sh(1,16,2) = 4*pc(1,17,2) - pc(1,12,2) - pc(1,19,2)
+
+sh(2,16,2) = 4*pc(2,17,2) - pc(2,12,2) - pc(2,19,2)
+
+sh(3,16,2) = 4*pc(3,17,2) - pc(3,12,2) - pc(3,19,2)
+
+sh(4,16,2) = 4*pc(4,17,2) - pc(4,12,2) - pc(4,19,2)
+
+sh(5,16,2) = 4*pc(8,17,2) - pc(8,12,2) - pc(8,19,2)
+
+sh(6,16,2) = 4*pc(9,17,2) - pc(9,12,2) - pc(9,19,2)
+
+sh(7,16,2) = 4*pc(10,17,2) - pc(10,12,2) - pc(10,19,2)
+
+sh(8,16,2) = 4*pc(5,17,2) - pc(5,12,2) - pc(5,19,2) - 4*pc(6,17,2) + pc(6,12,2&
+&) + pc(6,19,2)
+
+sh(9,16,2) = 8*pc(7,17,2) - 2*pc(7,12,2) - 2*pc(7,19,2) - 4*pc(5,17,2) + pc(5,&
+&12,2) + pc(5,19,2) - 4*pc(6,17,2) + pc(6,12,2) + pc(6,19,2)
+
+sh(10,16,2) = 4*pc(11,17,2) - pc(11,12,2) - pc(11,19,2)
+
+sh(11,16,2) = 4*pc(13,17,2) - pc(13,12,2) - pc(13,19,2) - 4*pc(15,17,2) + pc(1&
+&5,12,2) + pc(15,19,2)
+
+sh(12,16,2) = 4*pc(18,17,2) - pc(18,12,2) - pc(18,19,2) - 12*pc(14,17,2) + 3*p&
+&c(14,12,2) + 3*pc(14,19,2)
+
+sh(13,16,2) = 12*pc(12,17,2) - 3*pc(12,12,2) - 3*pc(12,19,2) - 4*pc(19,17,2) +&
+& pc(19,12,2) + pc(19,19,2)
+
+sh(14,16,2) = 8*pc(20,17,2) - 2*pc(20,12,2) - 2*pc(20,19,2) - 12*pc(13,17,2) +&
+& 3*pc(13,12,2) + 3*pc(13,19,2) - 12*pc(15,17,2) + 3*pc(15,12,2) + 3*pc(15,19,2&
+&)
+
+sh(15,16,2) = 16*pc(16,17,2) - 4*pc(16,12,2) - 4*pc(16,19,2) - 4*pc(18,17,2) +&
+& pc(18,12,2) + pc(18,19,2) - 4*pc(14,17,2) + pc(14,12,2) + pc(14,19,2)
+
+sh(16,16,2) = 16*pc(17,17,2) - 4*pc(17,12,2) - 4*pc(17,19,2) - 4*pc(12,17,2) +&
+& pc(12,12,2) + pc(12,19,2) - 4*pc(19,17,2) + pc(19,12,2) + pc(19,19,2)
+
+sh(1,1,3) = pc(1,1,3)
+
+sh(2,1,3) = pc(2,1,3)
+
+sh(3,1,3) = pc(3,1,3)
+
+sh(4,1,3) = pc(4,1,3)
+
+sh(5,1,3) = pc(8,1,3)
+
+sh(6,1,3) = pc(9,1,3)
+
+sh(7,1,3) = pc(10,1,3)
+
+sh(8,1,3) = pc(5,1,3) - pc(6,1,3)
+
+sh(9,1,3) = 2*pc(7,1,3) - pc(5,1,3) - pc(6,1,3)
+
+sh(10,1,3) = pc(11,1,3)
+
+sh(11,1,3) = pc(13,1,3) - pc(15,1,3)
+
+sh(12,1,3) = pc(18,1,3) - 3*pc(14,1,3)
+
+sh(13,1,3) = 3*pc(12,1,3) - pc(19,1,3)
+
+sh(14,1,3) = 2*pc(20,1,3) - 3*pc(13,1,3) - 3*pc(15,1,3)
+
+sh(15,1,3) = 4*pc(16,1,3) - pc(18,1,3) - pc(14,1,3)
+
+sh(16,1,3) = 4*pc(17,1,3) - pc(12,1,3) - pc(19,1,3)
+
+sh(1,2,3) = pc(1,2,3)
+
+sh(2,2,3) = pc(2,2,3)
+
+sh(3,2,3) = pc(3,2,3)
+
+sh(4,2,3) = pc(4,2,3)
+
+sh(5,2,3) = pc(8,2,3)
+
+sh(6,2,3) = pc(9,2,3)
+
+sh(7,2,3) = pc(10,2,3)
+
+sh(8,2,3) = pc(5,2,3) - pc(6,2,3)
+
+sh(9,2,3) = 2*pc(7,2,3) - pc(5,2,3) - pc(6,2,3)
+
+sh(10,2,3) = pc(11,2,3)
+
+sh(11,2,3) = pc(13,2,3) - pc(15,2,3)
+
+sh(12,2,3) = pc(18,2,3) - 3*pc(14,2,3)
+
+sh(13,2,3) = 3*pc(12,2,3) - pc(19,2,3)
+
+sh(14,2,3) = 2*pc(20,2,3) - 3*pc(13,2,3) - 3*pc(15,2,3)
+
+sh(15,2,3) = 4*pc(16,2,3) - pc(18,2,3) - pc(14,2,3)
+
+sh(16,2,3) = 4*pc(17,2,3) - pc(12,2,3) - pc(19,2,3)
+
+sh(1,3,3) = pc(1,3,3)
+
+sh(2,3,3) = pc(2,3,3)
+
+sh(3,3,3) = pc(3,3,3)
+
+sh(4,3,3) = pc(4,3,3)
+
+sh(5,3,3) = pc(8,3,3)
+
+sh(6,3,3) = pc(9,3,3)
+
+sh(7,3,3) = pc(10,3,3)
+
+sh(8,3,3) = pc(5,3,3) - pc(6,3,3)
+
+sh(9,3,3) = 2*pc(7,3,3) - pc(5,3,3) - pc(6,3,3)
+
+sh(10,3,3) = pc(11,3,3)
+
+sh(11,3,3) = pc(13,3,3) - pc(15,3,3)
+
+sh(12,3,3) = pc(18,3,3) - 3*pc(14,3,3)
+
+sh(13,3,3) = 3*pc(12,3,3) - pc(19,3,3)
+
+sh(14,3,3) = 2*pc(20,3,3) - 3*pc(13,3,3) - 3*pc(15,3,3)
+
+sh(15,3,3) = 4*pc(16,3,3) - pc(18,3,3) - pc(14,3,3)
+
+sh(16,3,3) = 4*pc(17,3,3) - pc(12,3,3) - pc(19,3,3)
+
+sh(1,4,3) = pc(1,4,3)
+
+sh(2,4,3) = pc(2,4,3)
+
+sh(3,4,3) = pc(3,4,3)
+
+sh(4,4,3) = pc(4,4,3)
+
+sh(5,4,3) = pc(8,4,3)
+
+sh(6,4,3) = pc(9,4,3)
+
+sh(7,4,3) = pc(10,4,3)
+
+sh(8,4,3) = pc(5,4,3) - pc(6,4,3)
+
+sh(9,4,3) = 2*pc(7,4,3) - pc(5,4,3) - pc(6,4,3)
+
+sh(10,4,3) = pc(11,4,3)
+
+sh(11,4,3) = pc(13,4,3) - pc(15,4,3)
+
+sh(12,4,3) = pc(18,4,3) - 3*pc(14,4,3)
+
+sh(13,4,3) = 3*pc(12,4,3) - pc(19,4,3)
+
+sh(14,4,3) = 2*pc(20,4,3) - 3*pc(13,4,3) - 3*pc(15,4,3)
+
+sh(15,4,3) = 4*pc(16,4,3) - pc(18,4,3) - pc(14,4,3)
+
+sh(16,4,3) = 4*pc(17,4,3) - pc(12,4,3) - pc(19,4,3)
+
+sh(1,5,3) = pc(1,8,3)
+
+sh(2,5,3) = pc(2,8,3)
+
+sh(3,5,3) = pc(3,8,3)
+
+sh(4,5,3) = pc(4,8,3)
+
+sh(5,5,3) = pc(8,8,3)
+
+sh(6,5,3) = pc(9,8,3)
+
+sh(7,5,3) = pc(10,8,3)
+
+sh(8,5,3) = pc(5,8,3) - pc(6,8,3)
+
+sh(9,5,3) = 2*pc(7,8,3) - pc(5,8,3) - pc(6,8,3)
+
+sh(10,5,3) = pc(11,8,3)
+
+sh(11,5,3) = pc(13,8,3) - pc(15,8,3)
+
+sh(12,5,3) = pc(18,8,3) - 3*pc(14,8,3)
+
+sh(13,5,3) = 3*pc(12,8,3) - pc(19,8,3)
+
+sh(14,5,3) = 2*pc(20,8,3) - 3*pc(13,8,3) - 3*pc(15,8,3)
+
+sh(15,5,3) = 4*pc(16,8,3) - pc(18,8,3) - pc(14,8,3)
+
+sh(16,5,3) = 4*pc(17,8,3) - pc(12,8,3) - pc(19,8,3)
+
+sh(1,6,3) = pc(1,9,3)
+
+sh(2,6,3) = pc(2,9,3)
+
+sh(3,6,3) = pc(3,9,3)
+
+sh(4,6,3) = pc(4,9,3)
+
+sh(5,6,3) = pc(8,9,3)
+
+sh(6,6,3) = pc(9,9,3)
+
+sh(7,6,3) = pc(10,9,3)
+
+sh(8,6,3) = pc(5,9,3) - pc(6,9,3)
+
+sh(9,6,3) = 2*pc(7,9,3) - pc(5,9,3) - pc(6,9,3)
+
+sh(10,6,3) = pc(11,9,3)
+
+sh(11,6,3) = pc(13,9,3) - pc(15,9,3)
+
+sh(12,6,3) = pc(18,9,3) - 3*pc(14,9,3)
+
+sh(13,6,3) = 3*pc(12,9,3) - pc(19,9,3)
+
+sh(14,6,3) = 2*pc(20,9,3) - 3*pc(13,9,3) - 3*pc(15,9,3)
+
+sh(15,6,3) = 4*pc(16,9,3) - pc(18,9,3) - pc(14,9,3)
+
+sh(16,6,3) = 4*pc(17,9,3) - pc(12,9,3) - pc(19,9,3)
+
+sh(1,7,3) = pc(1,10,3)
+
+sh(2,7,3) = pc(2,10,3)
+
+sh(3,7,3) = pc(3,10,3)
+
+sh(4,7,3) = pc(4,10,3)
+
+sh(5,7,3) = pc(8,10,3)
+
+sh(6,7,3) = pc(9,10,3)
+
+sh(7,7,3) = pc(10,10,3)
+
+sh(8,7,3) = pc(5,10,3) - pc(6,10,3)
+
+sh(9,7,3) = 2*pc(7,10,3) - pc(5,10,3) - pc(6,10,3)
+
+sh(10,7,3) = pc(11,10,3)
+
+sh(11,7,3) = pc(13,10,3) - pc(15,10,3)
+
+sh(12,7,3) = pc(18,10,3) - 3*pc(14,10,3)
+
+sh(13,7,3) = 3*pc(12,10,3) - pc(19,10,3)
+
+sh(14,7,3) = 2*pc(20,10,3) - 3*pc(13,10,3) - 3*pc(15,10,3)
+
+sh(15,7,3) = 4*pc(16,10,3) - pc(18,10,3) - pc(14,10,3)
+
+sh(16,7,3) = 4*pc(17,10,3) - pc(12,10,3) - pc(19,10,3)
+
+sh(1,8,3) = pc(1,5,3) - pc(1,6,3)
+
+sh(2,8,3) = pc(2,5,3) - pc(2,6,3)
+
+sh(3,8,3) = pc(3,5,3) - pc(3,6,3)
+
+sh(4,8,3) = pc(4,5,3) - pc(4,6,3)
+
+sh(5,8,3) = pc(8,5,3) - pc(8,6,3)
+
+sh(6,8,3) = pc(9,5,3) - pc(9,6,3)
+
+sh(7,8,3) = pc(10,5,3) - pc(10,6,3)
+
+sh(8,8,3) = pc(5,5,3) - pc(5,6,3) - pc(6,5,3) + pc(6,6,3)
+
+sh(9,8,3) = 2*pc(7,5,3) - 2*pc(7,6,3) - pc(5,5,3) + pc(5,6,3) - pc(6,5,3) + pc&
+&(6,6,3)
+
+sh(10,8,3) = pc(11,5,3) - pc(11,6,3)
+
+sh(11,8,3) = pc(13,5,3) - pc(13,6,3) - pc(15,5,3) + pc(15,6,3)
+
+sh(12,8,3) = pc(18,5,3) - pc(18,6,3) - 3*pc(14,5,3) + 3*pc(14,6,3)
+
+sh(13,8,3) = 3*pc(12,5,3) - 3*pc(12,6,3) - pc(19,5,3) + pc(19,6,3)
+
+sh(14,8,3) = 2*pc(20,5,3) - 2*pc(20,6,3) - 3*pc(13,5,3) + 3*pc(13,6,3) - 3*pc(&
+&15,5,3) + 3*pc(15,6,3)
+
+sh(15,8,3) = 4*pc(16,5,3) - 4*pc(16,6,3) - pc(18,5,3) + pc(18,6,3) - pc(14,5,3&
+&) + pc(14,6,3)
+
+sh(16,8,3) = 4*pc(17,5,3) - 4*pc(17,6,3) - pc(12,5,3) + pc(12,6,3) - pc(19,5,3&
+&) + pc(19,6,3)
+
+sh(1,9,3) = 2*pc(1,7,3) - pc(1,5,3) - pc(1,6,3)
+
+sh(2,9,3) = 2*pc(2,7,3) - pc(2,5,3) - pc(2,6,3)
+
+sh(3,9,3) = 2*pc(3,7,3) - pc(3,5,3) - pc(3,6,3)
+
+sh(4,9,3) = 2*pc(4,7,3) - pc(4,5,3) - pc(4,6,3)
+
+sh(5,9,3) = 2*pc(8,7,3) - pc(8,5,3) - pc(8,6,3)
+
+sh(6,9,3) = 2*pc(9,7,3) - pc(9,5,3) - pc(9,6,3)
+
+sh(7,9,3) = 2*pc(10,7,3) - pc(10,5,3) - pc(10,6,3)
+
+sh(8,9,3) = 2*pc(5,7,3) - pc(5,5,3) - pc(5,6,3) - 2*pc(6,7,3) + pc(6,5,3) + pc&
+&(6,6,3)
+
+sh(9,9,3) = 4*pc(7,7,3) - 2*pc(7,5,3) - 2*pc(7,6,3) - 2*pc(5,7,3) + pc(5,5,3) &
+&+ pc(5,6,3) - 2*pc(6,7,3) + pc(6,5,3) + pc(6,6,3)
+
+sh(10,9,3) = 2*pc(11,7,3) - pc(11,5,3) - pc(11,6,3)
+
+sh(11,9,3) = 2*pc(13,7,3) - pc(13,5,3) - pc(13,6,3) - 2*pc(15,7,3) + pc(15,5,3&
+&) + pc(15,6,3)
+
+sh(12,9,3) = 2*pc(18,7,3) - pc(18,5,3) - pc(18,6,3) - 6*pc(14,7,3) + 3*pc(14,5&
+&,3) + 3*pc(14,6,3)
+
+sh(13,9,3) = 6*pc(12,7,3) - 3*pc(12,5,3) - 3*pc(12,6,3) - 2*pc(19,7,3) + pc(19&
+&,5,3) + pc(19,6,3)
+
+sh(14,9,3) = 4*pc(20,7,3) - 2*pc(20,5,3) - 2*pc(20,6,3) - 6*pc(13,7,3) + 3*pc(&
+&13,5,3) + 3*pc(13,6,3) - 6*pc(15,7,3) + 3*pc(15,5,3) + 3*pc(15,6,3)
+
+sh(15,9,3) = 8*pc(16,7,3) - 4*pc(16,5,3) - 4*pc(16,6,3) - 2*pc(18,7,3) + pc(18&
+&,5,3) + pc(18,6,3) - 2*pc(14,7,3) + pc(14,5,3) + pc(14,6,3)
+
+sh(16,9,3) = 8*pc(17,7,3) - 4*pc(17,5,3) - 4*pc(17,6,3) - 2*pc(12,7,3) + pc(12&
+&,5,3) + pc(12,6,3) - 2*pc(19,7,3) + pc(19,5,3) + pc(19,6,3)
+
+sh(1,10,3) = pc(1,11,3)
+
+sh(2,10,3) = pc(2,11,3)
+
+sh(3,10,3) = pc(3,11,3)
+
+sh(4,10,3) = pc(4,11,3)
+
+sh(5,10,3) = pc(8,11,3)
+
+sh(6,10,3) = pc(9,11,3)
+
+sh(7,10,3) = pc(10,11,3)
+
+sh(8,10,3) = pc(5,11,3) - pc(6,11,3)
+
+sh(9,10,3) = 2*pc(7,11,3) - pc(5,11,3) - pc(6,11,3)
+
+sh(10,10,3) = pc(11,11,3)
+
+sh(11,10,3) = pc(13,11,3) - pc(15,11,3)
+
+sh(12,10,3) = pc(18,11,3) - 3*pc(14,11,3)
+
+sh(13,10,3) = 3*pc(12,11,3) - pc(19,11,3)
+
+sh(14,10,3) = 2*pc(20,11,3) - 3*pc(13,11,3) - 3*pc(15,11,3)
+
+sh(15,10,3) = 4*pc(16,11,3) - pc(18,11,3) - pc(14,11,3)
+
+sh(16,10,3) = 4*pc(17,11,3) - pc(12,11,3) - pc(19,11,3)
+
+sh(1,11,3) = pc(1,13,3) - pc(1,15,3)
+
+sh(2,11,3) = pc(2,13,3) - pc(2,15,3)
+
+sh(3,11,3) = pc(3,13,3) - pc(3,15,3)
+
+sh(4,11,3) = pc(4,13,3) - pc(4,15,3)
+
+sh(5,11,3) = pc(8,13,3) - pc(8,15,3)
+
+sh(6,11,3) = pc(9,13,3) - pc(9,15,3)
+
+sh(7,11,3) = pc(10,13,3) - pc(10,15,3)
+
+sh(8,11,3) = pc(5,13,3) - pc(5,15,3) - pc(6,13,3) + pc(6,15,3)
+
+sh(9,11,3) = 2*pc(7,13,3) - 2*pc(7,15,3) - pc(5,13,3) + pc(5,15,3) - pc(6,13,3&
+&) + pc(6,15,3)
+
+sh(10,11,3) = pc(11,13,3) - pc(11,15,3)
+
+sh(11,11,3) = pc(13,13,3) - pc(13,15,3) - pc(15,13,3) + pc(15,15,3)
+
+sh(12,11,3) = pc(18,13,3) - pc(18,15,3) - 3*pc(14,13,3) + 3*pc(14,15,3)
+
+sh(13,11,3) = 3*pc(12,13,3) - 3*pc(12,15,3) - pc(19,13,3) + pc(19,15,3)
+
+sh(14,11,3) = 2*pc(20,13,3) - 2*pc(20,15,3) - 3*pc(13,13,3) + 3*pc(13,15,3) - &
+&3*pc(15,13,3) + 3*pc(15,15,3)
+
+sh(15,11,3) = 4*pc(16,13,3) - 4*pc(16,15,3) - pc(18,13,3) + pc(18,15,3) - pc(1&
+&4,13,3) + pc(14,15,3)
+
+sh(16,11,3) = 4*pc(17,13,3) - 4*pc(17,15,3) - pc(12,13,3) + pc(12,15,3) - pc(1&
+&9,13,3) + pc(19,15,3)
+
+sh(1,12,3) = pc(1,18,3) - 3*pc(1,14,3)
+
+sh(2,12,3) = pc(2,18,3) - 3*pc(2,14,3)
+
+sh(3,12,3) = pc(3,18,3) - 3*pc(3,14,3)
+
+sh(4,12,3) = pc(4,18,3) - 3*pc(4,14,3)
+
+sh(5,12,3) = pc(8,18,3) - 3*pc(8,14,3)
+
+sh(6,12,3) = pc(9,18,3) - 3*pc(9,14,3)
+
+sh(7,12,3) = pc(10,18,3) - 3*pc(10,14,3)
+
+sh(8,12,3) = pc(5,18,3) - 3*pc(5,14,3) - pc(6,18,3) + 3*pc(6,14,3)
+
+sh(9,12,3) = 2*pc(7,18,3) - 6*pc(7,14,3) - pc(5,18,3) + 3*pc(5,14,3) - pc(6,18&
+&,3) + 3*pc(6,14,3)
+
+sh(10,12,3) = pc(11,18,3) - 3*pc(11,14,3)
+
+sh(11,12,3) = pc(13,18,3) - 3*pc(13,14,3) - pc(15,18,3) + 3*pc(15,14,3)
+
+sh(12,12,3) = pc(18,18,3) - 3*pc(18,14,3) - 3*pc(14,18,3) + 9*pc(14,14,3)
+
+sh(13,12,3) = 3*pc(12,18,3) - 9*pc(12,14,3) - pc(19,18,3) + 3*pc(19,14,3)
+
+sh(14,12,3) = 2*pc(20,18,3) - 6*pc(20,14,3) - 3*pc(13,18,3) + 9*pc(13,14,3) - &
+&3*pc(15,18,3) + 9*pc(15,14,3)
+
+sh(15,12,3) = 4*pc(16,18,3) - 12*pc(16,14,3) - pc(18,18,3) + 3*pc(18,14,3) - p&
+&c(14,18,3) + 3*pc(14,14,3)
+
+sh(16,12,3) = 4*pc(17,18,3) - 12*pc(17,14,3) - pc(12,18,3) + 3*pc(12,14,3) - p&
+&c(19,18,3) + 3*pc(19,14,3)
+
+sh(1,13,3) = 3*pc(1,12,3) - pc(1,19,3)
+
+sh(2,13,3) = 3*pc(2,12,3) - pc(2,19,3)
+
+sh(3,13,3) = 3*pc(3,12,3) - pc(3,19,3)
+
+sh(4,13,3) = 3*pc(4,12,3) - pc(4,19,3)
+
+sh(5,13,3) = 3*pc(8,12,3) - pc(8,19,3)
+
+sh(6,13,3) = 3*pc(9,12,3) - pc(9,19,3)
+
+sh(7,13,3) = 3*pc(10,12,3) - pc(10,19,3)
+
+sh(8,13,3) = 3*pc(5,12,3) - pc(5,19,3) - 3*pc(6,12,3) + pc(6,19,3)
+
+sh(9,13,3) = 6*pc(7,12,3) - 2*pc(7,19,3) - 3*pc(5,12,3) + pc(5,19,3) - 3*pc(6,&
+&12,3) + pc(6,19,3)
+
+sh(10,13,3) = 3*pc(11,12,3) - pc(11,19,3)
+
+sh(11,13,3) = 3*pc(13,12,3) - pc(13,19,3) - 3*pc(15,12,3) + pc(15,19,3)
+
+sh(12,13,3) = 3*pc(18,12,3) - pc(18,19,3) - 9*pc(14,12,3) + 3*pc(14,19,3)
+
+sh(13,13,3) = 9*pc(12,12,3) - 3*pc(12,19,3) - 3*pc(19,12,3) + pc(19,19,3)
+
+sh(14,13,3) = 6*pc(20,12,3) - 2*pc(20,19,3) - 9*pc(13,12,3) + 3*pc(13,19,3) - &
+&9*pc(15,12,3) + 3*pc(15,19,3)
+
+sh(15,13,3) = 12*pc(16,12,3) - 4*pc(16,19,3) - 3*pc(18,12,3) + pc(18,19,3) - 3&
+&*pc(14,12,3) + pc(14,19,3)
+
+sh(16,13,3) = 12*pc(17,12,3) - 4*pc(17,19,3) - 3*pc(12,12,3) + pc(12,19,3) - 3&
+&*pc(19,12,3) + pc(19,19,3)
+
+sh(1,14,3) = 2*pc(1,20,3) - 3*pc(1,13,3) - 3*pc(1,15,3)
+
+sh(2,14,3) = 2*pc(2,20,3) - 3*pc(2,13,3) - 3*pc(2,15,3)
+
+sh(3,14,3) = 2*pc(3,20,3) - 3*pc(3,13,3) - 3*pc(3,15,3)
+
+sh(4,14,3) = 2*pc(4,20,3) - 3*pc(4,13,3) - 3*pc(4,15,3)
+
+sh(5,14,3) = 2*pc(8,20,3) - 3*pc(8,13,3) - 3*pc(8,15,3)
+
+sh(6,14,3) = 2*pc(9,20,3) - 3*pc(9,13,3) - 3*pc(9,15,3)
+
+sh(7,14,3) = 2*pc(10,20,3) - 3*pc(10,13,3) - 3*pc(10,15,3)
+
+sh(8,14,3) = 2*pc(5,20,3) - 3*pc(5,13,3) - 3*pc(5,15,3) - 2*pc(6,20,3) + 3*pc(&
+&6,13,3) + 3*pc(6,15,3)
+
+sh(9,14,3) = 4*pc(7,20,3) - 6*pc(7,13,3) - 6*pc(7,15,3) - 2*pc(5,20,3) + 3*pc(&
+&5,13,3) + 3*pc(5,15,3) - 2*pc(6,20,3) + 3*pc(6,13,3) + 3*pc(6,15,3)
+
+sh(10,14,3) = 2*pc(11,20,3) - 3*pc(11,13,3) - 3*pc(11,15,3)
+
+sh(11,14,3) = 2*pc(13,20,3) - 3*pc(13,13,3) - 3*pc(13,15,3) - 2*pc(15,20,3) + &
+&3*pc(15,13,3) + 3*pc(15,15,3)
+
+sh(12,14,3) = 2*pc(18,20,3) - 3*pc(18,13,3) - 3*pc(18,15,3) - 6*pc(14,20,3) + &
+&9*pc(14,13,3) + 9*pc(14,15,3)
+
+sh(13,14,3) = 6*pc(12,20,3) - 9*pc(12,13,3) - 9*pc(12,15,3) - 2*pc(19,20,3) + &
+&3*pc(19,13,3) + 3*pc(19,15,3)
+
+sh(14,14,3) = 4*pc(20,20,3) - 6*pc(20,13,3) - 6*pc(20,15,3) - 6*pc(13,20,3) + &
+&9*pc(13,13,3) + 9*pc(13,15,3) - 6*pc(15,20,3) + 9*pc(15,13,3) + 9*pc(15,15,3)
+
+sh(15,14,3) = 8*pc(16,20,3) - 12*pc(16,13,3) - 12*pc(16,15,3) - 2*pc(18,20,3) &
+&+ 3*pc(18,13,3) + 3*pc(18,15,3) - 2*pc(14,20,3) + 3*pc(14,13,3) + 3*pc(14,15,3&
+&)
+
+sh(16,14,3) = 8*pc(17,20,3) - 12*pc(17,13,3) - 12*pc(17,15,3) - 2*pc(12,20,3) &
+&+ 3*pc(12,13,3) + 3*pc(12,15,3) - 2*pc(19,20,3) + 3*pc(19,13,3) + 3*pc(19,15,3&
+&)
+
+sh(1,15,3) = 4*pc(1,16,3) - pc(1,18,3) - pc(1,14,3)
+
+sh(2,15,3) = 4*pc(2,16,3) - pc(2,18,3) - pc(2,14,3)
+
+sh(3,15,3) = 4*pc(3,16,3) - pc(3,18,3) - pc(3,14,3)
+
+sh(4,15,3) = 4*pc(4,16,3) - pc(4,18,3) - pc(4,14,3)
+
+sh(5,15,3) = 4*pc(8,16,3) - pc(8,18,3) - pc(8,14,3)
+
+sh(6,15,3) = 4*pc(9,16,3) - pc(9,18,3) - pc(9,14,3)
+
+sh(7,15,3) = 4*pc(10,16,3) - pc(10,18,3) - pc(10,14,3)
+
+sh(8,15,3) = 4*pc(5,16,3) - pc(5,18,3) - pc(5,14,3) - 4*pc(6,16,3) + pc(6,18,3&
+&) + pc(6,14,3)
+
+sh(9,15,3) = 8*pc(7,16,3) - 2*pc(7,18,3) - 2*pc(7,14,3) - 4*pc(5,16,3) + pc(5,&
+&18,3) + pc(5,14,3) - 4*pc(6,16,3) + pc(6,18,3) + pc(6,14,3)
+
+sh(10,15,3) = 4*pc(11,16,3) - pc(11,18,3) - pc(11,14,3)
+
+sh(11,15,3) = 4*pc(13,16,3) - pc(13,18,3) - pc(13,14,3) - 4*pc(15,16,3) + pc(1&
+&5,18,3) + pc(15,14,3)
+
+sh(12,15,3) = 4*pc(18,16,3) - pc(18,18,3) - pc(18,14,3) - 12*pc(14,16,3) + 3*p&
+&c(14,18,3) + 3*pc(14,14,3)
+
+sh(13,15,3) = 12*pc(12,16,3) - 3*pc(12,18,3) - 3*pc(12,14,3) - 4*pc(19,16,3) +&
+& pc(19,18,3) + pc(19,14,3)
+
+sh(14,15,3) = 8*pc(20,16,3) - 2*pc(20,18,3) - 2*pc(20,14,3) - 12*pc(13,16,3) +&
+& 3*pc(13,18,3) + 3*pc(13,14,3) - 12*pc(15,16,3) + 3*pc(15,18,3) + 3*pc(15,14,3&
+&)
+
+sh(15,15,3) = 16*pc(16,16,3) - 4*pc(16,18,3) - 4*pc(16,14,3) - 4*pc(18,16,3) +&
+& pc(18,18,3) + pc(18,14,3) - 4*pc(14,16,3) + pc(14,18,3) + pc(14,14,3)
+
+sh(16,15,3) = 16*pc(17,16,3) - 4*pc(17,18,3) - 4*pc(17,14,3) - 4*pc(12,16,3) +&
+& pc(12,18,3) + pc(12,14,3) - 4*pc(19,16,3) + pc(19,18,3) + pc(19,14,3)
+
+sh(1,16,3) = 4*pc(1,17,3) - pc(1,12,3) - pc(1,19,3)
+
+sh(2,16,3) = 4*pc(2,17,3) - pc(2,12,3) - pc(2,19,3)
+
+sh(3,16,3) = 4*pc(3,17,3) - pc(3,12,3) - pc(3,19,3)
+
+sh(4,16,3) = 4*pc(4,17,3) - pc(4,12,3) - pc(4,19,3)
+
+sh(5,16,3) = 4*pc(8,17,3) - pc(8,12,3) - pc(8,19,3)
+
+sh(6,16,3) = 4*pc(9,17,3) - pc(9,12,3) - pc(9,19,3)
+
+sh(7,16,3) = 4*pc(10,17,3) - pc(10,12,3) - pc(10,19,3)
+
+sh(8,16,3) = 4*pc(5,17,3) - pc(5,12,3) - pc(5,19,3) - 4*pc(6,17,3) + pc(6,12,3&
+&) + pc(6,19,3)
+
+sh(9,16,3) = 8*pc(7,17,3) - 2*pc(7,12,3) - 2*pc(7,19,3) - 4*pc(5,17,3) + pc(5,&
+&12,3) + pc(5,19,3) - 4*pc(6,17,3) + pc(6,12,3) + pc(6,19,3)
+
+sh(10,16,3) = 4*pc(11,17,3) - pc(11,12,3) - pc(11,19,3)
+
+sh(11,16,3) = 4*pc(13,17,3) - pc(13,12,3) - pc(13,19,3) - 4*pc(15,17,3) + pc(1&
+&5,12,3) + pc(15,19,3)
+
+sh(12,16,3) = 4*pc(18,17,3) - pc(18,12,3) - pc(18,19,3) - 12*pc(14,17,3) + 3*p&
+&c(14,12,3) + 3*pc(14,19,3)
+
+sh(13,16,3) = 12*pc(12,17,3) - 3*pc(12,12,3) - 3*pc(12,19,3) - 4*pc(19,17,3) +&
+& pc(19,12,3) + pc(19,19,3)
+
+sh(14,16,3) = 8*pc(20,17,3) - 2*pc(20,12,3) - 2*pc(20,19,3) - 12*pc(13,17,3) +&
+& 3*pc(13,12,3) + 3*pc(13,19,3) - 12*pc(15,17,3) + 3*pc(15,12,3) + 3*pc(15,19,3&
+&)
+
+sh(15,16,3) = 16*pc(16,17,3) - 4*pc(16,12,3) - 4*pc(16,19,3) - 4*pc(18,17,3) +&
+& pc(18,12,3) + pc(18,19,3) - 4*pc(14,17,3) + pc(14,12,3) + pc(14,19,3)
+
+sh(16,16,3) = 16*pc(17,17,3) - 4*pc(17,12,3) - 4*pc(17,19,3) - 4*pc(12,17,3) +&
+& pc(12,12,3) + pc(12,19,3) - 4*pc(19,17,3) + pc(19,12,3) + pc(19,19,3)
+
+end if
+
+
+   end subroutine doverlap2CIntg
+
    subroutine dnuclear3CIntgCB(a1,a2,a3,A,B,C,l1l2switch,sh)
 
    use O_Kinds

@@ -78,6 +78,7 @@ class ScriptSettings():
         self.massvel = default_rc["2CMV"]
         self.dipole = default_rc["2CDM"]
         self.dkinetic = default_rc["2CDKE"]
+        self.doverlap = default_rc["2CDOL"]
         self.dnuclearcb = default_rc["3CDNPCB"]
         self.dnuclearbb = default_rc["3CDNPBB"]
         self.dnuclearbc = default_rc["3CDNPBC"]
@@ -196,6 +197,15 @@ Please contact Paul Rulis (rulisp@umkc.edu) regarding questions.
                             help = 'Include two-center '+
                             'derivative kinetic energy integral.')
 
+        parser.add_argument('-do', '--doverlap', action='store_true',
+                            default=self.doverlap,
+                            help = 'Include the derivative of the '+
+                            'two-center overlap integral with respect to '+
+                            'the position of the second center. It is '+
+                            'not written in the vectorized form, and the '+
+                            'option -a does not switch it on. Default: '+
+                            'not included.')
+
         parser.add_argument('-dncb', '--dnuclearcb', action='store_true',
                             default=self.dnuclearcb,
                             help = 'Include three-center C/=B '+
@@ -294,6 +304,9 @@ Please contact Paul Rulis (rulisp@umkc.edu) regarding questions.
 
         if (args.dkinetic == True):
             self.dkinetic = True
+
+        if (args.doverlap == True):
+            self.doverlap = True
 
         if (args.dnuclearcb == True):
             self.dnuclearcb = True
@@ -862,6 +875,38 @@ def print_head(settings, f, num_sh_intg, num_pc_intg, max_lam):
                     head += '               & "DKinEny.dat")\n'
                 elif (xyz == 2):
                     head += '               & "DKinEnz.dat")\n'
+
+
+        # The derivative of the overlap with respect to the position of the
+        #   second center. Its three result files have units of their own
+        #   (13, 14, 15 past the base unit), which no other integral uses,
+        #   so it may be tested in one run with any of the others.
+        if(settings.doverlap):
+            head += """
+
+         ! Compute the pc and sh integral results for the current parameters.
+         call doverlap2CIntgAna(alphas(1),alphas(2),pos(:,1),&
+               & pos(:,2),pc(:,:,:,1),sh(:,:,:,1))
+
+         ! Compute the pc and sh integral results for the current parameters
+         !   using numerical integration.
+         call doverlap2CIntgNum(alphas(1),alphas(2),pos(:,1),&
+               & pos(:,2),pc(:,:,:,2),sh(:,:,:,2),cell_size,&
+               & step_size)
+
+         ! Print the pc and sh integral result differences.
+"""
+
+            for xyz in range(3):
+                head += "         "
+                head += f"call print_pc_sh(h,i,{xyz+13},alphas,pos,deltaK,"
+                head += f"pc(:,:,{xyz+1},:),sh(:,:,{xyz+1},:),&\n"
+                if (xyz == 0):
+                    head += '               & "DOverlx.dat")\n'
+                elif (xyz == 1):
+                    head += '               & "DOverly.dat")\n'
+                elif (xyz == 2):
+                    head += '               & "DOverlz.dat")\n'
 
 
         if(settings.dnuclearcb):
@@ -1455,6 +1500,38 @@ def main():
             ana.print_test_dkinetic_ana(conversion, triads, matrix_dk,
                     matrix_ke, matrix_ol, f)
             num.print_test_dkinetic_num(conversion, triads, f)
+
+    # Manage the derivative of the two-center overlap integrals with respect
+    #   to the position of the second center. A basis function centered on B
+    #   depends on the electron's position r only through (r - B), so its
+    #   derivative with respect to B is minus its derivative with respect to
+    #   r. The integral of one function against the r-derivative of another
+    #   is the momentum integral (without its -i*hbar factor), so this
+    #   integral is the momentum recurrence with every sign reversed. The
+    #   forces on the atoms need it: the overlap matrix changes when an atom
+    #   moves.
+    # The routine is not written in the vectorized form.
+    # In the test form the two printers of the momentum integral are used
+    #   with reverse_sign: they then write doverlap2CIntgAna (the reversed
+    #   recurrence) and doverlap2CIntgNum, which integrates on a mesh the
+    #   first function times the derivative of the second with respect to
+    #   its own center, written out directly. So the numerical side does
+    #   not depend on the relation (d/dB = -d/dr) that the analytic side
+    #   is built on.
+    if (settings.doverlap):
+        if (settings.vectorize):
+            sys.exit("The derivative of the overlap (-do) is not written "
+                     "in the vectorized form (-v).")
+        matrix_ol = ana.overlap(triads, True, False, False)
+        matrix_dol = ana.momentum(triads, False, reverse_sign=True)
+        if (settings.production):
+            ana.print_production_doverlap(conversion, triads, matrix_dol,
+                    matrix_ol, lam_sh_list, lam_pc_list, f)
+        else:
+            ana.print_test_momentum_ana(conversion, triads, matrix_dol,
+                                        matrix_ol, f, reverse_sign=True)
+            num.print_test_momentum_num(conversion, triads, f,
+                                        reverse_sign=True)
 
     # Manage the derivative of the three-center nuclear attraction integrals
     if (settings.dnuclearcb):

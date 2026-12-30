@@ -301,7 +301,7 @@ committed file carries today:
 In a directory under `jobs/claude/boys_fix/`, with the generator
 from the working tree:
 
-    osrecurintg.py -p -o -k -e -n -m -mv -d -dk -dncb -decb -ko
+    osrecurintg.py -p -o -k -e -n -m -mv -d -dk -dncb -decb -ko -do
 
 The file it writes replaces `src/imago/gaussIntegrals.f90`
 whole. The `command` file the generator leaves there records the
@@ -310,7 +310,7 @@ invocation.
 An alternative table is tried by adding the options of 50.2 to
 that command, for example a shorter table with a coarser spacing:
 
-    osrecurintg.py -p -o -k -e -n -m -mv -d -dk -dncb -decb -ko
+    osrecurintg.py -p -o -k -e -n -m -mv -d -dk -dncb -decb -ko -do
                    -bs 0.10 -be 12 -bp 8
 
 and building the result in a test tree. Nothing else changes

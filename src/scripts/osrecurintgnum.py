@@ -9,6 +9,8 @@ executed, will evaluate the numerical solutions for use in a testing
 environment.
 """
 
+import sys
+
 import osrecurintglib as lib
 
 
@@ -1032,7 +1034,40 @@ def print_test_nuclear_num(conversion, triads, f):
     f.write(foot)
 
 
-def print_test_momentum_num(conversion, triads, f):
+def as_overlap_derivative(text, replacements):
+    """Turn a piece of the Fortran text of the numerical momentum routine
+    into the matching piece of the numerical routine for the derivative of
+    the overlap with respect to the position of the second center.
+
+    The two routines integrate nearly the same thing. The momentum routine
+    takes the derivative of the second function with respect to the
+    electron's position x; the other takes it with respect to the
+    function's own center B. A Gaussian function depends on the two only
+    through (x - B), so the two derivatives are equal and opposite, term
+    by term. The text is therefore the same but for the names and for the
+    signs of the two terms of the derivative.
+
+    replacements is a list of (old, new) pairs. Each old string must be
+    present in the text, so that a later edit of the momentum text which
+    this function no longer matches stops the generator instead of
+    silently writing a routine with a wrong sign.
+    """
+    for old, new in replacements:
+        if (old not in text):
+            sys.exit("as_overlap_derivative: the text of the numerical "
+                     "momentum routine no longer contains: " + old)
+        text = text.replace(old, new)
+    return text
+
+
+def print_test_momentum_num(conversion, triads, f, reverse_sign=False):
+
+    # With reverse_sign this prints doverlap2CIntgNum, the numerical test
+    #   routine for the derivative of the overlap with respect to the
+    #   position of the second center, in place of momentum2CIntgNum. See
+    #   as_overlap_derivative for what changes and why. Its two helper
+    #   functions get names of their own (noPrimeDOL, primeDOL) so that one
+    #   test program may hold both routines.
 
     # Print the subroutine header for the numerical portion.
     head = """
@@ -1185,6 +1220,33 @@ def print_test_momentum_num(conversion, triads, f):
    enddo
 
 """
+    if (reverse_sign):
+        head = as_overlap_derivative(head, [
+            ("   subroutine momentum2CIntgNum(a1,a2,A,B,pc,sh,cell_size,"
+             "step_size)\n",
+             "   subroutine doverlap2CIntgNum(a1,a2,A,B,pc,sh,cell_size,"
+             "step_size)\n"
+             "\n"
+             "   ! THE DERIVATIVE OF THE OVERLAP WITH RESPECT TO THE "
+             "POSITION OF THE\n"
+             "   !   SECOND CENTER, by integration on a mesh. The long "
+             "comment below\n"
+             "   !   describes the momentum integral, in which the second "
+             "function is\n"
+             "   !   differentiated with respect to the electron's "
+             "position (d/d_xyz).\n"
+             "   !   Here it is differentiated with respect to its own "
+             "center, Rxyz2.\n"
+             "   !   The function depends on the two only through "
+             "(Pxyz - Rxyz2), so\n"
+             "   !   every term of the derivative has the opposite sign "
+             "to the one\n"
+             "   !   written below, and nothing else differs. The "
+             "function primeDOL\n"
+             "   !   holds the derivative with those signs.\n"),
+            ("noPrimeMM(", "noPrimeDOL("),
+            ("primeMM(", "primeDOL("),
+        ])
     f.write(head)
 
     # Print the section to assemble the sh matrix.
@@ -1268,9 +1330,35 @@ def print_test_momentum_num(conversion, triads, f):
       primeMM = primeMM * step_size
 
       return
-      
+
    end function primeMM
 """
+    if (reverse_sign):
+        foot = as_overlap_derivative(foot, [
+            ("momentum2CIntgNum", "doverlap2CIntgNum"),
+            ("noPrimeMM", "noPrimeDOL"),
+            ("primeMM", "primeDOL"),
+            # The derivative of (x-B)**l2 * exp(-a2*(x-B)**2) with respect
+            #   to B: each term has the sign opposite to the one it has in
+            #   the derivative with respect to x.
+            ("      ! Compute each \"internal\" term of the prime integral.",
+             "      ! THE DERIVATIVE IS WITH RESPECT TO THE CENTER B of "
+             "the second\n"
+             "      !   function, not the position (see the head of "
+             "doverlap2CIntgNum):\n"
+             "      !   d/dB [(x-B)**l2 * exp(-a2*(x-B)**2)]\n"
+             "      !      = [2*a2*(x-B)**(l2+1) - l2*(x-B)**(l2-1)] "
+             "* exp(-a2*(x-B)**2)\n"
+             "      !   So the two terms below have the signs opposite "
+             "to those of the\n"
+             "      !   equations that the comments cite.\n"
+             "\n"
+             "      ! Compute each \"internal\" term of the prime integral."),
+            ("primeDOL = - 2.0d0*a2 * (curr_pos - B)**(l2+1)",
+             "primeDOL = 2.0d0*a2 * (curr_pos - B)**(l2+1)"),
+            ("primeDOL = primeDOL + l2 * (curr_pos - B)**(l2-1)",
+             "primeDOL = primeDOL - l2 * (curr_pos - B)**(l2-1)"),
+        ])
     f.write(foot)
 
 
