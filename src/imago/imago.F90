@@ -210,7 +210,7 @@ subroutine setupSCF
          & fullVVDims
 #endif
       use O_CommandLine, only: doDIMO_SCF, doOPTC_SCF, doField_SCF, &
-         & doMTOP_SCF, doSYBD_SCF
+         & doMTOP_SCF, doSYBD_SCF, doForce_SCF
    use O_Input, only: parseInput, numStates
    use O_Lattice, only: initializeLattice, initializeFindVec, &
          & cleanUpLattice
@@ -261,6 +261,11 @@ subroutine setupSCF
    !   broadcast copy steers every rank's snake deal (DESIGN 9.5,
    !   PSEUDOCODE 25.2).
    integer, allocatable, dimension (:) :: potTermDoneMask
+
+   ! True on the process that will compute the force on the atoms after
+   !   the SCF cycle. It keeps three sets of arrays that every other run
+   !   releases at the end of this routine (see where it is set).
+   logical :: keepForForce
 
    ! Define global mpi parameters
 !   integer :: myWorldPid
@@ -531,9 +536,27 @@ subroutine setupSCF
    endif
 
 
-   call secondCleanupIntegrals ! Overlap matrix parts used for ortho.
-   call cleanUpGaussRelations
-   if (doField_SCF /= 1) then
+   ! Release what only the integrals needed: the overlap of the core
+   !   functions with the valence functions (used to orthogonalize every
+   !   matrix), the tables of the ranges beyond which a pair or a triple
+   !   of Gaussians is negligible, and the basis functions themselves.
+   !
+   ! A RUN THAT ASKED FOR THE FORCE KEEPS ALL THREE on the root process,
+   !   through the SCF cycle. The force is made, after the cycle, of the
+   !   derivatives of the same integrals that the matrices were made of.
+   !   It must walk the same pairs of Gaussians with the same ranges and
+   !   contract them with the same basis functions, and it carries the
+   !   density matrix from the orthogonalized valence functions to all
+   !   basis functions with the same overlap. computeForce (forces.F90)
+   !   releases them when it has finished. Only the root keeps them
+   !   because only the root computes the force in this version; the
+   !   other processes release them here as in any other run.
+   keepForForce = (doForce_SCF == 1) .and. (mpiRank == 0)
+   if (.not. keepForForce) then
+      call secondCleanupIntegrals ! Overlap matrix parts used for ortho.
+      call cleanUpGaussRelations
+   endif
+   if ((doField_SCF /= 1) .and. (.not. keepForForce)) then
       call cleanUpBasis
    endif
 

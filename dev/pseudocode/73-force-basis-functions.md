@@ -1,9 +1,11 @@
 ## 73. The Force on the Atoms: the Terms of the Basis Functions
 
-**Status: drafted 2026-12-30; the three points of 73.10 were
-ruled on the same day. Nothing is coded. One thing stands
-between this section and code: the generator routine of 73.9,
-which has no pseudocode yet.**
+**Status: coded 2026-12-30, on the root process only (dealing
+the loops among the processes is task F26). The checks of 73.11
+hold, with one result that needs a ruling: the total force on
+the reference water is 6 percent above the finite difference of
+the energy (check 7). The three points of 73.10 were ruled on
+2026-12-30. Not committed, not installed.**
 
 Implements DESIGN 42.6 (from the engine's functions to all basis
 functions), 42.7 (the density matrices by pair and cell), 42.8
@@ -219,18 +221,47 @@ that calls a procedure given to it for every pair of primitives
 it reaches:
 
 ```
-subroutine walkAtomPair (i, j, onPrimitivePair, onCellDone)
+subroutine walkAtomPair (i, j, onCellStart, onPrimitivePair,
+      onCellDone)
    call initializeAtomSite for the two atoms (slots 1 and 2)
    the tests and loops of 73.2
-   for each pair of primitives (a, b) at cell `cell`:
-      call onPrimitivePair (a, b, cell, B, d2)
-   after the primitives of a cell: call onCellDone (cell)
+   for each cell that passes the test on its distance:
+      call onCellStart (cell)
+      for each pair of primitives (a, b) of the cell:
+         call onPrimitivePair (a, b, B, d2)
+      call onCellDone (cell)
 ```
 
-The atom data of the two slots, the lattice vector of the pair
-and the cell are module variables of `O_Force` that the two
-procedures read. The setup stages are NOT changed to call it:
-they are four tested copies, and making them share one walk is a
+The atom data of the two slots and the lattice vector of the
+pair are module variables of `O_Force` that the three procedures
+read.
+
+**The third centres are found by two helpers** that both 73.5
+and 73.7 call, so that the tests of `nuclearPE` and
+`electronicPE` (73.2) are stated once:
+
+```
+subroutine nearestImageOfSite (centre, m, vector, imagePosition)
+   latticeVector2 = findLatticeVector (centre - cartPos (m))
+   vector = centre - cartPos (m) - latticeVector2
+   imagePosition = cartPos (m) + latticeVector2
+
+subroutine listThirdCentres (vector, imagePosition, range,
+      numCentres, centres)
+   numCentres = 0
+   if |vector|^2 > range: return
+   for each cell n, leaving when cellSizesReal (n) exceeds
+         |vector|^2 + range + 2 sqrt (|vector|^2 range):
+      if |vector - cellDimsReal (:, n)|^2 > range: next cell
+      numCentres += 1
+      centres (:, numCentres) = imagePosition + cellDimsReal (:, n)
+```
+
+The first is called once for a pair of primitives and a site;
+the second once for the nucleus of the site and once for each
+potential Gaussian of its type, each with its own range. The
+setup stages are NOT changed to call it: they are four tested
+copies, and making them share one walk is a
 change to the setup that this section does not need (it is noted
 as task F27). What guards the force against a difference between
 this walk and theirs is the test of 73.5.
@@ -242,25 +273,33 @@ Called before the pair loop when `coreDim > 0` (DESIGN 42.9).
 ```
 subroutine formCoreBlocks (modifiedPot)
 
-   allocate, each k-point: hamAll and overlapAll over all basis
-      functions of the pair in hand (one pair at a time), and
-      the three results
-         hamValeCore (valeDim, coreDim, k)       H_vc
-         hamCoreCore (coreDim, coreDim, k)       H_cc
-         overlapCoreCore (coreDim, coreDim, k)   S_cc
+   allocate hamAll (allDim, allDim, k) and overlapAll likewise,
+      allDim = valeDim + coreDim, the valence functions first and
+      the core functions after them (the order of 73.6), zero
 
    for each pair of atoms i <= j of which at least one has core
          functions:
       pairHam (:, :, k) = 0;  pairOverlap (:, :, k) = 0
-      call walkAtomPair (i, j, addPrimitiveToBlocks, addCellToPair)
-      apply the origin shift exp (i k . latticeVector) as
-         kPointLatticeOriginShift does
-      store the blocks, and their conjugate transposes for the
-         other half, at the places of 73.2
+      call walkAtomPair (i, j, startCellOfBlocks,
+            addPrimitiveToBlocks, addCellToPair)
+      apply the origin shift exp (i k . latticeVector) by
+         kPointLatticeOriginShift itself
+      store the block at (functions of i, functions of j), and
+         for i /= j its conjugate transpose at (functions of j,
+         functions of i)
 ```
 
-`addPrimitiveToBlocks (a, b, cell, B, d2)` forms, for the pair
-of primitives, one block `(16, 16)`:
+The three blocks that 73.6 reads are parts of the two arrays:
+`H_vc = hamAll (valence, core)`, `H_cc = hamAll (core, core)`,
+`S_cc = overlapAll (core, core)`. The valence-valence block is
+filled only for the pairs the loop visits and is read only by the
+test below. Function m of atom a is at `cumulValeStates (a) + m`
+for a valence function and at `valeDim + cumulCoreStates (a) + (m
+- numValeStates)` for a core function (73.2).
+
+`startCellOfBlocks (cell)` sets to zero the two half-contracted
+accumulators of the cell. `addPrimitiveToBlocks (a, b, B, d2)`
+forms, for the pair of primitives, one block `(16, 16)`:
 
 ```
    block = kinetic2CIntg (a, b)
@@ -274,13 +313,18 @@ of primitives, one block `(16, 16)`:
 ```
 
 `addCellToPair (cell)` contracts with the functions of the first
-atom and adds the result into `pairHam (:, :, k)` and
-`pairOverlap (:, :, k)` times `phaseFactor (k, cell)`.
+atom (`multWithBasisFn1`) and adds the result into `pairHam (:,
+:, k)` and `pairOverlap (:, :, k)` times `phaseFactor (k, cell)`
+(`applyPhaseFactors`). The three routines named in this
+subsection are those of `O_IntgSaving` that the setup calls; they
+are called, not copied.
 
-**The test this pass carries** (DESIGN 42.9). A switch of the
-routine, used by the test and not by a production run, makes it
-form the blocks for ALL pairs, with the fitted potential v in
-place of `vhat`, and then the Hamiltonian and overlap in the
+**The test this pass carries** (DESIGN 42.9). A switch, used by
+the test and not by a production run (the module parameter
+`testCoreBlocks`, `.false.` in the source; the test build sets
+it), makes the routine form the blocks for ALL pairs, with the
+fitted potential v (`potCoeffs` of `O_Potential`) in place of
+`vhat`, and then the Hamiltonian and overlap in the
 orthogonalized functions,
 
     H' = H_vv - O^H H_cv - H_vc O + O^H H_cc O
@@ -294,7 +338,8 @@ no closer; the test is made on a run converged to 1e-10.
 **The printed summary** (DESIGN 42.9): over all k-points, the
 largest element in magnitude and the root-mean-square element of
 `H_vc - O^H H_cc`, and the core function and atom of the
-largest. The fourth line, the size of term 8 on the atom that
+largest. They are printed by 73.6, which is where that matrix is
+formed. The fourth line, the size of term 8 on the atom that
 feels it most, is filled by 73.7.
 
 ### 73.6 `formAllFunctionDensities`
@@ -315,7 +360,7 @@ if coreDim > 0:
    G = P' (H_vc - O^H H_cc) - W' O^H (1 - S_cc)
    energyRhoAll_vc += G;   energyRhoAll_cv += G^H
 
-release valeRho, valeEnergyRho, and the three arrays of 73.5
+release valeRho, valeEnergyRho, and the two arrays of 73.5
 ```
 
 `energyRhoAll` is `Wtilde` of DESIGN 42.6. The products are
@@ -329,14 +374,17 @@ of term 2 that comes from G into a slot of its own when asked
 ### 73.7 `basisFunctionForce`: the Loop over Pairs of Atoms
 
 ```
-subroutine basisFunctionForce (firstPair .. lastPair, modifiedPot)
+subroutine basisFunctionForce (firstAtom, lastAtom, modifiedPot)
 
-   for each pair of atoms i <= j in the range:
+   for each pair of atoms i <= j with i in the range given (the
+         stage passes every atom; a deal would pass a part):
       pairFactor = 2 if i < j, 1 if i == j        (DESIGN 42.7)
-      call walkAtomPair (i, j, addPrimitiveForce, noCellWork)
+      call walkAtomPair (i, j, startCellOfForce, addPrimitiveForce,
+            noCellWork)
 ```
 
-with, at the start of each cell (before its primitives):
+with, at the start of each cell (`startCellOfForce`, before its
+primitives):
 
 ```
    -- The density matrices of this pair and cell (DESIGN 42.7):
@@ -355,7 +403,7 @@ with, at the start of each cell (before its primitives):
 and for each pair of primitives `(a, b)`:
 
 ```
-subroutine addPrimitiveForce (a, b, cell, B, d2)
+subroutine addPrimitiveForce (a, b, B, d2)
 
    -- The density matrices on this pair of primitives:
    for lm1 <= currentlmAlphaIndex (a, 1),
@@ -435,10 +483,13 @@ In step 6 of `computeForce` (PSEUDOCODE 70.6):
 ```
 if coreDim > 0: call formCoreBlocks (forceInputs%modifiedPot)
 call formAllFunctionDensities
-call basisFunctionForce (all pairs, forceInputs%modifiedPot)
-termPresent (termKinetic .. termPotential) = .true.
+call basisFunctionForce (1, numAtomSites, forceInputs%modifiedPot)
 release rhoAll, energyRhoAll
 ```
+
+`basisFunctionForce` marks its four parts present itself, as the
+routines of PSEUDOCODE 71 and 72 do. The test build (73.5) calls
+`formCoreBlocks` also when `coreDim == 0`.
 
 ### 73.9 The Overlap Derivative in the Generator (Task F4)
 
@@ -449,14 +500,155 @@ the ruling of 2026-12-29 require it to be a routine of the
 generator under its own name, and `momentum2CIntg` to stay as it
 is for the optical code.
 
-**This subsection is a contract, not yet pseudocode.** The
-generator (`osrecurintgana.py`, with `osrecurintg.py` and its
-library) has not been read for this section beyond its list of
-functions, so how the routine is produced there is not specified
-here. It needs a section of its own, written from the generator,
-before term 2 is coded. Its test exists already in outline: the
-routine against a five-point difference of `overlap2CIntg`, in
-the program of task F8.
+**What the generator is, read from its source on 2026-12-30.**
+`src/imago/gaussIntegrals.f90` is written by
+`src/scripts/osrecurintg.py`, which takes the list of integrals
+to write from its command line and calls, for each, a function
+of `osrecurintgana.py` that builds the recurrence as text and a
+second that prints the Fortran routine. The file in the
+repository is reproduced byte for byte by the generator as
+committed, with the command that DEBUG records
+(`jobs/claude/force_basis_functions/regen_head/`):
+
+    osrecurintg.py -p -o -k -e -n -m -mv -d -dk -dncb -decb -ko
+
+So a routine is added by adding it to the generator and running
+that command with one more option; the file is never edited by
+hand. The engine compiles only `gaussIntegrals.f90`; the
+vectorized file `gaussIntegrals.vec.f90` is not built and is not
+changed.
+
+**The mathematics.** A Gaussian basis function centred on B
+depends on the electron's position r only through `r - B`, so
+its derivative with respect to B is minus its derivative with
+respect to r. The generator already makes the integral of one
+function against the gradient of another with respect to r:
+`momentum2CIntg` returns `<a| d/dr |b>` (the factor `-i hbar`
+left out, as its option says). Therefore
+
+    d<a|b>/dB = - <a| d/dr |b>
+
+for every pair of angular components, and the new routine is the
+momentum recurrence with every sign reversed. The recurrence
+(`momentum` in `osrecurintgana.py`) has three kinds of term: the
+starting element for two s functions, `preFactorMM (x) = 2 a1 PA
+(x) * (s-s overlap)`; terms that multiply lower elements of the
+same matrix, which keep their form when the whole matrix changes
+sign; and one term that brings in an overlap element with the
+factor `- a2/zeta` (when the first function is raised) or `+
+a1/zeta` (when the second is). So reversing the sign of the
+whole matrix means reversing the starting element and those two
+overlap terms, and nothing else.
+
+**The changes to the generator.**
+
+```
+osrecurintgrc.py:
+   one more entry, "2CDOL": False      (two-centre derivative of
+                                        the overlap)
+
+osrecurintg.py:
+   one more option, -do / --doverlap, default from "2CDOL", read
+   as the other options are. It is NOT added to the list that
+   the option -a / --all sets, because that list is the record
+   of a path that does not run (BUG-013) and is not changed
+   here.
+   In main, after the block for dkinetic:
+      if settings.doverlap:
+         if settings.vectorize:
+            stop with the message that this routine is not
+            written in the vectorized form
+         matrix_ol  = ana.overlap (triads, True, False, False)
+         matrix_dol = ana.momentum (triads, False,
+                                    reverse_sign = True)
+         if settings.production:
+            ana.print_production_doverlap (conversion, triads,
+                  matrix_dol, matrix_ol, lam_sh_list, lam_pc_list,
+                  f)
+         else:
+            ana.print_test_momentum_ana (conversion, triads,
+                  matrix_dol, matrix_ol, f, reverse_sign = True)
+            num.print_test_momentum_num (conversion, triads, f,
+                  reverse_sign = True)
+   The block stands after the one for dkinetic, so that the new
+   routine follows dkinetic2CIntg in the file when the command
+   lists the options in the order of the file.
+   In the test program that the script writes (its main loop),
+   after the block for dkinetic and under the same condition:
+      call doverlap2CIntgAna (alphas (1), alphas (2), pos (:, 1),
+            pos (:, 2), pc (:, :, :, 1), sh (:, :, :, 1))
+      call doverlap2CIntgNum (the same, pc (:, :, :, 2),
+            sh (:, :, :, 2), cell_size, step_size)
+      print_pc_sh for x, y, z into DOverlx.dat, DOverly.dat,
+            DOverlz.dat, on units of their own (13, 14, 15 past
+            the base), which no other integral uses
+
+osrecurintgana.py:
+   add_momentum_overlap_terms (a, b, do_a, vectorize,
+                               reverse_sign = False):
+      the prefix " - zeta_b_zeta" / " + zeta_a_zeta" becomes
+      " + zeta_b_zeta" / " - zeta_a_zeta" when reverse_sign
+   momentum (triads, vectorize, reverse_sign = False):
+      passes reverse_sign on to the two calls above; otherwise
+      unchanged. With the default it returns what it returns now.
+   print_production_doverlap (...):
+      as print_production_momentum, with the name
+      doverlap2CIntg, a head comment that says what the routine
+      returns and why it is the momentum recurrence reversed, and
+         preFactorMM (x) = -preFactorOL * 2 a1 * PA (x)
+      for x = 1, 2, 3.
+   print_test_momentum_ana (..., reverse_sign = False):
+      with reverse_sign the routine it writes is named
+      doverlap2CIntgAna and its three preFactorMM are negated;
+      with the default it writes what it writes now.
+
+osrecurintgnum.py:
+   print_test_momentum_num (..., reverse_sign = False):
+      with reverse_sign the routine it writes is named
+      doverlap2CIntgNum, and its two helper functions are named
+      noPrimeDOL and primeDOL, so that a test program may hold
+      both this routine and the momentum one. primeDOL
+      integrates, in one dimension, the first function times the
+      derivative of the second WITH RESPECT TO ITS CENTRE B:
+         d/dB [(x - B)^l2 exp (-a2 (x - B)^2)]
+            = [2 a2 (x - B)^(l2 + 1) - l2 (x - B)^(l2 - 1)]
+              exp (-a2 (x - B)^2)
+      (the second term only for l2 >= 1). That is the
+      derivative of the function itself, written out, and not
+      the momentum result with its sign changed afterwards: the
+      numerical side of the test does not lean on the relation
+      d/dB = -d/dr that the analytic side is built on.
+      With the default it writes what it writes now.
+```
+
+**The test mode.** The generator's own test (the option list
+without `-p`) writes a program that holds, for each integral
+asked for, the analytic recurrence and an integration on a mesh,
+and prints the difference for every pair of components at chosen
+exponents and positions. With `-do` in that list the new routine
+is tested as every other routine of the file is.
+
+The interface of the routine is that of `momentum2CIntg` and of
+`dkinetic2CIntg`: `doverlap2CIntg (a1, a2, A, B, l1l2switch,
+sh)`, `sh (16, 16, 3)`.
+
+**Checks of this subsection** (they are 73.11, item 0):
+
+- The generator run WITHOUT the new option still reproduces the
+  committed file byte for byte.
+- Run with it, the new file differs from the committed one only
+  by the added routine.
+- `doverlap2CIntg` equals minus `momentum2CIntg` in every
+  element, and agrees with a five-point difference of
+  `overlap2CIntg` in B, for all 256 pairs of components, in the
+  program of task F8 (`derivativeIntegralTest`).
+- The generator's test program, written with `-do` and without
+  `-p`, compiles, and the analytic and numerical routines agree
+  as closely as they do for the momentum integral in the same
+  run.
+- The generator's test program written with `-m` alone is what
+  the committed generator writes: the two printers are unchanged
+  at their defaults.
 
 ### 73.10 For the Programmer's Ruling
 
@@ -517,3 +709,77 @@ Under `jobs/claude/force_basis_functions/`.
    72 are coded too: against the finite difference of the
    energy, +0.10641 on hydrogen 2 along x. The shortfall
    expected is that of DESIGN 42.4.
+
+**Results, 2026-12-30.** Three engines were built from the same
+source in the kept tree: the normal one (`bin`, and `bin_mpi`),
+one with `testCoreBlocks` set (`bin_test`), and one that also
+writes `P'`, `W'` and `vhat` to a file for the difference check
+(`bin_probe`). The force of the engine with `testCoreBlocks` set
+is NOT the force: that switch forms the core blocks with the
+fitted potential in place of the modified one, so that the
+eigenvalues can be compared with the run's.
+
+0. **The generator (73.9).** Without `-do` it writes the
+   committed `gaussIntegrals.f90` byte for byte; with `-do` the
+   file differs by the added routine alone (16045 lines).
+   `derivativeIntegralTest`, check 9: `doverlap2CIntg` against a
+   five-point difference of `overlap2CIntg` in B, worst error
+   3.3e-11 over the 256 pairs; taken with the opposite sign the
+   error is 2.0. The generator's own test program, written with
+   `-m -do` (`testmode_m_do/`): analytic against integration on
+   a mesh, 656 pairs of components at two sets of exponents and
+   positions, worst difference 9e-16 and 4e-13, the same figures
+   as the momentum integral gives in that run. With the two
+   signs of `primeDOL` reversed in a copy (`testmode_control/`)
+   the worst difference is 1.3 and 680, so the test does tell.
+   The test program written with `-m` alone differs from the one
+   the committed generator writes in one place: an empty line of
+   the Fortran text lost six trailing blanks.
+1. **No force asked for: unchanged.** The 24 reference runs
+   (`runs_setup/`, log `rerun_setup.log`) reproduce the three
+   data files byte for byte. The main output differs from the
+   baseline by one line in each run, "Point group operations
+   kept", which is BUG-039 and was there before this section.
+   The three iron runs end with return code 1, as they did
+   before.
+2. **The core blocks.** Water: the overlap between core and
+   valence functions from the new walk equals the one the setup
+   keeps to 1.5e-16, and the eigenvalues equal the run's to
+   1.2e-7. KNbO3 (six k-points, complex matrices): 1.6e-15 at
+   every k-point, and 6e-6 to 8e-6 for the eigenvalues. Both
+   decks are converged only to about 1e-4 in the potential,
+   which is what the eigenvalue figures show.
+3. **The identity of DESIGN 42.6.**
+   `src/tests/test_force_core_identity.py`, two tests, both
+   pass; the second shows that the identity fails without the
+   coupling term.
+4. **Electrons from the density over all functions.** Water
+   8.000000000000; KNbO3 36.000000000000.
+5. **Terms 1 to 4 against a five-point difference** (step
+   0.0005 bohr, `slope_basis_s*.txt`), coded minus difference,
+   on `16_water_100_h2x_minus0p003`: hydrogen 2 along x 7e-10,
+   y 3e-9, z 4e-16; the oxygen along y 5e-9; hydrogen 3 along x
+   -2e-8, y -4e-9.
+6. **Sums over the atoms.** Each of the four parts sums to less
+   than 1e-14 on water, 2e-15 on KNbO3 and 2e-13 on quartz
+   (`force_serial/`).
+7. **The total, on hydrogen 2 along x, reference water
+   converged tightly** (`total/16_water_100_s2x_h0.002/`):
+   coded +0.112799; five-point difference of the total energy
+   of four converged runs, step 0.002 bohr, +0.106412. The
+   coded force is 0.0064 above the difference, 6 percent. That
+   is inside the upper estimate of DESIGN 42.14 (0.021) and is
+   the kind of gap DESIGN 42.4 expects while the Hamiltonian is
+   built with the fitted potential and the energy is stationary
+   only for the modified one (task F1). THAT THIS IS THE CAUSE
+   HAS NOT BEEN SHOWN: one rough estimate of the piece left out
+   gave 0.031, not 0.0064. The parts, in hartree/bohr: kinetic
+   +0.291234, overlap +0.029393, nuclear -0.021899, potential
+   -0.995172, fit-overlap +0.841941, electrostatic +0.031559,
+   xc-overlap -0.405564, xc-mesh +0.341308.
+8. **Two processes.** Water on two processes (`force_mpi/`)
+   gives the force of the serial engine to 1.2e-14.
+
+**Cost.** On one core the force stage takes 10 seconds on KNbO3
+(5 atoms, 6 k-points) and on quartz (9 atoms), against 17 and
+45 seconds for the whole run.

@@ -96,13 +96,15 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   the atoms. Ruled 2026-12-29: molecular dynamics stays with ASE
   and its development is held until later; relaxation is the
   nearer need and is what the section is designed for first.
-- [ ] F4. Generator: add a separately named routine for the
+- [x] F4. Generator: add a separately named routine for the
   derivative of the overlap with the sign convention of the other
   derivative routines; `momentum2CIntg` stays for the optical
-  code (ruled 2026-12-29). PSEUDOCODE 73.9 states what the
-  routine must return and nothing about how the generator makes
-  it. Its pseudocode is still to be written, from the generator's
-  source, and term 2 of the force cannot be coded before it.
+  code (ruled 2026-12-29). DONE 2026-12-30: PSEUDOCODE 73.9
+  specifies it and the generator option `-do` writes
+  `doverlap2CIntg`, in the production form and, as asked on
+  2026-12-30, in the test form with a comparison against
+  integration on a mesh. The production command now ends
+  `-ko -do`. Checks and numbers: PSEUDOCODE 73.11, item 0.
 - [ ] F5. Generator, later, for speed only: one routine that
   returns the derivatives with respect to both basis-function
   centres, checked and timed against two calls of the existing
@@ -188,7 +190,13 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   gives -0.0642607199 on the reference deck (form 1), and where
   the energy is smooth a five-point slope with the same
   coefficients agrees to 3e-11 (see F29 for where it is not).
-  The total waits for section 73.
+  The total MEASURED 2026-12-30 (PSEUDOCODE 73.11, item 7): on
+  hydrogen 2 along x, with the reference water converged
+  tightly, the engine gives +0.112799 and a five-point
+  difference of the energy of four converged runs gives
+  +0.106412. The gap, 0.0064, is of the kind F1 expects, but it
+  has not been shown that F1 is its cause. Open until that is
+  settled.
 - [ ] F17. Partial occupations (topic 5 note, sections 1 and 4).
   (a) Compute the entropy of the smeared occupations and report
   the free energy beside the energy; the force is its
@@ -372,9 +380,19 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   and 2e-11 with `pbe`, wherever the energy is smooth; the setup
   is unchanged; form 2 is computed and printed beside form 1
   and is 0.023 to 0.033 from it on water. The oxygen and
-  hydrogen 3 could not be checked by a difference (F29). Not yet
-  committed. Next: section 73, which needs the pseudocode of F4
-  first.
+  hydrogen 3 could not be checked by a difference (F29).
+  Committed `9d967f9`. **Section 73 is CODED (2026-12-30)**, on
+  the root process, and its checks hold (73.11, with the
+  numbers; runs and tools in
+  `jobs/claude/force_basis_functions/`): the core blocks
+  reproduce the eigenvalues of the run, terms 1 to 4 agree with
+  five-point slopes to 2e-8 or better on all three atoms of
+  water, every part sums to zero over the atoms on water, KNbO3
+  and quartz, and a run that asks for no force is unchanged.
+  All nine parts of the force are now computed. ONE RESULT
+  NEEDS A RULING: the total on the reference water is 0.0064 (6
+  percent) above the finite difference of the energy (F15, F1).
+  Not committed. Next: find the cause of that gap; then F26.
 - [ ] F29. The exchange-correlation energy is not a smooth
   function of the positions (found 2026-12-30, PSEUDOCODE 72.6;
   DESIGN 44.5 and 44.11). At fixed coefficients it has steps of
@@ -388,7 +406,15 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   of this size matter to a relaxation; and if they do, what
   removes them (a functional that goes to zero smoothly, a core
   density that is not allowed to go negative in the fit, or a
-  mesh whose points do not appear and vanish). Until then the
+  mesh whose points do not appear and vanish). **Ruled
+  2026-12-30: the steps are accepted for now**, and the force
+  work goes on to section 73. The programmer leans toward two
+  of the remedies together for later, and has not yet decided:
+  a functional that goes to zero smoothly (which removes the
+  steps at the threshold) and a mesh whose rays keep a fixed
+  number of points (which removes the steps from points that
+  appear and vanish; this belongs with F14, since both change
+  the rule of the mesh and move every stored energy). Until then the
   checks of 72.6 for a moved oxygen and a moved hydrogen 3 stay
   open, and check (6) is made only at positions a scan has shown
   to be free of steps.
