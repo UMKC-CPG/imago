@@ -59,7 +59,7 @@ module O_TimeStamps
    character(len=10) :: date
    character(len=10) :: tempTime
    character(len=12) :: time
-   character(len=51), dimension(34) :: opLabels
+   character(len=51), dimension(35) :: opLabels
    integer :: numOpCodes
 
    ! The most phases one stage may record between its stamps. Six dealt
@@ -79,18 +79,18 @@ module O_TimeStamps
    !   iteration; the totals are what an end-of-run table is built from.
    integer (kind=int64) :: clockTicksPerSecond ! system_clock's rate.
    integer (kind=int64) :: runStartTicks ! Tick when the run began.
-   integer (kind=int64), dimension(34) :: opStartTicks ! Latest start.
-   integer, dimension(34) :: opCalls      ! Completed start/end pairs.
-   integer, dimension(34) :: opFirstOrder ! 1, 2, ... in the order the
+   integer (kind=int64), dimension(35) :: opStartTicks ! Latest start.
+   integer, dimension(35) :: opCalls      ! Completed start/end pairs.
+   integer, dimension(35) :: opFirstOrder ! 1, 2, ... in the order the
          !   stages first started; 0 for a stage that has never run.
    integer :: numOpsStarted ! How many stages have a first order.
-   real (kind=double), dimension(34) :: opWallSeconds   ! Summed wall.
-   real (kind=double), dimension(34) :: opSerialSeconds ! Summed
+   real (kind=double), dimension(35) :: opWallSeconds   ! Summed wall.
+   real (kind=double), dimension(35) :: opSerialSeconds ! Summed
          !   rank-0-only seconds.
-   real (kind=double), dimension(34) :: opWorstBalance  ! The largest
+   real (kind=double), dimension(35) :: opWorstBalance  ! The largest
          !   max/mean of any dealt time phase in any call; 0 if none.
-   logical, dimension(34) :: opHasPhases ! True once a phase is recorded.
-   logical, dimension(34) :: opOverflowReported ! True once the "too many
+   logical, dimension(35) :: opHasPhases ! True once a phase is recorded.
+   logical, dimension(35) :: opOverflowReported ! True once the "too many
          !   phases" notice has been written for the stage now open.
 
    ! The phases recorded for stages that are open now. Only rank 0 keeps
@@ -121,7 +121,7 @@ subroutine initOperationLabels
    implicit none
 
    ! Set the number of operation codes.
-   numOpCodes = 34
+   numOpCodes = 35
 
    ! Zero every accumulator and start the run clock. The tick rate is
    !   asked for once and kept, so that every later reading is turned into
@@ -178,6 +178,7 @@ subroutine initOperationLabels
    opLabels(32) = '**************  KOverlap Integrals  ***************'
    opLabels(33) = '**** Modern Theory of Polarization Calculation ****'
    opLabels(34) = '*****************  Dipole Moment  *****************'
+   opLabels(35) = '**************  Force on the Atoms  ***************'
 
 end subroutine initOperationLabels
 

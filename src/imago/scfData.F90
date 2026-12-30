@@ -14,9 +14,13 @@
 !   quantity in a family a name, so that a statement which uses one says in
 !   words which it uses.
 !
-! The module holds the five types and nothing else: no subroutine and no
-!   data of its own. The variables of these types belong to makeSCFPot,
-!   which hands them to the steps that are in modules of their own.
+! A sixth type, at the end, is for what the converged iteration hands to
+!   the calculation of the FORCE on the atoms, which runs after the cycle.
+!
+! The module holds the six types and nothing else: no subroutine and no
+!   data of its own. The variables of the first five types belong to
+!   makeSCFPot, which hands them to the steps that are in modules of their
+!   own. The one variable of the sixth belongs to mainSCF (imago.F90).
 !
 ! WHAT THE ARRAY MEMBERS HAVE IN COMMON. Each function of position is
 !   represented the way this program represents every function that has
@@ -248,5 +252,82 @@ module O_SCFData
       real (kind=double), dimension (2) :: darwinSpin
       real (kind=double), dimension (2) :: sumSpin
    end type scfEnergies
+
+   ! WHAT THE CONVERGED ITERATION HANDS TO THE FORCE (DESIGN 42.12;
+   !   PSEUDOCODE 70.3). The force on an atom is minus the derivative of
+   !   the total energy with respect to the position of that atom. It is
+   !   computed once, after the cycle has converged, by the module O_Force
+   !   (forces.F90). The quantities below are those of the converged
+   !   iteration that the energy is differentiated at, or that weight one
+   !   of its derivatives. They are COPIED OUT because every one of them is
+   !   released when makeSCFPot returns: the hand-over step of makeSCFPot
+   !   (step 15a, handOverToForce) allocates and fills the members, and it
+   !   runs only on the iteration that converges, in a run that asked for a
+   !   force. O_Force releases them when it has finished.
+   !
+   ! The variable of this type is a local of mainSCF. No module holds one,
+   !   so nothing is left over from one calculation of the force to the
+   !   next.
+   !
+   ! The two members with a second index have one column for each spin
+   !   direction. Until a spin polarized force exists that index has the
+   !   extent one.
+   !
+   !!  filled          .false. until the hand-over step has run. A cycle
+   !!                  that stops without converging leaves it .false., and
+   !!                  no force is then computed.
+   !
+   ! The fitted charges, as in scfCharges above (potDim numbers each, and
+   !   numPotTypes for residualByType):
+   !!  total, valence, core, neutral, nuclear, residualByType
+   !
+   ! The potential of every explicit term of the force (DESIGN 42.4):
+   !!  modifiedPot     The potential that this iteration's own charge
+   !!                  produced (the "output" potential, v) less a multiple
+   !!                  of the fit of a constant function, u:
+   !!                     modifiedPot = v - u (n.v)/(n.u)
+   !!                  where n holds the integral of each potential
+   !!                  Gaussian over the cell. The charge fit is corrected
+   !!                  so that it holds exactly the right number of
+   !!                  electrons, and this is the potential whose
+   !!                  Hamiltonian is the derivative of the energy computed
+   !!                  WITH that correction.
+   !!  potAverage      The multiple, (n.v)/(n.u): the average of the fitted
+   !!                  potential. One number for each spin direction.
+   !
+   ! The lists that the cycle fitted on the exchange-correlation mesh, as
+   !   in scfExchCorrPot above (DESIGN 44.7, step 1):
+   !!  xcPotential     The exchange-correlation potential (potDim, spin).
+   !!  xcEnergyTotal   Energy for each electron at the total density.
+   !!  xcEnergyCore    Energy for each electron at the core density.
+   !
+   ! Numbers for the checks and for the output of the force:
+   !!  electronDiff    The electrons that the fit missed before it was
+   !!                  corrected.
+   !!  electronCount   The number of valence electrons the cycle found
+   !!                  from its wave functions: the trace of the density
+   !!                  matrix with the overlap matrix.
+   !!  occupiedEnergy  The sum of the occupied eigenvalues as the cycle has
+   !!                  it: the trace of the density matrix with the
+   !!                  Hamiltonian that this iteration solved.
+   !!  totalEnergy     The total energy of the converged iteration.
+   type scfForceInputs
+      logical :: filled = .false.
+      real (kind=double), allocatable, dimension (:)   :: total
+      real (kind=double), allocatable, dimension (:)   :: valence
+      real (kind=double), allocatable, dimension (:)   :: core
+      real (kind=double), allocatable, dimension (:)   :: neutral
+      real (kind=double), allocatable, dimension (:)   :: nuclear
+      real (kind=double), allocatable, dimension (:)   :: residualByType
+      real (kind=double), allocatable, dimension (:,:) :: modifiedPot
+      real (kind=double), allocatable, dimension (:)   :: potAverage
+      real (kind=double), allocatable, dimension (:,:) :: xcPotential
+      real (kind=double), allocatable, dimension (:)   :: xcEnergyTotal
+      real (kind=double), allocatable, dimension (:)   :: xcEnergyCore
+      real (kind=double) :: electronDiff
+      real (kind=double) :: electronCount
+      real (kind=double) :: occupiedEnergy
+      real (kind=double) :: totalEnergy
+   end type scfForceInputs
 
 end module O_SCFData

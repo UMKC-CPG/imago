@@ -417,7 +417,9 @@ becomes `exchCorr%energyTotal`, `(:,2+spin)` becomes
 (`exchCorr%potential(:,i)`).
 
 **`formOutputPot`** line 2140: `deallocate (exchCorrPot)`
-becomes the release of the members of `exchCorr`.
+becomes the release of the members of `exchCorr`. (PSEUDOCODE
+70.4 moved that release to `releaseUpdateArrays`, step 16: the
+hand-over to the force stage reads the members after step 9.)
 
 ### 62.7 Seam Inventory
 

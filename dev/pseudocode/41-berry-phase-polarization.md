@@ -53,8 +53,9 @@ must respect:
   removal step (41.14).
 - `saveCurrentPair` (`intgSaving.F90:363`) -- the k-overlap
   stops calling it. Its `saveFull` argument and the two
-  `...SavingFull` routines stay: the force integrals
-  (`forces.F90:799`) call it with `saveFull = 1`.
+  `...SavingFull` routines stayed at this step, because the
+  force integrals of the time called it with `saveFull = 1`;
+  they were removed with that caller (PSEUDOCODE 70.9).
 - `coreValeOL(coreDim,valeDim,numKPoints)` -- allocated and
   filled before the supplementary stage and released after it
   (`imago.F90:541`, `:984`). All slabs are present throughout
@@ -751,7 +752,9 @@ leftovers of the same Hermitian fill, and an earlier form of
 this section listed them, but the force integrals call
 `saveCurrentPair` with `saveFull = 1` (`forces.F90:799`).
 Whether that use is itself sound is a question for the force
-code and is not examined here.
+code and is not examined here. (The rewrite of `forces.F90`
+removed that caller, and `saveFull` and the two routines with
+it: PSEUDOCODE 70.9.)
 
 Three details of the step. First, where a flag is left with
 one legal value the ARGUMENT goes, not only the branch it

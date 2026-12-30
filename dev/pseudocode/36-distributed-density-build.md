@@ -190,8 +190,10 @@ dealtValenceRankUpdate (rho, scaledCols, numPos, numNeg):
 ```
 
 Root, in `makeValenceRho`, when `mpiSize > 1` AND this is not a
-Hubbard-U or force-computing iteration (DESIGN 9.6 keeps those
-serial: `numPlusUJAtoms == 0`, not `doForce`): send
+Hubbard-U iteration (DESIGN 9.6 keeps those serial:
+`numPlusUJAtoms == 0`; a run that asks for the force is dealt
+like any other, since the force is a stage of its own after the
+cycle, PSEUDOCODE 70.9): send
 `valenceTask` to every worker (the second control integer
 carries the k-point index, for the worker's log), then call
 `dealtValenceRankUpdate(valeValeRho(:,:,spin),
@@ -224,9 +226,9 @@ issues none.
 - The k-point and spin loop structure, the eigenvector read,
   the scaling into `scaledEigenvectors`, and the contract half
   (the traces, `potRho`, the pack) -- all unchanged.
-- The Hubbard-U and force-computing iterations, which DESIGN
-  9.6 keeps on the serial path whole: the deal is guarded off
-  for them and they take the `mpiSize == 1` build.
+- The Hubbard-U iterations, which DESIGN 9.6 keeps on the
+  serial path whole: the deal is guarded off for them and they
+  take the `mpiSize == 1` build.
 - The serial path at one rank: byte-for-byte the two-`zherk`
   build of PSEUDOCODE 31.
 

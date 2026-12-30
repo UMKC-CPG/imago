@@ -46,7 +46,9 @@ module O_PotentialUpdate
 !   each is handed what it reads and what it sets in the argument list of
 !   its call. Four steps (9, 11, 15 and 16) are found below, in this file.
 !   They are the ones that only assemble, compare and release what the
-!   other steps have made, and so need to see all of it.
+!   other steps have made, and so need to see all of it. A seventeenth
+!   step, 15a, is found below as well. It runs only on the iteration that
+!   converges, and only in a run that asked for the force on the atoms.
 !
 !!    1  fitValenceCharge       Fit the valence charge to the Gaussians.
 !!                              (In O_SCFChargeFit, scfChargeFit.F90.)
@@ -84,6 +86,10 @@ module O_PotentialUpdate
 !!                              (In O_SCFRecords.)
 !!   15  decideConvergence      Converged, or go on to the next iteration.
 !!                              (Below.)
+!!   15a handOverToForce        On the converged iteration of a run that
+!!                              asked for the force: copy out what the
+!!                              force needs, before step 16 releases it.
+!!                              (Below.)
 !!   16  releaseUpdateArrays    Give back the memory still held. (Below.)
 !
 ! WHAT THE STEPS HAND TO EACH OTHER. The results of one step that a later
@@ -112,7 +118,13 @@ module O_PotentialUpdate
 !   inside a step with the same name as one declared here would compile
 !   without any warning and would give that step a private variable of its
 !   own, cut off from the one that the other steps use.
-subroutine makeSCFPot (totalEnergy)
+!
+! THE SECOND ARGUMENT, forceInputs, is optional. The SCF cycle gives it only
+!   in a run that asked for the force on the atoms. When it is given, and
+!   this iteration is the one that converges, step 15a fills it (see the
+!   type scfForceInputs of O_SCFData for what it holds and why). In every
+!   other run it is absent and step 15a is not reached.
+subroutine makeSCFPot (totalEnergy, forceInputs)
 
    ! Import necessary modules.
    use HDF5
@@ -159,13 +171,22 @@ subroutine makeSCFPot (totalEnergy)
    !   and energies, that the steps hand to each other. The head comment of
    !   the module says what every member holds.
    use O_SCFData, only: scfCharges, scfElecStatPot, scfExchCorrPot, &
-         & scfDarwinPot, scfEnergies
+         & scfDarwinPot, scfEnergies, scfForceInputs
+   ! The solver of the fit of a constant function, for step 15a. It is the
+   !   solver that the fit of the charge uses (step 1).
+   use O_LAPACKDPOSVX, only: solveDPOSVX
+   ! The way to stop a run in which other processes may be waiting.
+   use O_MPI, only: stopMPI
 
    ! Make sure that no funny variables are defined.
    implicit none
 
    ! Define passed dummy variables.
    real (kind=double) :: totalEnergy
+   type (scfForceInputs), intent (inout), optional :: forceInputs ! What
+         ! the converged iteration hands to the force (step 15a). It is
+         ! intent(inout) and never intent(out), by the rule stated at the
+         ! head of O_SCFData.
 
    ! Define the local variables used in this subroutine. Every one of them is
    !   shared with the internal subroutines below (see the note on host
@@ -229,6 +250,16 @@ subroutine makeSCFPot (totalEnergy)
    integer :: currentType ! Potential type of the current site.
    integer :: potTypeInitIndex ! First potential term of the current type.
    integer :: potTypeFinIndex  ! Last potential term of the current type.
+
+   ! Work variables of handOverToForce.
+   real (kind=double), allocatable, dimension (:,:) :: upperOfOverlap ! A
+         ! copy of the upper triangle of potAlphaOverlap, which is all the
+         ! solver reads.
+   real (kind=double), allocatable, dimension (:,:) :: fitOfConstant ! The
+         ! right-hand side of the solve (intgConsts) going in, and the
+         ! coefficients of the fit of a constant function coming out. One
+         ! column.
+   integer :: solverStatus ! What the solver reports: zero for success.
 
    ! Log the date and time we start.
    call timeStampStart (18)
@@ -328,6 +359,19 @@ subroutine makeSCFPot (totalEnergy)
    ! Mark the calculation converged, or else count up to the next iteration.
    call decideConvergence
 
+   ! If this run asked for the force on the atoms and this is the iteration
+   !   that converged, copy out what the force needs. The charges, the
+   !   fitted exchange-correlation lists and the output potential are all
+   !   released by the next step, and the force is computed after the cycle
+   !   has been left. (The test of present comes first and by itself:
+   !   Fortran may evaluate both sides of an .and., and an absent optional
+   !   argument must not be touched.)
+   if (present (forceInputs)) then
+      if (iterationConverged) then
+         call handOverToForce
+      endif
+   endif
+
    ! Release the arrays that are still allocated.
    call releaseUpdateArrays
 
@@ -375,7 +419,7 @@ contains
 !   here. It is the subroutine makeExchCorrPot of the module
 !   O_SCFExchCorrPot (scfExchCorrPot.F90), called from the list of calls
 !   above with the charges. It allocates the three members of exchCorr,
-!   which formOutputPot below releases. It also leaves allocated the two
+!   which releaseUpdateArrays below releases. It also leaves allocated the two
 !   arrays that hold one site's mesh (radialWeight and exchRhoOp of the
 !   module O_ExchangeCorrelation): measureConvergence below reads every
 !   site's mesh into them again, and releases them.
@@ -424,9 +468,11 @@ contains
 !!    usedPot, outputPot (released by releaseUpdateArrays) and potChange
 !!    (released by measureConvergence).
 !! Releases:
-!!    the two fitted members of elecStat, exchCorr, and all the arrays of
-!!    the Darwin correction except darwin%projectionMismatch, which
-!!    writeIterationRecords still prints.
+!!    the two fitted members of elecStat, and all the arrays of the Darwin
+!!    correction except darwin%projectionMismatch, which
+!!    writeIterationRecords still prints. (The members of exchCorr are
+!!    read here for the last time by the cycle, but they are NOT released
+!!    here: see releaseUpdateArrays.)
 subroutine formOutputPot
 
    ! Make sure that no funny variables are defined.
@@ -465,9 +511,6 @@ subroutine formOutputPot
    ! Deallocate matrices that have been copied to temporary arrays.
    deallocate (elecStat%fittedRealSpace)
    deallocate (elecStat%fittedResidual)
-   deallocate (exchCorr%potential)
-   deallocate (exchCorr%energyTotal)
-   deallocate (exchCorr%energyCore)
    if (rel == 1) then
       deallocate (darwin%nuclear)
       deallocate (darwin%core)
@@ -679,6 +722,159 @@ subroutine decideConvergence
 end subroutine decideConvergence
 
 
+! STEP 15a. Hand the converged iteration to the force (DESIGN 42.12;
+!   PSEUDOCODE 70.4).
+!
+! The force on an atom is minus the derivative of the total energy with
+!   respect to the position of that atom. It is computed once, after the
+!   SCF cycle has been left (computeForce of O_Force, called by mainSCF).
+!   By then everything this subroutine made has been released. So on the
+!   one iteration that converges, in a run that asked for the force, this
+!   step copies what the force needs into forceInputs, which belongs to
+!   mainSCF and outlives this subroutine.
+!
+! Most of the step is plain copying. Two things are computed.
+!
+! THE MODIFIED POTENTIAL (DESIGN 42.4). The fit of the valence charge is
+!   corrected so that it holds exactly the right number of electrons
+!   (fitValenceCharge). The energy is computed with the corrected charge,
+!   and that changes which potential the force must use. Write S for the
+!   overlap matrix of the potential's Gaussians (potAlphaOverlap), n for the
+!   integral of each Gaussian over the cell (intgConsts), and v for the
+!   output potential of this iteration. Let u be the fit of the constant
+!   function one, the solution of S u = n. Then the potential whose
+!   Hamiltonian is the derivative of the energy as it is computed is
+!
+!!     modifiedPot = v - u (n.v)/(n.u)
+!
+!   that is, v less its own average, (n.v)/(n.u), times the fit of a
+!   constant. Every explicit term of the force uses modifiedPot in place of
+!   v. By construction n.modifiedPot = 0, which the tests of the force
+!   check.
+!
+! It is outputPot, not potCoeffs, that plays the part of v. By the time this
+!   step runs, mixPotential (step 12) has already put the mixed potential of
+!   the NEXT iteration into potCoeffs. outputPot is the potential that this
+!   iteration's own charge produced.
+!
+! THE SUM OF THE OCCUPIED EIGENVALUES, as the cycle has it. makeValenceRho
+!   prints this number in every iteration as "Electron Sum": the trace of
+!   the density matrix with the Hamiltonian that the iteration solved, which
+!   is the potential it started from (usedPot) against the valence charge
+!   (potRho), plus the kinetic energy and the attraction to the nuclei. The
+!   force stage forms the same sum from the eigenvalues it reads back from
+!   file, and the two must agree: that is the check that the force is being
+!   made from the wave functions of this iteration and no other.
+!
+!! Reads:
+!!    charges             The fitted charges of this iteration.
+!!    exchCorr            The fitted exchange-correlation lists.
+!!    outputPot, usedPot  The output and the used potential.
+!!    potAlphaOverlap, intgConsts   S and n of the note above.
+!!    electronDiff, totalEnergy
+!!    chargeDensityTrace, potRho, kineticEnergyTrace, nucPotTrace   (of
+!!                        O_ValeCharge; set by makeValenceRho).
+!! Sets and allocates:
+!!    every member of forceInputs. (Released by computeForce of O_Force.)
+!! Allocates and releases:
+!!    upperOfOverlap, fitOfConstant.
+subroutine handOverToForce
+
+   ! Make sure that no funny variables are defined.
+   implicit none
+
+   ! Define the loop index variables of this routine.
+   integer :: i
+
+   ! Allocate the members that are to be filled.
+   allocate (forceInputs%total          (potDim))
+   allocate (forceInputs%valence        (potDim))
+   allocate (forceInputs%core           (potDim))
+   allocate (forceInputs%neutral        (potDim))
+   allocate (forceInputs%nuclear        (potDim))
+   allocate (forceInputs%residualByType (numPotTypes))
+   allocate (forceInputs%modifiedPot    (potDim,spin))
+   allocate (forceInputs%potAverage     (spin))
+   allocate (forceInputs%xcPotential    (potDim,spin))
+   allocate (forceInputs%xcEnergyTotal  (potDim))
+   allocate (forceInputs%xcEnergyCore   (potDim))
+
+   ! Copy the fitted charges.
+   forceInputs%total(:)          = charges%total(:)
+   forceInputs%valence(:)        = charges%valence(:)
+   forceInputs%core(:)           = charges%core(:)
+   forceInputs%neutral(:)        = charges%neutral(:)
+   forceInputs%nuclear(:)        = charges%nuclear(:)
+   forceInputs%residualByType(:) = charges%residualByType(:)
+
+   ! Copy the lists that were fitted on the exchange-correlation mesh.
+   forceInputs%xcPotential(:,:)  = exchCorr%potential(:,:)
+   forceInputs%xcEnergyTotal(:)  = exchCorr%energyTotal(:)
+   forceInputs%xcEnergyCore(:)   = exchCorr%energyCore(:)
+
+   ! Copy the single numbers.
+   forceInputs%electronDiff  = electronDiff
+   forceInputs%electronCount = chargeDensityTrace(1)
+   forceInputs%totalEnergy   = totalEnergy
+
+   ! The sum of the occupied eigenvalues as the cycle has it (see the head
+   !   comment). usedPot and not potCoeffs, which step 12 has replaced.
+   forceInputs%occupiedEnergy = sum(usedPot(:,1) * potRho(:,1)) + &
+         & kineticEnergyTrace(1) + nucPotTrace(1)
+
+   ! Solve S u = n for the fit of a constant function. The solver reads only
+   !   the upper triangle of the matrix it is given, so only that is
+   !   copied, exactly as fitValenceCharge copies it for the same solver.
+   allocate (upperOfOverlap (potDim,potDim))
+   allocate (fitOfConstant  (potDim,1))
+   upperOfOverlap(:,:) = 0.0_double
+   do i = 1, potDim
+      upperOfOverlap(1:i,i) = potAlphaOverlap(1:i,i)
+   enddo
+   fitOfConstant(:,1) = intgConsts(:)
+   call solveDPOSVX (potDim,1,upperOfOverlap,potDim,fitOfConstant,&
+         & solverStatus)
+
+   ! A status from 1 to potDim says that the matrix is not positive definite
+   !   and that there is no solution. The status potDim+1 says only that the
+   !   matrix is poorly conditioned; the solution is still returned. The
+   !   fits of the cycle use this solver on this matrix without looking at
+   !   the status, so the second case warns and goes on: a force must not
+   !   stop where the cycle itself did not.
+   if ((solverStatus >= 1) .and. (solverStatus <= potDim)) then
+      write (20,*) "handOverToForce: the fit of a constant function to ",&
+            & "the potential Gaussians failed."
+      write (20,*) "The overlap matrix of the potential Gaussians is not ",&
+            & "positive definite. Solver status: ",solverStatus
+      ! stopMPI and not a bare stop: the other processes of a parallel
+      !   run are waiting for work, and only an abort ends them too.
+      call stopMPI ("handOverToForce: no fit of a constant; see the output.")
+   elseif (solverStatus /= 0) then
+      write (20,*) "WARNING (force): the overlap matrix of the potential ",&
+            & "Gaussians is poorly conditioned;"
+      write (20,*) "the fit of a constant function used by the force may ",&
+            & "be inaccurate. Solver status: ",solverStatus
+   endif
+
+   ! Form the average of the fitted potential and the modified potential,
+   !   for each spin direction (one direction until a spin polarized force
+   !   exists).
+   do i = 1, spin
+      forceInputs%potAverage(i) = sum(intgConsts(:) * outputPot(:,i)) / &
+            & sum(intgConsts(:) * fitOfConstant(:,1))
+      forceInputs%modifiedPot(:,i) = outputPot(:,i) - &
+            & fitOfConstant(:,1) * forceInputs%potAverage(i)
+   enddo
+
+   deallocate (upperOfOverlap)
+   deallocate (fitOfConstant)
+
+   ! Everything is in place.
+   forceInputs%filled = .true.
+
+end subroutine handOverToForce
+
+
 ! STEP 16. Release the arrays that are still allocated.
 !
 ! Some of these were allocated by the steps above. Others (potRho and the
@@ -692,6 +888,8 @@ end subroutine decideConvergence
 !!    The members of charges, potAlphaOverlap   (allocated by
 !!                        fitValenceCharge of O_SCFChargeFit).
 !!    usedPot, outputPot  (allocated by formOutputPot).
+!!    The members of exchCorr   (allocated by makeExchCorrPot of
+!!                        O_SCFExchCorrPot).
 !!    darwin%projectionMismatch  (allocated by makeDarwinPot; rel == 1 only).
 !!    potRho, chargeDensityTrace, nucPotTrace, kineticEnergyTrace and
 !!    massVelocityTrace   (allocated by makeValenceRho).
@@ -699,6 +897,17 @@ subroutine releaseUpdateArrays
 
    ! Make sure that no funny variables are defined.
    implicit none
+
+   ! Release the three lists that were fitted on the exchange-correlation
+   !   mesh. The cycle reads them for the last time in formOutputPot (step
+   !   9). They are KEPT until here for the force on the atoms (DESIGN
+   !   44.14, point 4): handOverToForce (step 15a) copies them on the
+   !   iteration that converges, and which iteration that is cannot be
+   !   known before measureConvergence (step 11). Keeping them costs the
+   !   memory of three lists of potDim numbers for six steps.
+   deallocate (exchCorr%potential)
+   deallocate (exchCorr%energyTotal)
+   deallocate (exchCorr%energyCore)
 
    ! Deallocate arrays and matrices that are not needed now.
    deallocate (typesMagneticMoment)

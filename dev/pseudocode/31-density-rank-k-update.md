@@ -96,10 +96,10 @@ provenance, read from `valeCharge.F90` at `e353f74`:
   k-point at the top of region A, filled on the UPPER triangle
   only (`'U'`) by today's rank-1 calls and by the rank-k calls
   alike, so every consumer sees the same contract as before:
-  `update1UJ` (when `numPlusUJAtoms > 0`), `packMatrix` /
-  `packMatrixGamma` into `packedValeValeRho`, and
-  `computeForce` / `computeForceGamma` on a force iteration.
-  None of these is touched.
+  `update1UJ` (when `numPlusUJAtoms > 0`) and `packMatrix` /
+  `packMatrixGamma` into `packedValeValeRho`. Neither is
+  touched. (The force is not a consumer: it is a stage after the
+  cycle that forms density matrices of its own, PSEUDOCODE 70.7.)
 - `electronEnergy(spin)`: the running sum over surviving states
   of occupation times `energyEigenValues(j, i, :)`, accumulated
   inside the same state loop today. It stays in the loop, in the
@@ -226,7 +226,7 @@ scaling almost ideally -- and the region A stamp of PSEUDOCODE
 - Region R, the per-k-point eigenvector re-read of the complex
   build.
 - `update1UJ`, the pack, the spin recombination (region A's
-  second span), the force block, and the whole contract half
+  second span), and the whole contract half
   (b) with regions I and M.
 - `electronEnergy`, accumulated in pass 1 in the same state
   order as today.

@@ -1868,12 +1868,16 @@ subroutine readDataSCF(h,i,numStates,matrixCode,slab)
 !   endif
 
 #else
-   ! The gamma build never writes its single k-point's eigenvectors to
-   !   the file during the SCF: they stay in slab h of the solver's
+   ! The gamma build reads nothing here.  Its single k-point's
+   !   eigenvectors are written to the file by every solve, but a caller
+   !   inside the SCF cycle finds them still in slab h of the solver's
    !   valeValeGamma(valeDim,valeDim,spin) from the last solve.  To
    !   deliver them to another slab is therefore a copy, not a read.
    !   It is a valeDim by numStates copy, once per spin per consumer,
-   !   and it happens only for a one-slab consumer on spin two.
+   !   and it happens only for a one-slab consumer on spin two.  (A
+   !   caller that runs after that array has been released, as the
+   !   force stage does, reads the file for itself: see
+   !   formValenceDensityMatrices of forces.F90.)
    if (destSlab /= h) then
       valeValeGamma(:,:numStates,destSlab) = valeValeGamma(:,:numStates,h)
    endif

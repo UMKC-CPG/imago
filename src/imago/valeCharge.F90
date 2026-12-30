@@ -268,13 +268,12 @@ subroutine makeValenceRho(inSCF)
    ! Import the necessary modules.
    use O_Kinds
    use O_TimeStamps
-   use O_CommandLine, only: doForce_SCF, doForce_PSCF
    use O_AtomicSites, only: valeDim
    use O_Input, only: numStates
    use O_KPoints, only: numKPoints
    use O_Constants, only: smallThresh
    use O_Potential, only: rel,spin,potDim,potCoeffs,&
-         & numPlusUJAtoms, converged
+         & numPlusUJAtoms
    use O_Populate, only: electronPopulation,cleanUpPopulation, &
          & electronPopulation_LAT
    use O_KPoints, only: kPointIntgCode
@@ -286,14 +285,12 @@ subroutine makeValenceRho(inSCF)
    use O_SecularEquation, only: valeVale,cleanUpSecularEqn,energyEigenValues,&
          & update1UJ, readDataSCF, readDataPSCF
    use O_MatrixSubs, only: readPackedMatrix,matrixElementMult,packMatrix
-   use O_Force, only: computeForce
 #else
    use dsyrkInterface
    use O_SecularEquation, only: valeValeGamma, cleanUpSecularEqn, &
          & energyEigenValues, update1UJ, readDataSCF, readDataPSCF
    use O_MatrixSubs, only: readPackedMatrix, &
          & matrixElementMultGamma,packMatrixGamma
-   use O_Force, only: computeForceGamma
 #endif
    ! The distributed rank-k build and the control code that wakes the
    !   workers into it (PSEUDOCODE 36).  On the serial build these are
@@ -502,12 +499,12 @@ subroutine makeValenceRho(inSCF)
 
    ! Decide once whether to distribute the rank-k density build over
    !   the ranks (PSEUDOCODE 36).  It needs workers to deal to, and
-   !   DESIGN 9.6 keeps the Hubbard-U path and the force-computing
-   !   iteration (the same test the force block below uses) whole on
-   !   root, so those take the serial two-zherk build.
-   dealValence = (mpiSize > 1) .and. (numPlusUJAtoms == 0) .and. &
-         & .not. (((doForce_SCF == 1) .and. (converged == 1)) .or. &
-         &        ((doForce_PSCF == 1) .and. (inSCF == 0)))
+   !   DESIGN 9.6 keeps the Hubbard-U path whole on root, so that path
+   !   takes the serial two-zherk build. A run that asks for the force
+   !   on the atoms is dealt like any other: the force is computed after
+   !   the cycle by O_Force, which forms its own density matrices and
+   !   takes nothing from this routine (PSEUDOCODE 70.9).
+   dealValence = (mpiSize > 1) .and. (numPlusUJAtoms == 0)
 
    ! Decide once, on the first SCF iteration, whether to hold the
    !   stored integral matrices in memory across iterations rather
@@ -1009,37 +1006,6 @@ subroutine makeValenceRho(inSCF)
             call endTimedRegion (clockAtRegionStart,valeRhoContractSeconds)
          enddo
       endif ! inSCF == 1
-
-      ! If needed, compute the forces
-      if (((doForce_SCF == 1) .and. (converged == 1)) .or. &
-            & ((doForce_PSCF == 1) .and. (inSCF == 0))) then
-         do j = 1, 3 ! xyz directions
-            do k = 1, spin
-#ifndef GAMMA
-!               call packMatrix(valeValeF(:,:,i,k,j),packedValeVale(:,:),&
-!                     & valeDim)
-!               valeValeRho(:,:,k) = valeValeRho(:,:,k) + transpose(valeValeRho(:,:,k))
-!               do l = 1, valeDim
-!                  valeValeRho(l,l,k) = valeValeRho(l,l,k) / 2.0_double
-!               enddo
-!               valeValeF(:,:,i,k,j) = valeValeF(:,:,i,k,j) * valeValeRho(:,:,k)
-!   packedValeVale(1,:) = packedValeVale(1,:)*packedValeValeRho(1,:,spin) + &
-!         & packedValeVale(2,:)*packedValeValeRho(2,:,spin)
-               call computeForce(valeValeRho,i,k,j)
-#else
-!               valeValeRhoGamma(:,:,k) = valeValeRhoGamma(:,:,k) + &
-!                     & transpose(valeValeRhoGamma(:,:,k))
-!               do l = 1, valeDim
-!                  valeValeRhoGamma(l,l,k) = valeValeRhoGamma(l,l,k) / 2.0_double
-!               enddo
-!               valeValeFGamma(:,:,i,k,j) = valeValeFGamma(:,:,i,k,j) * valeValeRhoGamma(:,:,k)
-!               call packMatrixGamma(valeValeFGamma(:,:,k,j),&
-!                     & packedValeVale(:,:),valeDim)
-               call computeForceGamma(valeValeRhoGamma,k,j)
-#endif
-            enddo
-         enddo
-      endif
 
       ! Deallocate the space no longer needed.
       deallocate (packedValeVale)

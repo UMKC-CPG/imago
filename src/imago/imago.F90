@@ -644,7 +644,9 @@ subroutine mainSCF
    use O_ExchangeCorrelation, only: cleanUpExchCorr
    use O_DOS, only: computeIterationTDOS, printIterationTDOS, computeDOS
    use O_Bond, only: computeBond
-   use O_Force, only: computeForceIntg
+   use O_Force, only: computeForce
+   use O_CommandLine, only: doForce_SCF
+   use O_SCFData, only: scfForceInputs
 
    ! Make sure that there are no accidental variable declarations.
    implicit none
@@ -653,6 +655,13 @@ subroutine mainSCF
    integer :: i
    integer :: imagoKill
    real (kind=double) :: totalEnergy
+   logical :: forceWanted ! True in a run that asked for the force on the
+         ! atoms (the -scfforce job).
+   type (scfForceInputs) :: forceInputs ! What the converged iteration
+         ! hands to the force: makeSCFPot fills it on the iteration that
+         ! converges and computeForce reads and releases it. It lives here
+         ! and in no module, so that nothing is left over from one
+         ! calculation of the force to the next (see O_SCFData).
 
    ! Open (almost) all the text files that will be written to in this program.
    open (unit=7,file='fort.7',status='unknown',form='formatted')
@@ -693,6 +702,11 @@ subroutine mainSCF
    ! Set up LAPACK machine parameters.
    call setBlockSize(valeDim)
 
+   ! Note whether this run asked for the force on the atoms. Nothing has
+   !   been handed over for it yet.
+   forceWanted = (doForce_SCF == 1)
+   forceInputs%filled = .false.
+
 
    ! Begin the self consistance iterations
 
@@ -719,8 +733,14 @@ subroutine mainSCF
       call makeValenceRho(1) ! inSCF == 1
 
 
-      ! Compute the new self consistant potential
-      call makeSCFPot(totalEnergy)
+      ! Compute the new self consistant potential. In a run that asked for
+      !   the force, makeSCFPot is also given forceInputs, which it fills on
+      !   the iteration that converges and leaves alone on every other.
+      if (forceWanted) then
+         call makeSCFPot(totalEnergy,forceInputs)
+      else
+         call makeSCFPot(totalEnergy)
+      endif
 
 
       ! Determine if the computation is complete
@@ -738,6 +758,20 @@ subroutine mainSCF
    !   the post-SCF stages allocate their own working memory.  A no-op
    !   when the cache was never enabled.
    call cleanUpValenceIntegralCache
+
+   ! Compute the force on every atom, if it was asked for (PSEUDOCODE 70.5).
+   !   The place matters in both directions. It is AFTER the release of the
+   !   integral cache, so that the force has that memory. And it is BEFORE
+   !   the last solve below: that solve uses the potential that the mixing
+   !   made for an iteration which will not happen, and it replaces the
+   !   wave functions on file. The force must be made from the wave
+   !   functions of the last solve inside the loop, because those are the
+   !   ones the reported energy and the fitted charge came from (DESIGN
+   !   42.12). If the cycle did not converge, computeForce says so in the
+   !   output and computes nothing.
+   if (forceWanted) then
+      call computeForce (forceInputs)
+   endif
 
    ! Print the accumulated TDOS in a useful format if requested in the input.
    if (iterFlagTDOS == 1) then
@@ -1701,7 +1735,7 @@ end subroutine loen
 subroutine cleanUpSCF
 
    ! Use necessary modules.
-   use O_CommandLine, only: doDIMO_SCF, doForce_SCF
+   use O_CommandLine, only: doDIMO_SCF
    use O_Lattice, only: cleanUpLattice
    use O_Potential, only:  cleanUpPotential, lastIteration
    use O_AtomicSites, only: cleanUpAtomSites
@@ -1743,7 +1777,7 @@ subroutine cleanUpSCF
 
    ! Because we already deallocated in makeValence Rho we only deallocate
    !   if necessary.
-   if ((doDIMO_SCF < 0) .and. (doForce_SCF < 0) .and. (lastIteration > 0)) then
+   if ((doDIMO_SCF < 0) .and. (lastIteration > 0)) then
       call cleanUpSecularEqn
    endif
 

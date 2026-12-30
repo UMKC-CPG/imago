@@ -1,33 +1,156 @@
 !! SPDX-License-Identifier: ECL-2.0
 !! Copyright (c) 2026 Paul Rulis
 
+! THE FORCE ON THE ATOMS.
+!
+! The force on an atom is minus the rate at which the total energy changes
+!   as that atom is moved. This module computes it for every atom, once,
+!   after the self-consistent (SCF) cycle has converged. mainSCF (imago.F90)
+!   calls computeForce at that point, in a run that asked for the force.
+!
+! WHICH ENERGY. The force is the derivative of the energy that this program
+!   computes and reports, not of an ideal one (VISION Goal 10). That energy
+!   is built from basis functions that ride on the atoms, from valence
+!   functions made orthogonal to core functions that also ride on the atoms,
+!   from a charge density fitted to Gaussians centred on the atoms, and from
+!   an exchange-correlation energy summed on a mesh attached to the atoms.
+!   Each of those moves when an atom moves, and each gives a part of the
+!   force. DESIGN 42 and 44 derive the parts; this file is their frame
+!   (PSEUDOCODE 70).
+!
+! WHAT IS HELD FIXED. The wave functions and their occupations are held
+!   fixed while the energy is differentiated. That is the whole derivative
+!   when the Hamiltonian the wave functions solve is the derivative of the
+!   energy with respect to the density matrix (DESIGN 42.4), which is why
+!   the force must be made from the wave functions, the fitted charge and
+!   the potential of ONE AND THE SAME iteration: the converged one.
+!
+! THE NINE PARTS. The force is accumulated in nine parts that are kept
+!   apart, so that each can be printed, summed over the atoms, and tested
+!   by itself. They are named in the output; the table shows which term of
+!   DESIGN 42.5 each one is.
+!
+!!     kinetic        term 1   kinetic energy integrals
+!!     overlap        term 2   overlap integrals of the basis functions,
+!!                             weighted by the energy-weighted density
+!!                             matrix (term 8, the coupling to the core,
+!!                             is folded into it)
+!!     nuclear        term 3   attraction to the screened nuclei
+!!     potential      term 4   the fitted potential between basis functions
+!!     fit-overlap    term 5   overlap of the fitting Gaussians
+!!     electrostatic  term 6   electrostatics between the fitted charges
+!!     xc-overlap     term 7   exchange-correlation, form 1, part A
+!!     xc-mesh        term 7   exchange-correlation, form 1, parts B and C
+!!     xc-exact       term 7   exchange-correlation, form 2
+!
+!   The exchange-correlation term exists in two forms (DESIGN 44.1). Form 1
+!   follows the mesh as it moves with the atoms and is the derivative of the
+!   energy as it is summed; it is xc-overlap and xc-mesh together. Form 2
+!   treats the mesh as exact. They are alternatives. The total uses form 1,
+!   and form 2 is printed beside it, never added to it.
+!
+! WHERE THE PARTS ARE COMPUTED. The derivative of a term of the energy
+!   lives beside the code that makes the term (ARCHITECTURE 20.5). The
+!   parts of the basis functions (terms 1 to 4) belong to this module; the
+!   parts of the fitted charges to the electrostatics module; the mesh part
+!   to the exchange-correlation module. computeForce calls each and adds
+!   what it returns.
+!
+! AS OF THIS VERSION the module is the frame alone: the checks, the density
+!   matrices, the adding up and the output. No part of the force is
+!   computed yet, so every part is absent and the output says so. A run
+!   prints the names of the parts that are present and of those that are
+!   absent, so that an incomplete force cannot be read as a complete one.
+!
+! WHAT A RUN MAY ASK FOR. Only "the plain case" so far (DESIGN 42.1): no
+!   relativistic layer, no Hubbard U, no spin polarization, no excited core
+!   electron, every state full or empty, and k-points that have not been
+!   reduced by the symmetry of the structure. A run outside those
+!   conditions is refused with a message that names the condition.
+!
+! THE MODULE KEEPS NOTHING BETWEEN CALLS. Its arrays are allocated and
+!   released within one call of computeForce.
 module O_Force
 
-   ! Import necessary modules.
+   ! Import the precision of a real number.
    use O_Kinds
-   use O_Constants
-   use HDF5
 
    ! Make sure that no funny variables are defined.
    implicit none
 
-   ! Define access
-   public
+   ! Only the stage itself is for the use of other modules, with the parts
+   !   and their names, which the routines that compute a part will need.
+   private
+   public :: computeForce
+   public :: forceByTerm, termPresent, numForceTerms
+   public :: termKinetic, termOverlap, termNuclear, termPotential
+   public :: termFitOverlap, termElectrostatic
+   public :: termXCOverlap, termXCMesh, termXCExact
 
    !!!!!!!!!!!!!!!!!!!!!!!!!!!!!
    ! Begin list of module data.!
    !!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 
-   ! Define the matrix that will hold all integrals of the Hamiltonian.
+   ! The nine parts of the force (see the table at the head of the file).
+   !   The numbers are places in forceByTerm and nothing more: they are not
+   !   the term numbers of DESIGN 42.5, and the output never prints them.
+   integer, parameter :: termKinetic       = 1
+   integer, parameter :: termOverlap       = 2
+   integer, parameter :: termNuclear       = 3
+   integer, parameter :: termPotential     = 4
+   integer, parameter :: termFitOverlap    = 5
+   integer, parameter :: termElectrostatic = 6
+   integer, parameter :: termXCOverlap     = 7
+   integer, parameter :: termXCMesh        = 8
+   integer, parameter :: termXCExact       = 9
+   integer, parameter :: numForceTerms     = 9
+
+   ! The name by which the output calls each part.
+   character (len=13), dimension (numForceTerms), parameter :: termName = &
+         & [character (len=13) :: 'kinetic', 'overlap', 'nuclear', &
+         & 'potential', 'fit-overlap', 'electrostatic', 'xc-overlap', &
+         & 'xc-mesh', 'xc-exact']
+
+   ! The force on every atom from each part, in hartree per bohr. The
+   !   indices are (x y z, atom, part).
+   real (kind=double), allocatable, dimension (:,:,:) :: forceByTerm
+
+   ! Whether each part has been computed in this call. A part whose code
+   !   does not exist yet stays .false. and is listed as absent.
+   logical, dimension (numForceTerms) :: termPresent
+
+   ! THE TWO DENSITY MATRICES in the program's orthogonalized valence
+   !   functions, for every k-point (formValenceDensityMatrices). Write
+   !   c_n for the wave function of state n at a k-point (a column of
+   !   coefficients), f_n for its occupation with the weight of the k-point
+   !   included, and e_n for its energy eigenvalue. Then
+   !
+   !!     valeRho       (mu,nu) = sum over n of f_n     c_n(mu) conjg(c_n(nu))
+   !!     valeEnergyRho (mu,nu) = sum over n of f_n e_n c_n(mu) conjg(c_n(nu))
+   !
+   !   The first is the density matrix: its trace with any matrix of the
+   !   setup is the expectation value of that matrix. The second weights
+   !   each state also by its own eigenvalue. It appears in the force
+   !   because the wave functions must stay normalized as the basis
+   !   functions move: it multiplies the derivative of the overlap matrix.
+   !
+   !   Both are held as whole matrices, both triangles filled. Indices:
+   !   (function, function, k-point, spin). In the build for the single
+   !   k-point at the zone centre the matrices are real and have no
+   !   k-point index. The spin index has the extent one until a spin
+   !   polarized force exists.
 #ifndef GAMMA
-   complex (kind=double), allocatable, dimension (:,:,:,:,:) :: valeValeF
-   complex (kind=double), allocatable, dimension (:,:,:,:,:) :: coreCoreF
-   complex (kind=double), allocatable, dimension (:,:,:,:,:) :: coreValeF
+   complex (kind=double), allocatable, dimension (:,:,:,:) :: valeRho
+   complex (kind=double), allocatable, dimension (:,:,:,:) :: valeEnergyRho
 #else
-   real (kind=double), allocatable, dimension (:,:,:,:) :: valeValeFGamma
-   real (kind=double), allocatable, dimension (:,:,:,:) :: coreCoreFGamma
-   real (kind=double), allocatable, dimension (:,:,:,:) :: coreValeFGamma
+   real (kind=double), allocatable, dimension (:,:,:) :: valeRhoGamma
+   real (kind=double), allocatable, dimension (:,:,:) :: valeEnergyRhoGamma
 #endif
+
+   ! How closely two numbers that should be equal must agree in the checks
+   !   of this module: to this fraction of the larger of one and their own
+   !   magnitude.
+   real (kind=double), parameter :: checkTolerance = 1.0e-8_double
 
    !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
    ! Begin list of module subroutines.!
@@ -36,1055 +159,948 @@ module O_Force
 contains
 
 
-subroutine computeForceIntg(totalEnergy)
+! The stage: compute the force on every atom and write it (PSEUDOCODE 70.6).
+!
+! mainSCF calls this once, after the SCF cycle has been left and before the
+!   solve that follows the cycle, in a run that asked for the force.
+!   forceInputs holds what the converged iteration handed over (the type
+!   scfForceInputs of O_SCFData). If the cycle did not converge it was never
+!   filled, and this routine says so in the output and computes nothing.
+!
+! The routine releases the members of forceInputs when it has finished, and
+!   every array of this module, so that a second call would start clean.
+subroutine computeForce (forceInputs)
 
    ! Import necessary modules.
    use O_Kinds
    use O_TimeStamps
-   use O_Constants,    only: dim3
-#ifndef GAMMA
-   ! The force integral accumulators carry a k-point axis only on the
-   !   multi-k path; the gamma build allocates them without one.
-   use O_KPoints, only: numKPoints
-#endif
-   use O_PotTypes,     only: potTypes
-   use O_AtomicSites,  only: numAtomSites, valeDim, coreDim
-   use O_Potential,    only: spin, potCoeffs
-   use O_Basis,        only: initializeAtomSite
-   use O_PotSites,     only: numPotSites, potSites
-   use O_AtomicTypes,  only: maxNumAtomAlphas, maxNumStates
-   use O_GaussianIntegrals, only: dkinetic2CIntg, &
-         & dnuclear3CIntgCB, delectron3CIntgCB, momentum2CIntg
-   use O_Lattice, only: logBasisFnThresh, numCellsReal, cellSizesReal, &
-         & cellDimsReal, findLatticeVector
-   use O_IntgSaving
-   use HDF5
+   use O_Constants, only: dim3
+   use O_AtomicSites, only: numAtomSites
+   use O_SCFData, only: scfForceInputs
 
-   ! Make sure that there are no accidental variable declarations.
+   ! Make sure that no funny variables are defined.
    implicit none
 
-   ! Define passed variables.
-   real (kind=double) :: totalEnergy
-
-   ! Define local variables for logging, loop control, and file writing.
-   integer :: i,j,k,l,m,n,o,p,q,r ! Loop index variables
-
-   ! Atom specific variables that change with each atom pair loop iteration.
-   integer,              dimension (2)    :: currentAtomType
-   integer,              dimension (2)    :: currentElements
-   integer,              dimension (2)    :: currentNumAlphas
-   integer,              dimension (2)    :: currentNumCoreStates
-   integer,              dimension (2)    :: currentNumValeStates
-   integer,              dimension (2)    :: currentNumTotalStates
-   integer, allocatable, dimension (:,:)  :: currentlmIndex
-   integer, allocatable, dimension (:,:)  :: currentlmAlphaIndex
-   real (kind=double), dimension (dim3,2) :: currentPosition
-   real (kind=double), allocatable, dimension (:,:)   :: currentAlphas
-   real (kind=double), allocatable, dimension (:,:,:) :: currentBasisFns
-
-
-   ! Alpha loop variables.  Once an overlap has been determined to exist for
-   !   two atoms (including lattice shifting) a loop is initiated that goes
-   !   over the alphas of those two atoms.  These variables are used there.
-   integer :: currentMode ! A simple flag indicating weather (1) the alphas from
-         ! atom 1 are being compared to the smallest untested alpha of atom 2,
-         ! or (2) the other way around.  Case (0) is just the initial state.
-   integer :: maxAlpha1Used ! Simply the largest alpha used from the current
-         ! atom pair.
-   integer, dimension (2) :: alphaIndex ! This tracks which alphas of the
-         ! current atom pair are being tested for overlap.
-   real (kind=double), allocatable, dimension (:,:) :: alphaDist ! This
-         ! matrix is calculated before the lattice loop is started, but it is
-         ! only used within the alpha loop.  It is pre-calculated since it
-         ! used multiple times by the same atom pair.
-   real (kind=double), allocatable, dimension (:,:) :: alphaCenter ! This
-         ! matrix is like the above one except that it provides a factor that
-         ! is used to calculate the center point of two overlapping alphas.  It
-         ! is also an intermediate step in the calculation of the alphaDist
-         ! matrix.
-   real (kind=double), dimension (16,16,3) :: oneAlphaSet ! The potential
-         ! overlap from one alpha pair.
-   real (kind=double), dimension (16,16,2,3) :: potAtomOverlap ! The
-         ! accumulated values from all the oneAlphaSet calculations.
-   real (kind=double), allocatable, dimension (:,:,:,:,:) :: pairXBasisFn2dHam
-         ! The potential overlap times the wave function from atom 2.  This is
-         ! accumulated with each iteration of the alpha loop.
-
-
-   ! Potential specific variables that change with each potential site 
-   !   or potential lattice point iteration.
-   integer :: currentPotType
-   integer :: currentNumPotAlphas
-   integer :: potCoeffIndex
-   real (kind=double), dimension (2) :: currentPotCoeff
-   real (kind=double) :: currentPotAlpha
-
-   ! Nuclear potential specific variables that will change with each potential
-   !   site or potential lattice point iteration.
-   real (kind=double) :: zFactor  ! Charge on the current nucleus.
-   real (kind=double) :: threeAlphaDist ! A value like the alphaDist above that
-         ! can be pre-calculated since part of it will not change with the
-         ! actual distance, but only with the choice of alphas (which are known
-         ! at input time.)
-   real (kind=double), dimension (dim3) :: potPosition ! Original cell
-         ! position of the current potential site.
-   
-
-   ! Multiplication of the pairXBasisFn2dHam by the basis coefficients from
-   !   basis function 1.
-#ifndef GAMMA
-   complex (kind=double), allocatable, dimension (:,:,:,:,:) :: currentPair
-#else
-   real (kind=double), allocatable, dimension (:,:,:,:) :: currentPairGamma
-#endif
-   real (kind=double), allocatable, dimension (:,:,:,:) :: pairXBasisFn12dHam
-
-
-   ! Local position and direction vectors and radii
-   real (kind=double), dimension (dim3) :: latticeVector ! Vector to lattice
-         ! point closest to the difference between the unit cell positions for
-         ! atom 1 and atom 2.
-   real (kind=double), dimension (dim3) :: latticeVector2 ! Vector to lattice
-         ! point closest to the difference between the unit cell positions for
-         ! the center of the alpha1 alpha2 overlap and alpha3 origin.
-   real (kind=double), dimension (dim3) :: shiftedAtomPos ! The position of
-         ! atom 2 shifted to each relevant lattice point.
-   real (kind=double), dimension (dim3) :: shiftedPotPos ! The position of
-         ! the nuclear pot shifted to each relevant lattice point.
-   real (kind=double), dimension (dim3) :: overlapCenter ! The position of the
-         ! center of the overlap between two alphas.  This is used to help get
-         ! the distance to the third center (nuclear potential).
-   real (kind=double), dimension (dim3) :: centerOriginVect ! The seperation
-         ! vector between the center of the two alpha overlaps, and the origin
-         ! to be used for the nuclear potential site.
-   real (kind=double) :: centerOriginSep ! The sum of squares of the above
-         ! vector.
-   real (kind=double) :: shiftedCenterOriginSep ! The above value shifted
-         ! according to the current lattice point loop.
-   real (kind=double) :: atomSiteSepSqrd ! The square of the minimum distance
-         ! seperating atom 1 and atom 2 according to their unit cell positions
-         ! shifted by the lattice point closest to their difference.
-   real (kind=double) :: shiftedAtomSiteSep ! The seperation distance between
-         ! atom 1 and the shifted position of atom 2.
-   real (kind=double) :: currentNegligLimit ! The distance beyond which all
-         ! alpha pairs are considered to have no overlap.
-   real (kind=double) :: maxLatticeRadius ! Maximum radius beyond which no
-         ! lattice points will be considered for integration.  This is used
-         ! for the atomic alpha pairs.
-   real (kind=double) :: maxLatticeRadius2 ! Maximum radius beyond which no
-         ! lattice points will be considered for integration.  This is used
-         ! for the nuclear alpha triple.
-
-   ! Define variables for gauss integrals
-   integer :: l1l2Switch
-   integer, dimension(16) :: powerOfTwo = (/0,1,1,1,2,2,2,2,2,3,3,3,3,3,3,3/)
-
+   ! Define passed dummy variables.
+   type (scfForceInputs), intent (inout) :: forceInputs ! What the
+         ! converged iteration handed over. Read here, and released here.
 
    ! Log the date and time we start.
-   call timeStampStart(20)
+   call timeStampStart (35)
 
+   ! Step 1. Without a converged iteration there is nothing to take the
+   !   derivative of.
+   if (.not. forceInputs%filled) then
+      write (20,*)
+      write (20,*) "No force was computed: the self-consistent cycle did ",&
+            & "not converge."
+      call flush (20)
+      call timeStampEnd (35)
+      return
+   endif
 
+   ! Step 2. Refuse a run that is outside the conditions the force has been
+   !   derived and coded for. (This stops the run.)
+   call refuseOutsidePlainCase
+
+   ! Step 3. The force credits what it finds for a potential site to the
+   !   atom of the same number. Make sure the two lists agree. (This stops
+   !   the run if they do not.)
+   call checkSitesAreAtoms
+
+   ! Step 4. Make room for the nine parts of the force. None is present
+   !   until the routine that computes it says so.
+   allocate (forceByTerm (dim3,numAtomSites,numForceTerms))
+   forceByTerm(:,:,:) = 0.0_double
+   termPresent(:) = .false.
+
+   ! Step 5. Form the two density matrices of the converged iteration from
+   !   its wave functions, and check them against what the cycle found.
+   call formValenceDensityMatrices (forceInputs)
+
+   ! Step 6. The parts of the force. Each will be one call here whose
+   !   result is added to its own part of forceByTerm, and which marks that
+   !   part present:
+   !!     terms 1 to 4 (PSEUDOCODE 73), in this module;
+   !!     the mesh part of term 7 (PSEUDOCODE 72), in O_ExchangeCorrelation,
+   !!        called before the next because it returns a list that the next
+   !!        one needs;
+   !!     terms 5 and 6 and the rest of term 7 (PSEUDOCODE 71), in
+   !!        O_ElectroStatics.
+   !   None of them is coded yet, so there is no call.
+
+   ! Step 7. Add the parts up and write the result.
+   call writeForce (forceInputs)
+
+   ! Step 8. Release everything this stage held.
+   deallocate (forceByTerm)
 #ifndef GAMMA
-   allocate (valeValeF (valeDim,valeDim,numKPoints,spin,3))
-   allocate (coreCoreF (coreDim,coreDim,numKPoints,spin,3))
-   allocate (coreValeF (coreDim,valeDim,numKPoints,spin,3))
+   deallocate (valeRho)
+   deallocate (valeEnergyRho)
 #else
-   allocate (valeValeFGamma (valeDim,valeDim,spin,3))
-   allocate (coreCoreFGamma (coreDim,coreDim,spin,3))
-   allocate (coreValeFGamma (coreDim,valeDim,spin,3))
+   deallocate (valeRhoGamma)
+   deallocate (valeEnergyRhoGamma)
 #endif
-
-
-   ! Allocate space for locally defined allocatable arrays
-   allocate (currentBasisFns       (maxNumAtomAlphas,maxNumStates,2))
-   allocate (currentAlphas         (maxNumAtomAlphas,2))
-   allocate (currentlmAlphaIndex   (maxNumAtomAlphas,2))
-   allocate (currentlmIndex        (maxNumStates,2))
-   allocate (alphaDist             (maxNumAtomAlphas,maxNumAtomAlphas))
-   allocate (alphaCenter           (maxNumAtomAlphas,maxNumAtomAlphas))
-
-   ! Allocate space for the intermediate steps of the integration.
-   allocate (pairXBasisFn2dHam (16,maxNumAtomAlphas,maxNumStates,spin,3))
-   allocate (pairXBasisFn12dHam (maxNumStates,maxNumStates,spin,3))
-#ifndef GAMMA
-   allocate (currentPair      (maxNumStates,maxNumStates,numKPoints,spin,3))
-#else
-   allocate (currentPairGamma (maxNumStates,maxNumStates,spin,3))
-#endif
-
-   ! Initialize hamiltonian matrices.
-   pairXBasisFn12dHam(:,:,:,:) = 0.0_double
-
-   ! Initialize the main force matrices.
-#ifndef GAMMA
-   valeValeF(:,:,:,:,:) = 0.0_double
-   coreCoreF(:,:,:,:,:) = 0.0_double
-   coreValeF(:,:,:,:,:) = 0.0_double
-#else
-   valeValeFGamma(:,:,:,:) = 0.0_double
-   coreCoreFGamma(:,:,:,:) = 0.0_double
-   coreValeFGamma(:,:,:,:) = 0.0_double
-#endif
-
-
-   ! Start the outer atom loop.
-   do i = 1, numAtomSites
-
-      ! Obtain local copies of key data from larger global data structures for
-      !   the first looped atom.
-      call initializeAtomSite(i,1,currentAtomType,currentElements,&
-            & currentNumTotalStates,currentNumCoreStates,currentNumValeStates,&
-            & currentNumAlphas,currentlmIndex,currentlmAlphaIndex,&
-            & currentPosition,currentAlphas,currentBasisFns)
-
-      ! Begin a loop over the other atoms in the system
-      do j = i, numAtomSites
-
-         ! Obtain local copies of key data from larger global data structures
-         !   for the second looped atom.
-         call initializeAtomSite(j,2,currentAtomType,currentElements,&
-            & currentNumTotalStates,currentNumCoreStates,currentNumValeStates,&
-            & currentNumAlphas,currentlmIndex,currentlmAlphaIndex,&
-            & currentPosition,currentAlphas,currentBasisFns)
-
-         ! At this point all the data that defines the nature of the two atoms
-         !   in this pair have been copied and defined.
-
-         ! Find the lattice point closest to the difference between the two
-         !   atom sites.
-         call findLatticeVector((currentPosition(:,1)-currentPosition(:,2)),&
-               & latticeVector)
-
-         ! Determine the square of the minimum seperation distance between the
-         !   two atoms.
-         atomSiteSepSqrd = sum((currentPosition(:,1) - currentPosition(:,2) - &
-               & latticeVector(:))**2)
-
-         ! Calculate the maximum distance from either atom where the overlap
-         !   is considered to be non-negligable.
-         currentNegligLimit = logBasisFnThresh * (currentAlphas(1,1) + &
-               & currentAlphas(1,2)) / (currentAlphas(1,1) * &
-               & currentAlphas(1,2))
-
-         ! Determine if there are no alpha terms for this atom pair that fall
-         !   within the current negligability limit.  Cycle if there are none.
-         if (atomSiteSepSqrd > currentNegligLimit) cycle
-
-         ! Determine the maximum radius beyond which no lattice point will be
-         !   considered to contribute to the overlap integral for this atom
-         !   pair.
-         maxLatticeRadius = atomSiteSepSqrd + currentNegligLimit + 2.0_double*&
-                          & sqrt(atomSiteSepSqrd * currentNegligLimit)
-
-         ! Check if we have to check more lattice points than were determined
-         !   to be needed by comparing the maxlatticeRadius to the maximum
-         !   radius of the lattice points defined earlier.
-         if (maxLatticeRadius > cellSizesReal(numCellsReal)) then
-            write (20,*) 'More lattice points needed for this atom overlap pair'
-            write (20,*) 'maxLatticeRadius requested=',maxLatticeRadius
-            write (20,*) 'max available=',cellSizesReal(numCellsReal)
-            stop
-         endif
-
-         ! These should probably be computed ahead of time and then used
-         !   above and below.
-         do k = 1,currentNumAlphas(2)
-            alphaCenter(:currentNumAlphas(1),k) = &
-                  &  currentAlphas(:currentNumAlphas(1),1) / &
-                  & (currentAlphas(:currentNumAlphas(1),1) + &
-                  &  currentAlphas(k,2))
-            alphaDist(:currentNumAlphas(1),k) = logBasisFnThresh / &
-                  &  currentAlphas(k,2) / alphaCenter(:currentNumAlphas(1),k)
-         enddo
-
-         ! Initialize the matrix for this atom pair that will record the
-         !   integrals with bloch vector (kpoint) phase factors.
-#ifndef GAMMA
-         currentPair(:,:,:,:,:) = 0.0_double
-#else
-         currentPairGamma(:,:,:,:) = 0.0_double
-#endif
-
-         ! Begin a loop over all the lattice points to shift the position of
-         !   atom number 2 to all the replicated cells.
-         do k = 1, numCellsReal
-
-            ! Exit the loop when we have exceeded the necessary number of
-            !   lattice points based on distance.
-            if (cellSizesReal(k) > maxLatticeRadius) exit
-
-            ! Obtain the position of atom #2 shifted by the current lattice.
-            shiftedAtomPos(:) = currentPosition(:,2) + latticeVector(:) + &
-                  & cellDimsReal(:,k)
-
-            ! Obtain the seperation vector between atom 1 and the shifted
-            !   position of atom 2.
-            shiftedAtomSiteSep = sum ((currentPosition(:,1) - &
-                  & shiftedAtomPos(:))**2)
-
-            ! Determine if this shifted atom position puts it outside of the
-            !   above determined negligability limit for this atom pair.
-            if (shiftedAtomSiteSep > currentNegligLimit) cycle
-
-
-            ! Initialize the matrices to hold the product of the integrals
-            !    times the atom2 wave functions.
-            pairXBasisFn2dHam(:,:currentNumAlphas(1),&
-                  &:currentNumTotalStates(2),:spin,:) = 0.0_double
-
-            ! Initialize a variable to track the largest atomic alpha used
-            !   from atom 1.
-            maxAlpha1Used = 0
-
-            ! Now we start loops over the alphas of each atomic type.  For each
-            !   alpha pair the overlap is tested to determine if it is
-            !   negligable or not.  The alphas for atom 1 are tested in turn
-            !   with the first alpha of atom 2.  After all the atom 1 alphas
-            !   have been tested or the test fails we test all the alphas
-            !   of atom 2 with the first alpha of atom 1 until all the alphas
-            !   of atom 2 have been used or the test fails.  Then we increment
-            !   the loop counter by 1.  The second iteration of the loop
-            !   obviously works just like the first except that the only
-            !   difference is that instead of starting with the first alphas
-            !   of atom 1 and atom 2, we always start with the second alphas
-            !   of both atoms.
-
-            ! The loop must be up to the smaller number of alphas.
-            do l = 1, min(currentNumAlphas(1),currentNumAlphas(2))
-
-               ! Set the mode to zero to say that we are incrementing through
-               !   neither the atom 1 alpha array nor the atom 2 alpha array.
-               currentMode = 0
-
-               ! Initialize the matrix index values for the two alphas.
-               alphaIndex(:) = l
-
-               ! Check if this alpha pair has any non-negligable contribution.
-               if (alphaDist(l,l) < shiftedAtomSiteSep) exit
-
-               ! Start looping over atomic alphas looking for a negligable
-               !   contribution for each alpha pair.
-               do while (.true.)
-
-                  ! Check if we are going through atom 1 alphas.
-                  if (currentMode == 1) then
-
-                     ! Go to the next atom 1 alpha
-                     alphaIndex(1) = alphaIndex(1) + 1
-
-                     ! Check if there are no alphas left to do for atom 1
-                     if (alphaIndex(1) > currentNumAlphas(1)) then
-
-                        ! Switch mode to go through atom 2 alphas on the
-                        !   current diagonal alpha of atom 1.
-                        currentMode = 2
-                        alphaIndex(1) = l
-                        cycle
-                     endif
-
-                  ! Check if we are going through atom 2 alphas.
-                  elseif (currentMode == 2) then
-
-                     ! Go to the next atom 2 alpha
-                     alphaIndex(2) = alphaIndex(2) + 1
-
-                     ! Check if there are no alphas left to do for atom 2
-                     if (alphaIndex(2) > currentNumAlphas(2)) exit
-                  endif
-
-                  ! Check if this atom alpha pair has any non negligable
-                  !   overlap.
-                  if (alphaDist(alphaIndex(1),alphaIndex(2)) < &
-                        & shiftedAtomSiteSep) then
-
-                     ! Switch mode to go through atom 2 alphas on the current
-                     !   diagonal alpha of atom 1.
-                     if (currentMode == 1) then
-                        currentMode = 2
-                        alphaIndex(1) = l
-                        cycle
-                     else
-                        exit
-                     endif
-                  endif
-
-                  ! At this point a sufficient overlap has been found for
-                  !   the current alpha pair so we start looking through
-                  !   nuclear potentials.
-
-                  ! First we find the center of the overlap between the two
-                  !   alphas.
-                  overlapCenter(:) = &
-                        & alphaCenter(alphaIndex(1),alphaIndex(2)) * &
-                        & (currentPosition(:,1) - shiftedAtomPos(:)) + &
-                        & shiftedAtomPos(:)
-
-                  ! Initialize the result matrix to zero before starting the
-                  !   nuclear potential loop.
-                  potAtomOverlap(:currentlmAlphaIndex(alphaIndex(1),1), &
-                        & :currentlmAlphaIndex(alphaIndex(2),2),:spin,:) = &
-                        & 0.0_double
-
-
-                  ! Initialize a counter to track which potential
-                  !    coefficient we are currently calculating on.
-                  potCoeffIndex = 0
-
-                  ! Initiate a loop over each potential site for the nuclear
-                  !   potentials.
-                  do m = 1, numPotSites
-
-                     ! Skip equivalent types now.  They will be accounted
-                     !   for later but we want to do some setup stuff only
-                     !   once for all atoms of the same type.
-                     if (potSites(m)%firstPotType == 0) cycle
-
-                     ! Initialize the parameters for this potential site
-                     !   related to the type of this site.
-                     currentPotType = potSites(m)%potTypeAssn
-                     currentNumPotAlphas = potTypes(currentPotType)%numAlphas
-
-                     ! Initiate a loop over all the potential alphas present
-                     !   for this site including the nuclear contribution.
-                     do n = 1, currentNumPotAlphas + 1
-
-                        ! Assign the potential alpha based on the value of n.
-                        if (n <= currentNumPotAlphas) then
-
-                           ! Apply the case for the atomic potential.
-
-                           ! Increment the index value that indicates which
-                           !   potential coefficient to use of all
-                           !   coefficients in the system.
-                           potCoeffIndex = potCoeffIndex + 1
-
-                           ! Store the current potential coefficient.
-                           currentPotCoeff(:spin) = &
-                                 & potCoeffs(potCoeffIndex,:spin)
-
-                           ! Store the current potential alpha. 
-                           currentPotAlpha = &
-                                 & potTypes(currentPotType)%alphas(n)
-                        else
-
-                           ! Apply the case for the nuclear potential.
-
-                           ! Get nuclear charge associated with this type.
-                           zFactor = potTypes(currentPotType)%nucCharge
-
-                           ! If the zFactor is sufficiently small we
-                           !   consider the effect of the overlap to be
-                           !   negligable and we cycle to the next one.
-                           if (zFactor < smallThresh) cycle
-
-                           ! Get the exponential alpha factor for the
-                           !   nuclear potential.
-                           currentPotAlpha = &
-                                 & potTypes(currentPotType)%nucAlpha
-
-                        endif
-
-                        ! Determine the maximum distance beyond which the
-                        !   overlap of the three gaussians is considered
-                        !   negligable.
-                        threeAlphaDist = logBasisFnThresh * (1 - &
-                              & shiftedAtomSiteSep / &
-                              & alphaDist(alphaIndex(1),alphaIndex(2))) * &
-                              & (currentAlphas(alphaIndex(1),1) + &
-                              &  currentAlphas(alphaIndex(2),2) + &
-                              &  currentPotAlpha) / &
-                              & (currentAlphas(alphaIndex(1),1) + &
-                              &  currentAlphas(alphaIndex(2),2)) / &
-                              &  currentPotAlpha
-
-                        ! Loop over the remaining potential sites that are
-                        !   equivalent.
-                        do o = 0, potTypes(currentPotType)%multiplicity-1
-
-                           ! Initialize the parameters for this potential
-                           !   site related to its position.
-                           potPosition(:) = potSites(m+o)%cartPos(:)
-
-                           ! Locate the origin for the potential lattice sum.
-                           call findLatticeVector((overlapCenter(:) - &
-                                 & potPosition(:)), latticeVector2)
-
-                           ! Find the seperation vector and distance between
-                           !   the minimum overlap center, and the origin.
-                           centerOriginVect(:) = overlapCenter(:) - &
-                                 & potPosition(:) - latticeVector2(:)
-                           centerOriginSep = sum(centerOriginVect(:)**2)
-
-                           ! Check if largest potential is negligable or not.
-                           if (centerOriginSep > threeAlphaDist) cycle
-
-                           ! At this point it must be the case that at least
-                           !   one contribution will be calculated.
-
-                           ! First, find the cut-off radius for the potential
-                           !   lattice summation by the triangle inequality.
-                           maxLatticeRadius2 = centerOriginSep + &
-                              & threeAlphaDist + 2.0_double * &
-                              & sqrt (centerOriginSep * threeAlphaDist)
-
-
-                           ! Begin loop over lattice points for the site pot.
-                           do p = 1, numCellsReal
-
-                              ! Check if this lattice point extends beyond
-                              !   the range of negligability
-                              if (cellSizesReal(p) > maxLatticeRadius2) exit
-
-                              ! Get overlap center shifted by lattice point.
-                              shiftedCenterOriginSep = &
-                                    & sum((centerOriginVect(:) - &
-                                    & cellDimsReal(:,p))**2)
-
-                              ! Check if shifted seperation between the
-                              !   center and the origin extends past the
-                              !   negligability limit.  If so, cycle to the
-                              !   next cell.
-                              if (shiftedCenterOriginSep > &
-                                    & threeAlphaDist) cycle
-
-                              ! Get seperation shifted by the lattice point.
-                              shiftedPotPos(:) = potPosition(:) + &
-                                    & latticeVector2(:) + cellDimsReal(:,p)
-
-                              if (n <= currentNumPotAlphas) then
-                                 ! Calculate the opcode to do the correct
-                                 !   set of integrals for the current alpha
-                                 !   pair.
-                                 l1l2Switch = ishft(1,(powerOfTwo(&
-                                      & currentlmAlphaIndex(&
-                                      & alphaIndex(1),1))))+ ishft(16,&
-                                      & (powerOfTwo(currentlmAlphaIndex(&
-                                      & alphaIndex(2),2))))
-
-                                 call delectron3CIntgCB (&
-                                    & currentAlphas(alphaIndex(1),1),&
-                                    & currentAlphas(alphaIndex(2),2),&
-                                    & currentPotAlpha, currentPosition(:,1),&
-                                    & shiftedAtomPos(:), shiftedPotPos(:),&
-                                    & l1l2Switch, oneAlphaSet)
-
-                                 ! Accumulate results returned for alpha set.
-                                 do q = 1, spin
-                                 potAtomOverlap(:currentlmAlphaIndex &
-                                    & (alphaIndex(1),1),:currentlmAlphaIndex&
-                                    & (alphaIndex(2),2),q,:) = &
-                                    & potAtomOverlap(:currentlmAlphaIndex &
-                                    & (alphaIndex(1),1),:currentlmAlphaIndex&
-                                    & (alphaIndex(2),2),q,:) - &
-                                    & oneAlphaSet(:currentlmAlphaIndex &
-                                    & (alphaIndex(1),1),:currentlmAlphaIndex&
-                                    & (alphaIndex(2),2),:) * &
-                                    & currentPotCoeff(q)
-                                 enddo
-                              else
-                                ! Calculate the opcode to do the correct set
-                                ! of integrals for the current alpha pair
-                                l1l2Switch = ishft(1,&
-                                  &(powerOfTwo(currentlmAlphaIndex(&
-                                  &   alphaIndex(1),1)))) &
-                                  &+ ishft(16,&
-                                  &(powerOfTwo(currentlmAlphaIndex(&
-                                  &   alphaIndex(2),2))))
-                                
-                                call dnuclear3CIntgCB (&
-                                   & currentAlphas(alphaIndex(1),1),&
-                                   & currentAlphas(alphaIndex(2),2),&
-                                   & currentPotAlpha,currentPosition(:,1),&
-                                   & shiftedAtomPos(:),shiftedPotPos(:),&
-                                   & l1l2Switch,oneAlphaSet)
-
-                                 ! Accumulate results returned for alpha set.
-                                 do q = 1, spin
-                                    potAtomOverlap(:currentlmAlphaIndex &
-                                       & (alphaIndex(1),1),&
-                                       & :currentlmAlphaIndex &
-                                       & (alphaIndex(2),2),q,:) = &
-                                       & potAtomOverlap(:currentlmAlphaIndex&
-                                       & (alphaIndex(1),1),&
-                                       & :currentlmAlphaIndex &
-                                       & (alphaIndex(2),2),q,:) + &
-                                       & oneAlphaSet(:currentlmAlphaIndex &
-                                       & (alphaIndex(1),1),&
-                                       & :currentlmAlphaIndex &
-                                       & (alphaIndex(2),2),:) * zFactor
-                                 enddo
-                              endif
-                           enddo ! (p numCells)
-                        enddo ! (o multiplicity)
-                     enddo ! (n numCurrentPotAlphas+1)
-                  enddo ! (m numPots (inequivalent))
-
-
-                  ! Calculate the opcode to do the correct set of integrals
-                  ! for the current alpha pair
-                  l1l2Switch = ishft(1,&
-                    &(powerOfTwo(currentlmAlphaIndex(alphaIndex(1),1))))&
-                    &+ ishft(16,&
-                    &(powerOfTwo(currentlmAlphaIndex(alphaIndex(2),2))))
-
-                  ! Determine the kinetic energy contribution.
-                  call dkinetic2CIntg (&
-                        & currentAlphas(alphaIndex(1),1),&
-                        & currentAlphas(alphaIndex(2),2),&
-                        & currentPosition(:,1), shiftedAtomPos(:),&
-                        & l1l2Switch, oneAlphaSet)
-
-                  ! Accumulate the contribution from this alpha pair
-                  do m = 1, spin
-                     potAtomOverlap(:currentlmAlphaIndex &
-                           & (alphaIndex(1),1),:currentlmAlphaIndex &
-                           & (alphaIndex(2),2),m,:) = &
-                           & potAtomOverlap(:currentlmAlphaIndex &
-                           & (alphaIndex(1),1),:currentlmAlphaIndex &
-                           & (alphaIndex(2),2),m,:) - &
-                           & oneAlphaSet(:currentlmAlphaIndex &
-                           & (alphaIndex(1),1),:currentlmAlphaIndex &
-                           & (alphaIndex(2),2),:)
-                  enddo
-
-                  ! Compute the mass velocity integral if needed for the
-                  !   scalar relativistic calculation.
-                  ! FIX: Do derivative of the relativistic mass velocity
-                  !   term to include this effect on forces. (Probably
-                  !   a small effect so we ignore now.)
-                  !if (rel == 1) then
-                  !   ! Calculate the opcode to do the correct set of
-                  !   !   integrals for the current alpha pair.
-                  !   l1l2Switch = ishft(1,&
-                  !   &(powerOfTwo(currentlmAlphaIndex(alphaIndex(1),1))))&
-                  !   &+ ishft(16,&
-                  !   &(powerOfTwo(currentlmAlphaIndex(alphaIndex(2),2))))
-
-                  !   ! Compute the integral.
-                  !   call massVel2CIntg (currentAlphas(alphaIndex(1),1),&
-                  !         & currentAlphas(alphaIndex(2),2),&
-                  !         & currentPosition(:,1), shiftedAtomPos(:),&
-                  !         & l1l2Switch, oneAlphaSet)
-                  !      
-                  !   ! Accumulate the contribution from this alpha pair.
-                  !   !   Note: a minus sign is used in the accumulation
-                  !   !   for the mass velocity integral because it has an
-                  !   !   overall negative contribution to the Hamiltonian.
-                  !   do m = 1, spin
-                  !      potAtomOverlap(:currentlmAlphaIndex &
-                  !            & (alphaIndex(1),1),:currentlmAlphaIndex &
-                  !            & (alphaIndex(2),2),m) = &
-                  !            & potAtomOverlap(:currentlmAlphaIndex &
-                  !            & (alphaIndex(1),1),:currentlmAlphaIndex &
-                  !            & (alphaIndex(2),2),m) - &
-                  !            & oneAlphaSet(:currentlmAlphaIndex &
-                  !            & (alphaIndex(1),1),:currentlmAlphaIndex &
-                  !            & (alphaIndex(2),2))
-                  !   enddo
-                  !endif
-
-                  ! FIX: It seems unnecessary to recompute the l1l2Switch
-                  !   for OL and MV matrices after it is computed
-                  !   once for the KE.
-                  ! Calculate the opcode to do the correct set of integrals
-                  ! for the current alpha pair.
-                  l1l2Switch = ishft(1,&
-                     &(powerOfTwo(currentlmAlphaIndex(alphaIndex(1),1))))&
-                     &+ ishft(16,&
-                     &(powerOfTwo(currentlmAlphaIndex(alphaIndex(2),2))))
-                
-                  ! Include the pulay correction (by doing the momentum
-                  !   integral calculation).
-                  call momentum2CIntg (&
-                        & currentAlphas(alphaIndex(1),1),&
-                        & currentAlphas(alphaIndex(2),2), &
-                        & currentPosition(:,1), shiftedAtomPos(:),&
-                        & l1l2Switch, oneAlphaSet)
-
-                  ! Accumulate the contribution from this alpha set
-                  do m = 1, spin
-                     potAtomOverlap(:currentlmAlphaIndex &
-                           & (alphaIndex(1),1),:currentlmAlphaIndex &
-                           & (alphaIndex(2),2),m,:) = &
-                           & potAtomOverlap(:currentlmAlphaIndex &
-                           & (alphaIndex(1),1),:currentlmAlphaIndex &
-                           & (alphaIndex(2),2),m,:) - 2 * totalEnergy * &
-                           & oneAlphaSet(:currentlmAlphaIndex &
-                           & (alphaIndex(1),1),:currentlmAlphaIndex &
-                           & (alphaIndex(2),2),:)
-                  enddo
-
-                  ! Collect the results of the overlap of the current alpha
-                  !   times the wave functions for atom 2.
-
-                  ! Potential overlaps first (if any were found).
-                  do q = 1, spin
-                     do m = 1, currentNumTotalStates(2)
-                        pairXBasisFn2dHam(:currentlmAlphaIndex( &
-                              & alphaIndex(1),1),alphaIndex(1),m,q,:) = &
-                              & pairXBasisFn2dHam(:currentlmAlphaIndex &
-                              & (alphaIndex(1),1),alphaIndex(1),m,q,:) + &
-                              & potAtomOverlap(:currentlmAlphaIndex &
-                              & (alphaIndex(1),1),currentlmIndex(m,2),q,:) * &
-                              & currentBasisFns(alphaIndex(2),m,2)
-                     enddo
-                  enddo
-
-                  ! Update the maximum alpha used from atom 1.
-                  maxAlpha1Used = max(alphaIndex(1),maxAlpha1Used)
-
-                  ! Switch mode from the initial state of no searching to the
-                  !   state of searching along alphas from atom 1.
-                  if (currentMode == 0) then
-                     currentMode = 1
-                  endif
-               enddo
-            enddo  ! min number of alphas between the two atoms l
-
-            if (maxAlpha1Used > 0) then
-
-               ! At this point all the alpha loops are complete and we can form
-               !   a product with the atom 1 wave function to give the overlap
-               !   integral in a complete wavefunction representation.
-               do q = 1, spin
-                  do r = 1, 3
-                     do l = 1, currentNumTotalStates(2)
-                        do m = 1, currentNumTotalStates(1)
-                           pairXBasisFn12dHam(m,l,q,r) = &
-                                 & sum(currentBasisFns(:maxAlpha1Used,m,1) * &
-                                 & pairXBasisFn2dHam(currentlmIndex(m,1),&
-                                 & :maxAlpha1Used,l,q,r))
-                        enddo
-                     enddo
-                  enddo
-               enddo
-
-#ifndef GAMMA
-               do q = 1, spin
-                  do r = 1, 3
-                     call applyPhaseFactors (currentPair(:,:,:,q,r),&
-                           & pairXBasisFn12dHam(1:currentNumTotalStates(1),&
-                           & 1:currentNumTotalStates(2),q,r),&
-                           & currentNumTotalStates(1),&
-                           & currentNumTotalStates(2),k,0)
-                  enddo
-               enddo
-#else
-               do q = 1, spin
-                  do r = 1, 3
-                     call applyPhaseFactorsGamma (currentPairGamma(:,:,q,r),&
-                           & pairXBasisFn12dHam(1:currentNumTotalStates(1),&
-                           & 1:currentNumTotalStates(2),q,r),&
-                           & currentNumTotalStates(1),&
-                           & currentNumTotalStates(2),0)
-                  enddo
-               enddo
-#endif
-            endif
-         enddo !(k superlattice)
-
-         ! At this point all the lattice sums for the current atom pair are
-         !   complete.
-
-         ! So now we can arrange the data from this atom into a set of three
-         !   large matrices.  A valence-valence matrix, a core-valence matrix,
-         !   and a core-core matrix.
-
-#ifndef GAMMA
-         ! First we must make a correction for the atom 2 lattice origin shift.
-         do q = 1, spin
-            do r = 1, 3
-               call kPointLatticeOriginShift (currentNumTotalStates,&
-                     & currentPair(:,:,:,q,r),latticeVector)
-               call saveCurrentPair(i,j,numKPoints,currentPair(:,:,:,q,r),&
-                     & valeValeF(:,:,:,q,r),coreValeF(:,:,:,q,r),&
-                     & coreCoreF(:,:,:,q,r),1)
-            enddo
-         enddo
-#else
-         do q = 1, spin
-            do r = 1, 3
-               call saveCurrentPairGamma(i,j,currentPairGamma(:,:,q,r),&
-                     & valeValeFGamma(:,:,q,r),coreValeFGamma(:,:,q,r),&
-                     & coreCoreFGamma(:,:,q,r))
-            enddo
-         enddo
-#endif
-
-      enddo ! (Atom loop #2)
-   enddo    ! (Atom loop #1)
-
-   ! Print the results
-#ifndef GAMMA
-   do i = 1,3
-      do j = 1,spin
-         write (97+j,*) "i(x,y,z)=",i
-         write (97+j,*) "j(spin)=",j
-         do k = 1, numKPoints
-            write (97+j,*) "k(kp)=",k
-            do l = 1, valeDim
-               do m = 1, valeDim
-                  write (97+j,advance="no",fmt="(e13.5,a1)") real(valeValeF(m,l,k,j,i)), " "
-               enddo
-               write (97+j,*)
-            !   write (97+j,*) real(sum(valeValeF(:,l,k,j,i)))
-            enddo
-            write (97+j,*)
-            do l = 1, valeDim
-               do m = 1, valeDim
-                  write (97+j,advance="no",fmt="(e13.5,a1)") aimag(valeValeF(m,l,k,j,i)), " "
-               enddo
-               write (97+j,*)
-            !   write (97+j,*) real(sum(valeValeF(:,l,k,j,i)))
-            enddo
-            write (97+j,*)
-         enddo
-      enddo
-   enddo
-#else
-   do i = 1,3
-      do j = 1,spin
-         write (97+j,*) "i(x,y,z)=",i
-         write (97+j,*) "j(spin)=",j
-         do l = 1, valeDim
-            write (97+j,*) valeValeFGamma(:,l,j,i)
-         enddo
-      enddo
-   enddo
-#endif
-
-
-   ! Deallocate all arrays and matrices before exiting.
-   deallocate (currentBasisFns)
-   deallocate (currentAlphas)
-   deallocate (currentlmAlphaIndex)
-   deallocate (currentlmIndex)
-   deallocate (alphaDist)   ! Can be saved from before
-   deallocate (alphaCenter) ! Can be saved for later.
-
-   deallocate (pairXBasisFn2dHam)
-   deallocate (pairXBasisFn12dHam)
-
-!#ifndef GAMMA
-!   deallocate (valeValeF)
-!   deallocate (coreCoreF)
-!   deallocate (coreValeF)
-!#else
-!   deallocate (valeValeFGamma)
-!   deallocate (coreCoreFGamma)
-!   deallocate (coreValeFGamma)
-!#endif
-
-   ! Log the date and time we start.
-   call timeStampEnd(20)
-
-end subroutine computeForceIntg
-
-
-#ifndef GAMMA
-subroutine computeForce(valeValeRho, kPoint, currSpin, currAxis)
-
-   use O_Kinds
-   use O_AtomicSites, only : numAtomSites, atomSites, valeDim
-   use O_AtomicTypes, only : atomTypes
-   use O_PotTypes, only: potTypes
-   use O_Potential, only: spin
-
-   implicit none
-
-   ! Define passed parameters.
-   complex (kind=double), dimension (valeDim,valeDim,spin), &
-         & intent(inout) :: valeValeRho
-   integer, intent(in) :: kPoint, currSpin, currAxis
-
-   integer :: i,j,k,l
-   integer :: counter1, counter2
-   real (kind=double), allocatable, dimension(:,:) :: atomSum
-   real (kind=double) :: theta
-   real (kind=double) :: phi
-   real (kind=double) :: sepDist
-   real (kind=double) :: nucForceMag
-   real (kind=double), dimension(3) :: dxyz
-   real (kind=double), dimension(3) :: nucForce
-   real (kind=double), dimension(3) :: totalNucForce
-
-   allocate(atomSum(numAtomSites,numAtomSites))
-
-   valeValeRho(:,:,currSpin) = valeValeRho(:,:,currSpin) + &
-         & transpose(valeValeRho(:,:,currSpin))
-   do l = 1, valeDim
-      valeValeRho(l,l,currSpin) = valeValeRho(l,l,currSpin) / 2.0_double
-   enddo
-   valeValeF(:,:,kPoint,currSpin,currAxis) = &
-         & valeValeF(:,:,kpoint,currSpin,currAxis) * &
-         & valeValeRho(:,:,currSpin)
-
-   do i = 1, valeDim
-      do j = 1, valeDim
-         write (6,advance="no",fmt="(e13.5,a1)") &
-               & real(valeValeF(j,i,kPoint,currSpin,currAxis)), " "
-      enddo
-      write (6,*)
-   enddo
-   write (6,*)
-   do i = 1, valeDim
-      do j = 1, valeDim
-         write (6,advance="no",fmt="(e13.5,a1)") &
-               & aimag(valeValeF(j,i,kPoint,currSpin,currAxis)), " "
-      enddo
-      write (6,*)
-   enddo
-   write (6,*)
-
-   atomSum(:,:) = 0.0_double
-   counter1 = 0
-   do i = 1, numAtomSites
-      do j = 1, atomTypes(atomSites(i)%atomTypeAssn)%numValeStates
-         counter1 = counter1 + 1
-         counter2 = 0
-         do k = 1, numAtomSites
-            do l = 1, atomTypes(atomSites(k)%atomTypeAssn)%numValeStates
-               counter2 = counter2 + 1
-               ! A force is a real observable, so taking the real
-               !   part is the intended operation rather than a
-               !   lossy accident. Stated explicitly so the reader
-               !   is not left to infer it from a silent
-               !   complex-to-real assignment.
-               atomSum(i,k) = atomSum(i,k) + real( &
-                     & valeValeF(counter1,counter2,kPoint,currSpin,&
-                     & currAxis),double)
-            enddo
-         enddo
-      enddo
-   enddo
-
-   do i = 1, numAtomSites
-      do j = i+1, numAtomSites
-         atomSum(j,i) = atomSum(i,j) * (-1.0_double)
-      enddo
-   enddo
-
-   do i = 1, numAtomSites
-      totalNucForce(:) = 0.0_double ! Force on atom i
-      do j = 1, numAtomSites
-         ! Magnitude of force on i from j.
-         nucForce(:) = 0.0_double
-         if (i /= j) then
-            dxyz(:) = atomSites(i)%cartPos(:) - atomSites(j)%cartPos(:)
-!write (6,*) "dxyz=", dxyz(:)
-            sepDist = sqrt(sum((dxyz)**2))
-            theta = acos(dxyz(3) / sepDist)
-            phi = sign(1.0_double,dxyz(2)) * acos(dxyz(1) / &
-                  & sqrt(dxyz(1)**2 + dxyz(2)**2))
-!write (6,*) "theta=", theta
-!write (6,*) "phi=", phi
-            nucForceMag = potTypes(atomSites(i)%atomTypeAssn)%nucCharge * &
-                  potTypes(atomSites(j)%atomTypeAssn)%nucCharge / sepDist**2
-            nucForce(1) = nucForceMag * sin(theta)*cos(phi)
-            nucForce(2) = nucForceMag * sin(theta)*sin(phi)
-            nucForce(3) = nucForceMag * cos(theta)
-            totalNucForce(:) = totalNucForce(:) + nucForce(:)
-         endif
-         write(6,fmt="(2i4,4e13.5)") i,j,atomSum(i,j),nucForce(:)
-      enddo
-      write (6,fmt="(i4,4e13.5)") i,sum(atomSum(i,:)),totalNucForce(:)
-   enddo
-
-   deallocate(atomSum)
+   deallocate (forceInputs%total)
+   deallocate (forceInputs%valence)
+   deallocate (forceInputs%core)
+   deallocate (forceInputs%neutral)
+   deallocate (forceInputs%nuclear)
+   deallocate (forceInputs%residualByType)
+   deallocate (forceInputs%modifiedPot)
+   deallocate (forceInputs%potAverage)
+   deallocate (forceInputs%xcPotential)
+   deallocate (forceInputs%xcEnergyTotal)
+   deallocate (forceInputs%xcEnergyCore)
+   forceInputs%filled = .false.
+
+   ! Log the date and time we end.
+   call timeStampEnd (35)
 
 end subroutine computeForce
 
-#else
 
-subroutine computeForceGamma(valeValeRhoGamma, currSpin, currAxis)
+! Write the message of a refusal and stop the run.
+!
+! Every refusal of this module has the same two lines: what the program
+!   cannot compute yet, and what to change. The run is stopped with stopMPI
+!   and not a bare stop, because in a parallel run the other processes are
+!   waiting for work and only an abort ends them too.
+subroutine refuseForce (whatWasAsked, whatToChange)
 
-   use O_Kinds
-   use O_AtomicSites, only : numAtomSites, atomSites, valeDim
-   use O_AtomicTypes, only : atomTypes
-   use O_PotTypes, only: potTypes
-   use O_Potential, only: spin
+   ! Import necessary modules.
+   use O_MPI, only: stopMPI
 
+   ! Make sure that no funny variables are defined.
    implicit none
 
-   ! Define passed parameters.
-   real (kind=double), dimension (valeDim,valeDim,spin), &
-         & intent(inout) :: valeValeRhoGamma
-   integer, intent(in) :: currSpin, currAxis
+   ! Define passed dummy variables.
+   character (len=*), intent (in) :: whatWasAsked ! Completes the sentence
+         ! "Imago cannot compute ... yet."
+   character (len=*), intent (in) :: whatToChange ! One line of advice.
+
+   write (20,*)
+   write (20,*) "Imago cannot compute ",whatWasAsked," yet."
+   write (20,*) whatToChange
+   call flush (20)
+   call stopMPI ("The force was refused: Imago cannot compute " // &
+         & whatWasAsked // " yet.")
+
+end subroutine refuseForce
+
+
+! Refuse a run outside the plain case (DESIGN 42.1; PSEUDOCODE 70.6).
+!
+! Each condition below is one for which a term of the energy has no
+!   derivative in this module yet, or for which the force as coded would be
+!   wrong. Goal 10 requires that such a run be refused, or say that its
+!   force is incomplete; it is refused. (Whole occupations are tested where
+!   the occupations are made, in formValenceDensityMatrices.)
+subroutine refuseOutsidePlainCase
+
+   ! Import necessary modules.
+   use O_Potential, only: rel, spin, numPlusUJAtoms
+   use O_CommandLine, only: excitedQN_n
+   use O_KPoints, only: numKPoints, kPointStyleCode, numFullMeshKP, &
+         & numPointOps
+
+   ! Make sure that no funny variables are defined.
+   implicit none
+
+   if (rel /= 0) then
+      call refuseForce ("a force with the relativistic layer", &
+            & "Run the force without the relativistic correction.")
+   endif
+
+   if (numPlusUJAtoms > 0) then
+      call refuseForce ("a force with a Hubbard U correction", &
+            & "Run the force without the Hubbard U terms.")
+   endif
+
+   if (spin /= 1) then
+      call refuseForce ("a force for a spin polarized run", &
+            & "Run the force without spin polarization.")
+   endif
+
+   if (excitedQN_n /= 0) then
+      call refuseForce ("a force with an excited core electron", &
+            & "Run the force for the ground state.")
+   endif
+
+   ! The k-points. The program normally solves only the k-points that the
+   !   symmetry of the structure leaves distinct. A force made from those
+   !   alone is wrong atom by atom until it has been averaged over the
+   !   symmetry operations, which is not coded yet. So the run must have
+   !   solved the whole mesh, or the structure must have no symmetry.
+   !
+   !   A mesh (style codes 1 and 2) knows how many points it had before it
+   !   was reduced. A mesh that was folded only by k and -k being
+   !   equivalent is accepted: such a pair carries density matrices that
+   !   are complex conjugates of each other, and the force takes the real
+   !   part (DESIGN 42.7). That is the case of a structure with no point
+   !   operation other than the identity.
+   if ((kPointStyleCode == 1) .or. (kPointStyleCode == 2)) then
+      if ((numKPoints < numFullMeshKP) .and. (numPointOps > 1)) then
+         call refuseForce ("a force from k-points reduced by symmetry", &
+               & "Run the force with the whole mesh of k-points.")
+      endif
+   else
+
+      ! An explicit list of k-points: the program cannot tell whether it is
+      !   a whole mesh. Say so and go on.
+      write (20,*)
+      write (20,*) "NOTE (force): the k-points were given as a list. The ",&
+            & "force is correct only if"
+      write (20,*) "the list is a whole mesh, or the structure has no ",&
+            & "symmetry."
+   endif
+
+end subroutine refuseOutsidePlainCase
+
+
+! Check that potential site s is atom s (DESIGN 42.8; PSEUDOCODE 70.6).
+!
+! The program keeps two lists: the atomic sites, which carry the basis
+!   functions, and the potential sites, which carry the Gaussians of the
+!   charge and the potential and the nuclei. Parts of the force are found
+!   for a potential site (the force on a nucleus, on a fitting Gaussian, on
+!   a mesh) and must be credited to an atom. The force assumes the two
+!   lists name the same places in the same order, and this routine stops
+!   the run if they do not.
+subroutine checkSitesAreAtoms
+
+   ! Import necessary modules.
+   use O_Kinds
+   use O_Constants, only: smallThresh
+   use O_AtomicSites, only: numAtomSites, atomSites
+   use O_PotSites, only: numPotSites, potSites
+   use O_MPI, only: stopMPI
+
+   ! Make sure that no funny variables are defined.
+   implicit none
 
    ! Define local variables.
-   integer :: i,j,k,l
-   integer :: counter1, counter2
-   real (kind=double), allocatable, dimension(:,:) :: atomSum
-   real (kind=double) :: theta
-   real (kind=double) :: phi
-   real (kind=double) :: sepDist
-   real (kind=double) :: nucForceMag
-   real (kind=double), dimension(3) :: dxyz
-   real (kind=double), dimension(3) :: nucForce
-   real (kind=double), dimension(3) :: totalNucForce
+   integer :: s ! Site index.
 
-   allocate(atomSum(numAtomSites,numAtomSites))
+   if (numPotSites /= numAtomSites) then
+      write (20,*)
+      write (20,*) "The force needs one potential site for each atom, in ",&
+            & "the same order."
+      write (20,*) "This structure has ",numAtomSites," atoms and ",&
+            & numPotSites," potential sites."
+      call flush (20)
+      call stopMPI ("The force: atoms and potential sites differ in number.")
+   endif
 
-   valeValeRhoGamma(:,:,currSpin) = valeValeRhoGamma(:,:,currSpin) &
-         & + transpose(valeValeRhoGamma(:,:,currSpin))
-   do l = 1, valeDim
-      valeValeRhoGamma(l,l,currSpin) = valeValeRhoGamma(l,l,currSpin) &
-            & / 2.0_double
+   do s = 1, numPotSites
+      if (any(abs(potSites(s)%cartPos(:) - atomSites(s)%cartPos(:)) > &
+            & smallThresh)) then
+         write (20,*)
+         write (20,*) "Potential site ",s," and atom ",s," are not at the ",&
+               & "same place."
+         write (20,*) "The force credits a potential site to the atom of ",&
+               & "the same number."
+         call flush (20)
+         call stopMPI ("The force: a potential site is not at its atom.")
+      endif
    enddo
-   valeValeFGamma(:,:,currSpin,currAxis) = &
-         & valeValeFGamma(:,:,currSpin,currAxis) * &
-         & valeValeRhoGamma(:,:,currSpin)
 
-   atomSum(:,:) = 0.0_double
-   counter1 = 0
-   do i = 1, numAtomSites
-      do j = 1, atomTypes(atomSites(i)%atomTypeAssn)%numValeStates
-         counter1 = counter1 + 1
-         counter2 = 0
-         do k = 1, numAtomSites
-            do l = 1, atomTypes(atomSites(k)%atomTypeAssn)%numValeStates
-               counter2 = counter2 + 1
-               atomSum(i,k) = atomSum(i,k) + &
-                     & valeValeFGamma(counter1,counter2,currSpin,currAxis)
+end subroutine checkSitesAreAtoms
+
+
+! Compare two numbers that should be equal, and stop the run if they are
+!   not, naming both.
+!
+! They must agree to checkTolerance times the larger of one and their own
+!   magnitude, so that the test asks for about eight digits whether the
+!   numbers are small or large.
+subroutine requireAgreement (firstName, firstValue, secondName, secondValue)
+
+   ! Import necessary modules.
+   use O_Kinds
+   use O_MPI, only: stopMPI
+
+   ! Make sure that no funny variables are defined.
+   implicit none
+
+   ! Define passed dummy variables.
+   character (len=*), intent (in) :: firstName, secondName
+   real (kind=double), intent (in) :: firstValue, secondValue
+
+   ! Define local variables.
+   real (kind=double) :: allowedDifference
+
+   allowedDifference = checkTolerance * &
+         & max(1.0_double,abs(firstValue),abs(secondValue))
+
+   if (abs(firstValue - secondValue) > allowedDifference) then
+      write (20,*)
+      write (20,*) "The force stage found two numbers that should agree ",&
+            & "and do not:"
+      write (20,fmt="(3x,a,' = ',es24.16)") firstName, firstValue
+      write (20,fmt="(3x,a,' = ',es24.16)") secondName, secondValue
+      write (20,*) "The wave functions on file are then not those of the ",&
+            & "converged iteration,"
+      write (20,*) "and no force can be made from them."
+      call flush (20)
+      call stopMPI ("The force: a check of the density matrices failed.")
+   endif
+
+end subroutine requireAgreement
+
+
+! Form the two density matrices of the converged iteration, for every
+!   k-point, and check them (DESIGN 42.6, 42.12; PSEUDOCODE 70.7).
+!
+! WHERE THE WAVE FUNCTIONS COME FROM. makeValenceRho releases the
+!   eigenvalues, the wave functions and the occupations at the end of every
+!   iteration. What remains is on file: each solve writes its eigenvalues
+!   and wave functions there. When this routine runs, the file holds those
+!   of the last solve inside the SCF loop, which is the converged
+!   iteration. So the eigenvalues are read back, the occupations are made
+!   from them again by the routine the cycle uses (populateStates), and the
+!   wave functions are read one k-point at a time.
+!
+! THE ARRAYS OF THE SOLVER. populateStates reads the array of eigenvalues of
+!   the module O_SecularEquation, and readDataSCF delivers wave functions
+!   into the array of that module. Both arrays have been released, so this
+!   routine allocates them for its own use and releases them again.
+!
+! HOW THE MATRICES ARE BUILT. As makeValenceRho builds its density matrix
+!   (PSEUDOCODE 31): the occupied columns are scaled by the square root of
+!   their weight and one rank-k update (zherk, or dsyrk in the real build)
+!   forms their sum of outer products, which runs far faster than one
+!   update for each state. For the energy-weighted matrix the weight is
+!   occupation times eigenvalue, which may have either sign. A weight that
+!   is negative has no real square root, so its column is scaled by the
+!   root of the magnitude, gathered in a second group, and that group's
+!   update is subtracted. The update fills the upper triangle; the lower
+!   is then filled from it, because the routines that will use these
+!   matrices read whole ones.
+!
+! THE CHECKS. Five pairs of numbers that must agree, or the run stops:
+!
+!!     the electrons counted from the occupations, against the number of
+!!        valence electrons of the input;
+!!     the trace of the density matrix with the overlap matrix, against
+!!        that count;
+!!     the same trace, against the one the cycle found (electronCount);
+!!     the trace of the energy-weighted density matrix with the overlap
+!!        matrix, against the sum of the occupied eigenvalues;
+!!     that sum, against the one the cycle found (occupiedEnergy).
+!
+!   The traces with the overlap matrix test the matrices themselves: a
+!   wave function is normalized against the overlap, so each occupied
+!   state adds exactly its occupation to the first trace and its
+!   occupation times its eigenvalue to the second. The two comparisons
+!   with the cycle test that these are the wave functions of the converged
+!   iteration and of no other.
+subroutine formValenceDensityMatrices (forceInputs)
+
+   ! Import necessary modules.
+   use HDF5
+   use O_Kinds
+   use O_Constants, only: smallThresh
+   use O_Input, only: numStates, numElectrons
+   use O_Potential, only: spin
+   use O_AtomicSites, only: valeDim
+   use O_KPoints, only: numKPoints, kPointWeight, kPointIntgCode
+   use O_Populate, only: populateStates, cleanUpPopulation, &
+         & electronPopulation, electronPopulation_LAT
+   use O_SCFEigValHDF5, only: eigenValues_did, states
+   use O_SCFIntegralsHDF5, only: atomOverlap_did, packedVVDims
+   use O_SCFData, only: scfForceInputs
+   use O_MPI, only: stopMPI
+#ifndef GAMMA
+   use zherkInterface
+   use O_SecularEquation, only: energyEigenValues, valeVale, readDataSCF, &
+         & cleanUpSecularEqn
+   use O_MatrixSubs, only: readPackedMatrix, matrixElementMult, packMatrix
+#else
+   use dsyrkInterface
+   use O_SecularEquation, only: energyEigenValues, valeValeGamma, &
+         & cleanUpSecularEqn
+   use O_SCFEigVecHDF5, only: eigenVectors_did, valeStates
+   use O_MatrixSubs, only: readPackedMatrix, matrixElementMultGamma, &
+         & packMatrixGamma
+#endif
+
+   ! Make sure that no funny variables are defined.
+   implicit none
+
+   ! Define passed dummy variables.
+   type (scfForceInputs), intent (in) :: forceInputs ! What the converged
+         ! iteration handed over; the two numbers of the cycle are read.
+
+   ! Define local variables.
+   integer :: i ! K-point index.
+   integer :: h ! Spin index.
+   integer :: n ! State index.
+   integer :: mu, nu ! Indices of valence functions.
+   integer :: hdferr ! Status that each HDF5 read returns.
+   integer :: dim1 ! 2 if a packed matrix has a real and an imaginary part,
+         ! 1 if it is real.
+   integer :: counter ! Place in the one-dimensional list of occupations.
+   integer :: numPositive ! Columns gathered with a positive weight.
+   integer :: numNegative ! Columns gathered with a negative weight.
+   integer :: negativeFill ! Where the next negative column goes.
+   real (kind=double) :: fraction ! How full a state is: 0 empty, 1 full.
+   real (kind=double) :: stateWeight ! The weight of one state in a sum.
+   real (kind=double) :: traceOfOneKPoint ! One k-point's part of a trace.
+   real (kind=double) :: electronsFound ! Sum of the occupations.
+   real (kind=double) :: occupiedEnergySum ! Sum of occupation times
+         ! eigenvalue.
+   real (kind=double) :: electronsByTrace ! Trace of the density matrix
+         ! with the overlap matrix, over all k-points.
+   real (kind=double) :: energyByTrace ! Trace of the energy-weighted
+         ! density matrix with the overlap matrix, over all k-points.
+   real (kind=double), allocatable, dimension (:,:,:) :: occupation ! The
+         ! occupation of every state, with the weight of its k-point
+         ! included. Indices: (state, k-point, spin).
+   real (kind=double), allocatable, dimension (:,:) :: packedOverlap ! The
+         ! overlap matrix of one k-point as it is stored: the upper
+         ! triangle, column by column.
+   real (kind=double), allocatable, dimension (:,:) :: packedDensity ! One
+         ! of the two density matrices in the same packed form.
+   character (len=120) :: refusalText ! The text of the refusal of partly
+         ! filled states, which names the state.
+#ifndef GAMMA
+   complex (kind=double), allocatable, dimension (:,:) :: scaledColumns
+#else
+   real (kind=double), allocatable, dimension (:,:) :: scaledColumns
+#endif
+         ! The wave functions of the occupied states of one k-point and
+         ! spin, each scaled by the square root of the magnitude of its
+         ! weight; the columns of positive weight first.
+
+   ! A packed matrix has two components (real, imaginary) or one.
+#ifndef GAMMA
+   dim1 = 2
+#else
+   dim1 = 1
+#endif
+
+   ! Allocate the arrays of the solver that this routine fills for itself
+   !   (see the head comment).
+   allocate (energyEigenValues (numStates,numKPoints,spin))
+#ifndef GAMMA
+   allocate (valeVale (valeDim,numStates,spin))
+   valeVale(:,:,:) = cmplx(0.0_double,0.0_double,double)
+#else
+   allocate (valeValeGamma (valeDim,numStates,spin))
+   valeValeGamma(:,:,:) = 0.0_double
+#endif
+
+   ! Allocate the two density matrices of the module, and the work arrays.
+#ifndef GAMMA
+   allocate (valeRho       (valeDim,valeDim,numKPoints,spin))
+   allocate (valeEnergyRho (valeDim,valeDim,numKPoints,spin))
+   valeRho(:,:,:,:)       = cmplx(0.0_double,0.0_double,double)
+   valeEnergyRho(:,:,:,:) = cmplx(0.0_double,0.0_double,double)
+#else
+   allocate (valeRhoGamma       (valeDim,valeDim,spin))
+   allocate (valeEnergyRhoGamma (valeDim,valeDim,spin))
+   valeRhoGamma(:,:,:)       = 0.0_double
+   valeEnergyRhoGamma(:,:,:) = 0.0_double
+#endif
+   allocate (occupation    (numStates,numKPoints,spin))
+   allocate (scaledColumns (valeDim,numStates))
+   allocate (packedOverlap (dim1,valeDim*(valeDim+1)/2))
+   allocate (packedDensity (dim1,valeDim*(valeDim+1)/2))
+
+   ! Read the eigenvalues of the last solve inside the SCF loop.
+   do i = 1, numKPoints
+      do h = 1, spin
+         call h5dread_f (eigenValues_did(i,h),H5T_NATIVE_DOUBLE,&
+               & energyEigenValues(:,i,h),states,hdferr)
+         if (hdferr /= 0) then
+            call stopMPI ("The force: cannot read the energy eigenvalues.")
+         endif
+      enddo
+   enddo
+
+   ! Make the occupations from them, by the routine the cycle uses. (It
+   !   also writes its line "Highest Occupied Energy" to the output again.)
+   call populateStates
+
+   ! Put the occupations in the form (state, k-point, spin) with the weight
+   !   of the k-point included, exactly as makeValenceRho does. Under
+   !   tetrahedron integration they already have that shape, in a
+   !   convention that sums to one for a full band; the factor 2/spin
+   !   converts it to the convention of the k-point weights, which sum to
+   !   two. Otherwise they are one list in the order k-point, spin, state.
+   if (kPointIntgCode == 1) then
+      occupation(:,:,:) = electronPopulation_LAT(:,:,:) * 2.0_double / &
+            & real(spin,double)
+   else
+      counter = 0
+      do i = 1, numKPoints
+         do h = 1, spin
+            do n = 1, numStates
+               counter = counter + 1
+               occupation(n,i,h) = electronPopulation(counter)
             enddo
+         enddo
+      enddo
+   endif
+
+   ! Whole occupations (DESIGN 42.1). A full state at k-point i holds the
+   !   weight of the k-point divided by the number of spin directions.
+   !   A state that is neither full nor empty means the levels at the
+   !   Fermi energy are partly filled, by degeneracy or by thermal
+   !   smearing, and the force for that case is not coded.
+   do i = 1, numKPoints
+      do h = 1, spin
+         do n = 1, numStates
+            fraction = occupation(n,i,h) * real(spin,double) / &
+                  & kPointWeight(i)
+            if ((abs(fraction) > checkTolerance) .and. &
+                  & (abs(fraction - 1.0_double) > checkTolerance)) then
+               write (refusalText,fmt="(a,i0,a,i0,a,f10.6,a)") &
+                     & "a force with partly filled states (state ",n,&
+                     & " at k-point ",i," is filled to ",fraction,")"
+               call refuseForce (trim(refusalText), &
+                     & "Run the force for a system with a gap and no " // &
+                     & "thermal smearing.")
+            endif
          enddo
       enddo
    enddo
 
-   do i = 1, numAtomSites
-      do j = i+1, numAtomSites
-         atomSum(j,i) = -atomSum(i,j)
-      enddo
-   enddo
+   ! Initialize the sums that are checked at the end.
+   electronsFound    = 0.0_double
+   occupiedEnergySum = 0.0_double
+   electronsByTrace  = 0.0_double
+   energyByTrace     = 0.0_double
 
-   do i = 1, numAtomSites
-      totalNucForce(:) = 0.0_double ! Force on atom i
-      do j = 1, numAtomSites
-         ! Magnitude of force on i from j.
-         nucForce(:) = 0.0_double
-         if (i /= j) then
-            dxyz(:) = atomSites(i)%cartPos(:) - atomSites(j)%cartPos(:)
-!write (6,*) "dxyz=", dxyz(:)
-            sepDist = sqrt(sum((dxyz)**2))
-            theta = acos(dxyz(3) / sepDist)
-            phi = sign(1.0_double,dxyz(2)) * acos(dxyz(1) / sqrt(dxyz(1)**2 + dxyz(2)**2))
-!write (6,*) "theta=", theta
-!write (6,*) "phi=", phi
-            nucForceMag = potTypes(atomSites(i)%atomTypeAssn)%nucCharge * &
-                  potTypes(atomSites(j)%atomTypeAssn)%nucCharge / sepDist**2
-            nucForce(1) = nucForceMag * sin(theta)*cos(phi)
-            nucForce(2) = nucForceMag * sin(theta)*sin(phi)
-            nucForce(3) = nucForceMag * cos(theta)
-            totalNucForce(:) = totalNucForce(:) + nucForce(:)
+   do i = 1, numKPoints
+      do h = 1, spin
+
+         ! Bring in the wave functions of this k-point and spin.
+#ifndef GAMMA
+         call readDataSCF (h,i,numStates,0)
+#else
+         ! readDataSCF reads nothing in this build: it expects the wave
+         !   functions to be still in the solver's array, and here they
+         !   are not. Every solve writes them to the file, so they are
+         !   read from there.
+         call h5dread_f (eigenVectors_did(1,i,h),H5T_NATIVE_DOUBLE,&
+               & valeValeGamma(:,:numStates,h),valeStates,hdferr)
+         if (hdferr /= 0) then
+            call stopMPI ("The force: cannot read the wave functions.")
          endif
-         write(6,fmt="(2i4,4e13.5)") i,j,atomSum(i,j),nucForce(:)
-      enddo
-      write (6,fmt="(i4,4e13.5)") i,sum(atomSum(i,:)),totalNucForce(:)
+#endif
+
+         ! THE DENSITY MATRIX. Gather the occupied columns, each scaled by
+         !   the square root of its occupation, and add up what they hold.
+         !   A state is skipped when its occupation is negligible, by the
+         !   test makeValenceRho uses. No occupation is negative in the
+         !   plain case, which the test of whole occupations above has
+         !   made sure of.
+         numPositive = 0
+         do n = 1, numStates
+            if (abs(occupation(n,i,h)) < smallThresh) cycle
+            numPositive = numPositive + 1
+#ifndef GAMMA
+            scaledColumns(:,numPositive) = sqrt(occupation(n,i,h)) * &
+                  & valeVale(:,n,h)
+#else
+            scaledColumns(:,numPositive) = sqrt(occupation(n,i,h)) * &
+                  & valeValeGamma(:,n,h)
+#endif
+            electronsFound = electronsFound + occupation(n,i,h)
+            occupiedEnergySum = occupiedEnergySum + occupation(n,i,h) * &
+                  & energyEigenValues(n,i,h)
+         enddo
+         if (numPositive > 0) then
+#ifndef GAMMA
+            call zherk ('U','N',valeDim,numPositive,1.0_double,&
+                  & scaledColumns(1,1),valeDim,1.0_double,&
+                  & valeRho(:,:,i,h),valeDim)
+#else
+            call dsyrk ('U','N',valeDim,numPositive,1.0_double,&
+                  & scaledColumns(1,1),valeDim,1.0_double,&
+                  & valeRhoGamma(:,:,h),valeDim)
+#endif
+         endif
+
+         ! THE ENERGY-WEIGHTED DENSITY MATRIX. The weight of a state is its
+         !   occupation times its eigenvalue. Count the columns of each
+         !   sign first, so that the positive ones can be gathered at the
+         !   front and the negative ones behind them.
+         numPositive = 0
+         numNegative = 0
+         do n = 1, numStates
+            if (abs(occupation(n,i,h)) < smallThresh) cycle
+            stateWeight = occupation(n,i,h) * energyEigenValues(n,i,h)
+            if (stateWeight > 0.0_double) then
+               numPositive = numPositive + 1
+            else if (stateWeight < 0.0_double) then
+               numNegative = numNegative + 1
+            endif
+         enddo
+         negativeFill = numPositive
+         numPositive  = 0
+         do n = 1, numStates
+            if (abs(occupation(n,i,h)) < smallThresh) cycle
+            stateWeight = occupation(n,i,h) * energyEigenValues(n,i,h)
+            if (stateWeight > 0.0_double) then
+               numPositive = numPositive + 1
+#ifndef GAMMA
+               scaledColumns(:,numPositive) = sqrt(stateWeight) * &
+                     & valeVale(:,n,h)
+#else
+               scaledColumns(:,numPositive) = sqrt(stateWeight) * &
+                     & valeValeGamma(:,n,h)
+#endif
+            else if (stateWeight < 0.0_double) then
+               negativeFill = negativeFill + 1
+#ifndef GAMMA
+               scaledColumns(:,negativeFill) = sqrt(-stateWeight) * &
+                     & valeVale(:,n,h)
+#else
+               scaledColumns(:,negativeFill) = sqrt(-stateWeight) * &
+                     & valeValeGamma(:,n,h)
+#endif
+            endif
+         enddo
+#ifndef GAMMA
+         if (numPositive > 0) then
+            call zherk ('U','N',valeDim,numPositive,1.0_double,&
+                  & scaledColumns(1,1),valeDim,1.0_double,&
+                  & valeEnergyRho(:,:,i,h),valeDim)
+         endif
+         if (numNegative > 0) then
+            call zherk ('U','N',valeDim,numNegative,-1.0_double,&
+                  & scaledColumns(1,numPositive+1),valeDim,1.0_double,&
+                  & valeEnergyRho(:,:,i,h),valeDim)
+         endif
+#else
+         if (numPositive > 0) then
+            call dsyrk ('U','N',valeDim,numPositive,1.0_double,&
+                  & scaledColumns(1,1),valeDim,1.0_double,&
+                  & valeEnergyRhoGamma(:,:,h),valeDim)
+         endif
+         if (numNegative > 0) then
+            call dsyrk ('U','N',valeDim,numNegative,-1.0_double,&
+                  & scaledColumns(1,numPositive+1),valeDim,1.0_double,&
+                  & valeEnergyRhoGamma(:,:,h),valeDim)
+         endif
+#endif
+
+         ! Fill the lower triangle of both from the upper: each matrix is
+         !   Hermitian (symmetric in the real build).
+         do nu = 1, valeDim
+            do mu = nu+1, valeDim
+#ifndef GAMMA
+               valeRho(mu,nu,i,h)       = conjg(valeRho(nu,mu,i,h))
+               valeEnergyRho(mu,nu,i,h) = conjg(valeEnergyRho(nu,mu,i,h))
+#else
+               valeRhoGamma(mu,nu,h)       = valeRhoGamma(nu,mu,h)
+               valeEnergyRhoGamma(mu,nu,h) = valeEnergyRhoGamma(nu,mu,h)
+#endif
+            enddo
+         enddo
+      enddo ! h (spin)
+
+      ! THE TWO FREE CHECKS of this k-point (DESIGN 42.6), with the overlap
+      !   matrix in the orthogonalized valence functions as the setup
+      !   stored it. Each matrix is packed as makeValenceRho packs its
+      !   density matrix, and the element-by-element product of two packed
+      !   Hermitian matrices is the trace of their product. The trace is
+      !   taken into a variable that starts from zero for each k-point,
+      !   because the real build's routine doubles what it is handed.
+      !   (Spin direction 1 is the only one in the plain case.)
+      call readPackedMatrix (atomOverlap_did(i),packedOverlap,packedVVDims,&
+            & dim1,valeDim)
+
+      traceOfOneKPoint = 0.0_double
+#ifndef GAMMA
+      call packMatrix (valeRho(:,:,i,1),packedDensity,valeDim)
+      call matrixElementMult (traceOfOneKPoint,packedOverlap,packedDensity,&
+            & dim1,valeDim)
+#else
+      call packMatrixGamma (valeRhoGamma(:,:,1),packedDensity,valeDim)
+      call matrixElementMultGamma (traceOfOneKPoint,packedOverlap,&
+            & packedDensity,dim1,valeDim)
+#endif
+      electronsByTrace = electronsByTrace + traceOfOneKPoint
+
+      traceOfOneKPoint = 0.0_double
+#ifndef GAMMA
+      call packMatrix (valeEnergyRho(:,:,i,1),packedDensity,valeDim)
+      call matrixElementMult (traceOfOneKPoint,packedOverlap,packedDensity,&
+            & dim1,valeDim)
+#else
+      call packMatrixGamma (valeEnergyRhoGamma(:,:,1),packedDensity,valeDim)
+      call matrixElementMultGamma (traceOfOneKPoint,packedOverlap,&
+            & packedDensity,dim1,valeDim)
+#endif
+      energyByTrace = energyByTrace + traceOfOneKPoint
+   enddo ! i (k-point)
+
+   ! Release the occupations, the arrays of the solver, and the work arrays.
+   call cleanUpPopulation
+   call cleanUpSecularEqn
+   deallocate (occupation)
+   deallocate (scaledColumns)
+   deallocate (packedOverlap)
+   deallocate (packedDensity)
+
+   ! Write the numbers, then hold them against each other (see the head
+   !   comment for what each comparison shows).
+   write (20,*)
+   write (20,*) "Force: checks of the density matrices"
+   write (20,fmt="(3x,a,f20.12)") &
+         & "Electrons, from the occupations:          ",electronsFound
+   write (20,fmt="(3x,a,f20.12)") &
+         & "Electrons, from the density matrix:       ",electronsByTrace
+   write (20,fmt="(3x,a,f20.12)") &
+         & "Electrons, as the cycle found them:       ",&
+         & forceInputs%electronCount
+   write (20,fmt="(3x,a,f20.12)") &
+         & "Occupied eigenvalues, summed:             ",occupiedEnergySum
+   write (20,fmt="(3x,a,f20.12)") &
+         & "Occupied eigenvalues, from the matrix:    ",energyByTrace
+   write (20,fmt="(3x,a,f20.12)") &
+         & "Occupied eigenvalues, as the cycle found: ",&
+         & forceInputs%occupiedEnergy
+   call flush (20)
+
+   call requireAgreement ("electrons from the occupations",electronsFound,&
+         & "valence electrons of the input",real(numElectrons,double))
+   call requireAgreement ("electrons from the density matrix",&
+         & electronsByTrace,"electrons from the occupations",electronsFound)
+   call requireAgreement ("electrons from the density matrix",&
+         & electronsByTrace,"electrons the cycle found",&
+         & forceInputs%electronCount)
+   call requireAgreement ("occupied eigenvalues from the matrix",&
+         & energyByTrace,"occupied eigenvalues summed",occupiedEnergySum)
+   call requireAgreement ("occupied eigenvalues summed",occupiedEnergySum,&
+         & "occupied eigenvalues the cycle found",forceInputs%occupiedEnergy)
+
+end subroutine formValenceDensityMatrices
+
+
+! Add the parts of the force up and write the result (DESIGN 42.13;
+!   PSEUDOCODE 70.8).
+!
+! TO THE MAIN OUTPUT, for a person: which parts are present and which are
+!   absent; the force on each atom; the sum of the forces over the atoms;
+!   the same sum for each part; and two numbers that size a known
+!   shortfall of the force (below). With the output category "detail"
+!   switched on, each part is also printed atom by atom.
+!
+! TO THE FILE fort.98, for a program: one header line and one line for each
+!   atom, in a fixed layout, with every digit.
+!
+! THE SUM OVER THE ATOMS IS A CHECK. Moving every atom by the same amount
+!   changes nothing, so the forces must add up to zero, and so must each
+!   part by itself. The one exception is xc-exact: its sum is not zero and
+!   measures the error of the fit behind it (DESIGN 44.6), and it is
+!   labelled so.
+!
+! THE LEVEL. A force that has every part is written as "exact", the only
+!   level of precision that exists so far (ARCHITECTURE 20.7). A force with
+!   a part absent is written as "partial", so that no reader, person or
+!   program, can take it for a complete one.
+!
+! THE TWO NUMBERS. The fit of the valence charge is corrected so that it
+!   holds exactly the right number of electrons. The potential that the
+!   Hamiltonian is built from lacks the matching term, so the force falls
+!   short of the derivative of the energy by an amount that these two
+!   numbers size together: the average of the fitted potential, and the
+!   electrons that the fit missed before it was corrected (DESIGN 42.4).
+!
+! A CHECK OF THE MODIFIED POTENTIAL follows them: its integral over all
+!   space, which every part of the force assumes to be zero (see where it
+!   is written, below).
+subroutine writeForce (forceInputs)
+
+   ! Import necessary modules.
+   use O_Kinds
+   use O_Constants, only: dim3
+   use O_AtomicSites, only: numAtomSites, atomSites
+   use O_AtomicTypes, only: atomTypes
+   use O_Potential, only: intgConsts ! Integral of each potential Gaussian.
+   use O_SCFData, only: scfForceInputs
+   use O_Verboseness, only: isVerbose, VERB_DETAIL
+
+   ! Make sure that no funny variables are defined.
+   implicit none
+
+   ! Define passed dummy variables.
+   type (scfForceInputs), intent (in) :: forceInputs ! What the converged
+         ! iteration handed over; its two numbers for the output are read.
+
+   ! Define local variables.
+   integer :: a ! Atom index.
+   integer :: t ! Index of a part of the force.
+   logical :: forceIsComplete ! True when every part of the total is
+         ! present.
+   character (len=7) :: levelName ! "exact" or "partial".
+   character (len=3) :: elementOfAtom ! The element name of one atom.
+   character (len=200) :: presentNames ! The names of the parts present.
+   character (len=200) :: absentNames  ! The names of the parts absent.
+   real (kind=double), allocatable, dimension (:,:) :: totalForce ! The
+         ! force on each atom: (x y z, atom).
+   real (kind=double), dimension (dim3) :: sumOfTotal ! The total force
+         ! summed over the atoms.
+   real (kind=double), dimension (dim3,numForceTerms) :: sumByTerm ! Each
+         ! part summed over the atoms.
+   real (kind=double) :: potIntegral ! The integral of the modified
+         ! potential over all space, which should be zero.
+   real (kind=double) :: potMagnitude ! The same sum with every term
+         ! taken positive: the scale to hold potIntegral against.
+   real (kind=double) :: potRelative ! potIntegral over potMagnitude.
+
+   ! Add up the total. It is the first eight parts: terms 1 to 6, and form
+   !   1 of the exchange-correlation term (xc-overlap and xc-mesh). Form 2
+   !   (xc-exact) is the alternative to form 1 and is never added. Form 1
+   !   is the one in the total because it is the derivative of the energy
+   !   that the run reports; the two forms are still to be compared
+   !   (DESIGN 44.1).
+   allocate (totalForce (dim3,numAtomSites))
+   totalForce(:,:) = 0.0_double
+   forceIsComplete = .true.
+   do t = 1, numForceTerms
+      if (t == termXCExact) cycle
+      if (termPresent(t)) then
+         totalForce(:,:) = totalForce(:,:) + forceByTerm(:,:,t)
+      else
+         forceIsComplete = .false.
+      endif
+   enddo
+   if (forceIsComplete) then
+      levelName = "exact"
+   else
+      levelName = "partial"
+   endif
+
+   ! The sums over the atoms.
+   sumOfTotal(:) = sum(totalForce(:,:),dim=2)
+   do t = 1, numForceTerms
+      sumByTerm(:,t) = sum(forceByTerm(:,:,t),dim=2)
    enddo
 
-   deallocate(atomSum)
+   ! The names of the parts that are present and of those that are absent,
+   !   each as one list separated by commas.
+   presentNames = ""
+   absentNames  = ""
+   do t = 1, numForceTerms
+      if (termPresent(t)) then
+         if (len_trim(presentNames) > 0) then
+            presentNames = trim(presentNames) // ","
+         endif
+         presentNames = trim(presentNames) // trim(termName(t))
+      else
+         if (len_trim(absentNames) > 0) then
+            absentNames = trim(absentNames) // ","
+         endif
+         absentNames = trim(absentNames) // trim(termName(t))
+      endif
+   enddo
+   if (len_trim(presentNames) == 0) presentNames = "none"
+   if (len_trim(absentNames)  == 0) absentNames  = "none"
 
-end subroutine computeForceGamma
-#endif
+   ! The main output.
+   write (20,*)
+   write (20,*) "Force on each atom (hartree/bohr)"
+   write (20,*) "   Level of precision: ",trim(levelName)
+   write (20,*) "   Parts present: ",trim(presentNames)
+   write (20,*) "   Parts absent:  ",trim(absentNames)
+   if (.not. forceIsComplete) then
+      write (20,*) "   THIS FORCE IS INCOMPLETE: the parts listed as ",&
+            & "absent are not in it."
+   endif
+   write (20,*) "   Atom  El.              x                   y",&
+         & "                   z"
+   do a = 1, numAtomSites
+      elementOfAtom = atomTypes(atomSites(a)%atomTypeAssn)%elementName
+      write (20,fmt="(3x,i6,2x,a3,3(1x,f19.12))") a, elementOfAtom, &
+            & totalForce(:,a)
+   enddo
+   write (20,fmt="(3x,a,3(1x,es14.6))") "Sum over the atoms:       ",&
+         & sumOfTotal(:)
+   do t = 1, numForceTerms
+      if (.not. termPresent(t)) cycle
+      if (t == termXCExact) then
+         ! Not a check: this sum measures the error of the fit.
+         write (20,fmt="(3x,a,a13,3(1x,es14.6),a)") "Sum of part ",&
+               & termName(t), sumByTerm(:,t), "  (error of the fit)"
+      else
+         write (20,fmt="(3x,a,a13,3(1x,es14.6))") "Sum of part ",&
+               & termName(t), sumByTerm(:,t)
+      endif
+   enddo
+   write (20,fmt="(3x,a,f18.12)") &
+         & "Average of the fitted potential:         ",&
+         & forceInputs%potAverage(1)
+   write (20,fmt="(3x,a,es18.8)") &
+         & "Electrons missed by the uncorrected fit: ",&
+         & forceInputs%electronDiff
+
+   ! A check of the modified potential. Each of its coefficients times the
+   !   integral of its Gaussian over all space, summed, is the integral of
+   !   the modified potential, and every part of the force assumes that it
+   !   is zero. The cycle made it zero by subtracting the fit of a constant
+   !   (step 15a of makeSCFPot), so what is left is rounding: it is printed
+   !   beside its size relative to the same sum taken with every term
+   !   positive, which is 1e-12 or less when all is well. A larger number
+   !   means the fit of the constant was poor, which happens when the
+   !   potential Gaussians of the system are nearly dependent on each
+   !   other, and the force is then not to be trusted.
+   potIntegral  = sum(intgConsts(:) * forceInputs%modifiedPot(:,1))
+   potMagnitude = sum(abs(intgConsts(:) * forceInputs%modifiedPot(:,1)))
+   if (potMagnitude > 0.0_double) then
+      potRelative = potIntegral / potMagnitude
+   else
+      potRelative = 0.0_double
+   endif
+   write (20,fmt="(3x,a,es18.8)") &
+         & "Integral of the modified potential:      ",potIntegral
+   write (20,fmt="(3x,a,es18.8,a)") &
+         & "   relative to its magnitude:            ",potRelative,&
+         & "  (should be zero)"
+   if (abs(potRelative) > checkTolerance) then
+      write (20,*) "WARNING (force): the integral of the modified ",&
+            & "potential is not zero."
+      write (20,*) "The potential Gaussians of this system are nearly ",&
+            & "dependent; do not trust this force."
+   endif
+
+   ! Each part atom by atom, for a reader who asked how the result is
+   !   built.
+   if (isVerbose(VERB_DETAIL)) then
+      do t = 1, numForceTerms
+         if (.not. termPresent(t)) cycle
+         write (20,*) "   Part ",trim(termName(t)),":"
+         do a = 1, numAtomSites
+            elementOfAtom = atomTypes(atomSites(a)%atomTypeAssn)%elementName
+            write (20,fmt="(3x,i6,2x,a3,3(1x,f19.12))") a, elementOfAtom, &
+                  & forceByTerm(:,a,t)
+         enddo
+      enddo
+   endif
+   call flush (20)
+
+   ! The file for a program. One header line that names the units, the
+   !   level, the parts present and the number of atoms; then one line for
+   !   each atom.
+   open (unit=98,file='fort.98',status='unknown',form='formatted')
+   write (98,fmt="(a,a,a,a,a,i0)") "# force  units=hartree/bohr  level=",&
+         & trim(levelName),"  terms=",trim(presentNames),"  atoms=",&
+         & numAtomSites
+   do a = 1, numAtomSites
+      elementOfAtom = atomTypes(atomSites(a)%atomTypeAssn)%elementName
+      write (98,fmt="(i8,1x,a3,3(1x,es24.16))") a, elementOfAtom, &
+            & totalForce(:,a)
+   enddo
+   close (98)
+
+   deallocate (totalForce)
+
+end subroutine writeForce
+
 
 end module O_Force

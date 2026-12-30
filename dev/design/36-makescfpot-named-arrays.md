@@ -242,6 +242,9 @@ output only) and `formOutputPot`.
 
 **`exchCorrPot (potDim, 2+spin)`**: host; allocated by
 `makeExchCorrPot` (line 1230); released by `formOutputPot`.
+(PSEUDOCODE 70.4 moved the release to `releaseUpdateArrays`,
+step 16, because the hand-over to the force stage reads the
+array after step 9.)
 Added to at every mesh point by `evaluateFunctionalOnMesh`
 (lines 1547-1662, where a loop index `k` runs over the columns
 in three of the branches); solved at line 1297; read by

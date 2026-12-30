@@ -170,10 +170,11 @@ is exactly zero at one k-point and 4.8 % of the call at four,
 so it is not a design concern. PSEUDOCODE 29 stays specified
 but is DEFERRED behind candidates (i) and (ii), and is worth
 coding only if (a) still shows on a multi-k deck after both.
-Hubbard-U k-points stay on root as they do for the solve, and
-the deal is skipped entirely on a force-computing iteration,
-because the force block consumes the UNPACKED density matrix
-that the split does not ship back.
+Hubbard-U k-points stay on root as they do for the solve. A run
+that asks for the force is dealt like any other: the force is a
+stage after the cycle that forms the density matrices it needs
+for itself (DESIGN 42.6, PSEUDOCODE 70.7), so nothing in
+`makeValenceRho` consumes the unpacked density matrix.
 
 **The one-k-point case (amended 2026-08-23, from a second
 reading of (a)).** Stage B was sketched above as the state loop

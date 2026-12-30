@@ -101,25 +101,24 @@ this one.
   worker never allocated them and must not call either. The
   worker's entry point is therefore the (a) half alone, not the
   subroutine.
-- Two guards inherited from the seam, not chosen for taste:
+- One guard inherited from the seam, not chosen for taste:
   `update1UJ` couples (a) to root's previous-iteration state
   (the same coupling that keeps Hubbard-U k-points on root for
-  the solve), and the force block -- entered only on the
-  converged iteration of a `-force` run -- consumes the
-  UNPACKED `valeValeRho`, which the split does not ship back.
-  Both cases take the serial path whole.
+  the solve). That case takes the serial path whole. (A second
+  guard, for the iteration that computed the force inside
+  `makeValenceRho`, went with that block: the force is a stage
+  after the cycle, PSEUDOCODE 70.9.)
 
 ### 29.2 The arm policy and the deal
 
 ```
 dealt = (mpiSize > 1) .and. (numKPoints > 1)
         .and. (numPlusUJAtoms == 0)
-        .and. (this iteration does not compute forces)
 ```
 
 Anything else runs today's code path byte for byte -- the
-serial build, one rank, one k-point, Hubbard-U, and the force
-iteration. The deal itself is 26.2's: k-points are handed out
+serial build, one rank, one k-point, and Hubbard-U.
+The deal itself is 26.2's: k-points are handed out
 in ROUNDS of at most one task per rank, the deadlock-free
 discipline of 26.3, which this stage needs for the same reason
 stage A did -- the eigenvector block and the returned density
@@ -249,9 +248,9 @@ that decides stage B's shape.
    says nothing about the 628 MB one. A converged run is not
    needed -- the stamps accumulate per call, so two SCF
    iterations give the reading.
-6. **The guards hold**: a Hubbard-U deck and a converged
-   `-force` run each take the serial path at np4 with results
-   identical to np1 and no control message sent.
+6. **The guard holds**: a Hubbard-U deck takes the serial path
+   at np4 with results identical to np1 and no control message
+   sent.
 7. **Lifecycle**: no worker files by default; the server
    returns to solve service (the next iteration's solve still
    deals or goes collective); a mid-iteration session-kill

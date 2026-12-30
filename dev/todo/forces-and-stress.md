@@ -135,18 +135,19 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   matrix. Under the ruling of 2026-12-29 (topic 2 note, section
   3) the force no longer consumes it that way, and the
   energy-weighted density matrix is to be accumulated on the
-  dealt path as well. First half: PSEUDOCODE 70.9 removes the
-  force conditions from `makeValenceRho`, so that the density
-  build is dealt in a force run, and the four sections lose their
-  remarks in the commit that codes it. Second half, forming the
+  dealt path as well. First half DONE 2026-12-30 with the code
+  of PSEUDOCODE 70.9: the force conditions are gone from
+  `makeValenceRho`, the density build is dealt in a force run,
+  and the four sections have lost their remarks. Second half
+  OPEN, forming the
   force's own density matrices where the eigenvectors are
   distributed, goes with the dealing of the force loops (F26).
-- [ ] F11. `saveFull` and the two `...SavingFull` routines of
-  `intgSaving.F90` are kept by PSEUDOCODE 41 only because
-  `forces.F90:799` calls them. With the stored force matrices
-  gone they lose their last user. Remove them, and the two
-  remarks in PSEUDOCODE 41, when `forces.F90` is replaced
-  (PSEUDOCODE 70.9).
+- [x] F11. `saveFull` and the two `...SavingFull` routines of
+  `intgSaving.F90` were kept by PSEUDOCODE 41 only because
+  `forces.F90:799` called them. CLOSED 2026-12-30 with the code
+  of PSEUDOCODE 70.9: `forces.F90` is replaced, the argument and
+  the two routines are removed, and the two remarks in
+  PSEUDOCODE 41 say so.
 - [ ] F12. The `-force` and `-scfforce` options of `imago.py`
   (jobs 209 and 109; PSEUDOCODE 12, job 9). `-force` reports
   success and computes nothing: candidate D of
@@ -340,7 +341,14 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   (the overlap derivative in the generator) still has no
   pseudocode: 73.9 gives only its contract, and term 2 cannot be
   coded before it is written from the generator's source. Order
-  of coding once reviewed: 70, 71, 72, 73.
+  of coding once reviewed: 70, 71, 72, 73. **Section 70 is CODED
+  (2026-12-30)** and its five checks hold (70.10, with the
+  numbers; runs in `jobs/claude/force_frame/`). The stage runs,
+  refuses what it must, forms and checks the two density
+  matrices, and writes a force with every part listed as absent.
+  Check 4 found a defect in `imago.py` for F12: a force job
+  whose cycle does not converge ends with "Cannot copy fort.98".
+  Not yet committed or installed. Next: section 71.
 - [ ] F21. Measure the fixed cost of a step (ARCHITECTURE 20.14,
   item 3; ruled 2026-12-29). Once relaxation runs with one
   engine run for each step, measure what each step costs beyond

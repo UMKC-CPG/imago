@@ -867,7 +867,7 @@ subroutine gaussOverlapOL(numComponents,fullCVDims,packedVVDims,did,CVdid,aid)
 !write(20,*) "cP(5-6,1,26)", currentPair(5,1,26),currentPair(6,1,26)
 !endif
          call saveCurrentPair(i,j,numKPoints,currentPair,valeVale,&
-               & coreValeOL,coreCore,0)
+               & coreValeOL,coreCore)
 !if ((i==1) .and. (j==2)) then
 !write(20,*) "vV(5-6,10,2)", valeVale(5,10,2), valeVale(6,10,2)
 !write(20,*) "vV(5-6,10,26)", valeVale(5,10,26), valeVale(6,10,26)
@@ -1373,7 +1373,7 @@ subroutine gaussOverlapKE(packedVVDims,did,aid)
          call kPointLatticeOriginShift (currentNumTotalStates,currentPair,&
                & latticeVector)
          call saveCurrentPair(i,j,numKPoints,currentPair,valeVale,&
-               & coreVale,coreCore,0)
+               & coreVale,coreCore)
 #else
          call saveCurrentPairGamma(i,j,currentPairGamma,&
                & valeValeGamma,coreValeGamma,coreCoreGamma)
@@ -1885,7 +1885,7 @@ subroutine gaussOverlapMV(packedVVDims,did,aid)
          call kPointLatticeOriginShift (currentNumTotalStates,currentPair,&
                & latticeVector)
          call saveCurrentPair(i,j,numKPoints,currentPair,valeVale,&
-               & coreVale,coreCore,0)
+               & coreVale,coreCore)
 #else
          call saveCurrentPairGamma(i,j,currentPairGamma,&
                & valeValeGamma,coreValeGamma,coreCoreGamma)
@@ -2372,7 +2372,7 @@ subroutine gaussOverlapNP(packedVVDims,did,aid)
          call kPointLatticeOriginShift (currentNumTotalStates,currentPair,&
                & latticeVector)
          call saveCurrentPair(i,j,numKPoints,currentPair,valeVale,&
-               & coreVale,coreCore,0)
+               & coreVale,coreCore)
 #else
          call saveCurrentPairGamma(i,j,currentPairGamma,&
                & valeValeGamma,coreValeGamma,coreCoreGamma)
@@ -2833,7 +2833,7 @@ subroutine gaussOverlapEP(packedVVDims,packedBuffer)
          call kPointLatticeOriginShift (currentNumTotalStates,currentPair,&
                & latticeVector)
          call saveCurrentPair(i,j,numKPoints,currentPair,valeVale,&
-               & coreVale,coreCore,0)
+               & coreVale,coreCore)
 #else
          call saveCurrentPairGamma(i,j,currentPairGamma,&
                & valeValeGamma,coreValeGamma,coreCoreGamma)
@@ -4223,7 +4223,7 @@ subroutine gaussOverlapHamPSCF(did,aid)
                   & currentPairHam(:,:,:,k),latticeVector)
             call saveCurrentPair(i,j,numKPoints,currentPairHam(:,:,:,k),&
                   & valeValeHam(:,:,:,k),coreValeHam(:,:,:,k),&
-                  & coreCoreHam(:,:,:,k),0)
+                  & coreCoreHam(:,:,:,k))
 #else
             call saveCurrentPairGamma(i,j,currentPairHamGamma(:,:,k),&
                   & valeValeHamGamma(:,:,k),coreValeHamGamma(:,:,k),&

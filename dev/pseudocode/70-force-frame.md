@@ -1,6 +1,6 @@
 ## 70. The Force on the Atoms: the Frame of the Stage
 
-**Status: drafted 2026-12-30. Nothing is coded.**
+**Status: coded 2026-12-30; the five checks of 70.10 hold.**
 
 Implements DESIGN 42.1 (what a run refuses), 42.6 (the two free
 checks), 42.12 (what the cycle hands over, and when) and 42.13
@@ -283,7 +283,10 @@ subroutine handOverToForce        (contained in makeSCFPot)
    upperOfS (1:i, i) = potAlphaOverlap (1:i, i)   for i = 1 .. potDim
    fitOfConstant (:, 1) = intgConsts (:)
    call solveDPOSVX (potDim, 1, upperOfS, potDim, fitOfConstant, info)
-   if info /= 0: stop with a message naming this step
+   if 1 <= info <= potDim:    stop with a message naming this step
+                              (S is not positive definite)
+   if info == potDim + 1:     write a warning to unit 20 and go on
+                              (see below)
    for each spin direction h (one, in the plain case):
       forceInputs%potAverage (h)
             = sum (intgConsts * outputPot (:, h))
@@ -293,6 +296,17 @@ subroutine handOverToForce        (contained in makeSCFPot)
 
    forceInputs%filled = .true.
 ```
+
+**The two values of `info`.** `solveDPOSVX` wraps the LAPACK
+routine `dposvx`. A value from 1 to `potDim` means the matrix is
+not positive definite and no solution was found. The value
+`potDim + 1` means only that the matrix is poorly conditioned to
+working precision; the solution is still returned. The fits of
+the cycle (`fitValenceCharge`, `fitElecStatPot`,
+`makeExchCorrPot`) use the same solver on the same matrix and do
+not look at `info` at all, so a force that stopped on the second
+value would stop where the cycle itself goes on. It warns
+instead.
 
 `outputPot` and not `potCoeffs`: by the time this step runs,
 `mixPotential` (step 12) has already put the mixed potential of
@@ -620,6 +634,15 @@ subroutine writeForce (forceInputs)
          44.6).
       "Average of the fitted potential:" potAverage (1)
       "Electrons missed by the uncorrected fit:" electronDiff
+      "Integral of the modified potential:" potIntegral, and
+         "(relative to its magnitude:" potIntegral / potMagnitude ")"
+         where potIntegral  = sum (intgConsts * modifiedPot (:, 1))
+               potMagnitude = sum (abs (intgConsts * modifiedPot (:, 1)))
+         Every part of the force assumes potIntegral is zero (DESIGN
+         42.4). It is zero by construction, so the relative number
+         is rounding (1e-12 or less) unless the fit of the constant
+         in 70.4 was poor. If its magnitude exceeds 1e-8 a line
+         "WARNING (force): ..." follows it; the run goes on.
       the four-line summary of the coupling to the core (DESIGN
          42.9), which PSEUDOCODE 73 supplies
       if isVerbose (VERB_DETAIL): for each atom one line for each
@@ -682,17 +705,53 @@ removed from the engine with the work on the path through
    `jobs/claude/one_call/runs_baseline`, which tests the moved
    release in `makeSCFPot` and the removals of 70.9.
 2. **The density matrices** (DESIGN 42.14, item 1): the four
-   numbers of 70.7 on `16_water_100` and on `07_knbo3_100`
-   (many k-points, core functions), each pair agreeing to 1e-8.
+   numbers of 70.7 on `16_water_100` and on KNbO3 with many
+   k-points and core functions, each pair agreeing to 1e-8. The
+   reference deck `07_knbo3_100` cannot serve as it stands: its
+   mesh is reduced by symmetry, so the run is refused before the
+   matrices are formed. The check uses a copy of it whose
+   `kp-scf.dat` keeps only the identity among the point
+   operations (`NUM_POINT_OPS` 1), which gives the whole mesh of
+   125 k-points.
 3. **`vhat`:** on water, `sum (intgConsts * modifiedPot)` is
    zero to rounding, and `potAverage` is the average that note 1
-   measured (-0.33).
+   measured (-0.33). `writeForce` prints the sum in every force
+   run (70.8), so the check reads it from the output.
 4. **Each refusal** by a deck that provokes it: a
-   spin-polarized run and a run on a reduced mesh, both taken
-   from the reference set, and a run stopped before convergence,
-   which must print that no force was computed and end
-   normally.
+   spin-polarized run, a run on a reduced mesh, and a run
+   stopped before convergence, which must print that no force
+   was computed and end normally. The reduced mesh is that of
+   the reference decks `01_silicon_100` and `07_knbo3_100`. No
+   spin-polarized deck of the reference set reaches the force
+   stage and its spin test: `10_iron_150` does not converge in
+   its 50 iterations and `13_iron_350` is refused first for its
+   relativistic layer (a refusal that this run also shows). The
+   spin check uses a copy of `10_iron_150` with the convergence
+   test loosened to 0.005. The stopped run is a copy of
+   `16_water_100` with `LAST_ITERATION` 3.
 5. **The sum of the forces** (DESIGN 42.14, item 6) is printed
    from the first term coded onward.
 
-The runs go under `jobs/claude/force_frame/`.
+The runs go under `jobs/claude/force_frame/`; the changed decks
+are in its `decks/`, each described in `decks/README`.
+
+**Results (2026-12-30).** All five hold. (1) 24 of 24 runs, the
+three data files and the main output. (2) Water: 8.000000000000
+electrons three ways and -4.109669660635 three ways. KNbO3:
+35.999999999998, 36.000000000000, 36.000000000000 electrons and
+-18.464839163861, -18.464839163860, -18.464839163861. Both also
+on two processes. (3) -8.6e-15, which is 6.9e-17 of its
+magnitude; `potAverage` -0.333660. (4) Each message as written
+in 70.6. (5) Printed, zero, with every part listed as absent.
+The runs are `runs_final`, `force_final` and `force_final_mpi`.
+
+**How a refusal stops the run.** By `stopMPI`, not a bare
+`stop`: in a run on several processes the others are waiting in
+`solveServerLoop`, and only an abort ends them too.
+
+**Found by check 4, for task F12.** When the cycle does not
+converge, the engine ends normally and writes no `fort.98`.
+`imago.py` then fails while collecting the outputs of the force
+job ("Cannot copy fort.98"). The path through `imago.py` must
+treat a missing force file after a normal end as "no force was
+computed", not as a failure of the script.

@@ -501,7 +501,7 @@ subroutine gaussOverlapDM(valeValeDims,did,aid)
             call kPointLatticeOriginShift (currentNumTotalStates,&
                   & currentPair(:,:,:,k),latticeVector)
             call saveCurrentPair(i,j,numKPoints,currentPair(:,:,:,k),&
-                  & valeVale(:,:,:,k),coreVale(:,:,:,k),coreCore(:,:,:,k),0)
+                  & valeVale(:,:,:,k),coreVale(:,:,:,k),coreCore(:,:,:,k))
          enddo
 #else
          do k = 1, 3
@@ -946,7 +946,7 @@ subroutine gaussOverlapMM(valeValeDims,did,aid)
             call kPointLatticeOriginShift (currentNumTotalStates,&
                   & currentPair(:,:,:,k),latticeVector)
             call saveCurrentPair(i,j,numKPoints,currentPair(:,:,:,k),&
-                  & valeVale(:,:,:,k),coreVale(:,:,:,k),coreCore(:,:,:,k),0)
+                  & valeVale(:,:,:,k),coreVale(:,:,:,k),coreCore(:,:,:,k))
 #else
             call saveCurrentPairGamma(i,j,currentPairGamma(:,:,k),&
                   & valeValeGamma(:,:,k),coreValeGamma(:,:,k),&
