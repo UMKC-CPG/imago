@@ -37,7 +37,8 @@ Everything else in the module's list of data stays.
 ```
 findRayLengths(siteIndex, maxRadius, maxRadiusSqrd,
                boundVectors, boundDistSqrd,     # work, inout
-               rayLength, rayEndPlane):         # out
+               rayLength, rayEndPlane,          # out
+               boundSite, boundFraction):       # work, optional
   # in:   siteIndex        the potential site
   #       maxRadius        the greatest length of any ray
   #       maxRadiusSqrd    its square
@@ -48,9 +49,16 @@ findRayLengths(siteIndex, maxRadius, maxRadiusSqrd,
   #       rayEndPlane(numSampleVectors)   which plane of
   #         boundVectors ends each ray; 0 for a ray that reaches
   #         maxRadius
+  # work, optional (both or neither):
+  #       boundSite(:), boundFraction(:)   for each plane, the
+  #         site behind it and the fraction f at which it lies.
+  #         They are for the force on the atoms (PSEUDOCODE
+  #         72.3) and are passed on to gatherRayBounds, which
+  #         fills them (49.4).
 
   gatherRayBounds(siteIndex, maxRadius, maxRadiusSqrd,
-                  boundVectors, boundDistSqrd, numBounds)
+                  boundVectors, boundDistSqrd, numBounds,
+                  boundSite, boundFraction)
 
   for j = 1 .. numSampleVectors:
     currentMaxRadius = maxRadius

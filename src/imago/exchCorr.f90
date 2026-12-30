@@ -345,8 +345,17 @@ end subroutine getECMeshParameters
 !!                    that plane moves (DESIGN 44.4, part C). When two
 !!                    planes meet a ray at exactly the same length the
 !!                    first of them is named.
+!! Arguments (work space, optional; give both or neither):
+!!    boundSite       For each dividing plane, the potential site whose
+!!                    image stands behind it.
+!!    boundFraction   For each dividing plane, the fraction f of the way to
+!!                    that image at which the plane lies.
+!!                    Only the force on the atoms asks for these two: it
+!!                    must know which atom moves a plane, and by how much
+!!                    of its own movement. They are passed to
+!!                    gatherRayBounds, which fills them (see there).
 subroutine findRayLengths (siteIndex,maxRadius,maxRadiusSqrd,boundVectors,&
-      & boundDistSqrd,rayLength,rayEndPlane)
+      & boundDistSqrd,rayLength,rayEndPlane,boundSite,boundFraction)
 
    ! Include the modules we need.
    use O_Kinds
@@ -365,6 +374,9 @@ subroutine findRayLengths (siteIndex,maxRadius,maxRadiusSqrd,boundVectors,&
          & boundDistSqrd
    real (kind=double), dimension (:), intent(out) :: rayLength
    integer, dimension (:), intent(out) :: rayEndPlane
+   integer, allocatable, dimension (:), intent(inout), optional :: boundSite
+   real (kind=double), allocatable, dimension (:), intent(inout), optional :: &
+         & boundFraction
 
    ! Define the local variables used in this subroutine.
    integer :: sampleVector ! Loop index over the directions of the rays.
@@ -381,9 +393,12 @@ subroutine findRayLengths (siteIndex,maxRadius,maxRadiusSqrd,boundVectors,&
 
    ! Gather the dividing planes that can end a ray of this site: one for
    !   every periodic image of every potential site (the images of the site
-   !   itself included) that is near enough to matter.
+   !   itself included) that is near enough to matter. A caller that asked
+   !   whose plane each is has that recorded too. (gatherRayBounds checks
+   !   that the two optional arrays came together; an optional argument
+   !   that was not given may be passed on as it is.)
    call gatherRayBounds (siteIndex,maxRadius,maxRadiusSqrd,boundVectors,&
-         & boundDistSqrd,numBounds)
+         & boundDistSqrd,numBounds,boundSite,boundFraction)
 
    ! Begin a loop over each of the angular sample vectors at this site.
    do sampleVector = 1, numSampleVectors
@@ -647,8 +662,17 @@ end subroutine layOutRay
 !   that is silently missed gives a wrong mesh and a wrong energy.  With the
 !   usual input this can happen only for two types whose covalent radii are
 !   very different (f far from one half).
+!
+! WHOSE PLANE EACH IS (optional). The mesh itself needs only the planes. The
+!   force on the atoms needs more: when the atom behind a plane moves, the
+!   plane moves by the fraction f of that movement, the rays it ends change
+!   length, and the energy summed on the mesh changes (DESIGN 44.4, part
+!   C). A caller that gives the two arrays boundSite and boundFraction
+!   therefore receives, for each plane, the potential site whose image
+!   stands behind it and the fraction f. The two arrays are given together
+!   or not at all, and are made longer here together with the other two.
 subroutine gatherRayBounds (siteIndex,maxRadius,maxRadiusSqrd,boundVectors,&
-      & boundDistSqrd,numBounds)
+      & boundDistSqrd,numBounds,boundSite,boundFraction)
 
    ! Include the modules we need.
    use O_Kinds
@@ -673,8 +697,15 @@ subroutine gatherRayBounds (siteIndex,maxRadius,maxRadiusSqrd,boundVectors,&
    real (kind=double), allocatable, dimension (:), intent(inout) :: &
          & boundDistSqrd ! The squared length of each of those vectors.
    integer, intent(out) :: numBounds ! The number of planes gathered.
+   integer, allocatable, dimension (:), intent(inout), optional :: &
+         & boundSite ! The potential site behind each plane.
+   real (kind=double), allocatable, dimension (:), intent(inout), optional :: &
+         & boundFraction ! The fraction f of each plane.
 
    ! Define the local variables used in this subroutine.
+   logical :: wantOwners ! The caller gave boundSite and boundFraction.
+   integer, allocatable, dimension (:) :: longerSite
+   real (kind=double), allocatable, dimension (:) :: longerFraction
    integer :: otherSite   ! Loop index over all the potential sites.
    integer :: latticeCell ! Loop index over the list of lattice points.
    real (kind=double) :: siteCovRadius  ! Covalent radius of this site.
@@ -695,6 +726,12 @@ subroutine gatherRayBounds (siteIndex,maxRadius,maxRadiusSqrd,boundVectors,&
    real (kind=double) :: candidateDistSqrd ! Its squared length.
    real (kind=double), allocatable, dimension (:,:) :: longerVectors
    real (kind=double), allocatable, dimension (:)   :: longerDistSqrd
+
+   ! The two optional arrays are given together or not at all.
+   wantOwners = present(boundSite)
+   if (present(boundFraction) .neqv. wantOwners) then
+      stop "gatherRayBounds: boundSite and boundFraction are given together."
+   endif
 
    ! No plane has been gathered yet.
    numBounds = 0
@@ -774,12 +811,24 @@ subroutine gatherRayBounds (siteIndex,maxRadius,maxRadiusSqrd,boundVectors,&
             longerDistSqrd(:numBounds)  = boundDistSqrd(:numBounds)
             call move_alloc (longerVectors,boundVectors)
             call move_alloc (longerDistSqrd,boundDistSqrd)
+            if (wantOwners) then
+               allocate (longerSite(2*numBounds))
+               allocate (longerFraction(2*numBounds))
+               longerSite(:numBounds)     = boundSite(:numBounds)
+               longerFraction(:numBounds) = boundFraction(:numBounds)
+               call move_alloc (longerSite,boundSite)
+               call move_alloc (longerFraction,boundFraction)
+            endif
          endif
 
-         ! Record this plane.
+         ! Record this plane, and whose it is if that was asked for.
          numBounds = numBounds + 1
          boundVectors(:,numBounds) = candidate(:)
          boundDistSqrd(numBounds)  = candidateDistSqrd
+         if (wantOwners) then
+            boundSite(numBounds)     = otherSite
+            boundFraction(numBounds) = covalentRadiusFactor
+         endif
       enddo ! latticeCell, numCellsReal
    enddo ! otherSite, numPotSites
 
@@ -1298,6 +1347,827 @@ subroutine makeECMeshAndOverlap
    call timeStampEnd(7)
 
 end subroutine makeECMeshAndOverlap
+
+
+! The force on the atoms from the mesh on which the exchange-correlation
+!   energy is summed (DESIGN 44.4, parts B and C; 44.7 to 44.9; PSEUDOCODE
+!   72.4).
+!
+! HOW THE ENERGY DEPENDS ON THE MESH. The exchange-correlation energy of
+!   each electron, eps, is a function of the density at a point. The
+!   program evaluates it at the points of the mesh and FITS it to the
+!   potential's Gaussians g_k by least squares. With w_p the weight of
+!   point p, the fit of eps at the charge X (the total charge, or the core
+!   charge alone) is the list of coefficients
+!
+!!     e_X = M^-1 b_X       M(k,k') = sum_p w_p g_k(p) g_k'(p)
+!!                          b_X(k)  = sum_p w_p eps_X(p) g_k(p)
+!
+!   and the energy is  q_tot . S . e_tot - q_core . S . e_core,  with q the
+!   charge coefficients and S the exact overlap of the Gaussians. The
+!   points ride on the atoms and so do the Gaussians, so when an atom
+!   moves, M and b change. This routine computes what that does to the
+!   energy, with the charges q held fixed. (The change of S is a part of
+!   its own, computed with the electrostatics: PSEUDOCODE 71.)
+!
+! THE SECOND LIST OF COEFFICIENTS. Define  lambda_X = M^-1 S q_X.  Then the
+!   energy of charge X is lambda_X . b_X, and a small change gives
+!   lambda_X . db_X - lambda_X . dM . e_X.  Written point by point, with
+!
+!!     Lam_X(p) = sum_k lambda_X(k) g_k(p)   the second list as a function
+!!     Fit_X(p) = sum_k e_X(k) g_k(p)        the fit of eps as a function
+!!     res_X(p) = eps_X(p) - Fit_X(p)        what the fit misses at p
+!
+!   the change is a sum over the points of two things:
+!
+!!     (change of w_p) * Lam_X(p) res_X(p)
+!!     w_p * sum_k (change of g_k(p)) *
+!!           [ res_X(p) lambda_X(k)
+!!             + Lam_X(p) ( eps'_X(p) q_X(k) - e_X(k) ) ]
+!
+!   where eps' is the slope of eps with the density. If the mesh
+!   integrated exactly, M would equal S, lambda would equal q, and res
+!   would vanish: these terms measure how far the mesh is from that.
+!
+! PART B: THE GAUSSIANS MOVE RELATIVE TO THE POINTS. A point belongs to one
+!   site, i, and moves with it. A Gaussian centred on another site, l,
+!   changes its value at the point when either site moves, by equal and
+!   opposite amounts. So each such Gaussian adds to the derivative for
+!   site l and takes the same from site i. Gaussians of the point's own
+!   site move with the point and add nothing here.
+!
+! PART C: THE RAYS CHANGE LENGTH. A ray of site i that ends at the dividing
+!   plane of a neighbouring atom n grows or shrinks when n or i moves (see
+!   findRayLengths: the length is |b|^2 / (b . u)). Every point of the ray
+!   lies at a fixed fraction of the length, so it slides along the ray,
+!   which changes every Gaussian there, including those of site i itself;
+!   and every weight is proportional to the cube of the length. Both
+!   effects are gathered for the ray into one number, the slope of the
+!   energy with the length of the ray, and that is multiplied by the slope
+!   of the length with the position of atom n.
+!
+! A FUNCTIONAL OF THE GRADIENT (DESIGN 44.9) makes eps depend also on the
+!   square of the gradient of the density. The gradient of a Gaussian at
+!   the point changes when its centre moves, through the second
+!   derivatives of the Gaussian, and that adds one term to part B.
+!
+! A DENSITY THAT WAS CUT OFF. The fitted density can dip below zero where
+!   the true density is tiny, and the cycle sets it to zero there. A small
+!   move leaves it at zero, so the slopes of eps are taken as zero at such
+!   a point. Its res and Lam still enter.
+!
+! CHECKS MADE IN EVERY RUN (DESIGN 44.8). The derivative is right only if
+!   it is taken on the very mesh the energy was summed on. So the routine
+!   lays the mesh out again by the two rules of this module, and compares
+!   with what the setup stored: the number of points and every weight of
+!   each site, and at every point the value of every Gaussian that its own
+!   walk over the sites adds up. After the pass it also checks that the
+!   fitted list e_tot it was handed is the fit on this mesh. It stops the
+!   run, naming the place, if any of these fails.
+!
+! WHAT IT RETURNS BESIDES. The pass also forms the fit of the
+!   exchange-correlation potential at the CORE density (xcPotCore). The
+!   cycle never makes that list; the other form of the exchange-correlation
+!   force needs it, and it costs nothing extra here.
+!
+! Two charges are carried throughout, the total (index 1, sign +1) and the
+!   core (index 2, sign -1), as the energy holds them. The arrays that
+!   exist once for each charge have a last index for the spin direction
+!   too. It has the extent one: the force is not yet coded for a spin
+!   polarized calculation (DESIGN 44.10), and the index is there so that
+!   adding it later changes no array.
+!
+! The routine runs on the root process alone, as the layout of the mesh in
+!   the setup does. Its cost is about that of laying the mesh out once.
+!
+!! Arguments (in):
+!!    chargeTotal, chargeCore       The fitted total and core charges.
+!!    xcEnergyTotal, xcEnergyCore   The fit of eps at each (e_tot, e_core).
+!! Arguments (inout):
+!!    forceMesh       ADDED TO: the force of parts B and C on each
+!!                    potential site. Indices: (x y z, site).
+!! Arguments (out):
+!!    xcPotCore       The fit of the exchange-correlation potential at the
+!!                    core density.
+subroutine exchCorrMeshForce (chargeTotal, chargeCore, xcEnergyTotal, &
+      & xcEnergyCore, forceMesh, xcPotCore)
+
+   ! Include the modules we need.
+   use HDF5
+   use O_Kinds
+   use O_Constants, only: dim3, smallThresh
+   use O_Lattice, only: logElecThresh, numCellsReal, cellSizesReal, &
+         & cellDimsReal, findLatticeVector
+   use O_PotSites, only: potSites, numPotSites
+   use O_PotTypes, only: potTypes, maxNumPotAlphas, minPotAlpha
+   use O_Potential, only: potDim, GGA, potAlphas, xcFunctional
+   use O_SCFExchCorrHDF5, only: numPoints_did, numPoints, radialWeight_did, &
+         & points, exchRhoOp_did, potPoints, exchCorrOverlap_did, potPot
+   use O_SCFElecStatHDF5, only: potAlphaOverlap_did
+   use O_XCFunctionals, only: evaluateFunctional, functionalUsesGradient
+   use O_LAPACKDPOSVX, only: solveDPOSVX
+   use O_MPI, only: stopMPI
+
+   ! Make certain that no implicit variables are accidently declared.
+   implicit none
+
+   ! Define the dummy variables passed to this subroutine.
+   real (kind=double), dimension (:), intent(in) :: chargeTotal
+   real (kind=double), dimension (:), intent(in) :: chargeCore
+   real (kind=double), dimension (:), intent(in) :: xcEnergyTotal
+   real (kind=double), dimension (:), intent(in) :: xcEnergyCore
+   real (kind=double), dimension (:,:), intent(inout) :: forceMesh
+   real (kind=double), dimension (:), intent(out) :: xcPotCore
+
+   ! The two charges, and the one spin direction (see the head comment).
+   integer, parameter :: numCharges = 2  ! 1 = total, 2 = core.
+   integer, parameter :: numSpinHere = 1 ! Extent of the spin index.
+   real (kind=double), dimension (numCharges), parameter :: &
+         & chargeSign = [1.0_double, -1.0_double] ! How each enters the
+         ! energy: the total is added and the core is taken away.
+
+   ! How closely the mesh laid out here must agree with the stored one, as
+   !   a fraction of the stored number; and how closely the fitted list
+   !   must be the fit on this mesh, as a fraction of the largest mesh sum.
+   real (kind=double), parameter :: meshTolerance = 1.0e-12_double
+   real (kind=double), parameter :: fitTolerance  = 1.0e-8_double
+
+   ! Define the local loop control variables.
+   integer :: i ! The potential site whose mesh is in hand.
+   integer :: j ! A direction (a ray) of that site.
+   integer :: p ! A point of that site's mesh.
+   integer :: l ! A potential site whose Gaussians are summed at a point.
+   integer :: m ! A cell (lattice vector); or a point along one ray.
+   integer :: n ! A Gaussian of the type of site l.
+   integer :: k ! A potential Gaussian among all of the system (a "term").
+   integer :: x ! Which charge: 1 = total, 2 = core.
+   integer :: h ! Spin direction (one only).
+   integer :: hdferr ! Status that each HDF5 read returns.
+   integer :: info   ! Status that the linear solver returns.
+
+   ! Settings.
+   logical :: usesGradient ! The functional wants the gradient of the density.
+   integer :: numOpValues  ! Values stored for each Gaussian at each point:
+         ! 1, or 4 when the three gradient rows are there too.
+   real (kind=double) :: maxRadius     ! The greatest length of any ray.
+   real (kind=double) :: maxRadiusSqrd ! The square of it.
+   real (kind=double) :: minRadius     ! Where the row of points ends.
+   real (kind=double) :: covalentRadiusHalf
+   real (kind=double) :: weightFactor  ! See layOutRay.
+
+   ! The charges and the fitted lists gathered by charge, so that a loop
+   !   over the two charges can index them: (term, charge).
+   real (kind=double), allocatable, dimension (:,:) :: charge
+   real (kind=double), allocatable, dimension (:,:) :: fittedEnergy
+
+   ! The two overlaps and the second list of coefficients.
+   real (kind=double), allocatable, dimension (:,:) :: exactOverlap ! S.
+   real (kind=double), allocatable, dimension (:,:) :: meshOverlap  ! M.
+   real (kind=double), allocatable, dimension (:,:,:) :: lambda ! M^-1 S q:
+         ! (term, charge, spin).
+   real (kind=double), allocatable, dimension (:,:) :: rightSides ! Work
+         ! space of the solves.
+
+   ! The mesh of one site as it is laid out again here.
+   real (kind=double), dimension (dim3) :: latticeVector
+   real (kind=double), dimension (dim3) :: siteOrigin ! The site as seen
+         ! from the lattice point nearest to it.
+   real (kind=double), allocatable, dimension (:,:) :: boundVectors
+   real (kind=double), allocatable, dimension (:) :: boundDistSqrd
+   integer, allocatable, dimension (:) :: boundSite ! The site behind
+         ! each dividing plane.
+   real (kind=double), allocatable, dimension (:) :: boundFraction ! The
+         ! fraction f of each dividing plane.
+   real (kind=double), allocatable, dimension (:) :: rayLength
+   integer, allocatable, dimension (:) :: rayEndPlane
+   real (kind=double), allocatable, dimension (:) :: rayPointRadius
+   real (kind=double), allocatable, dimension (:) :: rayPointWeight
+   integer :: numOnRay    ! Points of the ray in hand.
+   integer :: numOrdinary ! Those before its closing point (not used).
+   integer :: numSitePoints ! Points of the site laid out so far.
+   integer, allocatable, dimension (:) :: firstPointOfRay
+   integer, allocatable, dimension (:) :: lastPointOfRay
+   real (kind=double), allocatable, dimension (:,:) :: pointPosition ! The
+         ! position of each point: (x y z, point).
+   real (kind=double), allocatable, dimension (:) :: laidOutWeight ! The
+         ! weight of each point as laid out here.
+   real (kind=double), allocatable, dimension (:) :: lengthFraction ! The
+         ! distance of each point from its site as a fraction of the length
+         ! of its ray.
+
+   ! The mesh of one site as the setup stored it.
+   integer :: numStoredPoints
+   real (kind=double), allocatable, dimension (:) :: storedWeight
+   real (kind=double), allocatable, dimension (:,:,:) :: storedGaussians
+         ! (term, point, 1): the Gaussian of the term summed over the sites
+         ! of its type and their images. (term, point, 2:4), when stored:
+         ! the same sum with each Gaussian times the x, y, z components of
+         ! the vector from its centre to the point.
+
+   ! The functions at each point of one site: (point, charge, spin).
+   real (kind=double), allocatable, dimension (:,:,:) :: rho ! The density,
+         ! set to zero where the fit made it negative.
+   logical, allocatable, dimension (:,:,:) :: rhoWasCut ! Where that was.
+   real (kind=double), allocatable, dimension (:,:,:) :: lambdaAtPoint ! Lam.
+   real (kind=double), allocatable, dimension (:,:,:) :: fitAtPoint ! Fit.
+   real (kind=double), allocatable, dimension (:,:,:) :: fitResidual ! res.
+   real (kind=double), allocatable, dimension (:,:,:) :: meshEnergy ! eps.
+   real (kind=double), allocatable, dimension (:,:,:) :: meshPotUp ! The
+         ! potential that the functional returns: d(rho eps)/d(rho).
+   real (kind=double), allocatable, dimension (:,:,:) :: energyByGradSq
+         ! The functional's d(rho eps)/d(gradient squared).
+   real (kind=double), allocatable, dimension (:,:,:) :: epsByRho ! The
+         ! slope of eps with the density.
+   real (kind=double), allocatable, dimension (:,:,:) :: epsByGradSq ! The
+         ! slope of eps with the square of the gradient.
+   real (kind=double), allocatable, dimension (:,:,:) :: gradSq ! The
+         ! gradient of the density dotted with itself.
+   real (kind=double), allocatable, dimension (:,:,:,:) :: gradRho ! The
+         ! gradient of the density: (x y z, point, charge, spin).
+   real (kind=double), allocatable, dimension (:) :: meshZeros ! Zeros at
+         ! every point, for what the functional is told about the spin.
+   real (kind=double), allocatable, dimension (:) :: meshUnused1 ! Answers
+   real (kind=double), allocatable, dimension (:) :: meshUnused2 ! of the
+   real (kind=double), allocatable, dimension (:) :: meshUnused3 ! functional
+         ! that are not used here (the potential of the other spin, and the
+         ! two derivatives that belong to the spin difference).
+
+   ! What each term carries at each point (the square bracket of the head
+   !   comment, times the weight, summed over the charges): (term, point).
+   real (kind=double), allocatable, dimension (:,:) :: termAtPoint
+
+   ! The mesh sums that ride on the pass.
+   real (kind=double), allocatable, dimension (:) :: meshSumEnergyTotal
+         ! Of eps at the total density against each Gaussian (b_tot).
+   real (kind=double), allocatable, dimension (:) :: meshSumPotCore ! Of
+         ! the potential at the core density against each Gaussian.
+   real (kind=double), allocatable, dimension (:) :: fitTimesOverlap ! M
+         ! times the fitted list handed in, to hold against b_tot.
+
+   ! The walk that sums the Gaussians at a point (as makeECMeshAndOverlap).
+   integer :: typeOfL ! The potential type of site l.
+   integer :: initPotAlphaIndex ! Terms before the first Gaussian of the
+         ! type of site l.
+   integer :: finPotAlphaIndex  ! The last term of that type.
+   integer :: currentNumPotAlphas
+   real (kind=double), allocatable, dimension (:) :: currentPotAlphas
+   real (kind=double) :: currentNegligLimit ! Squared distance beyond which
+         ! even the broadest Gaussian of the type is negligible.
+   real (kind=double) :: currentNegligLimitPlus ! Squared length of a
+         ! lattice vector beyond which no image can be that near.
+   real (kind=double), dimension (dim3) :: pointSiteSep ! Point less site l.
+   real (kind=double), dimension (dim3) :: latticeOffset ! The same at the
+         ! nearest image of site l.
+   real (kind=double) :: latticeOffsetMagSqrd
+   real (kind=double), dimension (dim3) :: centreToPoint ! The vector d
+         ! from the centre of a Gaussian to the point.
+   real (kind=double) :: distSqrd ! Its squared length.
+   real (kind=double) :: alphaDistSqrd ! Exponent times distSqrd.
+   real (kind=double) :: gaussValue ! The Gaussian at the point.
+   real (kind=double), dimension (dim3) :: termSlope ! The derivative of
+         ! the energy with respect to the centre of one Gaussian, from its
+         ! value (and gradient) at one point.
+   real (kind=double), dimension (dim3) :: curvatureDotGrad ! The matrix
+         ! of second derivatives of a Gaussian times the gradient of the
+         ! density.
+   real (kind=double), allocatable, dimension (:) :: gaussCheck ! Each
+         ! term's Gaussians summed at the point by this routine's own walk.
+   real (kind=double), allocatable, dimension (:,:) :: pointGradient ! The
+         ! derivative of the energy with respect to the position of each
+         ! point, the atoms held still: (x y z, point).
+
+   ! Part C.
+   integer :: endPlane ! The dividing plane that ends the ray in hand.
+   integer :: planeSite ! The site behind it.
+   real (kind=double) :: lengthSlope ! The slope of the energy with the
+         ! length of the ray.
+   real (kind=double) :: planeDotRay ! b . u.
+   real (kind=double), dimension (dim3) :: lengthByPosition ! The slope of
+         ! the length of the ray with the position of the site behind the
+         ! plane.
+
+   ! The result of the pass before it becomes a force.
+   real (kind=double), allocatable, dimension (:,:) :: derivative ! The
+         ! derivative of the energy with respect to the position of each
+         ! site: (x y z, site).
+   real (kind=double) :: largestMeshSum ! Scale of the last check.
+   character (len=120) :: failText ! The text of a failed check.
+
+
+   ! STEP 1. SETTINGS.
+
+   ! A functional of the gradient needs the gradient rows that the setup
+   !   stores only when the table of functionals says so.
+   usesGradient = functionalUsesGradient (xcFunctional)
+   if (usesGradient .and. (GGA /= 1)) then
+      call stopMPI ("exchCorrMeshForce: the functional uses the gradient " &
+            & // "of the density, but the setup did not store it.")
+   endif
+   if (GGA == 1) then
+      numOpValues = 4
+   else
+      numOpValues = 1
+   endif
+
+   ! The mesh rules, formed as the two setup routines form them.
+   maxRadius     = sqrt(rSampleOut/minPotAlpha)
+   maxRadiusSqrd = maxRadius**2
+   weightFactor  = (1.0_double - rSampleSpace) / sqrt(rSampleSpace)
+
+   ! Allocate. maxNumRayPoints, of this module, is the largest number of
+   !   points of any one site. The plane arrays get a first size only:
+   !   gatherRayBounds makes them longer when a site needs more.
+   allocate (charge       (potDim,numCharges))
+   allocate (fittedEnergy (potDim,numCharges))
+   allocate (exactOverlap (potDim,potDim))
+   allocate (meshOverlap  (potDim,potDim))
+   allocate (lambda       (potDim,numCharges,numSpinHere))
+   allocate (rightSides   (potDim,numCharges))
+   allocate (boundVectors (dim3,64))
+   allocate (boundDistSqrd (64))
+   allocate (boundSite     (64))
+   allocate (boundFraction (64))
+   allocate (rayLength   (numSampleVectors))
+   allocate (rayEndPlane (numSampleVectors))
+   allocate (firstPointOfRay (numSampleVectors))
+   allocate (lastPointOfRay  (numSampleVectors))
+   allocate (rayPointRadius (maxNumRayPoints))
+   allocate (rayPointWeight (maxNumRayPoints))
+   allocate (pointPosition  (dim3,maxNumRayPoints))
+   allocate (laidOutWeight  (maxNumRayPoints))
+   allocate (lengthFraction (maxNumRayPoints))
+   allocate (storedWeight   (maxNumRayPoints))
+   allocate (storedGaussians (potDim,maxNumRayPoints,numOpValues))
+   allocate (rho            (maxNumRayPoints,numCharges,numSpinHere))
+   allocate (rhoWasCut      (maxNumRayPoints,numCharges,numSpinHere))
+   allocate (lambdaAtPoint  (maxNumRayPoints,numCharges,numSpinHere))
+   allocate (fitAtPoint     (maxNumRayPoints,numCharges,numSpinHere))
+   allocate (fitResidual    (maxNumRayPoints,numCharges,numSpinHere))
+   allocate (meshEnergy     (maxNumRayPoints,numCharges,numSpinHere))
+   allocate (meshPotUp      (maxNumRayPoints,numCharges,numSpinHere))
+   allocate (energyByGradSq (maxNumRayPoints,numCharges,numSpinHere))
+   allocate (epsByRho       (maxNumRayPoints,numCharges,numSpinHere))
+   allocate (epsByGradSq    (maxNumRayPoints,numCharges,numSpinHere))
+   allocate (gradSq         (maxNumRayPoints,numCharges,numSpinHere))
+   allocate (gradRho   (dim3,maxNumRayPoints,numCharges,numSpinHere))
+   allocate (meshZeros   (maxNumRayPoints))
+   allocate (meshUnused1 (maxNumRayPoints))
+   allocate (meshUnused2 (maxNumRayPoints))
+   allocate (meshUnused3 (maxNumRayPoints))
+   allocate (termAtPoint (potDim,maxNumRayPoints))
+   allocate (meshSumEnergyTotal (potDim))
+   allocate (meshSumPotCore     (potDim))
+   allocate (fitTimesOverlap    (potDim))
+   allocate (currentPotAlphas (maxNumPotAlphas))
+   allocate (gaussCheck    (potDim))
+   allocate (pointGradient (dim3,maxNumRayPoints))
+   allocate (derivative    (dim3,numPotSites))
+
+   meshZeros(:)          = 0.0_double
+   energyByGradSq(:,:,:) = 0.0_double
+   gradSq(:,:,:)         = 0.0_double
+   gradRho(:,:,:,:)      = 0.0_double
+   meshSumEnergyTotal(:) = 0.0_double
+   meshSumPotCore(:)     = 0.0_double
+   derivative(:,:)       = 0.0_double
+
+   ! Gather the charges and the fitted lists by charge.
+   charge(:,1)       = chargeTotal(:)
+   charge(:,2)       = chargeCore(:)
+   fittedEnergy(:,1) = xcEnergyTotal(:)
+   fittedEnergy(:,2) = xcEnergyCore(:)
+
+
+   ! STEP 2. THE SECOND LIST OF COEFFICIENTS, lambda = M^-1 S q.
+
+   ! Read the two overlaps from the setup file. The exact one, S, is read
+   !   as the fit of the valence charge reads it in every iteration. Of the
+   !   mesh one, M, the setup stored the upper triangle, which is the
+   !   triangle the solver reads.
+   call h5dread_f (potAlphaOverlap_did,H5T_NATIVE_DOUBLE,&
+         & exactOverlap(:,:),potPot,hdferr)
+   if (hdferr /= 0) call stopMPI ("exchCorrMeshForce: cannot read the " &
+         & // "overlap of the potential Gaussians.")
+   call h5dread_f (exchCorrOverlap_did,H5T_NATIVE_DOUBLE,&
+         & meshOverlap(:,:),potPot,hdferr)
+   if (hdferr /= 0) call stopMPI ("exchCorrMeshForce: cannot read the " &
+         & // "overlap on the mesh.")
+
+   do x = 1, numCharges
+      rightSides(:,x) = matmul(exactOverlap(:,:),charge(:,x))
+   enddo
+   call solveDPOSVX (potDim,numCharges,meshOverlap,potDim,rightSides,info)
+   if (info /= 0) then
+      write (20,*) "exchCorrMeshForce: the solve for the second list of ",&
+            & "coefficients failed. INFO = ",info
+      call flush (20)
+      call stopMPI ("exchCorrMeshForce: solve for lambda failed.")
+   endif
+   do h = 1, numSpinHere
+      lambda(:,:,h) = rightSides(:,:)
+   enddo
+
+   ! Read M again, since the solver is not relied on to leave it as it
+   !   was, and fill its lower triangle from its upper: the check of step
+   !   5 multiplies by the whole matrix.
+   call h5dread_f (exchCorrOverlap_did,H5T_NATIVE_DOUBLE,&
+         & meshOverlap(:,:),potPot,hdferr)
+   if (hdferr /= 0) call stopMPI ("exchCorrMeshForce: cannot read the " &
+         & // "overlap on the mesh.")
+   do k = 1, potDim
+      meshOverlap(k+1:potDim,k) = meshOverlap(k,k+1:potDim)
+   enddo
+
+
+   ! STEP 3. THE PASS OVER THE MESH, one potential site at a time.
+   do i = 1, numPotSites
+
+      ! A site whose type has no covalent radius has no mesh.
+      if (potTypes(potSites(i)%potTypeAssn)%covalentRadius < smallThresh) cycle
+
+      ! STEP 3a. LAY THE MESH OF THE SITE OUT AGAIN, by the two rules of
+      !   this module, exactly as makeECMeshAndOverlap does; and note for
+      !   each ray which plane ends it and whose plane that is.
+      covalentRadiusHalf = potTypes(potSites(i)%potTypeAssn)%covalentRadius &
+            & / 2.0_double
+      minRadius = sqrt(rSampleIn / potTypes(potSites(i)%potTypeAssn)% &
+            & alphas(potTypes(potSites(i)%potTypeAssn)%numAlphas))
+      call findLatticeVector(potSites(i)%cartPos,latticeVector)
+      siteOrigin(:) = potSites(i)%cartPos(:) - latticeVector(:)
+      call findRayLengths (i,maxRadius,maxRadiusSqrd,boundVectors,&
+            & boundDistSqrd,rayLength,rayEndPlane,boundSite,boundFraction)
+
+      numSitePoints = 0
+      do j = 1, numSampleVectors
+
+         ! Ask first for the number of points alone, so that a mesh that
+         !   has more points than the stored one is caught before anything
+         !   is written past the end of an array.
+         call layOutRay (rayLength(j),minRadius,covalentRadiusHalf,&
+               & weightFactor,numOnRay,numOrdinary)
+         if (numSitePoints + numOnRay > maxNumRayPoints) then
+            write (20,*) "exchCorrMeshForce: the mesh of potential site ",i,&
+                  & " laid out again has more points than the setup stored."
+            call flush (20)
+            call stopMPI ("exchCorrMeshForce: mesh does not match the setup.")
+         endif
+         call layOutRay (rayLength(j),minRadius,covalentRadiusHalf,&
+               & weightFactor,numOnRay,numOrdinary,rayPointRadius,&
+               & rayPointWeight)
+
+         firstPointOfRay(j) = numSitePoints + 1
+         do m = 1, numOnRay
+            p = numSitePoints + m
+            pointPosition(:,p) = rayPointRadius(m) * angSampleVectors(:,j) + &
+                  & siteOrigin(:)
+            laidOutWeight(p)  = rayPointWeight(m)
+            lengthFraction(p) = rayPointRadius(m) / rayLength(j)
+         enddo
+         numSitePoints     = numSitePoints + numOnRay
+         lastPointOfRay(j) = numSitePoints
+      enddo
+
+      ! STEP 3b. READ THE STORED MESH OF THE SITE, and hold the mesh just
+      !   laid out against it (the first check of DESIGN 44.8).
+      call h5dread_f (numPoints_did(i),H5T_NATIVE_INTEGER,&
+            & numStoredPoints,numPoints,hdferr)
+      if (hdferr /= 0) call stopMPI ("exchCorrMeshForce: cannot read the " &
+            & // "number of mesh points.")
+      call h5dread_f (radialWeight_did(i),H5T_NATIVE_DOUBLE,&
+            & storedWeight(:),points,hdferr)
+      if (hdferr /= 0) call stopMPI ("exchCorrMeshForce: cannot read the " &
+            & // "weights of the mesh points.")
+      call h5dread_f (exchRhoOp_did(i),H5T_NATIVE_DOUBLE,&
+            & storedGaussians(:,:,:),potPoints,hdferr)
+      if (hdferr /= 0) call stopMPI ("exchCorrMeshForce: cannot read the " &
+            & // "Gaussians at the mesh points.")
+
+      if (numSitePoints /= numStoredPoints) then
+         write (20,*) "exchCorrMeshForce: potential site ",i," has ",&
+               & numSitePoints," mesh points laid out again and ",&
+               & numStoredPoints," stored by the setup."
+         call flush (20)
+         call stopMPI ("exchCorrMeshForce: mesh does not match the setup.")
+      endif
+      do p = 1, numStoredPoints
+         if (abs(laidOutWeight(p) - storedWeight(p)) > &
+               & meshTolerance * storedWeight(p)) then
+            write (20,*) "exchCorrMeshForce: potential site ",i,", point ",p
+            write (20,*) "   weight laid out again: ",laidOutWeight(p)
+            write (20,*) "   weight stored:         ",storedWeight(p)
+            call flush (20)
+            call stopMPI ("exchCorrMeshForce: mesh does not match the setup.")
+         endif
+      enddo
+
+      ! STEP 3c. THE FUNCTIONS AT EACH POINT.
+      do h = 1, numSpinHere
+         do x = 1, numCharges
+            do p = 1, numStoredPoints
+
+               ! The density, as the cycle forms it (formMeshDensities of
+               !   scfExchCorrPot.F90), with the same cut at zero.
+               rho(p,x,h) = sum(storedGaussians(:,p,1) * charge(:,x))
+               rhoWasCut(p,x,h) = (rho(p,x,h) < 0.0_double)
+               if (rhoWasCut(p,x,h)) rho(p,x,h) = 0.0_double
+
+               ! The second list and the fit of eps, as functions.
+               lambdaAtPoint(p,x,h) = sum(storedGaussians(:,p,1) * &
+                     & lambda(:,x,h))
+               fitAtPoint(p,x,h) = sum(storedGaussians(:,p,1) * &
+                     & fittedEnergy(:,x))
+
+               ! The gradient of the density and its square, as the cycle
+               !   forms them: from the sums as they are, cut or not.
+               if (GGA == 1) then
+                  do m = 1, dim3
+                     gradRho(m,p,x,h) = -2.0_double * sum(potAlphas(:potDim) &
+                           & * charge(:,x) * storedGaussians(:,p,m+1))
+                  enddo
+                  gradSq(p,x,h) = sum(gradRho(:,p,x,h)**2)
+               endif
+            enddo
+
+            ! Ask the functional, for all the points of the site at once:
+            !   the energy of each electron and the potential, and for a
+            !   functional of the gradient also the derivative with respect
+            !   to the square of the gradient. Zeros stand where the cycle
+            !   gives zeros (no spin difference).
+            if (usesGradient) then
+               call evaluateFunctional (xcFunctional,numStoredPoints,&
+                     & rho(:,x,h),meshZeros,meshEnergy(:,x,h),&
+                     & potUp=meshPotUp(:,x,h),potDown=meshUnused1,&
+                     & gradSqTotal=gradSq(:,x,h),gradTotalDotSpin=meshZeros,&
+                     & gradSqSpin=meshZeros,&
+                     & energyByGradSqTotal=energyByGradSq(:,x,h),&
+                     & energyByGradTotalDotSpin=meshUnused2,&
+                     & energyByGradSqSpin=meshUnused3)
+            else
+               call evaluateFunctional (xcFunctional,numStoredPoints,&
+                     & rho(:,x,h),meshZeros,meshEnergy(:,x,h),&
+                     & potUp=meshPotUp(:,x,h),potDown=meshUnused1)
+            endif
+
+            do p = 1, numStoredPoints
+
+               ! What the fit misses at the point.
+               fitResidual(p,x,h) = meshEnergy(p,x,h) - fitAtPoint(p,x,h)
+
+               ! The slopes of eps. The functional returns derivatives of
+               !   (rho eps), the energy in a unit volume: the potential is
+               !   eps + rho * (slope of eps with rho), and the other
+               !   derivative is rho * (slope of eps with the squared
+               !   gradient). Where the density was cut off, or is zero,
+               !   a small move changes nothing and both slopes are zero.
+               if (rho(p,x,h) > 0.0_double) then
+                  epsByRho(p,x,h) = (meshPotUp(p,x,h) - meshEnergy(p,x,h)) / &
+                        & rho(p,x,h)
+                  epsByGradSq(p,x,h) = energyByGradSq(p,x,h) / rho(p,x,h)
+               else
+                  epsByRho(p,x,h)    = 0.0_double
+                  epsByGradSq(p,x,h) = 0.0_double
+               endif
+            enddo
+         enddo
+      enddo
+
+      ! The number each term carries at each point (the square bracket of
+      !   the head comment times the weight, summed over the charges), and
+      !   the two mesh sums that ride on the pass.
+      h = 1
+      do p = 1, numStoredPoints
+         termAtPoint(:,p) = 0.0_double
+         do x = 1, numCharges
+            termAtPoint(:,p) = termAtPoint(:,p) + storedWeight(p) * &
+                  & chargeSign(x) * (fitResidual(p,x,h) * lambda(:,x,h) + &
+                  & lambdaAtPoint(p,x,h) * (epsByRho(p,x,h) * charge(:,x) - &
+                  & fittedEnergy(:,x)))
+         enddo
+
+         meshSumEnergyTotal(:) = meshSumEnergyTotal(:) + storedWeight(p) * &
+               & meshEnergy(p,1,h) * storedGaussians(:,p,1)
+
+         ! The potential at the core density against each Gaussian, summed
+         !   as the cycle sums the potential at the total density
+         !   (evaluateFunctionalOnMesh): a functional of the gradient adds
+         !   the piece that comes from moving a derivative onto the
+         !   Gaussian.
+         meshSumPotCore(:) = meshSumPotCore(:) + storedWeight(p) * &
+               & meshPotUp(p,2,h) * storedGaussians(:,p,1)
+         if (usesGradient) then
+            meshSumPotCore(:) = meshSumPotCore(:) - storedWeight(p) * &
+                  & 4.0_double * energyByGradSq(p,2,h) * potAlphas(:potDim) * &
+                  & (gradRho(1,p,2,h) * storedGaussians(:,p,2) + &
+                  & gradRho(2,p,2,h) * storedGaussians(:,p,3) + &
+                  & gradRho(3,p,2,h) * storedGaussians(:,p,4))
+         endif
+      enddo
+
+      ! STEP 3d. PART B. At each point, walk the sites and their images
+      !   exactly as makeECMeshAndOverlap does, so that the same Gaussians
+      !   are met as were summed into the stored values.
+      do p = 1, numStoredPoints
+         pointGradient(:,p) = 0.0_double
+         gaussCheck(:)      = 0.0_double
+         initPotAlphaIndex   = 0
+         finPotAlphaIndex    = 0
+         currentNumPotAlphas = 0
+         currentNegligLimit  = 0.0_double
+
+         do l = 1, numPotSites
+            typeOfL = potSites(l)%potTypeAssn
+            pointSiteSep(:) = pointPosition(:,p) - potSites(l)%cartPos(:)
+
+            ! Set what depends on the type, when site l is the first of
+            !   its type.
+            if (potSites(l)%firstPotType == 1) then
+               currentNumPotAlphas = potTypes(typeOfL)%numAlphas
+               currentPotAlphas(:currentNumPotAlphas) = &
+                     & potTypes(typeOfL)%alphas(:currentNumPotAlphas)
+               currentNegligLimit = logElecThresh/currentPotAlphas(1)
+               initPotAlphaIndex = finPotAlphaIndex
+               finPotAlphaIndex  = initPotAlphaIndex + currentNumPotAlphas
+            endif
+
+            call findLatticeVector(pointSiteSep,latticeVector)
+            latticeOffset(:) = pointSiteSep(:) - latticeVector(:)
+            latticeOffsetMagSqrd = sum(latticeOffset(:)**2)
+            currentNegligLimitPlus = currentNegligLimit + &
+                  & latticeOffsetMagSqrd + 2.0_double * &
+                  & sqrt(currentNegligLimit * latticeOffsetMagSqrd)
+
+            do m = 1, numCellsReal
+               if (cellSizesReal(m) > currentNegligLimitPlus) exit
+               centreToPoint(:) = latticeOffset(:) - cellDimsReal(:,m)
+               distSqrd = sum((latticeOffset(:)-cellDimsReal(:,m))**2)
+               if (distSqrd > currentNegligLimit) cycle
+
+               do n = 1, currentNumPotAlphas
+                  alphaDistSqrd = currentPotAlphas(n) * distSqrd
+                  if (alphaDistSqrd > logElecThresh) exit
+                  k = initPotAlphaIndex + n
+                  gaussValue = exp(-alphaDistSqrd)
+                  gaussCheck(k) = gaussCheck(k) + gaussValue
+
+                  ! The Gaussian is exp(-alpha d^2) with d the vector from
+                  !   its centre to the point. Moving the centre changes
+                  !   it by 2 alpha d exp(-alpha d^2) for each unit of
+                  !   movement; moving the point, by minus that.
+                  termSlope(:) = termAtPoint(k,p) * 2.0_double * &
+                        & currentPotAlphas(n) * gaussValue * centreToPoint(:)
+
+                  ! A functional of the gradient: eps depends also on the
+                  !   square of the gradient of the density, whose change
+                  !   is 2 (grad rho) . (change of grad rho). The gradient
+                  !   of the Gaussian at the point changes, when its centre
+                  !   moves, by minus its matrix of second derivatives,
+                  !!   J = exp(-alpha d^2) (-2 alpha 1 + 4 alpha^2 d d),
+                  !   so what is needed is J times the gradient of the
+                  !   density.
+                  if (usesGradient) then
+                     h = 1
+                     do x = 1, numCharges
+                        curvatureDotGrad(:) = -2.0_double * &
+                              & currentPotAlphas(n) * gaussValue * &
+                              & (gradRho(:,p,x,h) - 2.0_double * &
+                              & currentPotAlphas(n) * centreToPoint(:) * &
+                              & sum(centreToPoint(:) * gradRho(:,p,x,h)))
+                        termSlope(:) = termSlope(:) - 2.0_double * &
+                              & storedWeight(p) * chargeSign(x) * &
+                              & lambdaAtPoint(p,x,h) * epsByGradSq(p,x,h) * &
+                              & charge(k,x) * curvatureDotGrad(:)
+                     enddo
+                  endif
+
+                  ! Every Gaussian, the point's own site's included, enters
+                  !   the derivative with respect to the position of the
+                  !   point, which part C needs. Only a Gaussian of another
+                  !   site enters part B: its site gains what the point's
+                  !   site loses.
+                  pointGradient(:,p) = pointGradient(:,p) - termSlope(:)
+                  if (l /= i) then
+                     derivative(:,l) = derivative(:,l) + termSlope(:)
+                     derivative(:,i) = derivative(:,i) - termSlope(:)
+                  endif
+               enddo ! n (Gaussians of the type)
+            enddo ! m (cells)
+         enddo ! l (sites)
+
+         ! The second check of DESIGN 44.8: this walk must have summed, for
+         !   every term, the value that the setup stored for the point.
+         do k = 1, potDim
+            if (abs(gaussCheck(k) - storedGaussians(k,p,1)) > meshTolerance &
+                  & * max(storedGaussians(k,p,1),1.0e-30_double)) then
+               write (20,*) "exchCorrMeshForce: potential site ",i,&
+                     & ", point ",p,", term ",k
+               write (20,*) "   Gaussians summed again: ",gaussCheck(k)
+               write (20,*) "   Gaussians stored:       ",&
+                     & storedGaussians(k,p,1)
+               call flush (20)
+               call stopMPI ("exchCorrMeshForce: mesh does not match the " &
+                     & // "setup.")
+            endif
+         enddo
+      enddo ! p (points of the site)
+
+      ! STEP 3e. PART C. For each ray that a dividing plane ends, the slope
+      !   of the energy with the length of the ray, times the slope of the
+      !   length with the position of the atom behind the plane.
+      h = 1
+      do j = 1, numSampleVectors
+         endPlane = rayEndPlane(j)
+
+         ! A ray that reaches the greatest radius does not change length.
+         if (endPlane == 0) cycle
+
+         ! A plane of the site's own image does not move relative to the
+         !   site.
+         planeSite = boundSite(endPlane)
+         if (planeSite == i) cycle
+
+         ! Every weight is proportional to the cube of the length, so it
+         !   changes by 3/length of itself for each unit of length; and
+         !   every point slides along the ray by its fraction of the
+         !   length.
+         lengthSlope = 0.0_double
+         do p = firstPointOfRay(j), lastPointOfRay(j)
+            do x = 1, numCharges
+               lengthSlope = lengthSlope + 3.0_double / rayLength(j) * &
+                     & storedWeight(p) * chargeSign(x) * &
+                     & lambdaAtPoint(p,x,h) * fitResidual(p,x,h)
+            enddo
+            lengthSlope = lengthSlope + lengthFraction(p) * &
+                  & sum(angSampleVectors(:,j) * pointGradient(:,p))
+         enddo
+
+         ! The length of the ray is |b|^2 / (b . u), with u its direction
+         !   and b the vector to the plane, which is the fraction f of the
+         !   vector from site i to the image behind the plane. When that
+         !   image moves by a small vector, b moves by f times it, and the
+         !   length changes by the vector below dotted with the movement.
+         planeDotRay = sum(boundVectors(:,endPlane) * angSampleVectors(:,j))
+         lengthByPosition(:) = boundFraction(endPlane) * (2.0_double * &
+               & boundVectors(:,endPlane) * planeDotRay - &
+               & sum(boundVectors(:,endPlane)**2) * angSampleVectors(:,j)) / &
+               & planeDotRay**2
+         derivative(:,planeSite) = derivative(:,planeSite) + lengthSlope * &
+               & lengthByPosition(:)
+         derivative(:,i) = derivative(:,i) - lengthSlope * lengthByPosition(:)
+      enddo ! j (rays)
+   enddo ! i (sites)
+
+
+   ! STEP 4. THE FORCE is minus the derivative of the energy.
+   forceMesh(:,:numPotSites) = forceMesh(:,:numPotSites) - derivative(:,:)
+
+
+   ! STEP 5. AFTER THE PASS.
+
+   ! The fitted list handed in must be the fit on the mesh just walked:
+   !   M times it must be the mesh sum of eps that the pass formed.
+   fitTimesOverlap(:) = matmul(meshOverlap(:,:),xcEnergyTotal(:))
+   largestMeshSum = maxval(abs(meshSumEnergyTotal(:)))
+   k = maxloc(abs(fitTimesOverlap(:) - meshSumEnergyTotal(:)),dim=1)
+   if (abs(fitTimesOverlap(k) - meshSumEnergyTotal(k)) > &
+         & fitTolerance * largestMeshSum) then
+      write (20,*) "exchCorrMeshForce: the exchange-correlation lists ",&
+            & "handed to the force are not those of this mesh."
+      write (20,*) "   Worst term: ",k
+      write (20,*) "   Mesh overlap times the fitted list: ",&
+            & fitTimesOverlap(k)
+      write (20,*) "   Mesh sum of the energy:             ",&
+            & meshSumEnergyTotal(k)
+      call flush (20)
+      write (failText,fmt="(a,i0,a)") "exchCorrMeshForce: fitted list " &
+            & // "is not of this mesh (term ",k,")."
+      call stopMPI (trim(failText))
+   endif
+
+   ! The fit of the potential at the core density.
+   rightSides(:,1) = meshSumPotCore(:)
+   call solveDPOSVX (potDim,1,meshOverlap,potDim,rightSides(:,1:1),info)
+   if (info /= 0) then
+      write (20,*) "exchCorrMeshForce: the fit of the potential at the ",&
+            & "core density failed. INFO = ",info
+      call flush (20)
+      call stopMPI ("exchCorrMeshForce: fit at the core density failed.")
+   endif
+   xcPotCore(:) = rightSides(:,1)
+
+   ! Release everything the routine allocated.
+   deallocate (charge, fittedEnergy, exactOverlap, meshOverlap, lambda)
+   deallocate (rightSides, boundVectors, boundDistSqrd, boundSite)
+   deallocate (boundFraction, rayLength, rayEndPlane, firstPointOfRay)
+   deallocate (lastPointOfRay, rayPointRadius, rayPointWeight)
+   deallocate (pointPosition, laidOutWeight, lengthFraction, storedWeight)
+   deallocate (storedGaussians, rho, rhoWasCut, lambdaAtPoint, fitAtPoint)
+   deallocate (fitResidual, meshEnergy, meshPotUp, energyByGradSq, epsByRho)
+   deallocate (epsByGradSq, gradSq, gradRho, meshZeros, meshUnused1)
+   deallocate (meshUnused2, meshUnused3, termAtPoint, meshSumEnergyTotal)
+   deallocate (meshSumPotCore, fitTimesOverlap, currentPotAlphas)
+   deallocate (gaussCheck, pointGradient, derivative)
+
+end subroutine exchCorrMeshForce
 
 
 subroutine readExchCorrMeshParameters(readUnit, writeUnit)

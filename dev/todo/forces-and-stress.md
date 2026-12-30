@@ -184,7 +184,11 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   further and from before the repair of BUG-037, so the numbers
   for term 7 and the total are to be measured afresh in the same
   way and not held to more digits than that. DESIGN 42.14 still
-  quotes +0.031559.
+  quotes +0.031559. Term 7 DONE 2026-12-30 (72.6): the engine
+  gives -0.0642607199 on the reference deck (form 1), and where
+  the energy is smooth a five-point slope with the same
+  coefficients agrees to 3e-11 (see F29 for where it is not).
+  The total waits for section 73.
 - [ ] F17. Partial occupations (topic 5 note, sections 1 and 4).
   (a) Compute the entropy of the smeared occupations and report
   the free energy beside the energy; the force is its
@@ -360,8 +364,34 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   runs and the slope tools in `jobs/claude/force_fitted_charges/`):
   the parts fit-overlap, electrostatic and xc-overlap agree with
   five-point slopes to about 1e-10 on water and quartz, and the
-  setup is unchanged. Form 2 of the exchange-correlation term
-  waits for section 72. Not yet committed. Next: section 72.
+  setup is unchanged. Committed `9909a0f`. **Section 72 is
+  CODED (2026-12-30)** and its checks hold (72.6, with the
+  numbers; runs and tools in `jobs/claude/force_xc_mesh/`): the
+  mesh part of the exchange-correlation force agrees with
+  five-point slopes to 3e-11 with a functional of the density
+  and 2e-11 with `pbe`, wherever the energy is smooth; the setup
+  is unchanged; form 2 is computed and printed beside form 1
+  and is 0.023 to 0.033 from it on water. The oxygen and
+  hydrogen 3 could not be checked by a difference (F29). Not yet
+  committed. Next: section 73, which needs the pseudocode of F4
+  first.
+- [ ] F29. The exchange-correlation energy is not a smooth
+  function of the positions (found 2026-12-30, PSEUDOCODE 72.6;
+  DESIGN 44.5 and 44.11). At fixed coefficients it has steps of
+  about 5e-9 hartree on water. One cause is known: a ray that
+  changes length gains or loses a point. The other is new: the
+  fitted core density is negative over most of the hydrogen
+  meshes, the functional returns zero below a density of 1e-10
+  (`smallThresh`), and a point that passes the threshold takes
+  on its energy in one step. The force coded is the derivative
+  between the steps. To decide, at DESIGN level: whether steps
+  of this size matter to a relaxation; and if they do, what
+  removes them (a functional that goes to zero smoothly, a core
+  density that is not allowed to go negative in the fit, or a
+  mesh whose points do not appear and vanish). Until then the
+  checks of 72.6 for a moved oxygen and a moved hydrogen 3 stay
+  open, and check (6) is made only at positions a scan has shown
+  to be free of steps.
 - [ ] F21. Measure the fixed cost of a step (ARCHITECTURE 20.14,
   item 3; ruled 2026-12-29). Once relaxation runs with one
   engine run for each step, measure what each step costs beyond

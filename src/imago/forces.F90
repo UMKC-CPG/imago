@@ -176,6 +176,7 @@ subroutine computeForce (forceInputs)
    use O_TimeStamps
    use O_Constants, only: dim3
    use O_AtomicSites, only: numAtomSites
+   use O_Potential, only: potDim
    use O_SCFData, only: scfForceInputs
 
    ! Make sure that no funny variables are defined.
@@ -184,6 +185,12 @@ subroutine computeForce (forceInputs)
    ! Define passed dummy variables.
    type (scfForceInputs), intent (inout) :: forceInputs ! What the
          ! converged iteration handed over. Read here, and released here.
+
+   ! Define local variables.
+   real (kind=double), allocatable, dimension (:) :: xcPotCore ! The fit
+         ! of the exchange-correlation potential at the core density. The
+         ! mesh routine makes it and the routine of the fitted charges
+         ! uses it, so it is held here between the two calls.
 
    ! Log the date and time we start.
    call timeStampStart (35)
@@ -227,8 +234,11 @@ subroutine computeForce (forceInputs)
    !!        one needs;
    !!     terms 5 and 6 and the rest of term 7 (PSEUDOCODE 71), in
    !!        O_ElectroStatics.
-   !   Only the last of these is coded so far.
-   call addFittedChargeTerms (forceInputs)
+   !   The first of these (terms 1 to 4) is not coded yet.
+   allocate (xcPotCore (potDim))
+   call addExchCorrMeshTerm (forceInputs,xcPotCore)
+   call addFittedChargeTerms (forceInputs,xcPotCore)
+   deallocate (xcPotCore)
 
    ! Step 7. Add the parts up and write the result.
    call writeForce (forceInputs)
@@ -883,9 +893,63 @@ subroutine formValenceDensityMatrices (forceInputs)
 end subroutine formValenceDensityMatrices
 
 
+! Add the part of the force that comes from the mesh on which the
+!   exchange-correlation energy is summed: the part xc-mesh (DESIGN 44.4,
+!   parts B and C; PSEUDOCODE 72.5).
+!
+! The work is done by exchCorrMeshForce of O_ExchangeCorrelation, beside
+!   the code that lays the mesh out, and the physics is explained at its
+!   head. In short: the points of the mesh ride on the atoms, so the fit
+!   of the exchange-correlation energy made on them changes when an atom
+!   moves, even with the charge held fixed. That routine also returns the
+!   fit of the exchange-correlation potential at the core density, which
+!   addFittedChargeTerms needs for the part xc-exact; so this routine is
+!   called first.
+!
+! Potential site s is atom s (checkSitesAreAtoms), so what is returned for
+!   a site is added to the atom of the same number.
+subroutine addExchCorrMeshTerm (forceInputs,xcPotCore)
+
+   ! Import necessary modules.
+   use O_Kinds
+   use O_Constants, only: dim3
+   use O_PotSites, only: numPotSites
+   use O_SCFData, only: scfForceInputs
+   use O_ExchangeCorrelation, only: exchCorrMeshForce
+
+   ! Make sure that no funny variables are defined.
+   implicit none
+
+   ! Define passed dummy variables.
+   type (scfForceInputs), intent (in) :: forceInputs ! What the converged
+         ! iteration handed over: the fitted charges and potentials.
+   real (kind=double), dimension (:), intent (out) :: xcPotCore ! The fit
+         ! of the exchange-correlation potential at the core density.
+
+   ! Define local variables.
+   real (kind=double), allocatable, dimension (:,:) :: workXCMesh ! The
+         ! force from the mesh, as returned: (x y z, potential site).
+
+   ! The routine adds to its result array, so it starts from zero.
+   allocate (workXCMesh (dim3,numPotSites))
+   workXCMesh(:,:) = 0.0_double
+   call exchCorrMeshForce (forceInputs%total,forceInputs%core,&
+         & forceInputs%xcEnergyTotal,forceInputs%xcEnergyCore,workXCMesh,&
+         & xcPotCore)
+
+   ! Add the result to its part of the force, and mark the part present.
+   forceByTerm(:,:,termXCMesh) = forceByTerm(:,:,termXCMesh) + &
+         & workXCMesh(:,:)
+   termPresent(termXCMesh) = .true.
+
+   deallocate (workXCMesh)
+
+end subroutine addExchCorrMeshTerm
+
+
 ! Add the parts of the force that come from the fitted charges: the parts
-!   fit-overlap, electrostatic and xc-overlap (DESIGN 42.10, 44.4;
-!   PSEUDOCODE 71.7).
+!   fit-overlap, electrostatic, xc-overlap and xc-exact (DESIGN 42.10, 44.4,
+!   44.6; PSEUDOCODE 71.7).
 !
 ! The work is done by fittedChargeForce of O_ElectroStatics, beside the
 !   code that builds the integrals it differentiates. That routine returns
@@ -899,6 +963,8 @@ end subroutine formValenceDensityMatrices
 !!     1   -modifiedPot             valence         yes         fit-overlap
 !!     2   xcEnergyTotal            total           yes         xc-overlap
 !!     3   -xcEnergyCore            core            yes         xc-overlap
+!!     4   xcPotential              total           no          xc-exact
+!!     5   -xcPotCore               core            no          xc-exact
 !
 !   WEIGHTING 1. The valence charge q is fitted by solving S q = (the
 !   density projected on the Gaussians), with S the overlap. When an atom
@@ -911,14 +977,21 @@ end subroutine formValenceDensityMatrices
 !   charge. In the form of that energy which the total force uses (form 1,
 !   DESIGN 44.4), part A is q_tot . dS . e_tot - q_core . dS . e_core.
 !
-!   Two more weightings, for the other form of the exchange-correlation
-!   term (xc-exact; only the Gaussian that carries the charge moves), need
-!   a list that the mesh routine of PSEUDOCODE 72 returns. They are added
-!   here when that routine exists.
+!   WEIGHTINGS 4 AND 5. The other form of the exchange-correlation term
+!   (form 2, DESIGN 44.6) takes the mesh as exact. The energy then changes
+!   only because the Gaussians that carry the charge move with their atom,
+!   and each feels the exchange-correlation potential: the fitted
+!   potential at the total density for the total charge, less the fitted
+!   potential at the core density (xcPotCore, which the mesh routine made)
+!   for the core charge. Only the Gaussian that carries the charge moves,
+!   so only its site is credited. The forces of this form do not add up
+!   to zero over the atoms; how far they are from it measures the error
+!   of the fit, and writeForce prints it. This part is printed beside the
+!   total force and is never added to it.
 !
 ! Potential site s is atom s (checkSitesAreAtoms), so what is returned for
 !   a site is added to the atom of the same number.
-subroutine addFittedChargeTerms (forceInputs)
+subroutine addFittedChargeTerms (forceInputs,xcPotCore)
 
    ! Import necessary modules.
    use O_Kinds
@@ -934,9 +1007,12 @@ subroutine addFittedChargeTerms (forceInputs)
    ! Define passed dummy variables.
    type (scfForceInputs), intent (in) :: forceInputs ! What the converged
          ! iteration handed over: the fitted charges and potentials.
+   real (kind=double), dimension (:), intent (in) :: xcPotCore ! The fit
+         ! of the exchange-correlation potential at the core density, from
+         ! addExchCorrMeshTerm.
 
    ! Define local variables.
-   integer, parameter :: numOverlapWeights = 3 ! The weightings asked for.
+   integer, parameter :: numOverlapWeights = 5 ! The weightings asked for.
    real (kind=double), allocatable, dimension (:,:) :: weightOnSecond ! For
          ! each weighting, the list for the second Gaussian of a pair:
          ! (potential Gaussian, weighting).
@@ -955,15 +1031,21 @@ subroutine addFittedChargeTerms (forceInputs)
    allocate (workOverlap       (dim3,numPotSites,numOverlapWeights))
    allocate (workElectrostatic (dim3,numPotSites))
 
-   ! Make the three weightings of the table above. (The spin index of
-   !   modifiedPot has the extent one in the plain case.)
+   ! Make the five weightings of the table above. (The spin index of
+   !   modifiedPot and of xcPotential has the extent one in the plain
+   !   case.)
    weightOnSecond(:,1) = -forceInputs%modifiedPot(:,1)
    weightOnFirst(:,1)  =  forceInputs%valence(:)
    weightOnSecond(:,2) =  forceInputs%xcEnergyTotal(:)
    weightOnFirst(:,2)  =  forceInputs%total(:)
    weightOnSecond(:,3) = -forceInputs%xcEnergyCore(:)
    weightOnFirst(:,3)  =  forceInputs%core(:)
-   creditBothSites(:)  = .true.
+   weightOnSecond(:,4) =  forceInputs%xcPotential(:,1)
+   weightOnFirst(:,4)  =  forceInputs%total(:)
+   weightOnSecond(:,5) = -xcPotCore(:)
+   weightOnFirst(:,5)  =  forceInputs%core(:)
+   creditBothSites(1:3) = .true.
+   creditBothSites(4:5) = .false.
 
    ! The routine adds to its two result arrays, so they start from zero.
    !   It is called once with every site as the first site; dealing the
@@ -980,10 +1062,13 @@ subroutine addFittedChargeTerms (forceInputs)
          & workOverlap(:,:,1)
    forceByTerm(:,:,termXCOverlap) = forceByTerm(:,:,termXCOverlap) + &
          & workOverlap(:,:,2) + workOverlap(:,:,3)
+   forceByTerm(:,:,termXCExact) = forceByTerm(:,:,termXCExact) + &
+         & workOverlap(:,:,4) + workOverlap(:,:,5)
    forceByTerm(:,:,termElectrostatic) = &
          & forceByTerm(:,:,termElectrostatic) + workElectrostatic(:,:)
    termPresent(termFitOverlap)    = .true.
    termPresent(termXCOverlap)     = .true.
+   termPresent(termXCExact)       = .true.
    termPresent(termElectrostatic) = .true.
 
    deallocate (weightOnSecond)

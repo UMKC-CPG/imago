@@ -1,6 +1,8 @@
 ## 72. The Force on the Atoms: the Exchange-Correlation Mesh
 
-**Status: drafted 2026-12-30. Nothing is coded.**
+**Status: coded 2026-12-30; the checks of 72.6 hold, with the
+finding recorded there that the energy this term differentiates
+is not a smooth function of the positions (task F29).**
 
 Implements DESIGN 44.4, parts B and C (form 1 of term 7 on the
 mesh), 44.7 (the computation), 44.8 (the two checks of every
@@ -425,3 +427,100 @@ otherwise. The numbering is that of DESIGN 44.11.
   after all of the above pass with a functional of the density
   alone, (6), (7) and (8) again on water with `pbe`, naming the
   radial spacing the run used (DESIGN 44.9).
+
+**Results (2026-12-30).** Runs, decks and tools are in
+`jobs/claude/force_xc_mesh/` (`slope_one.sh` makes one check;
+its output is the `slope_*.txt` file of the same name).
+
+*How check (6) was made.* The probe engine writes the
+coefficient lists the force was computed with. One atom is moved
+by -2h, -h, +h, +2h, the setup is run at each position, and the
+energy `q_tot . S . M^-1 b_tot - q_core . S . M^-1 b_core` is
+formed from what each setup stored, with those lists and with
+the engine's own module of functionals (`eps_driver`). Minus its
+five-point slope is held against `termXCOverlap + termXCMesh`.
+
+*The energy is not smooth, and the check has to be made where it
+is.* A scan of 25 positions 0.0005 bohr apart
+(`scan_16_water_100_s2x_d0.0005.txt`) shows steps of about 5e-9
+hartree in the energy. They have two causes. A ray that changes
+length gains or loses a point (known since PSEUDOCODE 69). And
+the fitted core density is negative at most points of the
+hydrogen meshes (2240 of 2796 on hydrogen 2), while the
+functional returns zero below a density of 1e-10: each time a
+point passes that threshold its energy appears in one step.
+Across such a step a difference formula is wrong by 1e-6 to
+1e-5, and by more as h is made smaller. The check script
+reports both events for the positions it read. The derivative
+coded here is the derivative between the steps. Whether the
+steps are acceptable in the energy is a question for DESIGN 44
+and is task F29.
+
+| check | deck | moved | h (bohr) | engine less five-point slope |
+|---|---|---|---|---|
+| (6) | water, H2 at -0.003 | H2 x | 0.0005 | 3e-11 |
+| (6) | the same | H2 x | 0.00025 | -6e-11 |
+| (6) | the same | H2 y | 0.00025 | -2e-10 |
+| (6) | the same | H2 z | 0.00025 | -1e-10 |
+| (6), one threshold passed | the same | H2 x | 0.001 | -5e-8 |
+| (6), steps in the stencil | `16_water_100` | H2 x | 0.005 | 3e-6 |
+| pbe (6) | water with `pbe`, H2 at -0.003 | H2 x | 0.0005 | 2e-11 |
+| pbe (6) | the same | H2 y | 0.0005 | -3e-9 |
+| pbe (6) | the same | H2 z | 0.0005 | 4e-10 |
+
+"Water, H2 at -0.003" is `16_water_100` with hydrogen 2 moved by
+-0.003 bohr along x and converged to 1e-9
+(`decks/16_water_100_h2x_minus0p003`); it was chosen because the
+scan is free of steps around it. The `pbe` deck is the same with
+`XC_CODE 200`; both use the radial spacing 0.8 and 100
+directions.
+
+- **(1), (2)** hold in every run made: water, water with `pbe`,
+  quartz (`15d_quartz_100_whole`), KNbO3 (`07_knbo3_100_whole`),
+  and water at 400 and 1600 directions. The 300 ray lengths the
+  routine finds on water equal those the same run prints with
+  `PRINT_XC_MESH` in every digit (`16_water_100_printed`). No
+  run came near the tolerance 1e-8 of step 5, which stands.
+- **(3)** All 24 reference runs give the three data files byte
+  for byte (`rerun_setup.log`); the main output differs only by
+  the line that the repair of BUG-039 added. The stored meshes
+  of four of them are identical under `h5diff`.
+- **(5)** Of the 87 rays whose length depends on hydrogen 2, the
+  largest difference between `lengthByPosition` and the
+  five-point slope of the printed lengths is 2e-8 at h = 0.005
+  and below 1e-8 at h = 0.0005; the 213 other rays do not change
+  (3e-13). At 400 and 1600 directions one ray in each run
+  changes the plane that ends it inside the stencil and stands
+  out, as it must.
+- **(6)** The engine gives -0.0642607199 on the reference deck
+  (xc-overlap -0.4055751808, xc-mesh +0.3413144609). The number
+  of F15 was -0.064260.
+- **(7)** The sums over the atoms of xc-mesh, and of form 1, are
+  1e-15 on water, 6e-14 on quartz and 1e-14 on KNbO3.
+- **(8)** Form 2 on hydrogen 2 along x, beside form 1:
+
+  | directions | form 1 | form 2 | sum of form 2 over the atoms (y) |
+  |---|---|---|---|
+  | 100 | -0.064256 | -0.097523 | 0.51135 |
+  | 400 | -0.074471 | -0.097656 | 0.51223 |
+  | 1600 | -0.073524 | -0.097671 | 0.51221 |
+
+  Form 2 hardly changes with the number of directions and stays
+  0.023 to 0.033 from form 1; its forces do not sum to zero by
+  half a hartree per bohr on water. Form 1 moves by 0.010
+  between 100 and 400 directions, which is the dependence on the
+  mesh that F14 is about. With `pbe` at 100 directions form 2 is
+  -0.104852 against -0.064638. On quartz the sum of form 2 is
+  1e-7 and on KNbO3 1e-15, by the symmetry of those cells.
+- **(9) Oxygen moved** could not be checked by a difference: one
+  point of the mesh of hydrogen 3 lies where the core density
+  passes the threshold, inside every stencil down to h = 2e-5,
+  and the difference (1e-5 to 7e-5) grows as h shrinks. The same
+  holds for hydrogen 3 moved. The force on the oxygen is minus
+  the sum of the other two by construction of the routine, and
+  the energy has that property exactly, so the oxygen is checked
+  only as far as both hydrogens are; hydrogen 3 is not. This gap
+  closes with F29.
+- **Two processes:** the force of water from the MPI engine on
+  two processes equals that of the serial engine in every digit
+  printed.

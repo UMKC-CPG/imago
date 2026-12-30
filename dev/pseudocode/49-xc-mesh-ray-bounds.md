@@ -116,12 +116,20 @@ in form.
 
 ```
 gatherRayBounds(i, maxRadius, maxRadiusSqrd,
-                boundVectors, boundDistSqrd, numBounds):
+                boundVectors, boundDistSqrd, numBounds,
+                boundSite, boundFraction):
   # i:             the site whose rays are to be bounded.  IN
   # maxRadius, maxRadiusSqrd:                              IN
   # boundVectors, boundDistSqrd: allocatable; grown here
   #   when full.                                        INOUT
   # numBounds:                                            OUT
+  # boundSite, boundFraction: OPTIONAL, both or neither;
+  #   allocatable; grown here with the other two.       INOUT
+  #   For each plane, the site k whose image stands behind
+  #   it and the fraction f at which it lies. They are for
+  #   the force on the atoms (PSEUDOCODE 72.3), which must
+  #   know which atom moves a plane. The mesh itself does
+  #   not ask for them.
 
   numBounds = 0
   covalentRadius_i = covalentRadius of the type of site i
@@ -170,9 +178,13 @@ gatherRayBounds(i, maxRadius, maxRadiusSqrd,
 
       if numBounds == size(boundDistSqrd):
         double the two arrays, keeping their contents
+        (and boundSite and boundFraction, if given)
       numBounds = numBounds + 1
       boundVectors(:, numBounds) = candidate
       boundDistSqrd(numBounds)   = candidateDistSqrd
+      if boundSite and boundFraction were given:
+        boundSite(numBounds)     = k
+        boundFraction(numBounds) = f
 ```
 
 Notes for the coder.

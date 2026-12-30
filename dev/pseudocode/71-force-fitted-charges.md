@@ -2,7 +2,7 @@
 
 **Status: coded 2026-12-30; the checks of 71.8 hold.** Form 2
 of the exchange-correlation term (weightings 4 and 5 of 71.7)
-waits for PSEUDOCODE 72.
+is coded with PSEUDOCODE 72, which reports it (72.6).
 
 Implements DESIGN 42.10 (terms 5 and 6), DESIGN 44.4, part A,
 and DESIGN 44.6 (form 2 of term 7). Parent architecture:
@@ -145,8 +145,7 @@ needs no rule to be right.
   the electrostatic energy by name, and makes the others into
   weightings of the overlap derivative (71.7).
 - **`v_core`:** returned by the routine of PSEUDOCODE 72, and
-  made into a weighting by the stage. Absent until that section
-  is coded.
+  made into a weighting by the stage.
 - **Sites and types:** `potSites (s)%cartPos`, `%potTypeAssn`,
   `%firstPotType`; `potTypes (t)%alphas`, `%numAlphas`,
   `%cumulAlphaSum`, `%nucAlpha`, `%nucCharge`; `numPotSites`,
@@ -470,8 +469,8 @@ the overlap derivative. With `f` standing for `forceInputs`:
   . e_tot - q_core . dS . e_core`.
 - **Weightings 4 and 5** are form 2 of DESIGN 44.6, in which
   only the Gaussian that carries the charge moves. They need
-  `v_core`, which the routine of PSEUDOCODE 72 returns; until
-  that section is coded the stage asks for the first three only.
+  `v_core`, which the routine of PSEUDOCODE 72 returns, so the
+  stage calls that routine first (72.5).
 
 ```
 call fittedChargeForce (1, numPotSites, f%total, f%valence,
@@ -488,8 +487,8 @@ forceByTerm (:, s, termElectrostatic) += workElectrostatic (:, s)
 ```
 
 Site s is atom s (the check of PSEUDOCODE 70.6). `termPresent`
-is set for terms 5 and 6 and for `termXCOverlap`, and for
-`termXCExact` only when weightings 4 and 5 were asked for. The
+is set for terms 5 and 6, for `termXCOverlap` and for
+`termXCExact`. The
 spin index of `modifiedPot` and `xcPotential` has extent one in
 the plain case (DESIGN 42.1).
 
