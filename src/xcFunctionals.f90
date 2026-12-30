@@ -4,7 +4,7 @@
 !****************************************************************************
 !
 ! The exchange-correlation functionals (ARCHITECTURE 18; DESIGN 29, 30, 38,
-!   39 and 41; PSEUDOCODE 53.2, 55.2, 64.2, 65.2 and 66.2).
+!   39, 40 and 41; PSEUDOCODE 53.2, 55.2, 64.2, 65.2, 66.2 and 67.2).
 !
 ! WHAT A FUNCTIONAL IS. In density functional theory the many-body part of
 !   the energy of the electrons (everything beyond their classical
@@ -130,6 +130,27 @@
 !   which all of them need and which every local functional shares, is the
 !   subroutine exchangeUnpol.
 !
+! HOW A PROGRAM CALLS A FUNCTIONAL. A program does not choose among the
+!   five subroutines itself. It has the NAME of a functional, the word
+!   that the table xc_code.dat or an input file uses for it, and it calls
+!   two routines of this module:
+!
+!!   functionalIndex      once, when the name is read: turns the name
+!!                        into a number that stands for the functional
+!!   evaluateFunctional   whenever the functional is wanted: given that
+!!                        number and the densities at ALL the points of
+!!                        a mesh, as arrays, returns arrays of results
+!
+!   and it may ask two questions of the number: functionalUsesGradient
+!   (must the three gradient numbers be supplied?) and
+!   functionalAllowsSpin (is there a coding for unequal spin
+!   populations?). The choice among the functionals is therefore made in
+!   exactly one place, inside evaluateFunctional. A functional added to
+!   this module is added there and is at once available to every program
+!   that compiles the module. The five subroutines stay public all the
+!   same, because the test of a functional against the numbers of its
+!   paper is clearest when it calls that functional by itself.
+!
 ! A FUNCTIONAL FOR EQUAL SPIN POPULATIONS ONLY. Neither Wigner's formula
 !   nor Hedin and Lundqvist's has a form for a gas with more electrons of
 !   one spin direction than of the other. Their subroutines take the same
@@ -160,7 +181,9 @@ module O_XCFunctionals
    ! Make sure that there are not accidental variable declarations.
    implicit none
 
-   ! Everything is private except the nine subroutines named here.
+   ! Everything is private except what is named here: the nine subroutines
+   !   of the functionals and their parts, then what a program uses to
+   !   choose a functional by its name and to call it.
    private
    public :: ceperleyAlder
    public :: wigner
@@ -171,6 +194,38 @@ module O_XCFunctionals
    public :: pbeCorrelation
    public :: exchangeRelCorrection
    public :: exchangeUnpol
+   public :: nameWigner, nameCeperleyAlder, nameHedinLundqvist
+   public :: nameVonBarthHedin, namePbe
+   public :: functionalUnknown
+   public :: functionalIndex
+   public :: functionalUsesGradient, functionalAllowsSpin
+   public :: evaluateFunctional
+
+   ! THE NAMES OF THE FUNCTIONALS, as the first column of the table
+   !   xc_code.dat and the input of the atomic program write them. They
+   !   are constants here so that no program types one of these words a
+   !   second time.
+   character (len=*), parameter :: nameWigner         = "wigner"
+   character (len=*), parameter :: nameCeperleyAlder  = "ceperley-alder"
+   character (len=*), parameter :: nameHedinLundqvist = "hedin-lundqvist"
+   character (len=*), parameter :: nameVonBarthHedin  = "von-barth-hedin"
+   character (len=*), parameter :: namePbe            = "pbe"
+
+   ! THE NUMBER THAT STANDS FOR A FUNCTIONAL. Comparing words at every
+   !   point of every mesh would be wasted work, so a program turns the
+   !   name into one of the numbers below once, with functionalIndex, and
+   !   keeps it. The numbers mean nothing outside this module and are
+   !   written in no file. That is why the five are private: a program
+   !   compares the number it was given with functionalUnknown (the answer
+   !   for a word that is the name of no functional here) and with nothing
+   !   else, and learns what it needs to know about the functional from
+   !   functionalUsesGradient and functionalAllowsSpin.
+   integer, parameter :: functionalUnknown   = 0
+   integer, parameter :: indexWigner         = 1
+   integer, parameter :: indexCeperleyAlder  = 2
+   integer, parameter :: indexHedinLundqvist = 3
+   integer, parameter :: indexVonBarthHedin  = 4
+   integer, parameter :: indexPbe            = 5
 
    ! THE CONSTANTS OF WIGNER'S CORRELATION (E. Wigner, Phys. Rev. 46, 1002
    !   (1934)), in the form long used with this method:
@@ -1518,6 +1573,285 @@ subroutine perdewWangCorr (densityParam, corrEnergy, corrEnergySlope)
          & - prefactor * seriesSlope / (series * (1.0_double + series))
 
 end subroutine perdewWangCorr
+
+
+! Turn the name of a functional into the number that stands for it in this
+!   module (see "THE NUMBER THAT STANDS FOR A FUNCTIONAL" at the head of
+!   the module). A program calls this once, when it has read the name, and
+!   keeps the answer.
+!
+!!   in:      functionalName   the word that names the functional
+!!   result:  the functional's number, or functionalUnknown when the word
+!!            is the name of no functional of this module
+!
+! The comparison is exact. A name written with other capitals, or with
+!   anything before or after it other than trailing blanks, is not known.
+pure function functionalIndex (functionalName)
+
+   ! Make sure that there are not accidental variable declarations.
+   implicit none
+
+   ! Define the dummy variable passed to this function, and its result.
+   character (len=*), intent (in) :: functionalName
+   integer :: functionalIndex
+
+   select case (trim(functionalName))
+   case (nameWigner)
+      functionalIndex = indexWigner
+   case (nameCeperleyAlder)
+      functionalIndex = indexCeperleyAlder
+   case (nameHedinLundqvist)
+      functionalIndex = indexHedinLundqvist
+   case (nameVonBarthHedin)
+      functionalIndex = indexVonBarthHedin
+   case (namePbe)
+      functionalIndex = indexPbe
+   case default
+      functionalIndex = functionalUnknown
+   end select
+
+end function functionalIndex
+
+
+! Does this functional use the gradient of the density as well as the
+!   density? If it does, a caller of evaluateFunctional must supply the
+!   three gradient numbers, and what comes back is not a finished
+!   potential (see the head of the module).
+!
+!!   in:      functional   a number from functionalIndex
+!!   result:  true for the functional of Perdew, Burke and Ernzerhof;
+!!            false for every other number, known or not
+pure function functionalUsesGradient (functional)
+
+   ! Make sure that there are not accidental variable declarations.
+   implicit none
+
+   ! Define the dummy variable passed to this function, and its result.
+   integer, intent (in) :: functional
+   logical :: functionalUsesGradient
+
+   functionalUsesGradient = (functional == indexPbe)
+
+end function functionalUsesGradient
+
+
+! Is this functional CODED HERE for unequal spin populations, so that a
+!   spin polarized calculation may use it?
+!
+!!   in:      functional   a number from functionalIndex
+!!   result:  true for Ceperley-Alder and von Barth-Hedin; false for
+!!            every other number, known or not
+!
+! The answer describes this module and not the physics. Wigner's formula
+!   and Hedin and Lundqvist's have no form for unequal spin populations
+!   at all. The functional of Perdew, Burke and Ernzerhof does have one
+!   in its paper; it is not coded here yet (TODO R59), and the answer
+!   for it becomes true when it is.
+pure function functionalAllowsSpin (functional)
+
+   ! Make sure that there are not accidental variable declarations.
+   implicit none
+
+   ! Define the dummy variable passed to this function, and its result.
+   integer, intent (in) :: functional
+   logical :: functionalAllowsSpin
+
+   functionalAllowsSpin = ((functional == indexCeperleyAlder) .or. &
+         & (functional == indexVonBarthHedin))
+
+end function functionalAllowsSpin
+
+
+! Evaluate a functional at all the points of a mesh. This is the one
+!   routine through which a program calls a functional, and the one place
+!   where the choice among the functionals is made.
+!
+! WHY ONE ROUTINE. Before it existed each program had a chain of tests of
+!   its own, one branch for each functional, and a functional added to
+!   this module had to be added to every chain. Now a functional is added
+!   here. This is also where a library of functionals (libxc, TODO R39)
+!   will stand: a case below would hand the arrays to the library whole,
+!   and no program that calls this routine would change.
+!
+! WHY ARRAYS. A caller always has many points: the engine a mesh around
+!   an atom, the atomic program a radial grid. Taking them all at once
+!   lets the choice be made once for the mesh and not once for each
+!   point, and it is the form a library expects. A functional written in
+!   this module remains a subroutine for ONE point, which is the easiest
+!   thing to write, to read and to test against a paper; the loop over
+!   the points is here.
+!
+! THE ARGUMENTS are those of the contract at the head of the module, each
+!   an array with one value for each point. The first five are always
+!   given. The rest are optional and are passed by name; they form three
+!   groups, and each group is given whole or not at all:
+!
+!!   in:   functional        the number from functionalIndex
+!!         numPoints         how many points
+!!         totalRho          density of all the electrons
+!!         spinDiffRho       spin difference; zeros without spin
+!!   out:  exchCorrEnergy    energy for each electron
+!!
+!!   optional, out:   potUp, potDown
+!!      Left out by a caller that wants the energy alone.
+!!   optional, in:    gradSqTotal, gradTotalDotSpin, gradSqSpin
+!!      Required for a functional that uses the gradient
+!!      (functionalUsesGradient). A functional of the density alone
+!!      does not look at them.
+!!   optional, out:   energyByGradSqTotal, energyByGradTotalDotSpin,
+!!                    energyByGradSqSpin
+!!      Only a functional that uses the gradient has them.
+!
+!   Every array is declared with the length numPoints, so a caller may
+!   pass a longer array and have its first numPoints elements used.
+!
+! THIS ROUTINE STOPS THE PROGRAM, with a message, when it is called in a
+!   way that could only give a wrong answer silently: with a number that
+!   is no functional's; with part of a group; without gradients for a
+!   functional that uses them; or asking a functional of the density
+!   alone for derivatives it does not have. A program that took its
+!   number from functionalIndex and checked it never meets these.
+!
+! TO ADD A FUNCTIONAL OF YOUR OWN: write its subroutine for one point,
+!   to the contract at the head of the module, with its formulas and
+!   their source in its comment; give it a name and a number among the
+!   constants; add a case to functionalIndex and one below; and make
+!   functionalUsesGradient and functionalAllowsSpin answer for it.
+subroutine evaluateFunctional (functional, numPoints, totalRho, &
+      & spinDiffRho, exchCorrEnergy, potUp, potDown, gradSqTotal, &
+      & gradTotalDotSpin, gradSqSpin, energyByGradSqTotal, &
+      & energyByGradTotalDotSpin, energyByGradSqSpin)
+
+   ! Make sure that there are not accidental variable declarations.
+   implicit none
+
+   ! Define the passed parameters (see the comment above for each).
+   integer, intent (in) :: functional
+   integer, intent (in) :: numPoints
+   real (kind=double), dimension (numPoints), intent (in)  :: totalRho
+   real (kind=double), dimension (numPoints), intent (in)  :: spinDiffRho
+   real (kind=double), dimension (numPoints), intent (out) :: &
+         & exchCorrEnergy
+   real (kind=double), dimension (numPoints), intent (out), optional :: &
+         & potUp, potDown
+   real (kind=double), dimension (numPoints), intent (in), optional :: &
+         & gradSqTotal, gradTotalDotSpin, gradSqSpin
+   real (kind=double), dimension (numPoints), intent (out), optional :: &
+         & energyByGradSqTotal, energyByGradTotalDotSpin, &
+         & energyByGradSqSpin
+
+   ! Define the local variables.
+   integer :: point
+   logical :: wantPotentials  ! The caller gave potUp and potDown.
+   logical :: haveGradients   ! The caller gave the three gradient numbers.
+   logical :: wantDerivatives ! The caller gave the three derivatives.
+   ! What a one-point subroutine returns, before it is stored in whichever
+   !   of the arrays the caller gave.
+   real (kind=double) :: pointEnergy
+   real (kind=double) :: pointPotUp
+   real (kind=double) :: pointPotDown
+   real (kind=double) :: pointBySqTotal
+   real (kind=double) :: pointByDot
+   real (kind=double) :: pointBySqSpin
+
+   ! Which of the three optional groups were given, and that each was
+   !   given whole.
+   wantPotentials  = present(potUp)
+   haveGradients   = present(gradSqTotal)
+   wantDerivatives = present(energyByGradSqTotal)
+   if (present(potDown) .neqv. wantPotentials) then
+      stop "evaluateFunctional: potUp and potDown are given together."
+   endif
+   if ((present(gradTotalDotSpin) .neqv. haveGradients) .or. &
+         & (present(gradSqSpin) .neqv. haveGradients)) then
+      stop "evaluateFunctional: the three gradients are given together."
+   endif
+   if ((present(energyByGradTotalDotSpin) .neqv. wantDerivatives) .or. &
+         & (present(energyByGradSqSpin) .neqv. wantDerivatives)) then
+      stop "evaluateFunctional: the three derivatives are given together."
+   endif
+
+   ! That what was given suits the functional.
+   if (functionalUsesGradient(functional) .and. .not. haveGradients) then
+      stop "evaluateFunctional: this functional needs the gradients."
+   endif
+   if (wantDerivatives .and. .not. functionalUsesGradient(functional)) then
+      stop "evaluateFunctional: this functional has no gradient derivatives."
+   endif
+
+   ! The choice, made once for the mesh. Each case is a loop over the
+   !   points that calls the functional's own subroutine and stores what
+   !   the caller asked for. No formula is here.
+   select case (functional)
+
+   case (indexWigner)
+      do point = 1, numPoints
+         call wigner (totalRho(point), spinDiffRho(point), pointEnergy, &
+               & pointPotUp, pointPotDown)
+         exchCorrEnergy(point) = pointEnergy
+         if (wantPotentials) then
+            potUp(point)   = pointPotUp
+            potDown(point) = pointPotDown
+         endif
+      enddo
+
+   case (indexCeperleyAlder)
+      do point = 1, numPoints
+         call ceperleyAlder (totalRho(point), spinDiffRho(point), &
+               & pointEnergy, pointPotUp, pointPotDown)
+         exchCorrEnergy(point) = pointEnergy
+         if (wantPotentials) then
+            potUp(point)   = pointPotUp
+            potDown(point) = pointPotDown
+         endif
+      enddo
+
+   case (indexHedinLundqvist)
+      do point = 1, numPoints
+         call hedinLundqvist (totalRho(point), spinDiffRho(point), &
+               & pointEnergy, pointPotUp, pointPotDown)
+         exchCorrEnergy(point) = pointEnergy
+         if (wantPotentials) then
+            potUp(point)   = pointPotUp
+            potDown(point) = pointPotDown
+         endif
+      enddo
+
+   case (indexVonBarthHedin)
+      do point = 1, numPoints
+         call vonBarthHedin (totalRho(point), spinDiffRho(point), &
+               & pointEnergy, pointPotUp, pointPotDown)
+         exchCorrEnergy(point) = pointEnergy
+         if (wantPotentials) then
+            potUp(point)   = pointPotUp
+            potDown(point) = pointPotDown
+         endif
+      enddo
+
+   case (indexPbe)
+      do point = 1, numPoints
+         call pbe (totalRho(point), spinDiffRho(point), &
+               & gradSqTotal(point), gradTotalDotSpin(point), &
+               & gradSqSpin(point), pointEnergy, pointPotUp, &
+               & pointPotDown, pointBySqTotal, pointByDot, pointBySqSpin)
+         exchCorrEnergy(point) = pointEnergy
+         if (wantPotentials) then
+            potUp(point)   = pointPotUp
+            potDown(point) = pointPotDown
+         endif
+         if (wantDerivatives) then
+            energyByGradSqTotal(point)      = pointBySqTotal
+            energyByGradTotalDotSpin(point) = pointByDot
+            energyByGradSqSpin(point)       = pointBySqSpin
+         endif
+      enddo
+
+   case default
+      stop "evaluateFunctional: not a functional of O_XCFunctionals."
+
+   end select
+
+end subroutine evaluateFunctional
 
 
 end module O_XCFunctionals

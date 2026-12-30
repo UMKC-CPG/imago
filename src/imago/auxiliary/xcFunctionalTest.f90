@@ -4,9 +4,10 @@
 !****************************************************************************
 !
 ! Exercise the module of exchange-correlation functionals, O_XCFunctionals
-!   (PSEUDOCODE 53.5, 55.5, 64.5, 65.5 and 66.5; DESIGN 29.9 checks 1 to
-!   4 and 9; DESIGN 30.9 check 1; DESIGN 38.10 checks 1, 3 and 4; DESIGN
-!   39.10 check 2; DESIGN 41.10 checks 1 to 3).
+!   (PSEUDOCODE 53.5, 55.5, 64.5, 65.5, 66.5 and 67.6; DESIGN 29.9 checks
+!   1 to 4 and 9; DESIGN 30.9 check 1; DESIGN 38.10 checks 1, 3 and 4;
+!   DESIGN 39.10 check 2; DESIGN 40.10 checks 1 and 2; DESIGN 41.10
+!   checks 1 to 3).
 !
 ! Inside the engine a functional is evaluated in the middle of the
 !   self-consistent cycle, at the points of a mesh, from densities that
@@ -20,6 +21,14 @@
 ! This program judges nothing. It prints what the module returned, and the
 !   companion test (test_xc_functionals.py in src/tests) decides whether
 !   that is right.
+!
+! A FUNCTIONAL IS REACHED AS THE ENGINE REACHES IT: the name is turned
+!   into the module's number for it with functionalIndex, all the points
+!   are read, and evaluateFunctional is called once for all of them. So a
+!   test of a functional made with this program also tests the routine
+!   that chooses among the functionals, and a functional added to the
+!   module needs no line here. Whether a functional's input lines carry
+!   two numbers or five is asked of the module (functionalUsesGradient).
 !
 ! INPUT, read list-directed from standard input, in one of three forms.
 !   The first word says which.
@@ -90,8 +99,9 @@
 !   a functional of the gradient. A test that wants one builds it from
 !   these, as a caller does.
 !
-!   "pbe" given a spin difference that is not zero stops the program from
-!   inside the module, with a message and a status that is not zero.
+!   "pbe" given a spin difference that is not zero at any point stops the
+!   program from inside the module, with a message and a status that is
+!   not zero, before a line is printed.
 !
 ! Every number is written with seventeen significant figures, which is
 !   enough to recover a double precision number exactly. All quantities
@@ -126,58 +136,100 @@ program xcFunctionalTest
    real (kind=double) :: gradSqSpin       ! (grad of the spin difference)
          ! dot itself.
 
-   ! What a functional returns.
-   real (kind=double) :: exchCorrEnergy ! Energy for each electron.
-   real (kind=double) :: potUp          ! Potential of a spin-up electron.
-   real (kind=double) :: potDown        ! Potential of a spin-down electron.
-
    ! What the correction to exchange returns, and the plain exchange.
    real (kind=double) :: addedEnergy
    real (kind=double) :: addedPot
    real (kind=double) :: exchEnergy
    real (kind=double) :: exchPot
 
-   ! What the functional of the gradient returns besides the three above:
-   !   the derivative of the energy in a unit volume with respect to each
-   !   of the three numbers of the gradient.
-   real (kind=double) :: energyByGradSqTotal
-   real (kind=double) :: energyByGradTotalDotSpin
-   real (kind=double) :: energyByGradSqSpin
-
    ! What one part of the functional of the gradient returns.
    real (kind=double) :: partEnergy
    real (kind=double) :: partPot
    real (kind=double) :: partByGradSq
+
+   ! For a functional (forms 1 and 3 with "pbe"): the module's number for
+   !   it, and what is read and returned for all the points at once,
+   !   because the module's one routine takes the points of a mesh
+   !   together. Read: the two densities and, for a functional of the
+   !   gradient, its three numbers. Returned: the energy for each
+   !   electron, the potential of an electron of each spin direction, and,
+   !   for a functional of the gradient, the derivative of the energy in a
+   !   unit volume with respect to each of the three numbers.
+   integer :: functional
+   real (kind=double), allocatable, dimension (:) :: meshTotalRho
+   real (kind=double), allocatable, dimension (:) :: meshSpinDiffRho
+   real (kind=double), allocatable, dimension (:) :: meshGradSqTotal
+   real (kind=double), allocatable, dimension (:) :: meshGradTotalDotSpin
+   real (kind=double), allocatable, dimension (:) :: meshGradSqSpin
+   real (kind=double), allocatable, dimension (:) :: meshEnergy
+   real (kind=double), allocatable, dimension (:) :: meshPotUp
+   real (kind=double), allocatable, dimension (:) :: meshPotDown
+   real (kind=double), allocatable, dimension (:) :: meshByGradSqTotal
+   real (kind=double), allocatable, dimension (:) :: meshByGradTotalDotSpin
+   real (kind=double), allocatable, dimension (:) :: meshByGradSqSpin
 
    ! Loop index.
    integer :: point
 
    read (5,*) firstWord
 
-   if ((trim(firstWord) == "ceperley-alder") .or. &
-         & (trim(firstWord) == "wigner") .or. &
-         & (trim(firstWord) == "hedin-lundqvist") .or. &
-         & (trim(firstWord) == "von-barth-hedin")) then
+   ! Is the word the name of a functional of the module?
+   functional = functionalIndex (firstWord)
+
+   if (functional /= functionalUnknown) then
 
       read (5,*) numPoints
-      do point = 1, numPoints
-         read (5,*) totalRho, spinDiffRho
-         select case (trim(firstWord))
-         case ("ceperley-alder")
-            call ceperleyAlder (totalRho, spinDiffRho, exchCorrEnergy, &
-                  & potUp, potDown)
-         case ("wigner")
-            call wigner (totalRho, spinDiffRho, exchCorrEnergy, potUp, &
-                  & potDown)
-         case ("von-barth-hedin")
-            call vonBarthHedin (totalRho, spinDiffRho, exchCorrEnergy, &
-                  & potUp, potDown)
-         case default
-            call hedinLundqvist (totalRho, spinDiffRho, exchCorrEnergy, &
-                  & potUp, potDown)
-         end select
-         write (6,fmt="(3es26.16e3)") exchCorrEnergy, potUp, potDown
-      enddo
+      allocate (meshTotalRho(numPoints))
+      allocate (meshSpinDiffRho(numPoints))
+      allocate (meshEnergy(numPoints))
+      allocate (meshPotUp(numPoints))
+      allocate (meshPotDown(numPoints))
+
+      if (functionalUsesGradient (functional)) then
+
+         ! Form 3 with the whole functional: five numbers a point in, six
+         !   out.
+         allocate (meshGradSqTotal(numPoints))
+         allocate (meshGradTotalDotSpin(numPoints))
+         allocate (meshGradSqSpin(numPoints))
+         allocate (meshByGradSqTotal(numPoints))
+         allocate (meshByGradTotalDotSpin(numPoints))
+         allocate (meshByGradSqSpin(numPoints))
+         do point = 1, numPoints
+            read (5,*) meshTotalRho(point), meshSpinDiffRho(point), &
+                  & meshGradSqTotal(point), meshGradTotalDotSpin(point), &
+                  & meshGradSqSpin(point)
+         enddo
+         call evaluateFunctional (functional, numPoints, meshTotalRho, &
+               & meshSpinDiffRho, meshEnergy, potUp=meshPotUp, &
+               & potDown=meshPotDown, gradSqTotal=meshGradSqTotal, &
+               & gradTotalDotSpin=meshGradTotalDotSpin, &
+               & gradSqSpin=meshGradSqSpin, &
+               & energyByGradSqTotal=meshByGradSqTotal, &
+               & energyByGradTotalDotSpin=meshByGradTotalDotSpin, &
+               & energyByGradSqSpin=meshByGradSqSpin)
+         do point = 1, numPoints
+            write (6,fmt="(6es26.16e3)") meshEnergy(point), &
+                  & meshPotUp(point), meshPotDown(point), &
+                  & meshByGradSqTotal(point), &
+                  & meshByGradTotalDotSpin(point), meshByGradSqSpin(point)
+         enddo
+
+      else
+
+         ! Form 1: two numbers a point in, three out.
+         do point = 1, numPoints
+            read (5,*) meshTotalRho(point), meshSpinDiffRho(point)
+         enddo
+         call evaluateFunctional (functional, numPoints, meshTotalRho, &
+               & meshSpinDiffRho, meshEnergy, potUp=meshPotUp, &
+               & potDown=meshPotDown)
+         do point = 1, numPoints
+            write (6,fmt="(3es26.16e3)") meshEnergy(point), &
+                  & meshPotUp(point), meshPotDown(point)
+         enddo
+
+      endif
 
    elseif (trim(firstWord) == "exchange-correction") then
 
@@ -192,23 +244,16 @@ program xcFunctionalTest
                & exchPot
       enddo
 
-   elseif ((trim(firstWord) == "pbe") .or. &
-         & (trim(firstWord) == "pbe-exchange") .or. &
+   elseif ((trim(firstWord) == "pbe-exchange") .or. &
          & (trim(firstWord) == "pbe-correlation")) then
 
+      ! Form 3 with one part. A part is not a functional of the module's
+      !   list, so it is called by itself, one point at a time.
       read (5,*) numPoints
       do point = 1, numPoints
          read (5,*) totalRho, spinDiffRho, gradSqTotal, gradTotalDotSpin, &
                & gradSqSpin
          select case (trim(firstWord))
-         case ("pbe")
-            call pbe (totalRho, spinDiffRho, gradSqTotal, &
-                  & gradTotalDotSpin, gradSqSpin, exchCorrEnergy, potUp, &
-                  & potDown, energyByGradSqTotal, &
-                  & energyByGradTotalDotSpin, energyByGradSqSpin)
-            write (6,fmt="(6es26.16e3)") exchCorrEnergy, potUp, potDown, &
-                  & energyByGradSqTotal, energyByGradTotalDotSpin, &
-                  & energyByGradSqSpin
          case ("pbe-exchange")
             call pbeExchange (totalRho, gradSqTotal, partEnergy, partPot, &
                   & partByGradSq)

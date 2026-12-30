@@ -461,6 +461,93 @@ def test_unknown_functional_is_refused(xc_program, tmp_path):
 
 
 # ------------------------------------------------------------------ #
+#     The choice among the functionals (DESIGN 40.10 checks 1, 2)     #
+# ------------------------------------------------------------------ #
+#
+# The test program does not choose among the functionals itself.  It
+#   hands the first word of its input to the module (functionalIndex),
+#   asks the module whether that functional uses the gradient
+#   (functionalUsesGradient), and calls the module's one routine for
+#   all its points (evaluateFunctional) -- the same three steps the
+#   engine takes.  So EVERY test in this file that names a functional
+#   passes through the routine that chooses, and holds what it reaches
+#   to that functional's own published formula: a routine that reached
+#   the wrong functional would fail the functional's own tests.  The
+#   tests below pin what those do not: how a name is matched, and that
+#   the module's answer about the gradient is what decides the form of
+#   the input and of the output.
+
+def test_functional_name_is_matched_exactly(xc_program, tmp_path):
+    """A functional is known by its name exactly as xc_code.dat writes
+    it.  The same word with a capital letter is the name of nothing
+    and is refused, not quietly taken for the functional it resembles."""
+    for name in FUNCTIONAL_NAMES + (PBE,):
+        altered = name.capitalize()
+        assert altered != name
+        completed = _run_program(
+            xc_program, str(tmp_path),
+            [altered + "\n", "1\n",
+             _number_line([1.0, 0.0, 0.0, 0.0, 0.0])],
+            check=False)
+        assert completed.returncode != 0, altered
+        assert altered in completed.stderr + completed.stdout
+        assert not completed.stdout.strip()
+
+
+@pytest.mark.parametrize("name", FUNCTIONAL_NAMES)
+def test_density_functional_takes_two_numbers_and_returns_three(
+        xc_program, tmp_path, name):
+    """A functional of the density alone is given the density and the
+    spin difference at each point and returns three numbers: the energy
+    and the two potentials.  One line comes back for each point."""
+    densities = [0.5, 0.05, 0.005]
+    completed = _run_program(
+        xc_program, str(tmp_path),
+        [name + "\n", f"{len(densities)}\n"]
+        + [_number_line([rho, 0.0]) for rho in densities])
+    lines = [line.split() for line in completed.stdout.splitlines()
+             if line.split()]
+    assert len(lines) == len(densities)
+    assert all(len(fields) == 3 for fields in lines)
+
+
+def test_gradient_functional_takes_five_numbers_and_returns_six(
+        xc_program, tmp_path):
+    """The functional of the gradient is given three gradient numbers
+    besides the two densities and returns three derivatives besides
+    the energy and the two potentials."""
+    densities = [0.5, 0.05, 0.005]
+    completed = _run_program(
+        xc_program, str(tmp_path),
+        [PBE + "\n", f"{len(densities)}\n"]
+        + [_number_line([rho, 0.0, 0.01 * rho, 0.0, 0.0])
+           for rho in densities])
+    lines = [line.split() for line in completed.stdout.splitlines()
+             if line.split()]
+    assert len(lines) == len(densities)
+    assert all(len(fields) == 6 for fields in lines)
+
+
+def test_the_functionals_are_different_functionals(xc_program, tmp_path):
+    """At one density with equal spin populations, the functionals whose
+    correlation formulas differ give different energies.  (von
+    Barth-Hedin is not among them: at equal spin populations it IS
+    Hedin-Lundqvist, which a test of its own holds it to.)  Two names
+    that reached one routine would give the same number here."""
+    rho = float(density_of(2.0))
+    energies = {}
+    for name in (CEPERLEY_ALDER, WIGNER, HEDIN_LUNDQVIST):
+        energy, _, _ = run_functional(
+            xc_program, str(tmp_path), [rho], [0.0], name)
+        energies[name] = energy[0]
+    found = run_gradient_functional(
+        xc_program, str(tmp_path), PBE, [rho], [0.0])
+    energies[PBE] = found[WHOLE_ENERGY][0]
+    values = list(energies.values())
+    assert len(set(values)) == len(values), energies
+
+
+# ------------------------------------------------------------------ #
 #     Wigner and Hedin-Lundqvist: equal spin populations only         #
 # ------------------------------------------------------------------ #
 
