@@ -161,6 +161,82 @@ watch alongside the main thread. Reserve them for genuinely
 parallel work or broad read-only searches, and only after an
 explicit, transparent yes.
 
+## Several Sessions in One Working Tree
+
+The programmer runs more than one Claude session in this
+working tree at a time, each on a separate piece of work. The
+sessions share everything: the files, the git index, the chain
+documents and the ledgers. Two sessions on separate work do not
+collide by editing the same lines. They collide when one of them
+acts on "everything that has changed" and so takes up the
+other's unfinished work. That has happened: a build script took
+its list of files from `git diff`, and compiled another
+session's half-made edit into its test engine.
+
+**Each session keeps one claim file**, written before its first
+edit: `jobs/claude/claims/<work-name>.md`, where the name is that
+of the session's directory under `jobs/claude/`. A session
+writes only its own claim, so there is nothing to lock. `jobs/`
+is not tracked, so a claim never reaches a commit. The claim
+states:
+
+- the name of the work and the date it started;
+- every file under `src/` that the session edits or will edit;
+- the numbers it has reserved: BUG, SEC and task numbers, and
+  new sections of the chain documents;
+- the build trees, overlay `bin` directories and scratch
+  directories that are its own.
+
+Keep the claim current. A file is added to it before the file
+is edited, not afterwards.
+
+**The rules.**
+
+1. **Read every claim before starting, and write your own
+   before the first edit.** Then read the others once more. If
+   two claims name the same file or the same number, the one
+   written later stops and asks the programmer.
+2. **Never edit a file that another claim names.** If the work
+   turns out to need one, stop and ask. This scheme protects
+   sessions whose work is separate; it does not make two
+   sessions safe on the same code, and this rule is what turns
+   that case into a question.
+3. **Name files explicitly, from your own claim.** A build
+   script, a patch, a copy into a build tree or a test run never
+   takes its list of files from `git diff`, `git status` or a
+   wildcard over the tree.
+4. **Commit by path.** `git commit <paths>` commits those paths
+   and nothing else, whatever else is staged. Never
+   `git add -A`, `git add .` or `git commit -a`; and never a
+   plain `git commit` after `git add`, because the index is
+   shared and may hold the other session's files. Check
+   `git status` first: a file you do not recognise belongs to
+   someone else and is left alone.
+5. **Never restore across the tree.** No `git stash`, no
+   `git reset`, no `git checkout` or `git restore` of anything
+   but a file in your own claim, and of that file only after
+   confirming it holds no change you have not saved.
+6. **Reserve a number before using it.** Look at the register
+   (the ledger, the index of the chain document, the task file)
+   and at every claim, take the next free number, and write it
+   into your claim first.
+7. **Edit a shared register in one small step.** The ledgers,
+   the indexes of the chain documents, `dev/TODO.md` and the
+   memory index are edited by every session. Read the file
+   immediately before the edit, change only your own entry or
+   row, and never write the whole file back.
+8. **Build only in your own trees.** Never build in, copy files
+   into, or remove anything from a build tree, an overlay or a
+   scratch directory that another claim names. To reuse
+   another session's compiled objects, ask.
+9. **Delete the claim when the work is committed.** A claim
+   whose session has ended without doing so is not yours to
+   remove: report it to the programmer.
+
+A session that finds another session's work mixed into its own
+-- in a build, a commit or a file -- stops, says so plainly, and
+changes nothing of the other's.
+
 ## Coding Style
 
 ### Line Length
