@@ -772,9 +772,10 @@ that follows, each needing its own design before any code.
   helium runs byte for byte, the three rows the engine
   must refuse refused, a new row of the table used with
   no change to the engine, `von-barth-hedin` offered by
-  `atomRSCF`. NOT installed: the engine (serial and MPI),
-  `atomRSCF`, `atomXCTest` and `xcFunctionalTest` go
-  together, on his word. Next in the order of
+  `atomRSCF`. Installed by the programmer 2026-12-30,
+  together with the repair of BUG-037; the baselines for
+  later work are `jobs/claude/one_call/runs_baseline/`
+  (DESIGN 40.14). Next in the order of
   ARCHITECTURE 18.10: `pbe` with spin (R59), then the
   library (R39). Left
   open by step 6, and small: the 0.02 s that the stage gained
