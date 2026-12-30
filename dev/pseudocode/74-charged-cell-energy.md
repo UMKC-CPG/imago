@@ -63,8 +63,10 @@ Consequences.
 
 ### 74.3 The Change
 
-`use` list: add `O_Potential, only: potDim, intgConsts, potAlphas`,
+`use` list: add `O_Potential, only: intgConsts, potAlphas`,
 `O_Lattice, only: realCellVolume` and `O_Constants, only: pi`.
+Every array below has `potDim` elements and each sum runs over the
+whole of it, so `potDim` itself is not named.
 
 New locals, all NEW:
 
@@ -109,13 +111,16 @@ change are `jobs/claude/charged_cell/runs/`; `offset_terms.py`
 there computes `Phi0` from the files of a run.
 
 1. **Neutral runs do not move.** The 21 serial reference runs
-   write the same three data files as before the change, and the
-   same main output apart from the three new lines. In each,
-   `netElectrons` is zero to rounding.
+   write the same three data files as before the change, byte for
+   byte. In each, `netElectrons` is zero to rounding (below 1e-13).
+   Because it is rounding and not zero, the lines of the main
+   output that print an energy to 17 digits may differ in the last
+   two; apart from those and the three new lines the main output
+   is the same.
 2. **The potential does not move.** Each charged run (silicon of 8
    atoms and helium at four box sizes, with one electron added or
-   removed) writes the same potential file and the same levels as
-   before.
+   removed) writes the same potential file as before, and the same
+   iteration file in every column but the total energy.
 3. **The energy moves by the term and nothing else.** For each of
    those runs, new energy less old energy equals the printed
    `netChargeEnergy` to the printed digits, and the printed

@@ -23,7 +23,10 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   the third "for now". The rulings are recorded in 21.11.
 - [ ] Q2. Code PSEUDOCODE 74 (`sumElecStatEnergy` of
   `src/imago/scfEnergy.F90`) and run its acceptance (74.4).
-  Closes BUG-040.
+  Closes BUG-040. Coded 2026-12-30 and all six items met with the
+  serial engine (the ledger entry holds the numbers); awaits the
+  programmer's acceptance, a test with the engine built for
+  several processes, and installation.
 - [ ] Q3. DESIGN and PSEUDOCODE for the statement of the charge:
   the option of `makeinput.py`, the record in `imago.dat`, and the
   stop when the electron count disagrees with it (ARCHITECTURE

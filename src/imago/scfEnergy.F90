@@ -61,9 +61,9 @@ contains
 !   former is the more accurate of the two.
 !
 !! Arguments (in):
-!!    charges             Its members total, valence, residualByTerm and
-!!                        nuclear: the total, valence, residual and nuclear
-!!                        charges.
+!!    charges             Its members total, valence, neutral,
+!!                        residualByTerm and nuclear: the total, valence,
+!!                        neutral, residual and nuclear charges.
 !!    elecStat            Its six pieces, from makeElecStatPot.
 !! Arguments (in and out):
 !!    energies            Its member elecStat is set: the electrostatic
@@ -72,9 +72,21 @@ contains
 !! Reads from other modules:
 !!    nucPotTrace         Valence electron - nucleus energy from the wave
 !!                        functions.
+!!    intgConsts          Electrons that a unit coefficient of each term
+!!                        of the potential holds, on all sites of its type.
+!!    potAlphas           Exponent of the Gaussian of each term.
+!!    realCellVolume      Volume of the cell.
+!
+! A CELL WITH NET CHARGE (DESIGN 46). When the electrons of the cell do not
+!   balance its nuclei, one more term is added and three lines are printed;
+!   the comment at that place in the body explains it. In a neutral cell
+!   the term is zero.
 subroutine sumElecStatEnergy (charges, elecStat, energies)
 
    ! Import necessary modules.
+   use O_Constants, only: pi
+   use O_Lattice, only: realCellVolume
+   use O_Potential, only: intgConsts, potAlphas
    use O_ValeCharge, only: nucPotTrace
    use O_SCFData, only: scfCharges, scfElecStatPot, scfEnergies
 
@@ -89,6 +101,12 @@ subroutine sumElecStatEnergy (charges, elecStat, energies)
    ! Define the local variables of this routine.
    real (kind=double) :: elecStatEnergyDiff ! How much the correction at
          ! the end of this routine changed the electrostatic energy.
+   real (kind=double) :: netElectrons ! Electrons of the cell less its
+         ! protons: zero for a neutral cell, +1 with one electron added.
+   real (kind=double) :: meanNeutralPot ! The potential of the neutral
+         ! part of every site, averaged over the cell (DESIGN 46.2).
+   real (kind=double) :: netChargeEnergy ! The term that a cell with net
+         ! charge adds to the electrostatic energy (DESIGN 46.4).
 
    ! Calculate the total electrostatic energy minus that of the isolated cores.
    !   The total charge, with the nuclear charge simulated by the shortest
@@ -205,6 +223,65 @@ subroutine sumElecStatEnergy (charges, elecStat, energies)
    !        combines NEUT_V and RES and a CORE on the right. The operator is
    !        local.
    !
+
+
+   ! THE TERM OF A CELL WITH NET CHARGE (DESIGN 46; PSEUDOCODE 74).
+   !
+   ! The charge of each site was divided (divideCharge) into a neutral part,
+   !   which balances the nucleus of the site, and a residual on the site's
+   !   broadest Gaussian. The residuals of the whole cell add up to its net
+   !   charge: zero when the electrons balance the nuclei, and not zero when
+   !   the user has asked for a cell with an electron added or removed.
+   !
+   ! The sum above counts the interaction between the residuals and the
+   !   neutral parts as one half from each side:
+   !!     half 1   the residuals in the potential of the neutral parts,
+   !!              summed over the lattice in real space;
+   !!     half 2   the neutral parts in the potential of the residuals,
+   !!              from the reciprocal-space (Ewald) sum.
+   !   The Ewald sum leaves out its term of zero wave vector. That is the
+   !   same as spreading a uniform background through the cell which holds
+   !   as much charge as the residuals and of the opposite sign, and it is
+   !   what makes the sum of a charged cell finite. So half 2 is really
+   !   the neutral parts in the potential of the residuals AND the
+   !   background. The background meets the potential of the neutral parts
+   !   at its average over the cell, which gives
+   !!     half 2 = half 1 - netElectrons * meanNeutralPot
+   !   In a neutral cell the two halves are equal. In a charged cell the sum
+   !   of the two is neither the energy with the background nor the energy
+   !   without it. The lines below add what half 2 lacks, so that the
+   !   interaction is counted as twice half 1. The energy is then the
+   !   derivative partner of the levels as they are printed: the energy to
+   !   add one electron is the level that the electron enters. (It still
+   !   differs by what the correction of the electron count in
+   !   fitValenceCharge leaves; see DESIGN 46.6.)
+   !
+   ! The average potential. A Gaussian exp(-a r^2) that holds n electrons,
+   !   together with a point charge of -n at its centre, has a potential
+   !   whose integral over all space is -(pi/a) n. The neutral part of a
+   !   site is a sum of such pairs, the point charges adding up to the
+   !   nucleus, so the average over a cell of volume V is
+   !!     meanNeutralPot = -(pi/V) * sum over terms k of
+   !!                       intgConsts(k) * neutral(k) / potAlphas(k)
+   !   It is negative (an electron is attracted, on average, into a neutral
+   !   atom) and in a solid it does not depend on the size of the cell.
+   !
+   ! There is no test for a neutral cell. For one, netElectrons is zero to
+   !   rounding and the term changes no printed digit; and every run prints
+   !   its net charge, so that a charge nobody intended is seen.
+   netElectrons = sum(intgConsts(:) * charges%residualByTerm(:))
+
+   meanNeutralPot = -(pi / realCellVolume) * &
+         & sum(intgConsts(:) * charges%neutral(:) / potAlphas(:))
+
+   netChargeEnergy = 0.5_double * netElectrons * meanNeutralPot
+
+   energies%elecStat = energies%elecStat + netChargeEnergy
+
+   write (20,*) 'Net electrons of the cell:', netElectrons
+   write (20,*) 'Mean potential of the neutral sites:', meanNeutralPot
+   write (20,*) 'Net-charge term of the electrostatic energy:', &
+         & netChargeEnergy
 
 
    ! Correct for the difference between the actual and fitted valence charge
