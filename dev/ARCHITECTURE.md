@@ -36,6 +36,7 @@ in `README.md`.
 | 18 | [The Exchange-Correlation Functional Module][18] |
 | 19 | [Dividing `makeSCFPot`][19] |
 | 20 | [Forces on the Atoms and Stress on the Cell][20] |
+| 21 | [Cells with Net Charge][21] |
 
 [1]: architecture/01-repository-layout.md
 [2]: architecture/02-module-map.md
@@ -57,6 +58,7 @@ in `README.md`.
 [18]: architecture/18-xc-functional-module.md
 [19]: architecture/19-dividing-makescfpot.md
 [20]: architecture/20-forces-and-stress.md
+[21]: architecture/21-cells-with-net-charge.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates
      the file. Numbers are never reused. -->

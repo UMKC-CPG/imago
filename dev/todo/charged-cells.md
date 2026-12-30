@@ -1,0 +1,50 @@
+# Cells with Net Charge
+
+Tasks of the campaign that carries VISION Goal 11 (a cell with net
+charge as a calculation in its own right, whose energy and levels
+are a stated, consistent pair) from VISION down to code. Tag: Q.
+The programmer accepted the goal on 2026-12-30 (entry V6 of
+`vision.md`).
+
+The chain so far: ARCHITECTURE 21; DESIGN 46 with PSEUDOCODE 74
+(the bookkeeping of the electrostatic energy, which repairs
+BUG-040). The derivation and the runs behind them are recorded in
+`dev/notes/charged-cell-energy-2026-12-30.md` and
+`jobs/claude/charged_cell/`.
+
+Nothing is coded until the governing PSEUDOCODE section exists.
+
+## Open
+
+- [x] Q1. Rulings on ARCHITECTURE 21.11: which energy is reported
+  (DESIGN 46.4), how the charge is stated in the input, and
+  whether an odd number of electrons without spin polarization
+  warns or is refused. RULED 2026-12-30: all three as proposed,
+  the third "for now". The rulings are recorded in 21.11.
+- [ ] Q2. Code PSEUDOCODE 74 (`sumElecStatEnergy` of
+  `src/imago/scfEnergy.F90`) and run its acceptance (74.4).
+  Closes BUG-040.
+- [ ] Q3. DESIGN and PSEUDOCODE for the statement of the charge:
+  the option of `makeinput.py`, the record in `imago.dat`, and the
+  stop when the electron count disagrees with it (ARCHITECTURE
+  21.9, step 3; 21.11, item 2).
+- [ ] Q4. DESIGN and PSEUDOCODE for the warning on an odd number
+  of electrons without spin polarization, and a spin-polarized
+  repeat of the standing test (ARCHITECTURE 21.9, step 4).
+- [ ] Q5. The correction of the electron count (ARCHITECTURE
+  21.6). Decided in the force work, task F1 of
+  `forces-and-stress.md`; this entry exists so that the standing
+  test of ARCHITECTURE 21.8 is run on whichever remedy is chosen,
+  and so that the water runs of the note are repeated to see
+  whether the slope against 1/L returns to that of a point charge.
+- [ ] Q6. Measure how much of a localized defect state the
+  uncorrected fit misses, and whether a fuller set of fitting
+  Gaussians reduces it (section 9 of the note). No run has been
+  made.
+- [ ] Q7. The quantities a run must report for finite-size
+  corrections, and the Python layers that combine several runs
+  (ARCHITECTURE 21.7; step 6 of 21.9). Not designed.
+- [ ] Q8. Silicon cells of 216 atoms with one electron added and
+  one removed. Held by the programmer until the derivation was
+  done (2026-12-30); the note judges them worth their cost only
+  after Q2 and Q5.

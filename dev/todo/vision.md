@@ -67,6 +67,29 @@
   on cost was reworded to claim only what is known. Both edits
   are in the draft. A sentence on the electron-count correction
   waits for F1.
+- [x] V6. Add Goal 11 (a cell with net charge as a calculation
+  in its own right, whose energy and levels are a stated,
+  consistent pair) to VISION. ACCEPTED by the programmer
+  2026-12-30 as drafted. Drafted the same day at the
+  programmer's direction, so that work on charged cells is
+  done inside the chain from the start. Points in the draft
+  that were recommendations: that the charge is stated
+  by name where the input is made; that the cell is completed
+  by a uniform background and the older practice of
+  fractional nuclear charges is not adopted; that combining
+  several runs into the energy of a defect belongs to the
+  Python layers; and that the quantities deep level transient
+  spectroscopy reports beyond the level itself are left to
+  goals of their own. Sections written with the goal:
+  ARCHITECTURE 21, DESIGN 46, PSEUDOCODE 74. Sections that
+  still need checking: ARCHITECTURE 20.4
+  and task F1 of `forces-and-stress.md` (the electron-count
+  correction now serves two goals); the "Purpose" section of
+  VISION, which counts the prongs of current work; DESIGN 42
+  and PSEUDOCODE 71 (the force is the derivative of the
+  energy DESIGN 46 defines; no position-dependent term is
+  added). The work below the goal is tracked in
+  `charged-cells.md` (tag Q).
 
 ---
 

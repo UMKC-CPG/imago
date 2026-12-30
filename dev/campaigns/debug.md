@@ -3674,6 +3674,45 @@ underflow really does reach exactly zero.
             Not tested: the engine built for several processes
             (`kpoints.f90` holds no message passing).
 
+### BUG-040 -- the electrostatic energy of a cell with net charge
+### is half way between two consistent definitions
+- File:     `src/imago/scfEnergy.F90` (`sumElecStatEnergy`)
+- Variant:  [BOTH]
+- Category: LOGIC
+- Severity: S2 for a cell whose `NUM_ELECTRONS` does not balance
+            the nuclei: the reported energy is off by half the
+            net electrons times the average potential of the
+            neutral sites (0.22 for each electron in silicon).
+            No effect on a neutral cell.
+- Status:   open. Found 2026-12-30 in the charged-cell test
+            (`jobs/claude/charged_cell/`). Specified as DESIGN
+            46 and PSEUDOCODE 74; not coded.
+- Evidence: silicon, 8 and 64 atoms, one electron added or
+            removed by editing `NUM_ELECTRONS`. The energy to
+            add or remove the electron, less the mean of the
+            level in the two charge states, is 0.242 (removed)
+            and 0.194 to 0.196 (added) in both cells. The
+            derivation predicts 0.24219, 0.24217, 0.19765 and
+            0.19606 (`dev/notes/charged-cell-energy-2026-12-30.md`,
+            section 6; `offset_terms.py` in the run directory).
+- Analysis: the interaction of the residual charges with the
+            neutral sites is counted as one half from each side.
+            One half uses the real-space potential of the
+            neutral sites; the other uses the Ewald potential of
+            the residuals, which carries the uniform background
+            that the omitted term of zero wave vector stands
+            for. With net charge the halves differ by the net
+            electrons times the average potential of the neutral
+            sites, and the sum is consistent with neither the
+            energy that includes the background nor the one
+            that leaves it out.
+- Fix:      (planned) add half the net electrons times that
+            average potential, so that the reported energy pairs
+            with the levels as printed; print both numbers.
+            DESIGN 46.6 says what this leaves unrepaired: the
+            correction of the electron count, worth 0.02 to 0.03
+            for a difference between charge states in silicon.
+
 <!-- Template -- copy for each new finding:
 
 ### BUG-001 -- <short title>

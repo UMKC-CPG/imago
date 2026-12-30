@@ -504,3 +504,95 @@
    the new assembly exists, a run that asks for forces is
    refused.
 
+11. **Treat a cell with net charge as a calculation in its own
+   right, whose energy and whose levels are a stated, consistent
+   pair.** A cell has net charge when the number of its
+   electrons does not balance the charge of its nuclei. Imago
+   has always accepted such a cell without knowing it: the
+   number of electrons is an input that nothing compares with
+   the nuclei. What it then reports has never been defined.
+
+   **What charged cells are for.** A defect in a semiconductor
+   or an insulator traps and releases carriers, and each of
+   those events changes the charge of the defect by one
+   electron. The energy at which it happens, measured from a
+   band edge, is what deep level transient spectroscopy and its
+   optical variants observe. Computing it needs the total energy
+   of the same cell in two charge states and a level of the
+   perfect crystal to measure from. The ionization of a
+   molecule, and any other question about adding or removing an
+   electron, needs the same two things. The comparison with
+   such experiments is the reason for this goal. The quantities
+   those experiments report beyond the level itself (rates of
+   capture and emission, cross sections, optical thresholds)
+   are not part of it and are to be taken up as goals of their
+   own.
+
+   **The user states the charge.** A charged cell is asked for
+   by name, with its charge, where the input is made. It is
+   never the side effect of an edited number. Every run reports
+   the net charge of its cell, zero included, so that a charge
+   nobody intended cannot pass unseen.
+
+   **The cell is made neutral by a uniform background, and the
+   output says so.** The sums over the lattice that give the
+   electrostatic potential exist only for a neutral cell. A
+   charged cell is completed by a uniform charge of the
+   opposite sign spread through it. This is the standard
+   treatment and it is the one Imago's sums already imply. The
+   older practice of adding a fraction of charge to every
+   nucleus is not adopted.
+
+   **The energy and the levels are a pair.** Removing an
+   electron from a state costs the energy of that state: the
+   total energy changes by the level, where both are well
+   defined. That holds only if the energy and the potential in
+   the Hamiltonian count every interaction the same way and
+   measure potential from the same zero. Which interactions the
+   reported energy counts, and where the zero of the levels
+   lies, are fixed, written down and printed. A user who
+   compares two charge states, or a charged cell with the
+   perfect crystal, is never left to guess a constant.
+
+   **The standing test is the level against the difference of
+   two energies.** Add or remove one electron, converge both
+   cells, and compare the difference of their energies with
+   the level the electron entered or left. The comparison is
+   made in cells of more than one size and for states of more
+   than one kind, and it is kept as a permanent test, in the
+   way the finite difference of the energy is kept for the
+   force (Goal 10).
+
+   **The fitted density limits the accuracy, and the limit is
+   measured.** The reported energy is computed with the density
+   fitted to atom-centred Gaussians, corrected to hold the right
+   number of electrons. That correction acts differently on
+   states that the fit represents with different accuracy, and
+   a difference between two charge states carries what is left.
+   The same correction stands between the Hamiltonian and the
+   energy in the force (Goal 10), and one remedy is to serve
+   both. Until it is in place a run with net charge says that
+   its energy differences are limited by it, and by how much.
+
+   **The size of the cell is part of the answer.** A charge in
+   a periodic cell meets its own images and the background.
+   The energy therefore approaches that of an isolated charge
+   only as the cell grows, in a known way. The run reports the
+   quantities that the standard corrections need. Applying
+   them, and combining energies of several runs into the energy
+   of a defect, is the work of the Python layers (Goal 4), not
+   of the engine.
+
+   **An odd number of electrons needs spin.** A cell that gains
+   or loses one electron generally holds an unpaired one. Such
+   a run is made with spin polarization, or it says plainly
+   that it was not.
+
+   **The order of work.** The bookkeeping of the energy comes
+   first, because every later step is checked against it. The
+   statement of the charge in the input, the report in the
+   output and the check of spin follow. The accuracy of the fit
+   is taken up with the force work. Corrections for the size of
+   the cell, and the question of how well the band gap itself
+   is described, come after and may need goals of their own.
+
