@@ -437,7 +437,21 @@ that follows, each needing its own design before any code.
   (26.12); no mutation check of the tests; the gaps of R37.
 - [ ] R33. What the functions a basis adds should be, and the
   potential they are solved in. ON HOLD behind R26 by the
-  programmer's direction of 2026-12-23. RESUME FROM
+  programmer's direction of 2026-12-23. TAKEN UP AGAIN
+  2026-12-30, when VISION Principle 18 was added (the basis
+  serves interpretation and spectra, not only energy). To be
+  checked against that principle: ARCHITECTURE 17.3 (what
+  `basisContract` takes as the added functions), 17.8 (the
+  checks) and 17.12 (the basis-quality report), ARCHITECTURE
+  16 where it states what a fitted basis is judged by, and
+  DESIGN 25, 26 and 27. The programmer agreed the same day
+  that the occupied orbitals stay the atom's own and the
+  added functions get a construction with its own setting,
+  not the edge of the Gaussian list; which construction is
+  to be decided by scores on a fixed set of solids against a
+  reference in which every Gaussian is free (first trials:
+  `jobs/claude/basis_reach/trial/`). Not yet in
+  ARCHITECTURE. RESUME FROM
   `dev/notes/basis-strategy-2026-12-23.md`, which holds every
   measurement and every point decided; DESIGN 27 is an earlier
   draft, set aside, whose rulings are no longer awaited. State
@@ -500,6 +514,19 @@ that follows, each needing its own design before any code.
   negligible height (a change to DESIGN 26.4 and 26.10).
   Bends in 20 bound d functions of the minimal basis have no
   known cause. Only the Schroedinger equation was surveyed.
+  Two more, found 2026-12-30 while every element was run in
+  `atomRSCF` for the table of R35
+  (`jobs/claude/basis_reach/`), neither acted on. The shipped
+  `atomSCF.dat` of nobelium gives 5f one electron where the
+  neutral atom has fourteen, so the shipped nobelium atom is
+  an ion of charge 13; this is the likely cause of the two
+  negative exponents in its `gauss.fit`. And `atomRSCF` with
+  `EQUATION dirac` stops on thallium at iteration 28, "the
+  energy of orbital 6s(1/2) did not converge", while the
+  change of the potential was falling steadily (1e-4);
+  thallium runs with `schroedinger` and `scalar`, and all 102
+  other elements run with `dirac`. Cause not examined; the
+  run is `jobs/claude/basis_reach/runs/dirac/tl/`.
 - [x] R38. One module of exchange-correlation functionals that
   the engine and `atomRSCF` both compile, in place of the two
   codings that ARCHITECTURE 17.6 allows for now. Means taking

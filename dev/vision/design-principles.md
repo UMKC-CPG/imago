@@ -211,3 +211,32 @@
     not a dial for the basis. The cost is accepted: for any single
     material a tuned basis would do somewhat better than the stored
     one.
+18. **The basis must serve interpretation and spectra, not only
+    energy.** A calculation is read in the language of chemistry
+    (which orbitals of which atoms make up a band, how much charge
+    an atom holds, how strong a bond is), and it is asked for
+    spectra, whose transitions end in states that hold no electron
+    in the ground state. A basis chosen for the lowest total energy
+    alone can serve both badly, so three things are required of it.
+    First, the smallest basis of an element is the atom's own
+    occupied orbitals, obtained with the Hamiltonian the calculation
+    itself uses. It is what the decomposition of a result into
+    orbitals rests on, and no gain elsewhere is bought by changing
+    it. Second, every function of the basis has one definite
+    angular momentum, because the selection rules of a spectrum and
+    the s, p, d and f character of a state are carried by that and
+    by nothing else. Third, the functions added beyond the atom's
+    own orbitals are there for what they let a material describe:
+    the change in shape of the occupied orbitals on bonding, and
+    the states above them that a spectrum reaches. They are judged
+    by that, in materials, and not by whether each resembles a state
+    of the free atom. Where an added function can be a real orbital
+    of an atom in the condition an experiment creates (an atom that
+    has lost charge, or has a hole in its core), that is a reason to
+    prefer it. A procedure for making a basis is therefore tested on
+    more than the total energy: on the energies of the lowest empty
+    states, on a computed spectrum, and on whether the decomposition
+    still reads sensibly. These are among the tests a revision could
+    have failed that Principle 17 asks for. The cost is accepted: a
+    basis built for energy alone would reach a given total energy
+    with fewer functions.
