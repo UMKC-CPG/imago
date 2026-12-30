@@ -1,6 +1,8 @@
 ## 71. The Force on the Atoms: the Terms of the Fitted Charges
 
-**Status: drafted 2026-12-30. Nothing is coded.**
+**Status: coded 2026-12-30; the checks of 71.8 hold.** Form 2
+of the exchange-correlation term (weightings 4 and 5 of 71.7)
+waits for PSEUDOCODE 72.
 
 Implements DESIGN 42.10 (terms 5 and 6), DESIGN 44.4, part A,
 and DESIGN 44.6 (form 2 of term 7). Parent architecture:
@@ -238,9 +240,9 @@ order as before, so the stored matrices are expected to be the
 same bit for bit; 71.8 checks that. The loop over the nucleus
 function, after this block, is unchanged.
 
-`aboveThreshold`, `loopIndex`, `currentMinNumAlpha` and
-`currentMaxNumAlpha` are no longer used in the routine and are
-removed from it.
+`aboveThreshold`, `loopIndex`, `currentMinNumAlpha`,
+`currentMaxNumAlpha` and `potMagnitude` are no longer used in the
+routine and are removed from it.
 
 ### 71.5 `fittedChargeForce`
 
@@ -417,6 +419,15 @@ end subroutine fittedChargeForce
    of DESIGN 42.10, written in the setup's variables. `slope` is
    `f'(d)`; for the overlap `f'(d) / d` is formed directly since
    it has no division by d.
+   The factor `(2/sqrt(pi)) exp (-c**2) / c - erf (c) / c**2` of
+   the nucleus formula is the slope of `erf (c) / c`. For small
+   c its two parts are each about `1/c` and nearly cancel, and c
+   is small when a broad Gaussian meets a sharp nucleus (`c =
+   alpha_a d / sqrt (nu)`). A function `slopeOfErfOverArg (c)`
+   of the module forms it: for `c < 0.01` from the series
+   `(2/sqrt(pi)) (-2c/3 + 2c^3/5 - c^5/7 + c^7/27)`, whose next
+   term is below 1e-16 of the first there, and otherwise as
+   written.
 5. **A distance of zero between two different sites** cannot
    occur in a structure the engine accepts; the routine stops
    with a message if `d2 < smallThresh` for `i /= j`, in place
@@ -509,3 +520,55 @@ Under `jobs/claude/force_fitted_charges/`.
    (DESIGN 44.6).
 6. **Form 2** has no test here; it waits for `v_core` (PSEUDOCODE
    72) and is then reported as DESIGN 44.11, item 8, asks.
+
+**How checks 2 to 4 are made** (`slope_one.sh` there). A copy of
+the engine with one added block writes the coefficient lists the
+force routine was given and the three parts it returned, with
+all their digits. The atom is moved by -2h, -h, +h and +2h; the
+setup is run at each position; the stored tables are read from
+its file; and the five-point slope of each energy expression is
+taken with the engine's own lists (`slope_check.py`). The three
+checks therefore share their runs.
+
+**Decks.** `15d_quartz_300` cannot serve as it stands: its
+functional (code 300) brings the relativistic layer and its mesh
+is reduced by symmetry, and the force stage refuses both. The
+check uses a copy with `XC_CODE` 100 and only the identity among
+the point operations (`decks/15d_quartz_100_whole`).
+
+**The reference +0.031559 of check 2 cannot be held to 1e-8.**
+It has five digits, and it was measured on another run: one
+converged to 1e-9 where the reference deck stops at 1e-4, so
+with other coefficients, and before the repair of BUG-037
+changed the walk of `residualQ`. Which of the two accounts for
+the difference was not separated. On the reference deck the
+engine gives +0.0315642321 and the slope measured with the same
+coefficients agrees with it (below); the old number agrees to
+its fourth digit.
+
+**Results (2026-12-30).** All hold.
+
+1. The three data files of the 24 runs are the baseline's byte
+   for byte. The main output differs by one line in each run,
+   "Point group operations kept", which the repair of BUG-039
+   (`e775e48`, another piece of work, committed meanwhile) now
+   prints. `h5diff` finds the setup files of the four runs
+   identical.
+2. to 4. Engine less five-point slope, in hartree/bohr:
+
+   | system, atom, axis | h | electrostatic | fit-overlap | xc-overlap |
+   |---|---|---|---|---|
+   | water, H 2, x | 0.01 | -9.2e-10 | -2.2e-09 | -4.5e-10 |
+   | water, H 2, x | 0.005 | -4.9e-11 | -1.4e-10 | -2.8e-11 |
+   | water, O 1, y | 0.005 | 1.7e-10 | -1.2e-10 | 2.6e-12 |
+   | quartz, Si 1, x | 0.005 | 5.6e-11 | -1.6e-10 | 3.6e-11 |
+   | quartz, O 4, y | 0.005 | 3.7e-11 | -1.7e-10 | 2.4e-11 |
+
+   Halving h divides the difference by sixteen, as the error of a
+   five-point slope does, so what remains is the error of the
+   slope and not of the engine. The parts themselves are of
+   order 0.01 to 1. (Quartz, Si 1, z: every part is 2e-8 or less
+   by symmetry, and agrees to 2e-12.)
+5. On water, quartz and KNbO3 (125 k-points) the sum over the
+   atoms of each of the three parts is 2e-16 or less. A run on
+   two processes gives the same forces as the serial run.

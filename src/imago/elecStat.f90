@@ -116,10 +116,6 @@ subroutine neutralAndNuclearQPot
    integer, dimension (2) :: currentNumAlphas ! This stores the number of
          ! alphas for potential type of the current i-loop and j-loop atoms.
          ! (1) is i, and (2) is j.
-   integer :: currentMinNumAlpha ! This is the minimum of the two values in
-         ! currentNumAlphas(:)
-   integer :: currentMaxNumAlpha ! This is the maximum of the two values in
-         ! currentNumAlphas(:)
    real (kind=double), allocatable, dimension (:,:) :: currentAlphas
    real (kind=double), allocatable, dimension (:,:) :: currentAlphasSqrt
 
@@ -128,13 +124,15 @@ subroutine neutralAndNuclearQPot
          ! number alphas are being dealt with out of all alphas in the system.
          ! This is in reference to potDim.
    integer :: matrixIndex(2) ! Index record keeping variables.
-   integer :: loopIndex(2) ! Index record keeping variables.
    integer :: arrayIndex ! Index record keeping variables.
 
-   ! Flag variables to indicate some state in the calculation and control the
-   !   program flow.
-   integer :: aboveThreshold ! A simple 0,1 flag to test whether or not we have
-         ! exceeded the requested level of accuracy of a given calculation set.
+   ! The pairs of Gaussians that one pair of sites adds at one distance, as
+   !   listStaircasePairs lists them.
+   integer :: numPairs  ! How many pairs are in the list.
+   integer :: pairIndex ! Loop index over the list.
+   integer, allocatable, dimension (:) :: pairAlpha1 ! For each pair, the
+         ! number of its Gaussian among those of the type of site i.
+   integer, allocatable, dimension (:) :: pairAlpha2 ! The same for site j.
 
    ! Local intermediate matrices.  These are used to speed calculation of the
    !   above matrices.
@@ -182,7 +180,6 @@ subroutine neutralAndNuclearQPot
          ! However, some of the multiplications can be removed so that only
          ! the effect of the superlattice potential site seperation is left.
    real (kind=double) :: coeff ! The same as the above applies to this.
-   real (kind=double) :: potMagnitude
 
    ! Determine if this calculation has already been completed by a
    !   previous Imago execution. Root alone reads the attribute (it
@@ -226,6 +223,11 @@ subroutine neutralAndNuclearQPot
    allocate (currentAlphas       (maxNumPotAlphas,2))
    allocate (currentAlphasSqrt   (maxNumPotAlphas,2))
 
+   ! The list of pairs can hold every pair of two types, which no walk
+   !   exceeds.
+   allocate (pairAlpha1 (maxNumPotAlphas*maxNumPotAlphas))
+   allocate (pairAlpha2 (maxNumPotAlphas*maxNumPotAlphas))
+
    ! Initialize any factors not taken from the constants module.
    x2Pi        = 2.0_double * pi
    sqrtPi      = sqrt(pi)
@@ -250,8 +252,6 @@ subroutine neutralAndNuclearQPot
    ! Initialize other variables.
    currentNumAlphas(:) = 0
    currentType(:)      = 0
-   currentMinNumAlpha  = 0
-   currentMaxNumAlpha  = 0
 
    ! Deal the outer site loop across the ranks (DESIGN 9.2): each
    !   rank accumulates its contiguous site range into its private
@@ -412,12 +412,6 @@ subroutine neutralAndNuclearQPot
             initAlphaIndex(2) = finAlphaIndex(2)
             finAlphaIndex(2)  = finAlphaIndex(2) + currentNumAlphas(2)
 
-
-            ! Identify some useful values for this loop iteration that will be
-            !   used to control later loops and summations.
-            currentMinNumAlpha = min(currentNumAlphas(1),currentNumAlphas(2))
-            currentMaxNumAlpha = max(currentNumAlphas(1),currentNumAlphas(2))
-
             do k = 1, currentNumAlphas(2)
 
                ! Assign values for the matrix that contributes the alphas of
@@ -483,137 +477,48 @@ subroutine neutralAndNuclearQPot
             potSiteOffsetSqrd = sum((minSepVector(:) - cellDimsReal(:,k))**2)
             potSiteOffset = sqrt(potSiteOffsetSqrd)
 
-            ! Initialize a flag to check whether or not we are beyond the
-            !   requested accuracy level.  This will only remain zero when the
-            !   site i and site j are the same site and k = 1 (site j is in the
-            !   original cell, not a replicated cell).
-            aboveThreshold = 0
+            ! List the pairs of Gaussians that this pair of sites adds at
+            !   this distance: the walk down the diagonal that the long
+            !   comment above describes, written once in listStaircasePairs
+            !   so that the force on the atoms (fittedChargeForce) walks
+            !   exactly the same pairs. The list is empty when even the two
+            !   broadest Gaussians are too sharp to reach across.
+            call listStaircasePairs (currentNumAlphas(1),currentNumAlphas(2),&
+                  & reducedPotAlpha,potSiteOffsetSqrd,numPairs,pairAlpha1,&
+                  & pairAlpha2)
 
-            ! Initiate a loop to fill in the non-local part and the gaussian
-            !   local part. 
-            do l = 1, currentMinNumAlpha - 1
+            ! Add each listed pair to the non-local part or the gaussian
+            !   local part, and to the overlap.  l is the Gaussian of site i
+            !   and m is the Gaussian of site j.
+            do pairIndex = 1, numPairs
+               l = pairAlpha1(pairIndex)
+               m = pairAlpha2(pairIndex)
 
-               ! Define the strength of the overlap for the most distant
-               !   reaching alphas.  (All later alpha comparisons will be
-               !   against values larger than those in reducedPotAlpha(l,l).
-               potMagnitude = reducedPotAlpha(l,l) * potSiteOffsetSqrd
+               ! Identify the current matrix indices.
+               matrixIndex(1) = initAlphaIndex(1) + l
+               matrixIndex(2) = initAlphaIndex(2) + m
 
-               ! If this magnitude is outside the range of our requested
-               !   accuracy level, then we don't need to calculate anymore.
-               if (potMagnitude > logElecThresh) then
-                  aboveThreshold = 1
-                  exit
+               ! Determine if this current set will apply to the local
+               !   or the non-local part of the electroStatic matrix set.
+               if (abs(potSiteOffsetSqrd) >= smallThresh) then
+                  nonLocalNeutQPot(matrixIndex(2),matrixIndex(1)) = &
+                     & nonLocalNeutQPot(matrixIndex(2),matrixIndex(1)) + &
+                     & neutralQPotCoeff(l,m) / potSiteOffset * &
+                     & (- error_fn(currentAlphasSqrt(l,1)*potSiteOffset) + &
+                     & (+ error_fn(reducedPotAlphaSqrt(l,m)*potSiteOffset)))
+               else
+                  localNeutQPot(matrixIndex(2),matrixIndex(1)) = &
+                     & localNeutQPot(matrixIndex(2),matrixIndex(1)) + &
+                     & neutralQPotCoeff(l,m) * x2InvSqrtPi * &
+                     & reducedPotAlphaSqrt(l,m)
                endif
-               do m = l, currentNumAlphas(2)
 
-                  ! Identify the current matrix indices.
-                  matrixIndex(1) = initAlphaIndex(1) + l
-                  matrixIndex(2) = initAlphaIndex(2) + m
-
-                  ! Determine if this current set will apply to the local
-                  !   or the non-local part of the electroStatic matrix set.
-                  if (abs(potSiteOffsetSqrd) >= smallThresh) then
-                     nonLocalNeutQPot(matrixIndex(2),matrixIndex(1)) = &
-                        & nonLocalNeutQPot(matrixIndex(2),matrixIndex(1)) + &
-                        & neutralQPotCoeff(l,m) / potSiteOffset * &
-                        & (- error_fn(currentAlphasSqrt(l,1)*potSiteOffset) + &
-                        & (+ error_fn(reducedPotAlphaSqrt(l,m)*potSiteOffset)))
-                  else
-                     localNeutQPot(matrixIndex(2),matrixIndex(1)) = &
-                        & localNeutQPot(matrixIndex(2),matrixIndex(1)) + &
-                        & neutralQPotCoeff(l,m) * x2InvSqrtPi * &
-                        & reducedPotAlphaSqrt(l,m)
-                  endif
-
-                  ! Calculate the electroStatic potential Overlap matrix ??
-                  potAlphaOverlap(matrixIndex(2),matrixIndex(1)) = &
-                     & potAlphaOverlap(matrixIndex(2),matrixIndex(1)) + &
-                     & potOverlapCoeff(l,m) * exp(-reducedPotAlpha(l,m) * &
-                     & potSiteOffsetSqrd)
-               enddo
-
-               ! This next loop is the same as the previous one except that
-               !   the indices on the matrices and arrays are reversed.
-               do m = l+1, currentNumAlphas(1)
-
-                  ! Identify the current matrix indices.
-                  matrixIndex(1) = initAlphaIndex(1) + m
-                  matrixIndex(2) = initAlphaIndex(2) + l
-
-                  ! Determine if this current set will apply to the local
-                  !   or the non-local part of the electroStatic matrix set.
-                  if (abs(potSiteOffsetSqrd) >= smallThresh) then
-                     nonLocalNeutQPot(matrixIndex(2),matrixIndex(1)) = &
-                        & nonLocalNeutQPot(matrixIndex(2),matrixIndex(1)) + &
-                        & neutralQPotCoeff(m,l) / potSiteOffset * &
-                        & (- error_fn(currentAlphasSqrt(m,1)*potSiteOffset) + &
-                        & (+ error_fn(reducedPotAlphaSqrt(m,l)*potSiteOffset)))
-                  else
-                     localNeutQPot(matrixIndex(2),matrixIndex(1)) = &
-                        & localNeutQPot(matrixIndex(2),matrixIndex(1)) + &
-                        & neutralQPotCoeff(m,l) * x2InvSqrtPi * &
-                        & reducedPotAlphaSqrt(m,l)
-                  endif
-
-                  ! Calculate the electroStatic potential Overlap matrix ??
-                  potAlphaOverlap(matrixIndex(2),matrixIndex(1)) = &
-                     & potAlphaOverlap(matrixIndex(2),matrixIndex(1)) + &
-                     & potOverlapCoeff(m,l) * exp(-reducedPotAlpha(m,l) * &
-                     & potSiteOffsetSqrd)
-               enddo
+               ! Calculate the electroStatic potential Overlap matrix ??
+               potAlphaOverlap(matrixIndex(2),matrixIndex(1)) = &
+                  & potAlphaOverlap(matrixIndex(2),matrixIndex(1)) + &
+                  & potOverlapCoeff(l,m) * exp(-reducedPotAlpha(l,m) * &
+                  & potSiteOffsetSqrd)
             enddo
-
-            ! Check if the above loop set was aborted or not.  If not, it means
-            !   that we have to
-            if (aboveThreshold == 0) then
-               do m = l,currentMaxNumAlpha
-                  if (currentNumAlphas(1) <= currentNumAlphas(2)) then
-
-                     ! Identify the current loop indices.
-                     loopIndex(1) = l
-                     loopIndex(2) = m
-
-                     ! Identify the current matrix indices.
-                     matrixIndex(1) = initAlphaIndex(1) + l
-                     matrixIndex(2) = initAlphaIndex(2) + m
-                  else
-
-                     ! Identify the current loop indices.
-                     loopIndex(1) = m
-                     loopIndex(2) = l
-
-                     ! Identify the current matrix indices.
-                     matrixIndex(1) = initAlphaIndex(1) + m
-                     matrixIndex(2) = initAlphaIndex(2) + l
-                  endif
-
-                  ! Determine if this current set will apply to the local
-                  !   or the non-local part of the electroStatic matrix set.
-                  if (abs(potSiteOffsetSqrd) >= smallThresh) then
-                     nonLocalNeutQPot(matrixIndex(2),matrixIndex(1)) = &
-                        & nonLocalNeutQPot(matrixIndex(2),matrixIndex(1)) + &
-                        & neutralQPotCoeff(loopIndex(1),loopIndex(2)) / &
-                        & potSiteOffset * &
-                        & (- error_fn(currentAlphasSqrt(loopIndex(1),1) * &
-                        & potSiteOffset) + &
-                        & (error_fn(reducedPotAlphaSqrt(loopIndex(1),&
-                        & loopIndex(2))*potSiteOffset)))
-                  else
-                     localNeutQPot(matrixIndex(2),matrixIndex(1)) = &
-                        & localNeutQPot(matrixIndex(2),matrixIndex(1)) +&
-                        & neutralQPotCoeff(loopIndex(1),loopIndex(2)) * &
-                        & x2InvSqrtPi * &
-                        & reducedPotAlphaSqrt(loopIndex(1),loopIndex(2))
-                  endif
-
-                  ! Calculate the electroStatic potential Overlap matrix ??
-                  potAlphaOverlap(matrixIndex(2),matrixIndex(1)) = &
-                     & potAlphaOverlap(matrixIndex(2),matrixIndex(1)) + &
-                     & potOverlapCoeff(loopIndex(1),loopIndex(2)) * &
-                     & exp(-reducedPotAlpha(loopIndex(1),loopIndex(2)) * &
-                     & potSiteOffsetSqrd)
-               enddo
-            endif
 
             ! Begin another loop to calculate the gaussian screened nuclear
             !   charge integral vector.
@@ -686,6 +591,8 @@ subroutine neutralAndNuclearQPot
    deallocate (currentAlphas)
    deallocate (currentAlphasSqrt)
    deallocate (neutralQPotCoeff)
+   deallocate (pairAlpha1)
+   deallocate (pairAlpha2)
 
    ! Combine every rank's partial accumulators onto root -- the sum
    !   of the dealt ranges IS the serial result -- and gather the
@@ -1180,13 +1087,14 @@ subroutine residualQ
    myLoopSeconds(1) = real (clockAfter - clockBefore, double)&
          & / real (clockRate, double)
 
-   ! Deallocate the variables that will not be used later.
+   ! Deallocate the variables that will not be used later. The reciprocal
+   !   lattice vectors (cellDimsRecip, cellSizesRecip of O_Lattice) are NOT
+   !   among them: the force on the atoms sums over them again after the
+   !   SCF cycle (fittedChargeForce), and cleanUpLattice releases them.
    deallocate (reducedPotAlphaSqrt)
    deallocate (currentAlphas)
    deallocate (currentAlphasSqrt)
    deallocate (currentAlphasFactor)
-   deallocate (cellDimsRecip)
-   deallocate (cellSizesRecip)
    deallocate (phase)
    deallocate (recipCellExp)
    deallocate (minReducedAlphaSqrt)
@@ -1233,5 +1141,700 @@ subroutine residualQ
    deallocate (nonLocalResidualQ)
 
 end subroutine residualQ
+
+
+! List the pairs of Gaussians that two potential sites contribute at one
+!   distance (PSEUDOCODE 71.3).
+!
+! THE PICTURE. Each site carries a list of Gaussians in order of rising
+!   exponent, so the first of each list is the broadest and reaches
+!   farthest. Lay the pairs out as a table with the Gaussians of the first
+!   site down the side and those of the second along the top. The overlap
+!   of a pair falls off with distance as exp(-m d**2), where m = a b/(a+b)
+!   is the "reduced" exponent of the pair, so the pairs that matter at a
+!   large distance are in the corner of the table where both are broad.
+!
+! THE WALK goes down the diagonal of the table from that corner. At step l
+!   it looks at the diagonal pair (l,l). If that pair is too sharp to reach
+!   across the distance (m d**2 above the electrostatic cut-off) the walk
+!   stops, because every pair still to come is sharper. Otherwise it takes
+!   the rest of row l (Gaussian l of the first site with Gaussians l and
+!   up of the second) and the rest of column l (Gaussians l+1 and up of
+!   the first site with Gaussian l of the second), and moves on. The pairs
+!   taken at each step form an L, and the steps together a staircase.
+!
+! WHAT THE WALK DOES NOT DO, which matters to anyone comparing numbers. It
+!   tests only the diagonal pair of each step, so the far ends of a row or
+!   a column that it takes may be pairs beyond the cut-off. And the last
+!   step, at the end of the shorter list, is taken without any test. So a
+!   few pairs beyond the cut-off are included. They are tiny, but the
+!   stored matrices contain them, and the force on the atoms must be the
+!   derivative of exactly what is stored. That is why the walk is written
+!   here once, for the setup (neutralAndNuclearQPot) and the force
+!   (fittedChargeForce) alike.
+!
+! THE ORDER of the list is the order in which the setup has always added
+!   the pairs, so that each sum it forms is the same to the last bit.
+subroutine listStaircasePairs (numAlphas1, numAlphas2, reducedPotAlpha, &
+      & offsetSqrd, numPairs, pairAlpha1, pairAlpha2)
+
+   ! Import necessary modules.
+   use O_Kinds
+   use O_Lattice, only: logElecThresh
+
+   ! Make certain that no implicit variables are accidently declared.
+   implicit none
+
+   ! Define passed dummy variables.
+   integer, intent (in) :: numAlphas1 ! Gaussians of the type of the first
+         ! site.
+   integer, intent (in) :: numAlphas2 ! Gaussians of the type of the second
+         ! site.
+   real (kind=double), dimension (:,:), intent (in) :: reducedPotAlpha ! The
+         ! reduced exponent a b/(a+b) of each pair; the first index is the
+         ! Gaussian of the first site.
+   real (kind=double), intent (in) :: offsetSqrd ! The squared distance
+         ! between the two centres.
+   integer, intent (out) :: numPairs ! How many pairs are listed.
+   integer, dimension (:), intent (out) :: pairAlpha1 ! For each pair, its
+         ! Gaussian of the first site. The caller gives room for every pair
+         ! of the two types, which no list exceeds.
+   integer, dimension (:), intent (out) :: pairAlpha2 ! The same for the
+         ! second site.
+
+   ! Define local variables.
+   integer :: l ! The step along the diagonal.
+   integer :: m ! The place along a row or a column.
+   integer :: minNumAlphas ! The length of the shorter of the two lists.
+   integer :: maxNumAlphas ! The length of the longer.
+   logical :: walkStopped  ! True once a diagonal pair was out of reach.
+
+   minNumAlphas = min(numAlphas1,numAlphas2)
+   maxNumAlphas = max(numAlphas1,numAlphas2)
+   numPairs     = 0
+   walkStopped  = .false.
+
+   ! Every step but the last: test the diagonal pair, then take its row
+   !   and its column.
+   do l = 1, minNumAlphas - 1
+
+      ! Every pair still to come has a larger reduced exponent than this
+      !   one, so if this one is out of reach the walk is over.
+      if (reducedPotAlpha(l,l) * offsetSqrd > logElecThresh) then
+         walkStopped = .true.
+         exit
+      endif
+
+      ! The row: Gaussian l of the first site with l and up of the second.
+      do m = l, numAlphas2
+         numPairs = numPairs + 1
+         pairAlpha1(numPairs) = l
+         pairAlpha2(numPairs) = m
+      enddo
+
+      ! The column: Gaussians l+1 and up of the first site with Gaussian l
+      !   of the second.
+      do m = l+1, numAlphas1
+         numPairs = numPairs + 1
+         pairAlpha1(numPairs) = m
+         pairAlpha2(numPairs) = l
+      enddo
+   enddo
+
+   ! The last step, taken without a test: the last Gaussian of the shorter
+   !   list with what remains of the longer.
+   if (.not. walkStopped) then
+      do m = minNumAlphas, maxNumAlphas
+         numPairs = numPairs + 1
+         if (numAlphas1 <= numAlphas2) then
+            pairAlpha1(numPairs) = minNumAlphas
+            pairAlpha2(numPairs) = m
+         else
+            pairAlpha1(numPairs) = m
+            pairAlpha2(numPairs) = minNumAlphas
+         endif
+      enddo
+   endif
+
+end subroutine listStaircasePairs
+
+
+! The slope of erf(x)/x with respect to x (PSEUDOCODE 71.5, note 4).
+!
+! The function erf(x)/x appears in the potential of a screened nucleus
+!   felt by a Gaussian charge, and the force needs its slope:
+!
+!!     d/dx [ erf(x)/x ] = (2/sqrt(pi)) exp(-x**2)/x - erf(x)/x**2
+!
+!   For small x each of the two parts is about 1/x and they nearly cancel
+!   (the slope itself is about -4x/(3 sqrt(pi))), so the formula loses
+!   digits exactly where x is small: a broad Gaussian beside a sharp
+!   nucleus. There the slope is taken from the power series of erf,
+!
+!!     erf(x)/x = (2/sqrt(pi)) (1 - x**2/3 + x**4/10 - x**6/42 + x**8/216 ..)
+!!     slope    = (2/sqrt(pi)) (-2x/3 + 2x**3/5 - x**5/7 + x**7/27 ..)
+!
+!   whose first term left out is below 1e-16 of the first term for x < 0.01.
+function slopeOfErfOverArg (x)
+
+   ! Import necessary modules.
+   use O_Kinds
+   use O_Constants, only: pi
+   use O_MathSubs, only: error_fn
+
+   ! Make certain that no implicit variables are accidently declared.
+   implicit none
+
+   ! Define the function result and the passed dummy variable.
+   real (kind=double) :: slopeOfErfOverArg
+   real (kind=double), intent (in) :: x ! The argument; positive.
+
+   ! Define local variables.
+   real (kind=double) :: x2InvSqrtPi ! 2 / sqrt(pi)
+   real (kind=double) :: xSqrd       ! x**2
+
+   x2InvSqrtPi = 2.0_double / sqrt(pi)
+   xSqrd       = x * x
+
+   if (x < 0.01_double) then
+      slopeOfErfOverArg = x2InvSqrtPi * x * (-2.0_double/3.0_double + &
+            & xSqrd * (2.0_double/5.0_double + xSqrd * &
+            & (-1.0_double/7.0_double + xSqrd / 27.0_double)))
+   else
+      slopeOfErfOverArg = x2InvSqrtPi * exp(-xSqrd) / x - &
+            & error_fn(x) / xSqrd
+   endif
+
+end function slopeOfErfOverArg
+
+
+! The force on the atoms from the fitted charges (DESIGN 42.10, 44.4;
+!   PSEUDOCODE 71.5).
+!
+! WHAT THE SETUP BUILT, AND WHAT THIS ROUTINE DIFFERENTIATES. The two setup
+!   routines above fill four tables of integrals between the Gaussians
+!   that carry the fitted charge and potential, each a function of the
+!   distance d between two centres:
+!
+!!     overlap          of Gaussian alpha (site i) with Gaussian beta (site j)
+!!     neutral charge   the potential at Gaussian alpha of the neutral
+!!                      charge built on Gaussian beta
+!!     nucleus          the potential at Gaussian alpha of the screened
+!!                      nucleus of site j
+!!     residual charge  the potential at Gaussian alpha of the residual
+!!                      charge of the type of site j (an Ewald sum: a
+!!                      part in real space and a part in reciprocal space)
+!
+!   The energy is these tables multiplied by lists of coefficients (the
+!   fitted charges) and added up. When an atom moves, d changes, and the
+!   force is minus the change of the energy. The coefficients are held
+!   fixed here: how they change with the atoms is accounted for by other
+!   parts of the force (DESIGN 42.4). So this routine repeats the loops of
+!   the setup, pair of sites by pair of sites and cell by cell, and where
+!   the setup added a function f(d) it adds the slope f'(d) times the
+!   coefficients, along the unit vector from one centre to the other.
+!
+! EXACTLY THE SAME TERMS. The setup cuts its sums off (the walk of
+!   listStaircasePairs, the exit of the loop over the nucleus, the walk
+!   over lattice vectors of residualQ). The force must be the derivative
+!   of the energy as it was summed, so each loop here is cut off by the
+!   same test at the same place as its loop in the setup.
+!
+! TWO RESULTS.
+!
+!!     forceElectrostatic   The force from the electrostatic energy of the
+!!                          fitted charges: the neutral, nucleus and
+!!                          residual tables with the weights that
+!!                          sumElecStatEnergy gives them,
+!!                             1/2 (total + nuclear)(alpha) neutral(beta)
+!!                             1/2 (total + nuclear)(alpha) residual(type j)
+!!                             - valence(alpha)        [the nucleus table]
+!!     forceOverlap         The derivative of the overlap table under each
+!!                          "weighting" that the caller lists: a pair of
+!!                          coefficient lists, one for the Gaussian of
+!!                          site j and one for that of site i.
+!
+!   The routine is not told what a weighting means. The overlap of the
+!   fitting Gaussians enters the energy in more than one way (through the
+!   fit of the valence charge, and through the exchange-correlation energy)
+!   and the caller, which knows the terms of the force, makes one weighting
+!   for each. For a weighting the caller also says who moves: both
+!   Gaussians, each with its own site, or only the Gaussian of site i.
+!
+! WHO IS CREDITED. For the ordered pair (i,j) the routine gathers the
+!   derivative of the energy with respect to the position of site i. Every
+!   function here depends only on the vector between the two centres, so
+!   the derivative with respect to the position of site j is minus that.
+!   The force is minus the derivative: it is subtracted at site i and
+!   added at site j. Every pair of sites is visited in both orders, as in
+!   the setup; the two visits are different terms of the energy (the
+!   Gaussian "alpha" is on site i in one and on site j in the other), so
+!   nothing is counted twice.
+!
+! A SITE WITH ITSELF, and with its own periodic images, gives no force and
+!   is skipped. Where both Gaussians move, the two centres move together
+!   and the distance does not change. Where only one moves, the images at
+!   +L and -L have the same weights and opposite vectors, and cancel.
+!
+! THE RANGE OF FIRST SITES is an argument so that the loop can be dealt
+!   among the processes as the setup's loop is. The results are ADDED to
+!   the two arrays, which the caller has set to zero.
+subroutine fittedChargeForce (firstSite, lastSite, chargeTotal, &
+      & chargeValence, chargeNeutral, chargeNuclear, residualByType, &
+      & numOverlapWeights, weightOnSecond, weightOnFirst, creditBothSites, &
+      & forceOverlap, forceElectrostatic)
+
+   ! Import necessary modules.
+   use O_Kinds
+   use O_Constants, only: dim3, pi, smallThresh
+   use O_Lattice, only: numCellsReal, cellDimsReal, cellSizesReal, &
+         & numCellsRecip, cellDimsRecip, cellSizesRecip, logElecThresh, &
+         & realCellVolume, findLatticeVector
+   use O_PotTypes, only: potTypes, maxNumPotAlphas, minPotAlpha
+   use O_PotSites, only: numPotSites, potSites
+   use O_MathSubs, only: error_fn
+   use O_MPI, only: stopMPI
+
+   ! Make certain that no implicit variables are accidently declared.
+   implicit none
+
+   ! Define passed dummy variables.
+   integer, intent (in) :: firstSite, lastSite ! The range of first sites i
+         ! that this call covers.
+   real (kind=double), dimension (:), intent (in) :: chargeTotal ! The
+         ! fitted total charge: one coefficient for each potential Gaussian.
+   real (kind=double), dimension (:), intent (in) :: chargeValence ! The
+         ! fitted valence charge.
+   real (kind=double), dimension (:), intent (in) :: chargeNeutral ! The
+         ! neutral part of the fitted charge.
+   real (kind=double), dimension (:), intent (in) :: chargeNuclear ! The
+         ! Gaussian charges that stand for the nuclei.
+   real (kind=double), dimension (:), intent (in) :: residualByType ! The
+         ! residual charge of each potential type.
+   integer, intent (in) :: numOverlapWeights ! How many weightings of the
+         ! overlap derivative the caller asks for.
+   real (kind=double), dimension (:,:), intent (in) :: weightOnSecond ! For
+         ! each weighting, the coefficient list for the Gaussian of site j.
+         ! Indices: (potential Gaussian, weighting).
+   real (kind=double), dimension (:,:), intent (in) :: weightOnFirst ! The
+         ! same for the Gaussian of site i.
+   logical, dimension (:), intent (in) :: creditBothSites ! For each
+         ! weighting: .true. if both Gaussians move, each with its own site;
+         ! .false. if only the Gaussian of site i moves.
+   real (kind=double), dimension (:,:,:), intent (inout) :: forceOverlap
+         ! ADDED TO: the force from the overlap under each weighting.
+         ! Indices: (x y z, potential site, weighting).
+   real (kind=double), dimension (:,:), intent (inout) :: forceElectrostatic
+         ! ADDED TO: the force from the electrostatic energy of the fitted
+         ! charges. Indices: (x y z, potential site).
+
+   ! Define the local loop control variables.
+   integer :: i ! The first site.
+   integer :: j ! The second site.
+   integer :: k ! A cell (lattice vector) of real or reciprocal space.
+   integer :: a, b ! Gaussians of the types of site i and of site j.
+   integer :: w ! A weighting of the overlap derivative.
+   integer :: pairIndex ! Place in the list of pairs of Gaussians.
+
+   ! What changes when the type of a site changes. (1) is site i, (2) is j.
+   integer, dimension (2) :: currentType ! The types of the two sites.
+   integer, dimension (2) :: currentNumAlphas ! Their numbers of Gaussians.
+   integer :: firstTerm1 ! The number of potential Gaussians of the system
+         ! that come before the first Gaussian of site i.
+   integer :: firstTerm2 ! The same for site j.
+   integer :: nextTerm2  ! The first Gaussian after those of site j.
+   integer :: typeOfJ ! The count of types met so far in the loop over j:
+         ! the index of the type of site j in residualByType, as the setup
+         ! (residualQ) indexes its table.
+   integer :: alphaTerm ! Gaussian a of site i among all of the system.
+   integer :: betaTerm  ! Gaussian b of site j among all of the system.
+   real (kind=double), allocatable, dimension (:,:) :: currentAlphas ! The
+         ! exponents of the two types: (Gaussian, 1 or 2).
+   real (kind=double), allocatable, dimension (:,:) :: currentAlphasSqrt
+         ! Their square roots.
+   real (kind=double), allocatable, dimension (:,:) :: reducedPotAlpha ! The
+         ! reduced exponent a b/(a+b) of each pair: (of site i, of site j).
+   real (kind=double), allocatable, dimension (:,:) :: reducedPotAlphaSqrt
+         ! Its square root.
+   real (kind=double), allocatable, dimension (:,:) :: neutralQPotCoeff
+         ! pi**3 / (a b)**1.5: the factor of the neutral-charge function.
+   real (kind=double), allocatable, dimension (:,:) :: potOverlapCoeff
+         ! (pi/(a+b))**1.5: the factor of the overlap.
+   real (kind=double), allocatable, dimension (:) :: minReducedAlpha ! For
+         ! each Gaussian of site i, its reduced exponent with the smallest
+         ! exponent of the whole system. It is the exponent of the smooth
+         ! function that the Ewald sum of the residual charge subtracts in
+         ! real space and adds back in reciprocal space.
+   real (kind=double), allocatable, dimension (:) :: minReducedAlphaSqrt
+         ! Its square root.
+   real (kind=double), allocatable, dimension (:,:) :: recipFactor ! For
+         ! each reciprocal lattice vector G and Gaussian of site i:
+         ! exp(-G**2 / (4 minReducedAlpha)) / G**2.
+   real (kind=double), allocatable, dimension (:) :: recipSine ! For each
+         ! reciprocal lattice vector: sin(G . separation of the two sites).
+
+   ! The pairs of Gaussians of one pair of sites at one distance.
+   integer :: numPairs
+   integer, allocatable, dimension (:) :: pairAlpha1
+   integer, allocatable, dimension (:) :: pairAlpha2
+
+   ! Positions and distances.
+   real (kind=double), dimension (dim3) :: potSiteSep ! Position of site i
+         ! less that of site j.
+   real (kind=double), dimension (dim3) :: latticeVector ! The lattice
+         ! vector nearest to potSiteSep.
+   real (kind=double), dimension (dim3) :: minSepVector ! potSiteSep less
+         ! that lattice vector: the two sites at their nearest images.
+   real (kind=double) :: minSepLength ! The length of minSepVector.
+   real (kind=double), dimension (dim3) :: centreVector ! The vector from
+         ! the image of site j in one cell to site i.
+   real (kind=double) :: offsetSqrd ! Its squared length.
+   real (kind=double) :: offset     ! Its length, the distance d.
+   real (kind=double), dimension (dim3) :: unitVector ! centreVector / d.
+
+   ! The derivatives gathered over one ordered pair of sites.
+   real (kind=double), allocatable, dimension (:,:) :: derivOverlap ! Of
+         ! the overlap under each weighting, with respect to the position
+         ! of site i: (x y z, weighting).
+   real (kind=double), dimension (dim3) :: derivElec ! Of the electrostatic
+         ! energy with respect to the position of site i.
+
+   ! Intermediate numbers of the formulas.
+   real (kind=double), allocatable, dimension (:) :: electrostaticWeight
+         ! 1/2 (total + nuclear): the weight that the electrostatic energy
+         ! puts on the Gaussian of site i in the neutral and residual tables.
+   real (kind=double) :: reducedAlpha ! The reduced exponent of one pair.
+   real (kind=double) :: slope ! The slope f'(d) of one function.
+   real (kind=double) :: slopeOverDist ! f'(d) / d.
+   real (kind=double) :: pairWeight ! The coefficients that multiply a slope.
+   real (kind=double) :: nuclearFactor ! Exponent of the Gaussian of site i
+         ! plus the exponent of the screened nucleus of site j.
+   real (kind=double) :: nucAlphaOfJ ! That exponent of the nucleus.
+   real (kind=double) :: screenMagnitude ! d**2 times the reduced exponent
+         ! of the Gaussian with the nucleus.
+   real (kind=double) :: coeff ! The argument of the error function of the
+         ! nucleus function: alpha d / sqrt(nuclearFactor).
+   real (kind=double) :: alphaFactor ! pi**3 / (alpha_a b1)**1.5, where b1
+         ! is the smallest exponent of the type of site j: the factor of
+         ! the residual-charge function.
+   real (kind=double) :: imageCutoffDist ! Beyond this distance an image
+         ! adds less than the electrostatic cut-off to the real-space sum
+         ! of the residual charge (see residualQ).
+   real (kind=double) :: latticeLeaveSqrd ! The squared length of a lattice
+         ! vector beyond which no later image can be within that distance.
+   real (kind=double), dimension (dim3) :: recipGradient ! The gradient of
+         ! the reciprocal-space sum with respect to the position of site i.
+
+   ! Factors made from pi.
+   real (kind=double) :: piXX3       ! pi**3
+   real (kind=double) :: piXX32      ! pi**1.5
+   real (kind=double) :: x2InvSqrtPi ! 2 / sqrt(pi)
+   real (kind=double) :: logElecThreshSqrt
+
+   ! Allocate the work arrays, as the two setup routines do.
+   allocate (currentAlphas       (maxNumPotAlphas,2))
+   allocate (currentAlphasSqrt   (maxNumPotAlphas,2))
+   allocate (reducedPotAlpha     (maxNumPotAlphas,maxNumPotAlphas))
+   allocate (reducedPotAlphaSqrt (maxNumPotAlphas,maxNumPotAlphas))
+   allocate (neutralQPotCoeff    (maxNumPotAlphas,maxNumPotAlphas))
+   allocate (potOverlapCoeff     (maxNumPotAlphas,maxNumPotAlphas))
+   allocate (minReducedAlpha     (maxNumPotAlphas))
+   allocate (minReducedAlphaSqrt (maxNumPotAlphas))
+   allocate (recipFactor         (numCellsRecip,maxNumPotAlphas))
+   allocate (recipSine           (numCellsRecip))
+   allocate (pairAlpha1          (maxNumPotAlphas*maxNumPotAlphas))
+   allocate (pairAlpha2          (maxNumPotAlphas*maxNumPotAlphas))
+   allocate (derivOverlap        (dim3,numOverlapWeights))
+   allocate (electrostaticWeight (size(chargeTotal)))
+
+   ! Initialize the factors made from pi and from the cut-off.
+   piXX3             = pi**3
+   piXX32            = pi**1.5
+   x2InvSqrtPi       = 2.0_double / sqrt(pi)
+   logElecThreshSqrt = sqrt(logElecThresh)
+
+   ! The weight of the Gaussian of site i in the neutral and residual
+   !   parts of the electrostatic energy.
+   electrostaticWeight(:) = 0.5_double * (chargeTotal(:) + chargeNuclear(:))
+
+   ! No type has been met yet.
+   currentType(:)      = 0
+   currentNumAlphas(:) = 0
+   reducedPotAlpha(:,:) = 0.0_double
+   firstTerm1 = 0
+
+   do i = firstSite, lastSite
+
+      ! Set what depends on the type of site i, when the type changes.
+      !   (On a change of type and not on the flag firstPotType, so that a
+      !   range that starts in the middle of a type is handled correctly;
+      !   see neutralAndNuclearQPot.)
+      if (potSites(i)%potTypeAssn /= currentType(1)) then
+         currentType(1)      = potSites(i)%potTypeAssn
+         currentNumAlphas(1) = potTypes(currentType(1))%numAlphas
+         currentAlphas(:currentNumAlphas(1),1) = &
+               & potTypes(currentType(1))%alphas(:currentNumAlphas(1))
+         currentAlphasSqrt(:currentNumAlphas(1),1) = &
+               & sqrt(currentAlphas(:currentNumAlphas(1),1))
+         firstTerm1 = potTypes(currentType(1))%cumulAlphaSum
+
+         ! The exponent of the smooth function of the Ewald sum for each
+         !   Gaussian of this type, and its table of factors over the
+         !   reciprocal lattice vectors. (Vector 1 is the zero vector and
+         !   has no factor.)
+         do a = 1, currentNumAlphas(1)
+            minReducedAlpha(a) = currentAlphas(a,1) * minPotAlpha / &
+                  & (currentAlphas(a,1) + minPotAlpha)
+            minReducedAlphaSqrt(a) = sqrt(minReducedAlpha(a))
+            recipFactor(2:,a) = exp(-cellSizesRecip(2:) * 0.25_double / &
+                  & minReducedAlpha(a)) / cellSizesRecip(2:)
+         enddo
+      endif
+
+      ! Start the count of types and of Gaussians for the loop over j.
+      typeOfJ   = 0
+      nextTerm2 = 0
+      firstTerm2 = 0
+
+      do j = 1, numPotSites
+
+         ! Set what depends on the pair of types, when site j is the first
+         !   of its type, as the setup does.
+         if (potSites(j)%firstPotType == 1) then
+            typeOfJ             = typeOfJ + 1
+            currentType(2)      = potSites(j)%potTypeAssn
+            currentNumAlphas(2) = potTypes(currentType(2))%numAlphas
+            currentAlphas(:currentNumAlphas(2),2) = &
+                  & potTypes(currentType(2))%alphas(:currentNumAlphas(2))
+            currentAlphasSqrt(:currentNumAlphas(2),2) = &
+                  & sqrt(currentAlphas(:currentNumAlphas(2),2))
+            firstTerm2 = nextTerm2
+            nextTerm2  = nextTerm2 + currentNumAlphas(2)
+
+            do b = 1, currentNumAlphas(2)
+
+               ! The reduced exponent a b/(a+b) of each pair.
+               reducedPotAlpha(:currentNumAlphas(1),b) = &
+                     & currentAlphas(:currentNumAlphas(1),1) * &
+                     & currentAlphas(b,2) / &
+                     &(currentAlphas(:currentNumAlphas(1),1) + &
+                     & currentAlphas(b,2))
+
+               ! The factor of the neutral-charge function.
+               neutralQPotCoeff(:currentNumAlphas(1),b) = &
+                     & piXX3 / (currentAlphas(:currentNumAlphas(1),1) * &
+                     & currentAlphasSqrt(:currentNumAlphas(1),1) * &
+                     & currentAlphas(b,2) * currentAlphasSqrt(b,2))
+
+               ! The factor of the overlap.
+               potOverlapCoeff(:currentNumAlphas(1),b) = &
+                     & (pi/(currentAlphas(:currentNumAlphas(1),1) + &
+                     & currentAlphas(b,2)))**1.5
+            enddo
+            reducedPotAlphaSqrt(:currentNumAlphas(1),:currentNumAlphas(2)) = &
+                  & sqrt(reducedPotAlpha(:currentNumAlphas(1),&
+                  & :currentNumAlphas(2)))
+         endif
+
+         ! A site with itself and its own images gives no force (see the
+         !   head comment).
+         if (j == i) cycle
+
+         ! The separation of the two sites, and the same at their nearest
+         !   images, exactly as the setup forms them.
+         potSiteSep(:) = potSites(i)%cartPos(:) - potSites(j)%cartPos(:)
+         call findLatticeVector (potSiteSep,latticeVector)
+         minSepVector(:) = potSiteSep(:) - latticeVector(:)
+         minSepLength    = sqrt(sum(minSepVector(:)**2))
+
+         ! Nothing gathered yet for this pair of sites.
+         derivOverlap(:,:) = 0.0_double
+         derivElec(:)      = 0.0_double
+         nucAlphaOfJ       = potTypes(currentType(2))%nucAlpha
+
+         ! PART (a) AND PART (b): the loop over cells of
+         !   neutralAndNuclearQPot.
+         do k = 1, numCellsReal
+            centreVector(:) = minSepVector(:) - cellDimsReal(:,k)
+            offsetSqrd      = sum(centreVector(:)**2)
+
+            ! Two different sites at the same place cannot be differentiated
+            !   (and the engine accepts no such structure).
+            if (offsetSqrd < smallThresh) then
+               write (20,*) "fittedChargeForce: potential sites ",i," and ",&
+                     & j," are at the same place."
+               call flush (20)
+               call stopMPI ("The force: two potential sites coincide.")
+            endif
+            offset        = sqrt(offsetSqrd)
+            unitVector(:) = centreVector(:) / offset
+
+            ! (a) The overlap and the neutral charge, over the pairs of
+            !   Gaussians that the setup added at this distance.
+            call listStaircasePairs (currentNumAlphas(1),currentNumAlphas(2),&
+                  & reducedPotAlpha,offsetSqrd,numPairs,pairAlpha1,&
+                  & pairAlpha2)
+            do pairIndex = 1, numPairs
+               a = pairAlpha1(pairIndex)
+               b = pairAlpha2(pairIndex)
+               alphaTerm    = firstTerm1 + a
+               betaTerm     = firstTerm2 + b
+               reducedAlpha = reducedPotAlpha(a,b)
+
+               ! The overlap is f(d) = (pi/(a+b))**1.5 exp(-m d**2), with m
+               !   the reduced exponent. Its slope is -2 m d f(d), so the
+               !   slope over d needs no division.
+               slopeOverDist = -2.0_double * reducedAlpha * &
+                     & potOverlapCoeff(a,b) * exp(-reducedAlpha * offsetSqrd)
+               do w = 1, numOverlapWeights
+                  derivOverlap(:,w) = derivOverlap(:,w) + &
+                        & weightOnSecond(betaTerm,w) * &
+                        & weightOnFirst(alphaTerm,w) * slopeOverDist * &
+                        & centreVector(:)
+               enddo
+
+               ! The neutral-charge function is
+               !!   f(d) = C [ erf(sqrt(m) d) - erf(sqrt(alpha_a) d) ] / d
+               !   with C = neutralQPotCoeff. The slope of erf(s d) with
+               !   respect to d is (2/sqrt(pi)) s exp(-s**2 d**2), so
+               !!   f'(d) = C { (2/sqrt(pi)) [ sqrt(m) exp(-m d**2)
+               !!                 - sqrt(alpha_a) exp(-alpha_a d**2) ] / d
+               !!               - [ erf(sqrt(m) d)
+               !!                 - erf(sqrt(alpha_a) d) ] / d**2 }
+               slope = neutralQPotCoeff(a,b) * (x2InvSqrtPi * &
+                     & (reducedPotAlphaSqrt(a,b) * &
+                     & exp(-reducedAlpha * offsetSqrd) - &
+                     & currentAlphasSqrt(a,1) * &
+                     & exp(-currentAlphas(a,1) * offsetSqrd)) / offset - &
+                     & (error_fn(reducedPotAlphaSqrt(a,b) * offset) - &
+                     & error_fn(currentAlphasSqrt(a,1) * offset)) / &
+                     & offsetSqrd)
+               derivElec(:) = derivElec(:) + electrostaticWeight(alphaTerm) * &
+                     & chargeNeutral(betaTerm) * slope * unitVector(:)
+            enddo
+
+            ! (b) The screened nucleus of site j in this cell, felt by each
+            !   Gaussian of site i; left at the first Gaussian too sharp to
+            !   reach it, as in the setup. The function is
+            !!   f(d) = -Z pi**1.5 / nu * exp(-s) * erf(c)/c
+            !   with nu = alpha_a + (exponent of the nucleus),
+            !   s = d**2 alpha_a (exponent of the nucleus) / nu, and
+            !   c = alpha_a d / sqrt(nu). Both s and c depend on d:
+            !!   f'(d) = -Z pi**1.5 / nu * exp(-s) *
+            !!           { -(2 s / d) erf(c)/c
+            !!             + (alpha_a / sqrt(nu)) * slope of erf(c)/c }
+            do a = 1, currentNumAlphas(1)
+               nuclearFactor   = currentAlphas(a,1) + nucAlphaOfJ
+               screenMagnitude = offsetSqrd * currentAlphas(a,1) * &
+                     & nucAlphaOfJ / nuclearFactor
+               if (screenMagnitude >= logElecThresh) exit
+               coeff = currentAlphas(a,1) * offset / sqrt(nuclearFactor)
+               slope = -potTypes(currentType(2))%nucCharge * piXX32 / &
+                     & nuclearFactor * exp(-screenMagnitude) * &
+                     & (-2.0_double * screenMagnitude / offset * &
+                     & error_fn(coeff) / coeff + &
+                     & currentAlphas(a,1) / sqrt(nuclearFactor) * &
+                     & slopeOfErfOverArg(coeff))
+
+               ! The energy holds this table times minus the valence charge.
+               derivElec(:) = derivElec(:) - chargeValence(firstTerm1 + a) * &
+                     & slope * unitVector(:)
+            enddo
+         enddo ! k (cells of real space)
+
+         ! PART (c): the residual charge of the type of site j, by the two
+         !   sums of residualQ. The sine of each reciprocal lattice vector
+         !   with the separation of the sites is the same for every
+         !   Gaussian, so it is formed once. (The setup uses potSiteSep
+         !   itself here, not the nearest-image vector; so does this.)
+         do k = 2, numCellsRecip
+            recipSine(k) = sin(sum(cellDimsRecip(:,k) * potSiteSep(:)))
+         enddo
+
+         do a = 1, currentNumAlphas(1)
+            alphaTerm = firstTerm1 + a
+
+            ! The factor of the function, and the coefficients that the
+            !   electrostatic energy multiplies it by.
+            alphaFactor = piXX3 / (currentAlphas(a,1) * &
+                  & currentAlphasSqrt(a,1) * currentAlphas(1,2) * &
+                  & currentAlphasSqrt(1,2))
+            pairWeight = electrostaticWeight(alphaTerm) * &
+                  & residualByType(typeOfJ)
+
+            ! Real space, by the walk of residualQ: the loop is LEFT on the
+            !   length of the lattice vector, and a single image beyond the
+            !   cut-off distance is SKIPPED (see the comments there). The
+            !   function of one image is
+            !!   f(d) = C [ erf(sqrt(m) d) - erf(sqrt(m0) d) ] / d
+            !   with m the reduced exponent of alpha_a with the broadest
+            !   Gaussian of the type of site j and m0 = minReducedAlpha;
+            !   its slope has the form of the neutral-charge slope above.
+            imageCutoffDist = logElecThreshSqrt / &
+                  & min(minReducedAlphaSqrt(a),reducedPotAlphaSqrt(a,1))
+            latticeLeaveSqrd = (imageCutoffDist + minSepLength)**2
+            do k = 1, numCellsReal
+               if (cellSizesReal(k) > latticeLeaveSqrd) exit
+               centreVector(:) = minSepVector(:) - cellDimsReal(:,k)
+               offsetSqrd      = sum(centreVector(:)**2)
+               offset          = sqrt(offsetSqrd)
+               if (offset > imageCutoffDist) cycle
+               slope = alphaFactor * (x2InvSqrtPi * &
+                     & (reducedPotAlphaSqrt(a,1) * &
+                     & exp(-reducedPotAlpha(a,1) * offsetSqrd) - &
+                     & minReducedAlphaSqrt(a) * &
+                     & exp(-minReducedAlpha(a) * offsetSqrd)) / offset - &
+                     & (error_fn(reducedPotAlphaSqrt(a,1) * offset) - &
+                     & error_fn(minReducedAlphaSqrt(a) * offset)) / &
+                     & offsetSqrd)
+               derivElec(:) = derivElec(:) + pairWeight * slope * &
+                     & centreVector(:) / offset
+            enddo
+
+            ! Reciprocal space. The setup adds
+            !!   (4 pi C / V) * sum over G of recipFactor(G) cos(G . sep)
+            !   and the gradient of cos(G . sep) with respect to the
+            !   position of site i is -sin(G . sep) G.
+            recipGradient(:) = 0.0_double
+            do k = 2, numCellsRecip
+               recipGradient(:) = recipGradient(:) - recipFactor(k,a) * &
+                     & recipSine(k) * cellDimsRecip(:,k)
+            enddo
+            derivElec(:) = derivElec(:) + pairWeight * 4.0_double * pi * &
+                  & alphaFactor / realCellVolume * recipGradient(:)
+         enddo
+
+         ! Credit the pair. Each gathered vector is the derivative of the
+         !   energy with respect to the position of site i; with respect to
+         !   the position of site j it is minus that; and the force is
+         !   minus the derivative.
+         forceElectrostatic(:,i) = forceElectrostatic(:,i) - derivElec(:)
+         forceElectrostatic(:,j) = forceElectrostatic(:,j) + derivElec(:)
+         do w = 1, numOverlapWeights
+            forceOverlap(:,i,w) = forceOverlap(:,i,w) - derivOverlap(:,w)
+            if (creditBothSites(w)) then
+               forceOverlap(:,j,w) = forceOverlap(:,j,w) + derivOverlap(:,w)
+            endif
+         enddo
+      enddo ! j (second site)
+   enddo ! i (first site)
+
+   ! Release the work arrays.
+   deallocate (currentAlphas)
+   deallocate (currentAlphasSqrt)
+   deallocate (reducedPotAlpha)
+   deallocate (reducedPotAlphaSqrt)
+   deallocate (neutralQPotCoeff)
+   deallocate (potOverlapCoeff)
+   deallocate (minReducedAlpha)
+   deallocate (minReducedAlphaSqrt)
+   deallocate (recipFactor)
+   deallocate (recipSine)
+   deallocate (pairAlpha1)
+   deallocate (pairAlpha2)
+   deallocate (derivOverlap)
+   deallocate (electrostaticWeight)
+
+end subroutine fittedChargeForce
 
 end module O_ElectroStatics

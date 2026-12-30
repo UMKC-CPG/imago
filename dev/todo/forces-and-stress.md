@@ -177,7 +177,14 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   total by finite difference is +0.10641. Carry them, with the
   scripts that produced them, into the tests when the terms are
   coded: PSEUDOCODE 71.8 (term 6), 72.6 (term 7) and 73.11 (the
-  total).
+  total). Term 6 DONE 2026-12-30 (71.8): the engine gives
+  +0.0315642321 on the reference deck and a five-point slope
+  with the same coefficients agrees to 5e-11. The old number
+  agrees to four digits only; it came from a run converged
+  further and from before the repair of BUG-037, so the numbers
+  for term 7 and the total are to be measured afresh in the same
+  way and not held to more digits than that. DESIGN 42.14 still
+  quotes +0.031559.
 - [ ] F17. Partial occupations (topic 5 note, sections 1 and 4).
   (a) Compute the entropy of the smeared occupations and report
   the free energy beside the energy; the force is its
@@ -348,7 +355,13 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   matrices, and writes a force with every part listed as absent.
   Check 4 found a defect in `imago.py` for F12: a force job
   whose cycle does not converge ends with "Cannot copy fort.98".
-  Not yet committed or installed. Next: section 71.
+  Committed `9fd9cb8`, not installed. **Section 71 is CODED
+  (2026-12-30)** and its checks hold (71.8, with the numbers;
+  runs and the slope tools in `jobs/claude/force_fitted_charges/`):
+  the parts fit-overlap, electrostatic and xc-overlap agree with
+  five-point slopes to about 1e-10 on water and quartz, and the
+  setup is unchanged. Form 2 of the exchange-correlation term
+  waits for section 72. Not yet committed. Next: section 72.
 - [ ] F21. Measure the fixed cost of a step (ARCHITECTURE 20.14,
   item 3; ruled 2026-12-29). Once relaxation runs with one
   engine run for each step, measure what each step costs beyond

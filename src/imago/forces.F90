@@ -56,11 +56,11 @@
 !   to the exchange-correlation module. computeForce calls each and adds
 !   what it returns.
 !
-! AS OF THIS VERSION the module is the frame alone: the checks, the density
-!   matrices, the adding up and the output. No part of the force is
-!   computed yet, so every part is absent and the output says so. A run
-!   prints the names of the parts that are present and of those that are
-!   absent, so that an incomplete force cannot be read as a complete one.
+! AS OF THIS VERSION three of the nine parts are computed: fit-overlap,
+!   electrostatic and xc-overlap, the parts of the fitted charges. The
+!   others are absent and the output says so: a run prints the names of
+!   the parts that are present and of those that are absent, so that an
+!   incomplete force cannot be read as a complete one.
 !
 ! WHAT A RUN MAY ASK FOR. Only "the plain case" so far (DESIGN 42.1): no
 !   relativistic layer, no Hubbard U, no spin polarization, no excited core
@@ -227,7 +227,8 @@ subroutine computeForce (forceInputs)
    !!        one needs;
    !!     terms 5 and 6 and the rest of term 7 (PSEUDOCODE 71), in
    !!        O_ElectroStatics.
-   !   None of them is coded yet, so there is no call.
+   !   Only the last of these is coded so far.
+   call addFittedChargeTerms (forceInputs)
 
    ! Step 7. Add the parts up and write the result.
    call writeForce (forceInputs)
@@ -880,6 +881,117 @@ subroutine formValenceDensityMatrices (forceInputs)
          & "occupied eigenvalues the cycle found",forceInputs%occupiedEnergy)
 
 end subroutine formValenceDensityMatrices
+
+
+! Add the parts of the force that come from the fitted charges: the parts
+!   fit-overlap, electrostatic and xc-overlap (DESIGN 42.10, 44.4;
+!   PSEUDOCODE 71.7).
+!
+! The work is done by fittedChargeForce of O_ElectroStatics, beside the
+!   code that builds the integrals it differentiates. That routine returns
+!   the force from the electrostatic energy of the fitted charges, and the
+!   derivative of the overlap of the fitting Gaussians under each
+!   "weighting" it is given: a pair of coefficient lists, one for each of
+!   the two Gaussians of a pair. It does not know what a weighting means.
+!   This routine does, and makes them:
+!
+!!     w   on the second Gaussian   on the first    both move   adds to
+!!     1   -modifiedPot             valence         yes         fit-overlap
+!!     2   xcEnergyTotal            total           yes         xc-overlap
+!!     3   -xcEnergyCore            core            yes         xc-overlap
+!
+!   WEIGHTING 1. The valence charge q is fitted by solving S q = (the
+!   density projected on the Gaussians), with S the overlap. When an atom
+!   moves S changes, and so does the fit. The energy feels that through
+!   the potential, and the result is -vhat . dS . q, where vhat is the
+!   modified potential (DESIGN 42.4).
+!
+!   WEIGHTINGS 2 AND 3. The exchange-correlation energy is summed on a mesh
+!   and then held as fitted lists, for the total charge and for the core
+!   charge. In the form of that energy which the total force uses (form 1,
+!   DESIGN 44.4), part A is q_tot . dS . e_tot - q_core . dS . e_core.
+!
+!   Two more weightings, for the other form of the exchange-correlation
+!   term (xc-exact; only the Gaussian that carries the charge moves), need
+!   a list that the mesh routine of PSEUDOCODE 72 returns. They are added
+!   here when that routine exists.
+!
+! Potential site s is atom s (checkSitesAreAtoms), so what is returned for
+!   a site is added to the atom of the same number.
+subroutine addFittedChargeTerms (forceInputs)
+
+   ! Import necessary modules.
+   use O_Kinds
+   use O_Constants, only: dim3
+   use O_Potential, only: potDim
+   use O_PotSites, only: numPotSites
+   use O_SCFData, only: scfForceInputs
+   use O_ElectroStatics, only: fittedChargeForce
+
+   ! Make sure that no funny variables are defined.
+   implicit none
+
+   ! Define passed dummy variables.
+   type (scfForceInputs), intent (in) :: forceInputs ! What the converged
+         ! iteration handed over: the fitted charges and potentials.
+
+   ! Define local variables.
+   integer, parameter :: numOverlapWeights = 3 ! The weightings asked for.
+   real (kind=double), allocatable, dimension (:,:) :: weightOnSecond ! For
+         ! each weighting, the list for the second Gaussian of a pair:
+         ! (potential Gaussian, weighting).
+   real (kind=double), allocatable, dimension (:,:) :: weightOnFirst ! The
+         ! same for the first Gaussian.
+   logical, dimension (numOverlapWeights) :: creditBothSites ! Whether both
+         ! Gaussians of a pair move, each with its own site.
+   real (kind=double), allocatable, dimension (:,:,:) :: workOverlap ! The
+         ! force from the overlap under each weighting, as returned:
+         ! (x y z, potential site, weighting).
+   real (kind=double), allocatable, dimension (:,:) :: workElectrostatic
+         ! The force from the electrostatic energy: (x y z, potential site).
+
+   allocate (weightOnSecond    (potDim,numOverlapWeights))
+   allocate (weightOnFirst     (potDim,numOverlapWeights))
+   allocate (workOverlap       (dim3,numPotSites,numOverlapWeights))
+   allocate (workElectrostatic (dim3,numPotSites))
+
+   ! Make the three weightings of the table above. (The spin index of
+   !   modifiedPot has the extent one in the plain case.)
+   weightOnSecond(:,1) = -forceInputs%modifiedPot(:,1)
+   weightOnFirst(:,1)  =  forceInputs%valence(:)
+   weightOnSecond(:,2) =  forceInputs%xcEnergyTotal(:)
+   weightOnFirst(:,2)  =  forceInputs%total(:)
+   weightOnSecond(:,3) = -forceInputs%xcEnergyCore(:)
+   weightOnFirst(:,3)  =  forceInputs%core(:)
+   creditBothSites(:)  = .true.
+
+   ! The routine adds to its two result arrays, so they start from zero.
+   !   It is called once with every site as the first site; dealing the
+   !   sites among the processes is a later step.
+   workOverlap(:,:,:)     = 0.0_double
+   workElectrostatic(:,:) = 0.0_double
+   call fittedChargeForce (1,numPotSites,forceInputs%total,&
+         & forceInputs%valence,forceInputs%neutral,forceInputs%nuclear,&
+         & forceInputs%residualByType,numOverlapWeights,weightOnSecond,&
+         & weightOnFirst,creditBothSites,workOverlap,workElectrostatic)
+
+   ! Add each result to its part of the force, and mark the part present.
+   forceByTerm(:,:,termFitOverlap) = forceByTerm(:,:,termFitOverlap) + &
+         & workOverlap(:,:,1)
+   forceByTerm(:,:,termXCOverlap) = forceByTerm(:,:,termXCOverlap) + &
+         & workOverlap(:,:,2) + workOverlap(:,:,3)
+   forceByTerm(:,:,termElectrostatic) = &
+         & forceByTerm(:,:,termElectrostatic) + workElectrostatic(:,:)
+   termPresent(termFitOverlap)    = .true.
+   termPresent(termXCOverlap)     = .true.
+   termPresent(termElectrostatic) = .true.
+
+   deallocate (weightOnSecond)
+   deallocate (weightOnFirst)
+   deallocate (workOverlap)
+   deallocate (workElectrostatic)
+
+end subroutine addFittedChargeTerms
 
 
 ! Add the parts of the force up and write the result (DESIGN 42.13;
