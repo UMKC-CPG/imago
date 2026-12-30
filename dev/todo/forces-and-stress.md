@@ -233,10 +233,12 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   68 govern the repair; the tests are DESIGN 43.5, run under
   `jobs/claude/residual_exit_fix/tests/`. REPAIRED IN THE SOURCE
   2026-12-30 and all four tests pass (results in the ledger
-  entry). Still open: commit, install, regenerate the quartz and
-  KNbO3 reference runs (quartz +4.0e-4 Hartree, KNbO3 -3.4e-6),
-  rerun gold and iron to confirm they are unchanged, and time
-  the electrostatic stage on a large cell.
+  entry), committed as `15d1dfa`. All 24 reference runs repeated
+  the same day: sixteen unchanged byte for byte, the six KNbO3
+  runs lower by about 3.4e-6 Hartree and the two quartz runs
+  higher by about 4e-4; the new baseline is
+  `jobs/claude/residual_exit_fix/runs_repaired`. Still open:
+  install, and time the electrostatic stage on a large cell.
 - [ ] F24. FOLLOW UP LATER (the programmer's instruction,
   2026-12-30): the reference run `15c_quartz_400` under
   `jobs/claude/makescfpot_step6/runs_6f` ends with a total

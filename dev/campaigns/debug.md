@@ -3380,8 +3380,8 @@ underflow really does reach exactly zero.
 - Category: LOGIC
 - Severity: S2 -- a silently wrong electrostatic energy and
             potential in some structures; none in others
-- Status:   FIXED 2026-12-30 in the source, on the programmer's
-            ruling of the same day; not yet committed and not
+- Status:   FIXED 2026-12-30 (commit `15d1dfa`), on the
+            programmer's ruling of the same day; not yet
             installed. Found 2026-12-30 while reading the
             routine for the force (DESIGN 42.10). Repaired as
             DESIGN 43 / PSEUDOCODE 68, task F23. The four tests
@@ -3468,11 +3468,22 @@ underflow really does reach exactly zero.
             whole runs within 0.02 s of each other. These decks
             are small, so the cost on a large cell is not yet
             measured.
-            Reference runs: the stored reference energies of
-            every quartz deck and every KNbO3 deck change and
-            must be regenerated with the repaired engine. Water
-            and silicon do not change. Gold and iron dropped
-            nothing in the rebuilt sums but were not rerun.
+            Reference runs: all 24 (22 reference runs and the
+            two helium runs; three of them on two MPI processes)
+            were repeated with the repaired engine on 2026-12-30
+            under `jobs/claude/residual_exit_fix/runs_repaired/`
+            and compared with the engine before the repair
+            (`jobs/claude/one_call/runs_check3`); the table is
+            `rerun_repaired.log` there. Sixteen runs are
+            byte-for-byte the same in their iteration, energy
+            and potential files: every silicon, gold, iron,
+            water and helium run. Eight change, each with its
+            iteration count unchanged: the six KNbO3 runs by
+            -3.4e-6 to -3.6e-6 Hartree (the serial and the MPI
+            run of `08_knbo3_300` agree with each other), and
+            the two quartz runs by +4.42e-4 (`15c_quartz_400`)
+            and +3.97e-4 (`15d_quartz_300`). `runs_repaired` is
+            the baseline for comparisons from here on.
 
 <!-- Template -- copy for each new finding:
 
