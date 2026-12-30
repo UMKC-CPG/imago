@@ -3,8 +3,8 @@
 
 !****************************************************************************
 !
-! The exchange-correlation functionals of atomRSCF (PSEUDOCODE 54.5 and
-!   55.4; DESIGN 28.8 and 30.6).
+! The exchange-correlation functionals of atomRSCF (PSEUDOCODE 54.5, 55.4
+!   and 67.5; DESIGN 28.8, 30.6 and 40.5).
 !
 ! WHAT THIS MODULE IS FOR. atomRSCF solves an atom in the local density
 !   approximation: at each radius the electrons are given the
@@ -15,18 +15,28 @@
 !   it first.
 !
 ! The rest of atomRSCF calls ONE subroutine of this module, evaluateXC,
-!   with the name of a functional and a density, and receives the
-!   exchange-correlation energy for each electron and the potential.
-!   Nothing else in the program knows which functional is in use.
+!   with the name of a functional and the density at every point of the
+!   radial grid, and receives the exchange-correlation energy for each
+!   electron and the potential at every point. Nothing else in the
+!   program knows which functional is in use.
 !
 ! WHICH FUNCTIONALS, AND WHERE EACH IS CODED. The names are those of the
 !   engine's list of functionals, xc_code.dat, so that an atom and the
 !   solid its basis set is used in can be held to the same functional.
 !
-!!   "ceperley-alder"     All three are in O_XCFunctionals
+!!   "ceperley-alder"     All four are in O_XCFunctionals
 !!   "wigner"             (../xcFunctionals.f90), the module the engine
 !!   "hedin-lundqvist"    also compiles. One coding of each serves both
-!!                        programs. Nothing of them is coded here.
+!!   "von-barth-hedin"    programs. Nothing of them is coded here, and
+!!                        they are not listed here either: this module
+!!                        offers every functional of that module that
+!!                        uses the density alone, whatever they are. (At
+!!                        equal spin populations, which is all atomRSCF
+!!                        has, von Barth-Hedin gives what Hedin-Lundqvist
+!!                        gives.)
+!!   "pbe"                NOT offered. It is a functional of the
+!!                        gradient of the density, and atomRSCF forms no
+!!                        gradient.
 !!   "vosko-wilk-nusair"  Coded here and nowhere else. The engine does
 !!                        not have it. It is a REFERENCE functional: it
 !!                        is the one published tables of atomic energies
@@ -64,14 +74,10 @@ module O_AtomXC
    public :: isKnownFunctional
    public :: isReferenceOnly
    public :: voskoWilkNusair
-   public :: nameCeperleyAlder, nameWigner, nameHedinLundqvist
    public :: nameVoskoWilkNusair
 
-   ! The names of the functionals, as an input file writes them. The first
-   !   three are names of xc_code.dat.
-   character (len=*), parameter :: nameCeperleyAlder   = "ceperley-alder"
-   character (len=*), parameter :: nameWigner          = "wigner"
-   character (len=*), parameter :: nameHedinLundqvist  = "hedin-lundqvist"
+   ! The name of the one functional coded here, as an input file writes
+   !   it. The names of the others are constants of O_XCFunctionals.
    character (len=*), parameter :: nameVoskoWilkNusair = "vosko-wilk-nusair"
 
    ! THE CONSTANTS OF VOSKO, WILK AND NUSAIR'S CORRELATION (S. H. Vosko, L.
@@ -88,21 +94,26 @@ module O_AtomXC
 
 
 ! The exchange-correlation energy for each electron, and the potential, at
-!   one point, for the functional the caller names. This is the one
-!   subroutine of the module that the rest of atomRSCF calls.
+!   every point of a grid, for the functional the caller names. This is
+!   the one subroutine of the module that the rest of atomRSCF calls.
 !
-!!   in:   functionalName    one of the four names at the head of the
-!!                           module
+!!   in:   functionalName    a name the head of the module offers
 !!         useExchangeRel    .true. to add the relativistic correction
 !!                           to exchange
 !!         lightSpeed        the speed of light, in atomic units, that
 !!                           the caller solves its equation with (used
 !!                           only for the correction)
-!!         totalRho          the density of all the electrons at the
+!!         numPoints         how many points
+!!         totalRho          the density of all the electrons at each
 !!                           point, in electrons per cubic Bohr
 !!   out:  exchCorrEnergy    exchange-correlation energy for each
-!!                           electron, in Hartree
-!!         exchCorrPot       exchange-correlation potential, in Hartree
+!!                           electron at each point, in Hartree
+!!         exchCorrPot       exchange-correlation potential at each
+!!                           point, in Hartree
+!
+! ALL THE POINTS AT ONCE, because that is how O_XCFunctionals is called
+!   (see evaluateFunctional there): the functional is chosen once for the
+!   grid and not once for each point.
 !
 ! The functional is called with a spin difference of zero, and the
 !   potential of a spin-up electron (which then equals that of a spin-down
@@ -111,24 +122,28 @@ module O_AtomXC
 ! THE RELATIVISTIC CORRECTION TO EXCHANGE weakens the exchange where the
 !   density is so high that the fastest electrons move at a good fraction
 !   of the speed of light, which is close to a heavy nucleus (see
-!   exchangeRelCorrection in ../xcFunctionals.f90). All four functionals
-!   here have the same exchange, so the correction is the same addition
-!   whichever of them is in use, and it is made here, after the
+!   exchangeRelCorrection in ../xcFunctionals.f90). Every functional
+!   offered here has the same exchange, so the correction is the same
+!   addition whichever of them is in use, and it is made here, after the
 !   functional, and not inside each one.
 !
 ! Like every functional, this subroutine writes no message. If the name is
-!   not one of the four, it returns two zeros. A caller that reads the
+!   not one it can evaluate, it returns zeros. A caller that reads the
 !   name from a file asks isKnownFunctional first and stops with its own
 !   message.
 !
-! The choice by name lives here, and not in O_XCFunctionals, until the
-!   engine's own choice among functionals (by code number, in makeSCFPot)
-!   is replaced by one subroutine of that module that both programs call.
+! WHAT IS LEFT TO CHOOSE HERE. The choice among the functionals of
+!   O_XCFunctionals is made inside that module, by its evaluateFunctional.
+!   This subroutine only decides between that module and the one
+!   reference functional coded in this file, and adds the relativistic
+!   correction, which the engine does not offer.
 subroutine evaluateXC (functionalName, useExchangeRel, lightSpeed, &
-      & totalRho, exchCorrEnergy, exchCorrPot)
+      & numPoints, totalRho, exchCorrEnergy, exchCorrPot)
 
-   ! Import the functionals and the correction that the engine shares.
-   use O_XCFunctionals, only: ceperleyAlder, wigner, hedinLundqvist, &
+   ! Import the one call of the functionals that the engine shares, what
+   !   is asked of a functional before calling it, and the correction.
+   use O_XCFunctionals, only: functionalIndex, functionalUnknown, &
+         & functionalUsesGradient, evaluateFunctional, &
          & exchangeRelCorrection
 
    ! Make sure that no funny variables are defined.
@@ -138,49 +153,82 @@ subroutine evaluateXC (functionalName, useExchangeRel, lightSpeed, &
    character (len=*), intent (in)   :: functionalName
    logical, intent (in)             :: useExchangeRel
    real (kind=double), intent (in)  :: lightSpeed     ! In atomic units.
-   real (kind=double), intent (in)  :: totalRho       ! Density at the point.
-   real (kind=double), intent (out) :: exchCorrEnergy ! For each electron.
-   real (kind=double), intent (out) :: exchCorrPot    ! The potential.
+   integer, intent (in)             :: numPoints
+   real (kind=double), dimension (numPoints), intent (in)  :: totalRho
+   real (kind=double), dimension (numPoints), intent (out) :: &
+         & exchCorrEnergy ! For each electron.
+   real (kind=double), dimension (numPoints), intent (out) :: &
+         & exchCorrPot    ! The potential.
 
    ! Define the local variables.
-   real (kind=double), parameter :: noSpinDiff = 0.0_double
-   real (kind=double) :: potUp       ! Potential of a spin-up electron.
-   real (kind=double) :: potDown     ! The same number, for spin down.
+   integer :: point
+   integer :: functional ! The number O_XCFunctionals gives the name.
+   real (kind=double) :: unusedPotDown ! Potential of a spin-down electron
+         ! at one point, from the functional coded here: the same number
+         ! as that of a spin-up electron, and not kept.
    real (kind=double) :: addedEnergy ! What the correction adds, energy.
    real (kind=double) :: addedPot    ! What the correction adds, potential.
+   ! For the call of O_XCFunctionals: a spin difference of zero at every
+   !   point, and a place for the potential of a spin-down electron, which
+   !   equals that of a spin-up electron and is not kept.
+   real (kind=double), allocatable, dimension (:) :: noSpinDiff
+   real (kind=double), allocatable, dimension (:) :: potDown
 
-   select case (trim(functionalName))
-   case (nameCeperleyAlder)
-      call ceperleyAlder (totalRho, noSpinDiff, exchCorrEnergy, potUp, &
-            & potDown)
-   case (nameWigner)
-      call wigner (totalRho, noSpinDiff, exchCorrEnergy, potUp, potDown)
-   case (nameHedinLundqvist)
-      call hedinLundqvist (totalRho, noSpinDiff, exchCorrEnergy, potUp, &
-            & potDown)
-   case (nameVoskoWilkNusair)
-      call voskoWilkNusair (totalRho, noSpinDiff, exchCorrEnergy, potUp, &
-            & potDown)
-   case default
-      exchCorrEnergy = 0.0_double
-      exchCorrPot    = 0.0_double
-      return
-   end select
+   if (trim(functionalName) == nameVoskoWilkNusair) then
 
-   exchCorrPot = potUp
+      ! The reference functional, coded in this file, one point at a
+      !   time. The potential of a spin-up electron is the potential.
+      do point = 1, numPoints
+         call voskoWilkNusair (totalRho(point), 0.0_double, &
+               & exchCorrEnergy(point), exchCorrPot(point), unusedPotDown)
+      enddo
+
+   else
+
+      ! A functional of O_XCFunctionals. A name that module does not
+      !   know, or one whose functional uses the gradient of the density
+      !   (which atomRSCF does not form), cannot be evaluated here.
+      functional = functionalIndex (functionalName)
+      if ((functional == functionalUnknown) .or. &
+            & functionalUsesGradient (functional)) then
+         exchCorrEnergy(:) = 0.0_double
+         exchCorrPot(:)    = 0.0_double
+         return
+      endif
+
+      allocate (noSpinDiff(numPoints))
+      allocate (potDown(numPoints))
+      noSpinDiff(:) = 0.0_double
+      call evaluateFunctional (functional, numPoints, totalRho, &
+            & noSpinDiff, exchCorrEnergy, potUp=exchCorrPot, &
+            & potDown=potDown)
+      deallocate (noSpinDiff)
+      deallocate (potDown)
+
+   endif
 
    if (useExchangeRel) then
-      call exchangeRelCorrection (totalRho, lightSpeed, addedEnergy, &
-            & addedPot)
-      exchCorrEnergy = exchCorrEnergy + addedEnergy
-      exchCorrPot    = exchCorrPot    + addedPot
+      do point = 1, numPoints
+         call exchangeRelCorrection (totalRho(point), lightSpeed, &
+               & addedEnergy, addedPot)
+         exchCorrEnergy(point) = exchCorrEnergy(point) + addedEnergy
+         exchCorrPot(point)    = exchCorrPot(point)    + addedPot
+      enddo
    endif
 
 end subroutine evaluateXC
 
 
-! Is this the name of a functional that evaluateXC can evaluate?
+! Is this the name of a functional that evaluateXC can evaluate? It is if
+!   it names the reference functional coded in this file, or a functional
+!   of O_XCFunctionals that uses the density alone. No name is listed
+!   here: a functional of that kind added to that module is offered by
+!   atomRSCF with no change to this file.
 function isKnownFunctional (functionalName)
+
+   ! Import what is asked of the module the engine shares.
+   use O_XCFunctionals, only: functionalIndex, functionalUnknown, &
+         & functionalUsesGradient
 
    ! Make sure that no funny variables are defined.
    implicit none
@@ -189,13 +237,16 @@ function isKnownFunctional (functionalName)
    character (len=*), intent (in) :: functionalName
    logical :: isKnownFunctional
 
-   select case (trim(functionalName))
-   case (nameCeperleyAlder, nameWigner, nameHedinLundqvist, &
-         & nameVoskoWilkNusair)
+   ! Define the local variable.
+   integer :: functional ! The number O_XCFunctionals gives the name.
+
+   if (trim(functionalName) == nameVoskoWilkNusair) then
       isKnownFunctional = .true.
-   case default
-      isKnownFunctional = .false.
-   end select
+   else
+      functional = functionalIndex (functionalName)
+      isKnownFunctional = ((functional /= functionalUnknown) .and. &
+            & .not. functionalUsesGradient (functional))
+   endif
 
 end function isKnownFunctional
 

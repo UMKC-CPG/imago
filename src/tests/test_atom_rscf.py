@@ -86,13 +86,17 @@ The functionals
 ---------------
 A functional gives, for the electron density at one point, the
 exchange-correlation energy for each electron and the potential (see
-the head of src/xcFunctionals.f90).  atomRSCF offers four, and each
+the head of src/xcFunctionals.f90).  atomRSCF offers five, and each
 has ONE coding:
 
     ceperley-alder      in src/xcFunctionals.f90, the module the
     wigner              engine also compiles, so that an atom and
     hedin-lundqvist     the solid its basis is used in run the same
-                        lines; tested by test_xc_functionals.py
+    von-barth-hedin     lines; tested by test_xc_functionals.py.
+                        (atomRSCF offers whatever functionals of that
+                        module use the density alone.  With the equal
+                        spin populations that are all atomRSCF has,
+                        von-barth-hedin is hedin-lundqvist.)
     vosko-wilk-nusair   in src/atomicBasis/atomXC.f90: a reference
                         functional the engine does not have
 
@@ -160,14 +164,21 @@ ALLOWED_PROGRAMS = frozenset(
 CEPERLEY_ALDER = "ceperley-alder"
 WIGNER = "wigner"
 HEDIN_LUNDQVIST = "hedin-lundqvist"
+VON_BARTH_HEDIN = "von-barth-hedin"
 VOSKO_WILK_NUSAIR = "vosko-wilk-nusair"
 
-# The three that atomRSCF takes from the module the engine shares
-#   (src/xcFunctionals.f90), the one that src/atomicBasis/atomXC.f90
-#   codes itself, and all four.
-SHARED_WITH_ENGINE = (CEPERLEY_ALDER, WIGNER, HEDIN_LUNDQVIST)
+# The four that atomRSCF takes from the module the engine shares
+#   (src/xcFunctionals.f90: every functional there that uses the density
+#   alone), the one that src/atomicBasis/atomXC.f90 codes itself, and
+#   all five.
+SHARED_WITH_ENGINE = (CEPERLEY_ALDER, WIGNER, HEDIN_LUNDQVIST,
+                      VON_BARTH_HEDIN)
 LOCALLY_CODED = (VOSKO_WILK_NUSAIR,)
 ALL_FUNCTIONALS = SHARED_WITH_ENGINE + LOCALLY_CODED
+
+# The functional of the shared module that atomRSCF does NOT offer: it
+#   uses the gradient of the density, which atomRSCF does not form.
+GRADIENT_FUNCTIONAL = "pbe"
 
 # The speed of light in Hartree atomic units: 1000 divided by the
 #   fine-structure constant as src/constants.f90 stores it, which is
@@ -251,7 +262,7 @@ def _table_of(completed):
 
 
 def _functional_name(name):
-    """Return the name if it is one of the four, rebuilt from this
+    """Return the name if it is one of the five, rebuilt from this
     module's own constants so that only those can reach a program."""
     for known_name in ALL_FUNCTIONALS:
         if name == known_name:
@@ -293,7 +304,7 @@ def run_evaluate(work_directory, name, use_exchange_rel, light_speed,
 
 
 def run_module_functional(work_directory, name, total_rho):
-    """One of the three functionals of the module the engine shares,
+    """One of the four functionals of the module the engine shares,
     through that module's own test program, with a spin difference of
     zero.  Returns the energy for each electron and the spin-up
     potential."""
@@ -379,7 +390,7 @@ def test_potential_is_derivative_of_energy(tmp_path, name):
 def test_evaluate_chooses_the_named_functional(tmp_path, name):
     """With the correction to exchange off, the routine that the rest
     of atomRSCF calls must return exactly what the named functional
-    returns: for the three that the engine shares, what the shared
+    returns: for the four that the engine shares, what the shared
     functional module gives through its own test program; for the one
     coded in atomXC.f90, what a direct call gives.  A name wired to
     the wrong functional fails here."""
@@ -437,8 +448,19 @@ def test_spin_difference_is_refused(tmp_path):
 
 
 def test_unknown_functional_is_refused(tmp_path):
-    """A name that is not one of the four is refused by name, with a
-    status that is not zero, in both forms of input."""
+    """A name that is not one of the five is refused by name, with a
+    status that is not zero, in both forms of input.  So is the name
+    of the functional of the gradient: the shared module knows it, but
+    atomRSCF forms no gradient of the density and does not offer it."""
+    completed = _run_with_input(
+        ATOM_XC_TEST_PROGRAM, str(tmp_path),
+        ["evaluate\n", GRADIENT_FUNCTIONAL + "\n", "0\n",
+         _number_line([LIGHT_SPEED]), "1\n", _number_line([1.0])],
+        check=False)
+    assert completed.returncode != 0
+    assert GRADIENT_FUNCTIONAL in completed.stderr + completed.stdout
+    assert not completed.stdout.strip()
+
     for input_lines in (
             ["no-such-functional\n", "1\n", _number_line([1.0, 0.0])],
             ["evaluate\n", "no-such-functional\n", "0\n",
@@ -1033,6 +1055,44 @@ def test_against_atomscf(silicon_runs):
     assert np.all(difference > -1.0e-7)
     assert np.all(difference < 0.005)
     assert difference.max() > 0.003
+
+
+## How closely an atom solved with von-barth-hedin must agree with the
+##   same atom solved with hedin-lundqvist, in Hartree.  With equal spin
+##   populations the two formulas are one formula, and the shared
+##   module's two codings of it agree to a few units of the last place
+##   at every density (test_xc_functionals.py).  The self-consistent
+##   cycle stops on a criterion far looser than that, so the two atoms
+##   need not agree to the last place; 1e-9 Hartree is a thousand times
+##   tighter than any difference between two real functionals.
+SAME_FUNCTIONAL_ENERGY_TOLERANCE = 1.0e-9
+
+
+def test_von_barth_hedin_atom_is_the_hedin_lundqvist_atom(tmp_path):
+    """atomRSCF accepts von-barth-hedin, the functional the engine
+    uses for its spin-polarized Hedin-Lundqvist codes, and with the
+    equal spin populations of an atom here it gives the orbital
+    energies that hedin-lundqvist gives.  Wigner, a different
+    functional, gives energies that differ by far more than the
+    tolerance, which shows the comparison can fail."""
+    energies = {}
+    for name in (HEDIN_LUNDQVIST, VON_BARTH_HEDIN, WIGNER):
+        run_directory = tmp_path / name
+        run_directory.mkdir()
+        settings = dict(SILICON_SETTINGS)
+        settings.update(functional=name)
+        record = run_atom_for_record(str(run_directory), **settings)
+        assert record["convergence"]["converged"] is True
+        energies[name] = _energies_by_orbital(record)
+
+    reference = energies[HEDIN_LUNDQVIST]
+    assert energies[VON_BARTH_HEDIN].keys() == reference.keys()
+    for orbital, energy in reference.items():
+        assert abs(energies[VON_BARTH_HEDIN][orbital] - energy) \
+            < SAME_FUNCTIONAL_ENERGY_TOLERANCE, orbital
+    assert max(abs(energies[WIGNER][orbital] - energy)
+               for orbital, energy in reference.items()) \
+        > 1000.0 * SAME_FUNCTIONAL_ENERGY_TOLERANCE
 
 
 def test_charge_is_conserved(silicon_runs):

@@ -217,7 +217,8 @@ subroutine electronPotential (density, elecPot)
 
    ! Define local variables.
    integer :: i
-   real (kind=double) :: volumeDensity ! rho, electrons per cubic Bohr.
+   real (kind=double), allocatable, dimension (:) :: volumeDensity ! rho,
+         ! electrons per cubic Bohr, at each radial point.
    real (kind=double), allocatable, dimension (:) :: chargeInside
    real (kind=double), allocatable, dimension (:) :: densityOverR
    real (kind=double), allocatable, dimension (:) :: outerIntegral
@@ -230,6 +231,7 @@ subroutine electronPotential (density, elecPot)
       return
    endif
 
+   allocate (volumeDensity(numRadialPoints))
    allocate (chargeInside(numRadialPoints))
    allocate (densityOverR(numRadialPoints))
    allocate (outerIntegral(numRadialPoints))
@@ -247,11 +249,21 @@ subroutine electronPotential (density, elecPot)
    do i = 2, numRadialPoints
       hartreePot(i) = chargeInside(i) / radialPoints(i) &
             & + outerIntegral(numRadialPoints) - outerIntegral(i)
-      volumeDensity = density(i,1) / (4.0_double * pi * radialPoints(i)**2)
-      call evaluateXC (functionalName, exchangeRelativistic == 1, &
-            & lightSpeed, volumeDensity, xcEnergy(i), xcPot(i,1))
-      elecPot(i,1) = hartreePot(i) + xcPot(i,1)
+      volumeDensity(i) = density(i,1) &
+            & / (4.0_double * pi * radialPoints(i)**2)
    enddo
+
+   ! The exchange-correlation energy and potential, at every point from
+   !   the second on in one call: the functional is chosen once for the
+   !   grid (see evaluateXC). Point 1 is the nucleus, where the density in
+   !   a unit volume above would be zero divided by zero; it is given the
+   !   value of point 2 below.
+   call evaluateXC (functionalName, exchangeRelativistic == 1, &
+         & lightSpeed, numRadialPoints - 1, &
+         & volumeDensity(2:numRadialPoints), xcEnergy(2:numRadialPoints), &
+         & xcPot(2:numRadialPoints,1))
+   elecPot(2:numRadialPoints,1) = hartreePot(2:numRadialPoints) &
+         & + xcPot(2:numRadialPoints,1)
 
    ! Point 1 takes the value of point 2 (see fixedPotentials).
    hartreePot(1) = hartreePot(2)
@@ -259,6 +271,7 @@ subroutine electronPotential (density, elecPot)
    xcEnergy(1)   = xcEnergy(2)
    elecPot(1,1)  = elecPot(2,1)
 
+   deallocate (volumeDensity)
    deallocate (chargeInside)
    deallocate (densityOverR)
    deallocate (outerIntegral)

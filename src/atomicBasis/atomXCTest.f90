@@ -21,10 +21,10 @@
 !   first word says which.
 !
 ! Form 1, the one functional coded in O_AtomXC, called directly. The first
-!   word is its name, "vosko-wilk-nusair". (The other three functionals
-!   that atomRSCF offers are in the module the engine shares; they are
-!   called directly by that module's own test program, named below, and
-!   reached from here through form 2.)
+!   word is its name, "vosko-wilk-nusair". (The other functionals that
+!   atomRSCF offers are in the module the engine shares; they are tested
+!   by that module's own test program, named below, and reached from
+!   here through form 2.)
 !
 !!   functionalName
 !!   numPoints
@@ -47,7 +47,7 @@
 !   to exchange when asked. The first word is "evaluate".
 !
 !!   evaluate
-!!   functionalName                 any of the four names of O_AtomXC
+!!   functionalName                 any name that O_AtomXC offers
 !!   useExchangeRel                 0 or 1
 !!   lightSpeed                     in atomic units
 !!   numPoints
@@ -90,7 +90,12 @@ program atomXCTest
    real (kind=double) :: exchCorrEnergy ! Energy for each electron.
    real (kind=double) :: potUp          ! Potential of a spin-up electron.
    real (kind=double) :: potDown        ! Potential of a spin-down electron.
-   real (kind=double) :: exchCorrPot    ! Potential from evaluateXC.
+
+   ! Form 2 only: the density that is read, and the energy for each
+   !   electron and the potential from evaluateXC, at every point.
+   real (kind=double), allocatable, dimension (:) :: gridRho
+   real (kind=double), allocatable, dimension (:) :: gridEnergy
+   real (kind=double), allocatable, dimension (:) :: gridPot
 
    ! Loop index.
    integer :: point
@@ -109,11 +114,18 @@ program atomXCTest
       read (5,*) exchangeRelFlag
       read (5,*) lightSpeed
       read (5,*) numPoints
+      ! evaluateXC takes all the points at once, as atomRSCF gives it the
+      !   whole radial grid: read them all, call once, print them all.
+      allocate (gridRho(numPoints))
+      allocate (gridEnergy(numPoints))
+      allocate (gridPot(numPoints))
       do point = 1, numPoints
-         read (5,*) totalRho
-         call evaluateXC (functionalName, exchangeRelFlag == 1, &
-               & lightSpeed, totalRho, exchCorrEnergy, exchCorrPot)
-         write (6,fmt="(2es26.16e3)") exchCorrEnergy, exchCorrPot
+         read (5,*) gridRho(point)
+      enddo
+      call evaluateXC (functionalName, exchangeRelFlag == 1, lightSpeed, &
+            & numPoints, gridRho, gridEnergy, gridPot)
+      do point = 1, numPoints
+         write (6,fmt="(2es26.16e3)") gridEnergy(point), gridPot(point)
       enddo
 
    elseif (trim(firstWord) == nameVoskoWilkNusair) then

@@ -80,7 +80,9 @@ subroutine readAtomInput
    ! Import the necessary modules.
    use O_Kinds
    use O_ReadDataSubs
-   use O_AtomXC, only: isKnownFunctional
+   use O_AtomXC, only: isKnownFunctional, nameVoskoWilkNusair
+   use O_XCFunctionals, only: nameCeperleyAlder, nameWigner, &
+         & nameHedinLundqvist, nameVonBarthHedin
    use O_AtomRSCFData
 
    implicit none
@@ -230,10 +232,14 @@ subroutine readAtomInput
    if ((bareNucleusTest /= 0) .and. (bareNucleusTest /= 1)) then
       call abortRun ("BARE_NUCLEUS_TEST must be 0 or 1")
    endif
+   ! The functional must be one that O_AtomXC can evaluate. The message
+   !   lists the names, taken from the constants of the two modules that
+   !   hold the functionals, so that no name is typed here.
    if (.not. isKnownFunctional(functionalName)) then
-      call abortRun ("FUNCTIONAL must be one of ceperley-alder, " // &
-            & "wigner, hedin-lundqvist, vosko-wilk-nusair; found " // &
-            & trim(functionalName))
+      call abortRun ("FUNCTIONAL must be one of " // &
+            & nameCeperleyAlder // ", " // nameWigner // ", " // &
+            & nameHedinLundqvist // ", " // nameVonBarthHedin // ", " // &
+            & nameVoskoWilkNusair // "; found " // trim(functionalName))
    endif
    if ((exchangeRelativistic /= 0) .and. (exchangeRelativistic /= 1)) then
       call abortRun ("EXCHANGE_RELATIVISTIC must be 0 or 1")
