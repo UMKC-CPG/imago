@@ -219,9 +219,12 @@ class TestLJPairCoeffs:
             assert isinstance(entry[2], float)
 
     def test_silicon_coeffs(self, ed):
+        # The table holds the Universal Force Field values: the well
+        #   depth in kcal/mol, and sigma = x / 2^(1/6) in Angstrom,
+        #   where x is the UFF distance of the minimum (4.295 for Si).
         _, eps, sig = ed.lj_pair_coeffs[14]
-        assert eps == pytest.approx(0.03, rel=1e-4)
-        assert sig == pytest.approx(2.5, rel=1e-4)
+        assert eps == pytest.approx(0.402, rel=1e-4)
+        assert sig == pytest.approx(3.826, rel=1e-4)
 
 
 # ---------------------------------------------------------------------------
