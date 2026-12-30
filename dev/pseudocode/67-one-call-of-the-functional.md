@@ -2,7 +2,9 @@
 ## (DESIGN 40; ARCHITECTURE 18.10, 19.4; TODO R43)
 
 *Drafted 2026-12-30 on the programmer's rulings of DESIGN 40.11,
-40.12 and 40.13, for his review. Nothing here is coded.*
+40.12 and 40.13, and ruled on the same day (67.9). Coded that
+day in the order of 67.8; DESIGN 40.14 holds what each check
+found.*
 
 ### 67.1 What this codes
 

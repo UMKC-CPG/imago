@@ -185,6 +185,13 @@ its results for a gradient functional in a different form from the
 one of 18.2, and what that means for the callers is a question for
 R39.
 
+*That one call exists as of 2026-12-30: `evaluateFunctional` of
+the module, which takes the module's number for the functional
+(`functionalIndex` gives it for a name) and the arrays of a whole
+mesh (18.10; DESIGN 40, with the results of its checks in 40.14).
+The engine and `atomRSCF` both reach every functional through
+it.*
+
 **One routine is expected not to move at all.** `oldEXCORR` (codes
 152 and 352) is, by its own comment, meant to be the same functional
 as `vonBarthHedin`. The programmer intends to retire it (stated
@@ -259,6 +266,15 @@ functional of Vosko, Wilk and Nusair. The chooser stays there, and
 is not moved into this module, because 18.4 puts off a chooser in
 the module until the engine's own chain of tests on `xcCode` is
 replaced; moving it now would settle that by the back door.
+
+*With that chain replaced (2026-12-30; DESIGN 40.5), the choice
+among the shared functionals is made in this module for both
+programs. `evaluateXC` of `O_AtomXC` decides only between this
+module and the reference functional it codes itself, and adds
+the relativistic correction to exchange. It offers every
+functional of this module that uses the density alone, which
+brought `von-barth-hedin` to `atomRSCF`; `pbe` is refused there
+because `atomRSCF` forms no gradient of the density.*
 
 **What changes for a user of the engine.** Results with Wigner
 (codes 100 and 300, and 100 is the default of `makeinput.py`) move
@@ -600,7 +616,9 @@ settled here.
 3. PSEUDOCODE and code for that.
 4. DESIGN 40 revised to whole meshes (its loop over points
    becomes the products of a matrix and a vector described
-   above), then its PSEUDOCODE and code.
+   above), then its PSEUDOCODE and code. *Done 2026-12-30
+   (DESIGN 40.14), with the running sums kept as loops (the
+   note under "Many points in one call" above).*
 5. Spin for `pbe` (R59).
 6. The library (R39), as a design of its own. It begins with
    installing the library, which neither compiler environment

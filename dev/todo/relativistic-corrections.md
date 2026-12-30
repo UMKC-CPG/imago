@@ -763,8 +763,20 @@ that follows, each needing its own design before any code.
   Then, in the order of ARCHITECTURE 18.10: DESIGN 40 was
   revised to whole meshes and ruled on 2026-12-30 (40.13:
   the running sums stay loops, on a measurement; R62), and
-  PSEUDOCODE 67 is drafted for it and awaits his review,
-  with four things put to him (67.9). Nothing coded. Left
+  PSEUDOCODE 67 was written for it and ruled on (67.9).
+  Step 7 of ARCHITECTURE 19.6, the one call of the
+  functional, was then coded and checked 2026-12-30
+  (commits `15762bd`, `0341bd1`, `20e8958`, `d5c700d`;
+  results in DESIGN 40.14; work in
+  `jobs/claude/one_call/`): the 22 reference runs and two
+  helium runs byte for byte, the three rows the engine
+  must refuse refused, a new row of the table used with
+  no change to the engine, `von-barth-hedin` offered by
+  `atomRSCF`. NOT installed: the engine (serial and MPI),
+  `atomRSCF`, `atomXCTest` and `xcFunctionalTest` go
+  together, on his word. Next in the order of
+  ARCHITECTURE 18.10: `pbe` with spin (R59), then the
+  library (R39). Left
   open by step 6, and small: the 0.02 s that the stage gained
   on KNbO3 (DESIGN 37.12 item 8), whose cause was not looked
   for.

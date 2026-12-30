@@ -4,9 +4,9 @@
 (40.11, with 40.12). Revised later that day to ARCHITECTURE 18.10
 (the one call takes the arrays of a whole mesh; a functional of
 the gradient has the form of `libxc`, coded by DESIGN 41): 40.13
-says what the revision changed, what it measured, and what it
-puts to the programmer. Nothing here is coded and there is no
-PSEUDOCODE for it yet. Parent: ARCHITECTURE 19.4 ("The functional
+says what the revision changed, what it measured, and what was
+ruled. Coded 2026-12-30 by PSEUDOCODE 67; 40.14 holds what each
+check of 40.10 found. Parent: ARCHITECTURE 19.4 ("The functional
 is chosen in one place") and 19.6 step 7; ARCHITECTURE 18.5, 18.8
 and 18.10. Part of TODO R43.*
 
@@ -650,3 +650,106 @@ kept open in TODO R62.
    call the module with arrays of one point, which keeps
    `evaluateXC` as it is and makes the choice at every point.
    Proposed: once for the grid.
+
+### 40.14 What the Checks Found
+
+Coded 2026-12-30 by PSEUDOCODE 67, in the order of its 67.8.
+Everything named here is under `jobs/claude/one_call/`. The
+engine was built in the kept trees of
+`jobs/claude/makescfpot_step3/`, serial and with MPI, with no
+error and no warning that names a file of this section. The
+numbers are those of 40.10.
+
+1. **Every functional through the chooser: passed.** The test
+   program reaches a functional by `functionalIndex` and one call
+   of `evaluateFunctional` for all its points, and the 39 tests
+   that were in `test_xc_functionals.py` before this section pass
+   through it unchanged.
+2. **The helpers: passed.** Each of the five names with a capital
+   letter is refused with nothing printed; each functional of the
+   density takes two numbers and returns three; `pbe` takes five
+   and returns six; Wigner, Ceperley-Alder, Hedin-Lundqvist and
+   `pbe` give four different energies at one density. The test
+   file gives 46 passed.
+3. **The reference runs: all the same.** The 22 reference runs
+   and the two helium runs (`runs_check3/`, summary in
+   `rerun_check3.log`): the iteration file, the energy file and
+   the potential file of each are its baseline's byte for byte,
+   and the main output is the same but for dates and times. Three
+   of them use MPI on two processes. `10_iron_150`, `11_iron_151`
+   and `19_iron_150_mpi2` end with return code 1, as in every
+   round before this one, with files that match.
+4. **A row the engine cannot carry out: refused, each with its
+   own message, before the integrals** (`runs_check4_name/`,
+   `runs_check4_gga/`, `runs_check4_spin/`; the tables in
+   `share_name/`, `share_gga/`, `share_spin/`). The messages:
+   "XC_CODE 102 names the functional no-such-functional, which
+   this program does not have."; "XC_CODE 200 has 0 in the column
+   GGA, which does not agree with the functional pbe."; "XC_CODE
+   100 asks for a spin polarized calculation, which the
+   functional wigner is not coded for." Each is followed by the
+   path of the table.
+5. **A new row needs no change to the engine: passed.** With the
+   row `hedin-lundqvist 999 1 0 0` added (`share_extra/`),
+   `03_silicon_102` with code 999 (`runs_check5/`) has the three
+   data files of the run with code 102 byte for byte, and a main
+   output that differs in one line, the printed code.
+6. **A spoiled copy fails check 3: it does.** With the cases of
+   Wigner and Ceperley-Alder exchanged in a copy of the module
+   (`spoiled/`, linked into `bin_spoiled/`), `01_silicon_100`
+   gives -7.77609981 Hartree, which is the energy of
+   `02_silicon_101`, and `02_silicon_101` gives -7.80415179,
+   which is that of `01_silicon_100`. `03_silicon_102` is
+   unchanged (`runs_check6_spoiled/`).
+7. **`atomRSCF`: passed.** Every file that the tests of
+   `test_atom_rscf.py` write was kept from the program before
+   and after (`pytest_tmp/atom_before/`, `atom_after/`): 535
+   files from 118 runs of the atom, with the Schroedinger, the
+   scalar relativistic and the Dirac equations among them. 533
+   are the same byte for byte. The two that differ are the output
+   of the run that refuses `pbe`, whose message now lists
+   `von-barth-hedin` among the names. A silicon atom with
+   `von-barth-hedin` has the orbital energies of the atom with
+   `hedin-lundqvist` exactly (largest difference 0.0), where
+   Wigner's differ by 0.032 Hartree. `pbe` is refused by
+   `atomRSCF` and by `evaluateXC`.
+8. **The time of the stage: unchanged.** "Make SCF Potential" on
+   `15b_knbo3_400`, mean over its 16 iterations, three runs of
+   each engine taken in turn (`runs_time_before1/` to
+   `runs_time_after3/`): 0.521, 0.517 and 0.522 s before; 0.518,
+   0.519 and 0.522 s after. This is what 40.13 expected: the
+   functional and its sums are a tenth of the stage (TODO R62).
+9. **The full suite:** 2139 passed, 1 failed, 2 skipped, 1
+   expected failure. The failure is
+   `test_element_data.py::TestLJPairCoeffs::test_silicon_coeffs`,
+   which fails with the installed data as well and has nothing to
+   do with this section. `test_xc_code_selection.py` gained the
+   test that every functional name in the table is a name the
+   module has (67 passed). No line of the eleven source and test
+   files of this section is over 80 characters.
+
+**What the code is now.** `scfExchCorrPot.F90` names no
+functional and no code number: `evaluateFunctionalOnMesh` is two
+calls of `evaluateFunctional` and one loop over the points of a
+mesh. `atomXC.f90` names only the reference functional it codes
+itself. The one place that knows which functionals exist is
+`O_XCFunctionals`, and the one place that ties a code number to
+a functional is `xc_code.dat`.
+
+**Which engine these checks used.** The engine of every check
+above was built at 08:57 on 2026-12-30. The repair of BUG-037 in
+`elecStat.f90` (DESIGN 43; commit `15d1dfa`), made by other work
+in the same tree, reached the disk at 10:04 and is NOT in it; the
+spoiled engine of check 6 was linked from the same objects. So
+"before" and "after" differ by this section alone, which is what
+the comparison needs. That repair changes the energies of quartz
+and KNbO3, so the baselines of those runs in
+`jobs/claude/r38_vbh/runs_check5/` and
+`jobs/claude/pbe_form/runs_baseline/` no longer describe an
+engine built from the present source, and the next piece of work
+that compares against them must make them again first.
+
+**One thing noticed and not changed.** `setPotControlParameters`
+holds the path of the table in 100 characters, as it did before
+this section. A data directory with a longer path would be cut
+short. The paths of these checks were 88 characters.

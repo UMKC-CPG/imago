@@ -243,6 +243,14 @@ Each step leaves a working engine, and is small enough to review.
    moves first (DESIGN 38), then `pbe96` is repaired (R44) and
    moved.* *Both done by 2026-12-29 (DESIGN 38.10, 39.10): this
    step waits on nothing but its own DESIGN and PSEUDOCODE.*
+   *Done 2026-12-30 (DESIGN 40, PSEUDOCODE 67; results in DESIGN
+   40.14). The engine's step for exchange and correlation makes
+   one call of `evaluateFunctional` of `O_XCFunctionals` for
+   each mesh and names no functional and no code number; the
+   functional is fixed when the table of codes is read, and a
+   row that disagrees with its functional is refused there.
+   `atomRSCF` makes the same call for its radial grid. Every
+   reference run reproduced byte for byte.*
 
 Steps 1 to 4 give most of what the programmer asked for and can
 stop there if the rest proves not worth its risk.
