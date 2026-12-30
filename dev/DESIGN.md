@@ -57,6 +57,8 @@ governs this file and its directory is stated once, in `README.md`.
 | 39 | [`pbe` Repaired and Moved to the Functional Module][39] |
 | 40 | [Dividing `makeSCFPot`, Step 7: One Call of the Functional][40] |
 | 41 | [`pbe` in the Form of `libxc`; the Engine's Fit by Parts][41] |
+| 42 | [The Force on the Atoms: the Plain Case][42] |
+| 43 | [The Real-Space Sum of the Residual-Charge Potential][43] |
 | — | [References][references] |
 
 [1]: design/01-lat-kpoint-integration.md
@@ -100,6 +102,8 @@ governs this file and its directory is stated once, in `README.md`.
 [39]: design/39-pbe-repair-and-move.md
 [40]: design/40-one-call-of-the-functional.md
 [41]: design/41-pbe-in-the-form-of-libxc.md
+[42]: design/42-force-plain-case.md
+[43]: design/43-residual-sum-loop-exit.md
 [references]: design/references.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates

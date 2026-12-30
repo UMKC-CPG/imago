@@ -769,7 +769,7 @@ subroutine residualQ
    ! Import the necessary object modules.
    use O_Lattice, only: numCellsRecip, cellSizesRecip, cellDimsRecip, &
          & logElecThresh, realCellVolume, numCellsReal, cellDimsReal, &
-         & findLatticeVector
+         & cellSizesReal, findLatticeVector
    use O_PotSites, only: numPotSites, potSites
    use O_PotTypes, only: numPotTypes, potTypes, maxNumPotAlphas, minPotAlpha
    use O_Potential, only: potDim
@@ -850,6 +850,14 @@ subroutine residualQ
    real (kind=double) :: alphaVolumeFactor ! This is the above alphaFactor *
          ! 4 * pi / real space cell volume.
    real (kind=double) :: logElecThreshSqrt
+   real (kind=double) :: minSepLength ! Length of minSepVector: the distance
+         ! between the two current potential sites at their nearest images.
+   real (kind=double) :: imageCutoffDist ! The distance from the first site
+         ! beyond which a periodic image of the second site adds less than
+         ! the electrostatic cut-off to the real-space sum (DESIGN 43.1).
+   real (kind=double) :: latticeLeaveSqrd ! The squared length of a lattice
+         ! vector beyond which no image can be nearer than imageCutoffDist,
+         ! so that the loop over lattice vectors may be left (DESIGN 43.3).
    real (kind=double), allocatable, dimension (:) :: phase
    real (kind=double), allocatable, dimension (:) :: minReducedAlphaSqrt ! Sqrt
          ! of the above minReducedAlpha for each potential alpha of a type.
@@ -1050,6 +1058,10 @@ subroutine residualQ
          minSepVector(:) = potSiteSep(:) - latticeVector(:)
 !write(20,*) "minSepVec ",minSepVector(:)
 
+         ! The length of that separation. The loop over lattice vectors
+         !   below needs it to decide when it may stop.
+         minSepLength = sqrt(sum(minSepVector(:)**2))
+
          do k = 1, currentNumAlphas(1)
 
             ! Set the value for the first matrix index of the reciprocal
@@ -1076,8 +1088,40 @@ subroutine residualQ
             !   volume in real space.
             alphaVolumeFactor = 4.0_double * pi * alphaFactor / realCellVolume
 
-            ! Real part of Ewald Summation
+            ! Real part of Ewald Summation.
+            !
+            ! Each lattice vector places one periodic image of the second
+            !   site. An image adds a difference of two error functions
+            !   divided by its distance from the first site, and once both
+            !   error functions have reached one to within the electrostatic
+            !   cut-off the image adds nothing. That happens beyond the
+            !   distance computed next: the cut-off over the smaller of the
+            !   two square-rooted exponents.
+            imageCutoffDist = logElecThreshSqrt / &
+                  & min(minReducedAlphaSqrt(k),reducedPotAlphaSqrt(k,1))
+
+            ! WHEN THE LOOP MAY STOP, AND WHEN IT MAY ONLY SKIP (DESIGN 43).
+            !   The list of lattice vectors is in order of the LENGTH of the
+            !   vector. The DISTANCE to an image is not in that order. Take
+            !   two sites 7 apart along x in a cell 15 long: the lattice
+            !   vectors -15 and +15 along x are equally long, but one puts
+            !   the image 22 away and the other 8 away, and the far one may
+            !   come first in the list. So a far image says nothing about
+            !   the images after it: a single far image is SKIPPED, and the
+            !   loop goes on.
+            ! The loop is LEFT only on the length of the lattice vector
+            !   itself. An image is never nearer than the length of its
+            !   lattice vector less the separation of the two sites, so
+            !   once the vector is longer than the cut-off distance plus
+            !   that separation, its image is too far and so is the image
+            !   of every later (longer) vector.
+            latticeLeaveSqrd = (imageCutoffDist + minSepLength)**2
+
             do l = 1, numCellsReal
+
+               ! Leave when no later image can be within the cut-off.
+               if (cellSizesReal(l) > latticeLeaveSqrd) exit
+
                potSiteOffsetSqrd = sum((minSepVector(:) - cellDimsReal(:,l))**2)
 
                if (potSiteOffsetSqrd < smallThresh) then
@@ -1086,17 +1130,15 @@ subroutine residualQ
                      & alphaSelfFactor
                else
                   potSiteOffset = sqrt(potSiteOffsetSqrd)
-                  if (minReducedAlphaSqrt(k) * potSiteOffset > &
-                        & logElecThreshSqrt .and. reducedPotAlphaSqrt(k,1) * &
-                        & potSiteOffset > logElecThreshSqrt) then
-                     exit
-                  else
-                     nonLocalResidualQ(matrixIndex(2),matrixIndex(1)) = &
-                        & nonLocalResidualQ(matrixIndex(2),matrixIndex(1)) + &
-                        & alphaFactor * (- error_fn(minReducedAlphaSqrt(k) * &
-                        & potSiteOffset) + (error_fn(reducedPotAlphaSqrt(k,1)*&
-                        & potSiteOffset))) / potSiteOffset
-                  endif
+
+                  ! Skip this one image if it is beyond the cut-off.
+                  if (potSiteOffset > imageCutoffDist) cycle
+
+                  nonLocalResidualQ(matrixIndex(2),matrixIndex(1)) = &
+                     & nonLocalResidualQ(matrixIndex(2),matrixIndex(1)) + &
+                     & alphaFactor * (- error_fn(minReducedAlphaSqrt(k) * &
+                     & potSiteOffset) + (error_fn(reducedPotAlphaSqrt(k,1)*&
+                     & potSiteOffset))) / potSiteOffset
                endif
             enddo
 

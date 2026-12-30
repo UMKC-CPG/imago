@@ -101,6 +101,7 @@ section.
 | 65 | [`pbe` Repaired and Moved to the Functional Module][65] | 39 |
 | 66 | [`pbe` in the Form of `libxc`; the Fit by Parts][66] | 41 |
 | 67 | [Dividing `makeSCFPot`, Step 7: One Call of the Functional][67] | 40 |
+| 68 | [The Real-Space Sum of the Residual-Charge Potential][68] | 43 |
 
 [1]: pseudocode/01-generate-tetrahedra.md
 [2]: pseudocode/02-lat-tdos.md
@@ -178,6 +179,7 @@ section.
 [65]: pseudocode/65-pbe-repair-and-move.md
 [66]: pseudocode/66-pbe-in-the-form-of-libxc.md
 [67]: pseudocode/67-one-call-of-the-functional.md
+[68]: pseudocode/68-residual-sum-loop-exit.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates
      the file. Numbers are never reused. -->

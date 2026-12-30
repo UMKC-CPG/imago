@@ -192,6 +192,62 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   derivatives of the integrals from the generator), what it
   would cost beside differences, and whether it is worth
   building. Nothing in the first work is to close it off.
+- [ ] F22. DESIGN for the plain case (ARCHITECTURE 20.12,
+  step 2). DRAFTED 2026-12-29 as DESIGN 42; its four points
+  were ruled on 2026-12-30 (42.17): spin polarization left out
+  but built for; the modified potential in every explicit term;
+  the force computed before the solve that follows the cycle;
+  the mesh term in a section of its own, written after the
+  other work on `exchCorr.f90` has landed. For F1 this leaves
+  one measurement and one choice: how far the total falls short
+  when the Hamiltonian is built from the fitted potential, and
+  whether to build it from the modified one (DESIGN 42.4 gives
+  a form that leaves the eigenvalues near where they are).
+  Covers terms 1 to 6 and the core term. Its main new result
+  (42.4): using the potential less the average of the fitted
+  potential times the fit of a constant in every explicit term
+  accounts for the electron-count correction exactly, so that F1
+  reduces to which potential the Hamiltonian is built from;
+  checked on random matrices. The residual-charge sums (42.10)
+  and the two seams that were marked to be read (42.15) were
+  finished 2026-12-30. STILL TO BE DONE before PSEUDOCODE:
+  (a) DESIGN 44, the exchange-correlation mesh term in both
+  forms, which waits for the other work now changing
+  `exchCorr.f90` to land. `gaussOverlapHamPSCF`, the intended
+  model for the pass that forms the core blocks, turned out to
+  have no DESIGN or PSEUDOCODE section of its own, so the pass
+  is specified without it and carries its own test (42.9).
+  Found on the way and to be
+  corrected when that code is touched: the comment in
+  `readDataSCF` says the build for the zone centre never writes
+  its eigenvectors during the cycle, and `secularEqnSCF` does
+  write them.
+- [ ] F23. BUG-037 (`campaigns/debug.md`): the real-space sum of
+  `residualQ` leaves its loop too early and drops images inside
+  the cut-off; about 3e-4 in the energy of quartz at fixed
+  charge, nothing in water or silicon. Found 2026-12-30 while
+  writing DESIGN 42.10. The force of term 6 is designed for the
+  repaired sum, so the repair comes before term 6 is trusted on
+  any structure the fault touches. The programmer ruled
+  2026-12-30 that it be repaired now. DESIGN 43 and PSEUDOCODE
+  68 govern the repair; the tests are DESIGN 43.5, run under
+  `jobs/claude/residual_exit_fix/tests/`. REPAIRED IN THE SOURCE
+  2026-12-30 and all four tests pass (results in the ledger
+  entry). Still open: commit, install, regenerate the quartz and
+  KNbO3 reference runs (quartz +4.0e-4 Hartree, KNbO3 -3.4e-6),
+  rerun gold and iron to confirm they are unchanged, and time
+  the electrostatic stage on a large cell.
+- [ ] F24. FOLLOW UP LATER (the programmer's instruction,
+  2026-12-30): the reference run `15c_quartz_400` under
+  `jobs/claude/makescfpot_step6/runs_6f` ends with a total
+  energy of NaN; in its last iterations the
+  exchange-correlation energy and the total are NaN while the
+  kinetic and electrostatic energies are finite. Seen
+  2026-12-30 while measuring BUG-037; not caused by it and not
+  looked into. `15d_quartz_300`, the same structure with
+  another functional, is finite. Find out which engine built
+  that run and whether today's reproduces it, then enter it in
+  `campaigns/debug.md` if it does.
 - [ ] F21. Measure the fixed cost of a step (ARCHITECTURE 20.14,
   item 3; ruled 2026-12-29). Once relaxation runs with one
   engine run for each step, measure what each step costs beyond

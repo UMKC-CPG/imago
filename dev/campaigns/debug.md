@@ -3371,6 +3371,109 @@ underflow really does reach exactly zero.
 - Fix:      not designed. Belongs with BUG-013 (the generator's
             other disused paths).
 
+### BUG-037 -- the real-space sum of the residual-charge
+### potential leaves its loop too early and drops images that
+### are inside the cut-off
+- File:     `src/imago/elecStat.f90` (`residualQ`, the loop
+            headed "Real part of Ewald Summation")
+- Variant:  [BOTH]
+- Category: LOGIC
+- Severity: S2 -- a silently wrong electrostatic energy and
+            potential in some structures; none in others
+- Status:   FIXED 2026-12-30 in the source, on the programmer's
+            ruling of the same day; not yet committed and not
+            installed. Found 2026-12-30 while reading the
+            routine for the force (DESIGN 42.10). Repaired as
+            DESIGN 43 / PSEUDOCODE 68, task F23. The four tests
+            of DESIGN 43.5 pass (see "Fix" below).
+- Evidence: `jobs/claude/force_plain_case/`
+            (`residual_exit_check.py`,
+            `residual_exit_validate.py`,
+            `residual_exit_energy.py` and their `.txt` outputs).
+            The scripts rebuild the operator `nonLocalResidualQ`
+            from a deck two ways: leaving the loop where the
+            engine does, and including every image inside the
+            cut-off. For water and silicon the rebuilt operator
+            equals the one the run stored to 1e-9 and 1e-12 of
+            elements as large as 2e3, which validates the
+            rebuilding. For quartz (`15d_quartz_300`, nine
+            sites, hexagonal) the stored operator agrees with
+            the engine's way to 1.7e-3 and differs from the
+            complete sum by 0.147 in one element. With the run's
+            own final charge held fixed, putting the dropped
+            images back changes the fitted electrostatic energy
+            by +3.3e-4 Hartree and the integrals of the
+            potential by up to 4.4e-3. For KNbO3
+            (`07_knbo3_100`) the same estimate is -2.6e-6
+            Hartree. Water, silicon, gold and iron drop nothing
+            that matters. The figures are estimates at fixed
+            charge, not converged energies, and the rebuilding
+            matches the quartz operator only to 1.7e-3.
+- Analysis: for each pair of sites the loop walks the list of
+            lattice vectors, which `makeLattice` sorts by the
+            LENGTH of the vector, and tests the DISTANCE between
+            the first site and the image of the second. At the
+            first image beyond the cut-off distance it executes
+            `exit`. The distance is not in the order of the
+            list: with the two sites separated by s, the image
+            at lattice vector -R is at distance |s + R| and the
+            one at +R at |s - R|, and equal lengths are listed
+            in the order the nested loops made them, negative
+            repetitions first. So the far image of a pair can
+            come first, end the loop, and take the near image
+            and everything after it with it. It needs a
+            separation between two sites that is a good fraction
+            of the cell and a cell short enough that the far
+            image is beyond the cut-off (about 22 Bohr for a
+            broadest exponent of 0.15 and a cut-off of 1e-16)
+            while the near one is not. The other lattice loops
+            read for the force do not have the fault: the
+            integral stages leave on the sorted quantity itself
+            (`cellSizesReal(k) > maxLatticeRadius`) and skip
+            single images with `cycle`, and
+            `neutralAndNuclearQPot` leaves only loops over
+            exponents, which are in order.
+            Two further consequences of the fault: which images
+            are dropped changes as atoms move, so the energy has
+            small jumps that a force cannot follow; and the
+            dropped images are not the same for
+            symmetry-equivalent pairs, so the potential of
+            equivalent sites can differ.
+- Fix:      a single image beyond the cut-off distance is
+            skipped (`cycle`), and the loop is left only when
+            the lattice vector itself is longer than the cut-off
+            distance plus the separation of the two sites, after
+            which no later image can be near (DESIGN 43.3,
+            PSEUDOCODE 68).
+            Tested with two engines built from commit `0341bd1`,
+            one without and one with the repair, on four decks
+            copied from `jobs/claude/makescfpot_step6/runs_6f`
+            and run under
+            `jobs/claude/residual_exit_fix/tests/{before,after}/`:
+            (1) Stored operator against the complete sum rebuilt
+            by `residual_exit_validate.py`: quartz
+            (`15d_quartz_300`) 0.147 before, 1.7e-8 after; KNbO3
+            (`07_knbo3_100`) 9.6e-4 before, 1.7e-8 after.
+            (2) Water (`16_water_100`) and silicon
+            (`01_silicon_100`): the energy and potential files
+            are byte-for-byte the same before and after.
+            (3) Converged total energy, Hartree: quartz
+            -108.59637674 before, -108.59597980 after, a change
+            of +3.97e-4 against the estimate of +3.3e-4 at fixed
+            charge; KNbO3 -103.51851635 before, -103.51851971
+            after, a change of -3.4e-6 against the estimate of
+            -2.6e-6. Iteration counts are unchanged (10 and 14).
+            (4) Time of the electrostatic stage: 0.012 s before
+            and after for quartz, 0.009 s and 0.010 s for KNbO3;
+            whole runs within 0.02 s of each other. These decks
+            are small, so the cost on a large cell is not yet
+            measured.
+            Reference runs: the stored reference energies of
+            every quartz deck and every KNbO3 deck change and
+            must be regenerated with the repaired engine. Water
+            and silicon do not change. Gold and iron dropped
+            nothing in the rebuilt sums but were not rerun.
+
 <!-- Template -- copy for each new finding:
 
 ### BUG-001 -- <short title>
