@@ -10,14 +10,17 @@
 !   says (correlation). Density functional theory writes this potential, and
 !   an energy that goes with it, as a function of the charge density at each
 !   point of space. The function is called the "functional"; there are
-!   several, and the input chooses one (xcCode).
+!   several, and the input chooses one (by its code in the table of
+!   functionals, xc_code.dat; see setPotControlParameters of O_Potential).
 !
 ! This module holds the step of makeSCFPot (potentialUpdate.F90) that
 !   computes this potential in every iteration of the self-consistent (SCF)
-!   cycle. It holds no functional: every functional is a subroutine of the
-!   module O_XCFunctionals (../xcFunctionals.f90), which the atomic program
-!   atomRSCF compiles as well, so that the atom and the crystal are
-!   computed with the same functional.
+!   cycle. It holds no functional and does not choose among them: every
+!   functional is a subroutine of the module O_XCFunctionals
+!   (../xcFunctionals.f90), which the atomic program atomRSCF compiles as
+!   well, so that the atom and the crystal are computed with the same
+!   functional. This module makes ONE call of that module for each mesh
+!   (evaluateFunctional), and the choice is made there.
 !
 !!    makeExchCorrPot   Step 6. Evaluate the functional on a mesh of points
 !!                      around every site, and express the potential and
@@ -59,7 +62,7 @@ contains
 !
 ! Unlike the electrostatic potential, the exchange-correlation potential is
 !   not a linear function of the charge: at each point of space it is a
-!   function (the "functional" chosen by xcCode) of the charge density at
+!   function (the "functional" that the input chose) of the charge density at
 !   that point. So it has to be evaluated point by point. Before the SCF
 !   cycle began, a mesh of points was laid down around every potential site,
 !   and for each site the setup file holds the value of every potential
@@ -69,9 +72,9 @@ contains
 !
 !!   (a) reads that site's mesh from the setup file,
 !!   (b) forms the charge densities at the mesh points (formMeshDensities),
-!!   (c) evaluates the functional at each point and adds the result, times
-!!       the point's weight and each Gaussian's value there, to a running
-!!       integral for each Gaussian (evaluateFunctionalOnMesh).
+!!   (c) evaluates the functional at all the points and adds the result,
+!!       times each point's weight and each Gaussian's value there, to a
+!!       running integral for each Gaussian (evaluateFunctionalOnMesh).
 !
 !   When every site is done the running integrals are turned into fitting
 !   coefficients by solving with an overlap matrix, as in fitElecStatPot.
@@ -92,7 +95,7 @@ contains
 !!       energyTotal      Energy for each electron, at the total density.
 !!       energyCore       Energy for each electron, at the core density.
 !! Reads from other modules:
-!!    xcCode, GGA, spin   What kind of calculation this is.
+!!    xcFunctional, GGA, spin   What kind of calculation this is.
 !! Work space (allocated and released here):
 !!    exchCorrIntegrals   The same three, integrated against each potential
 !!                        Gaussian over the meshes; what is fitted.
@@ -101,6 +104,12 @@ contains
 !!    exchCorrRho, exchCorrRhoCore, exchCorrRhoSpin   Densities on a mesh.
 !!    gradRho, gradSqRho, gradSqRhoCore   Gradients of densities on a
 !!                        mesh (a functional of the gradient only).
+!!    meshEnergy, meshPotUp, meshPotDown, meshCoreEnergy   What the
+!!                        functional returns on a mesh.
+!!    meshEnergyByGradSq, meshUnusedByGradDot, meshUnusedByGradSqSpin
+!!                        What a functional of the gradient returns
+!!                        besides (a functional of the gradient only).
+!!    meshZeros           Zeros, for what the engine takes to be zero.
 !!    exchCorrOverlap     Overlap matrix of the potential's Gaussians as
 !!                        the meshes integrate it; the solver destroys it.
 !!                        (It is an array of O_ExchangeCorrelation.)
@@ -128,7 +137,7 @@ subroutine makeExchCorrPot (charges, exchCorr)
    ! Import necessary modules.
    use HDF5
    use O_Constants, only: smallThresh
-   use O_Potential, only: spin, potDim, xcCode, GGA, potAlphas
+   use O_Potential, only: spin, potDim, xcFunctional, GGA, potAlphas
    use O_PotSites, only: numPotSites, potSites
    use O_PotTypes, only: potTypes
    use O_ExchangeCorrelation, only: maxNumRayPoints, radialWeight, exchRhoOp, &
@@ -136,10 +145,11 @@ subroutine makeExchCorrPot (charges, exchCorr)
    use O_SCFExchCorrHDF5, only: numPoints_did, radialWeight_did, &
          & exchRhoOp_did, exchCorrOverlap_did, numPoints, points, potPoints
    use O_SCFElecStatHDF5, only: potPot
-   ! The functionals, in the module of functionals that the atomic program
-   !   atomRSCF also compiles (../xcFunctionals.f90).
-   use O_XCFunctionals, only: ceperleyAlder, wigner, hedinLundqvist, &
-         & vonBarthHedin, pbe
+   ! The one call of the functionals, and the question of whether the
+   !   functional in use wants the gradient of the density, from the module
+   !   of functionals that the atomic program atomRSCF also compiles
+   !   (../xcFunctionals.f90).
+   use O_XCFunctionals, only: evaluateFunctional, functionalUsesGradient
    use O_LAPACKDPOSVX
    use O_SCFData, only: scfCharges, scfExchCorrPot
 
@@ -171,26 +181,10 @@ subroutine makeExchCorrPot (charges, exchCorr)
    !   and z components), for a functional that uses the gradient
    !   (GGA == 1). Only its square is kept, in gradSqRhoCore.
    real (kind=double), dimension (3) :: gradRhoCorePoint
-   real (kind=double), dimension (4) :: currentExchCorrPot
-   ! What a functional of the gradient returns besides its energy and
-   !   potentials: the derivative of the exchange-correlation energy in a
-   !   unit volume with respect to the square of the gradient of the
-   !   density, at the total density of the point in hand.
-   real (kind=double) :: energyByGradSq
-   ! A functional of O_XCFunctionals returns an energy and the potentials
-   !   of the two spin directions, and a functional of the gradient
-   !   returns three derivatives besides. Where only some of these are
-   !   wanted the rest are received by the variables below and never read:
-   !   at the core density only the energy is wanted; and of the three
-   !   derivatives two belong to the gradient of the spin difference,
-   !   which is not coded. They are separate variables and not one because
-   !   Fortran does not allow one variable to be given to a routine in two
-   !   places when the routine assigns to both.
-   real (kind=double) :: unusedPotUp
-   real (kind=double) :: unusedPotDown
-   real (kind=double) :: unusedByGradSq
-   real (kind=double) :: unusedByGradDot
-   real (kind=double) :: unusedByGradSqSpin
+   logical :: usesGradient ! Does the functional in use want the gradient
+         ! of the density? Asked of O_XCFunctionals once, before the loop
+         ! over sites. It decides which form of the one call is made and
+         ! which form the potential's running integral takes.
    ! Work space of the fit. A linear solver takes its right-hand sides side
    !   by side as the columns of one matrix and returns its solutions in the
    !   same columns; fitWork is that matrix.
@@ -203,9 +197,13 @@ subroutine makeExchCorrPot (charges, exchCorr)
    type (scfExchCorrPot) :: exchCorrIntegrals ! Each function integrated
          ! against every potential Gaussian: running sums over the mesh
          ! points of all the sites, added to by evaluateFunctionalOnMesh.
-   real (kind=double), allocatable, dimension (:,:) :: exchCorrRho
-   real (kind=double), allocatable, dimension (:,:) :: exchCorrRhoCore
-   real (kind=double), allocatable, dimension (:,:) :: exchCorrRhoSpin
+   ! The densities at each point of the current site's mesh, in electrons
+   !   per cubic Bohr: of all the electrons, of the core electrons alone,
+   !   and the spin difference (spin up less spin down; zero at every point
+   !   when the calculation is not spin polarized).
+   real (kind=double), allocatable, dimension (:) :: exchCorrRho
+   real (kind=double), allocatable, dimension (:) :: exchCorrRhoCore
+   real (kind=double), allocatable, dimension (:) :: exchCorrRhoSpin
    ! For a functional that uses the gradient (GGA == 1; not allocated
    !   otherwise), at each point of the current site's mesh:
    real (kind=double), allocatable, dimension (:,:) :: gradRho ! The
@@ -214,6 +212,39 @@ subroutine makeExchCorrPot (charges, exchCorr)
          ! gradient dotted with itself.
    real (kind=double), allocatable, dimension (:) :: gradSqRhoCore ! The
          ! gradient of the core density dotted with itself.
+   ! What the functional returns at each point of the current site's mesh
+   !   (see evaluateFunctional of O_XCFunctionals for the exact meaning of
+   !   each):
+   real (kind=double), allocatable, dimension (:) :: meshEnergy ! The
+         ! energy for each electron, at the total density.
+   real (kind=double), allocatable, dimension (:) :: meshPotUp ! The
+         ! potential of a spin up electron, at the total density. For a
+         ! functional of the gradient it is the first part of that
+         ! potential only (see evaluateFunctionalOnMesh).
+   real (kind=double), allocatable, dimension (:) :: meshPotDown ! The
+         ! same for a spin down electron.
+   real (kind=double), allocatable, dimension (:) :: meshCoreEnergy ! The
+         ! energy for each electron, at the core density alone.
+   ! Zeros at every point, set once. They are handed to the functional for
+   !   what the engine takes to be zero: the spin difference of the core
+   !   density (the core electrons are taken to have none), and the two
+   !   gradient numbers that belong to the spin difference, which are zero
+   !   until a functional of the gradient is coded for spin polarization
+   !   (TODO R59).
+   real (kind=double), allocatable, dimension (:) :: meshZeros
+   ! For a functional that uses the gradient (GGA == 1; not allocated
+   !   otherwise), the three derivatives it returns besides, at the total
+   !   density of each point: the derivative of the exchange-correlation
+   !   energy in a unit volume with respect to each of the three numbers of
+   !   the gradient.
+   real (kind=double), allocatable, dimension (:) :: meshEnergyByGradSq
+         ! With respect to the square of the gradient of the density. The
+         ! potential's running integral uses it.
+   real (kind=double), allocatable, dimension (:) :: meshUnusedByGradDot
+   real (kind=double), allocatable, dimension (:) :: meshUnusedByGradSqSpin
+         ! The two that belong to the gradient of the spin difference.
+         ! Received and not read: a functional of the gradient is coded for
+         ! equal spin populations only. The work of TODO R59 will read them.
 
    ! Begin the exchange-correlation potential fitting
 
@@ -237,9 +268,18 @@ subroutine makeExchCorrPot (charges, exchCorr)
       allocate (gradRho       (3,maxNumRayPoints))
       allocate (gradSqRho     (maxNumRayPoints))
       allocate (gradSqRhoCore (maxNumRayPoints))
+      allocate (meshEnergyByGradSq     (maxNumRayPoints))
+      allocate (meshUnusedByGradDot    (maxNumRayPoints))
+      allocate (meshUnusedByGradSqSpin (maxNumRayPoints))
    endif
-   allocate (exchCorrRho     (1,maxNumRayPoints))
-   allocate (exchCorrRhoCore (1,maxNumRayPoints))
+   allocate (exchCorrRho     (maxNumRayPoints))
+   allocate (exchCorrRhoCore (maxNumRayPoints))
+   allocate (meshEnergy      (maxNumRayPoints))
+   allocate (meshPotUp       (maxNumRayPoints))
+   allocate (meshPotDown     (maxNumRayPoints))
+   allocate (meshCoreEnergy  (maxNumRayPoints))
+   allocate (meshZeros       (maxNumRayPoints))
+   meshZeros(:) = 0.0_double
    allocate (radialWeight    (maxNumRayPoints))
    allocate (exchRhoOp       (potDim,maxNumRayPoints,numOpValues))
    allocate (exchCorrIntegrals%potential   (potDim,spin))
@@ -247,7 +287,7 @@ subroutine makeExchCorrPot (charges, exchCorr)
    allocate (exchCorrIntegrals%energyCore  (potDim))
    ! The spin difference is held as a density alone: no functional here
    !   uses its derivatives.
-   allocate (exchCorrRhoSpin (1,maxNumRayPoints))
+   allocate (exchCorrRhoSpin (maxNumRayPoints))
 
 
 
@@ -255,6 +295,11 @@ subroutine makeExchCorrPot (charges, exchCorr)
    exchCorrIntegrals%potential(:,:) = 0.0_double
    exchCorrIntegrals%energyTotal(:) = 0.0_double
    exchCorrIntegrals%energyCore(:)  = 0.0_double
+
+   ! Ask once whether the functional in use wants the gradient of the
+   !   density. (setPotControlParameters has checked that the answer agrees
+   !   with GGA, which decided what was allocated above.)
+   usesGradient = functionalUsesGradient (xcFunctional)
 
    do i = 1, numPotSites
       currentType = potSites(i)%potTypeAssn
@@ -327,16 +372,24 @@ subroutine makeExchCorrPot (charges, exchCorr)
    exchCorr%energyCore(:)  = fitWork(:,2+spin)
    deallocate (fitWork)
 
-   ! Release the densities on the mesh and the overlap matrix. Nothing after
-   !   this step reads them: every later step works with the fitted
-   !   coefficients in exchCorr.
+   ! Release the densities on the mesh, what the functional returned there,
+   !   and the overlap matrix. Nothing after this step reads them: every
+   !   later step works with the fitted coefficients in exchCorr.
    deallocate (exchCorrRho)
    deallocate (exchCorrRhoCore)
    deallocate (exchCorrRhoSpin)
+   deallocate (meshEnergy)
+   deallocate (meshPotUp)
+   deallocate (meshPotDown)
+   deallocate (meshCoreEnergy)
+   deallocate (meshZeros)
    if (GGA == 1) then
       deallocate (gradRho)
       deallocate (gradSqRho)
       deallocate (gradSqRhoCore)
+      deallocate (meshEnergyByGradSq)
+      deallocate (meshUnusedByGradDot)
+      deallocate (meshUnusedByGradSqSpin)
    endif
    deallocate (exchCorrOverlap)
 
@@ -388,9 +441,10 @@ contains
 !!    charges%total, core, spinDifference   Total, core and spin difference
 !!                        charges.
 !! Sets, for each point j of the mesh:
-!!    exchCorrRho(1,j)        Total density.
-!!    exchCorrRhoCore(1,j)    Core density.
-!!    exchCorrRhoSpin(1,j)    Spin difference density.
+!!    exchCorrRho(j)          Total density.
+!!    exchCorrRhoCore(j)      Core density.
+!!    exchCorrRhoSpin(j)      Spin difference density (zero when the
+!!                            calculation is not spin polarized).
 !!    gradRho(1:3,j)          Gradient of the total density (GGA == 1 only,
 !!                            as are the next two).
 !!    gradSqRho(j)            That gradient dotted with itself.
@@ -415,12 +469,12 @@ subroutine formMeshDensities
       if (coreSum < 0.0_double) then
          coreSum = 0.0_double
       endif
-      exchCorrRhoCore (1,j) = coreSum
+      exchCorrRhoCore (j) = coreSum
 
       if (totalSum < 0.0_double) then
          totalSum = 0.0_double
       endif
-      exchCorrRho (1,j) = totalSum
+      exchCorrRho (j) = totalSum
 
       if (spin == 2) then
          spinDiffSum = sum(exchRhoOp(:potDim,j,1) * &
@@ -428,9 +482,9 @@ subroutine formMeshDensities
          if (abs(spinDiffSum) > totalSum) then
             spinDiffSum = sign(totalSum,spinDiffSum)/10.0_double
          endif
-         exchCorrRhoSpin(1,j) = spinDiffSum  ! Valence spin difference
+         exchCorrRhoSpin(j) = spinDiffSum  ! Valence spin difference
       else
-         exchCorrRhoSpin(1,j) = 0.0_double
+         exchCorrRhoSpin(j) = 0.0_double
       endif
 
       if (GGA == 1) then
@@ -467,36 +521,64 @@ end subroutine formMeshDensities
 !   point of the site's mesh and add the site's share to the integrals that
 !   makeExchCorrPot is building.
 !
-! xcCode says which functional the calculation uses (the list is just below)
-!   and each functional has its own branch. Every branch does the same two
-!   things at each mesh point j. First it asks the functional for the
-!   potential and for the energy of each electron at the total density, and
-!   for the energy of each electron at the core density alone; the answers
-!   are put in currentExchCorrPot. Then it adds each answer, multiplied by
-!   the weight of the point and by the value of every potential Gaussian at
-!   the point, to the matching member of exchCorrIntegrals. Summed over all
-!   points of all sites, a member of exchCorrIntegrals becomes the integral
-!   of that quantity against each Gaussian, which is what the fit that
-!   closes makeExchCorrPot needs. What the members hold is listed at the
-!   head of the module O_SCFData.
+! It does two things.
 !
-! Which place of currentExchCorrPot holds which answer depends on whether
-!   the functional is one for a spin polarized calculation. Without spin
-!   polarization: (1) the potential, (2) the energy at the total density,
-!   (3) the energy at the core density. With it: (1) the potential of a
-!   spin up electron, (2) that of a spin down electron, (3) and (4) the two
-!   energies. The spin of a calculation is fixed by its functional (both
-!   are taken from one row of the table of functionals, in O_Potential),
-!   so a branch without spin always finds exchCorrIntegrals%potential with
-!   one column and a branch with spin always finds it with two.
+! FIRST it asks the functional, for all the points of the mesh at once.
+!   Which functional the calculation uses was settled when the input was
+!   read (xcFunctional, from the row of xc_code.dat that the input's code
+!   names; see setPotControlParameters of O_Potential). This routine does
+!   not know which it is. It hands the densities at the points to the one
+!   routine of O_XCFunctionals that every program calls, evaluateFunctional,
+!   and that routine chooses, once for the mesh. Two calls are made:
+!
+!!   at the total density   for the energy of each electron (meshEnergy)
+!!                          and the potential of an electron of each
+!!                          spin direction (meshPotUp, meshPotDown);
+!!   at the core density    for the energy of each electron alone
+!!                          (meshCoreEnergy). The core density is given
+!!                          a spin difference of zero because the core
+!!                          electrons are taken to have none.
+!
+!   Each call has two forms. A functional of the gradient (usesGradient)
+!   is given the square of the gradient of the density as well, which
+!   formMeshDensities formed, and zeros for the two numbers that belong to
+!   the gradient of the spin difference; and at the total density it
+!   returns three derivatives besides. The core density is given the
+!   square of its OWN gradient: the energy of the core alone depends on how
+!   the core density changes in space, and not on how the total density
+!   does.
+!
+!   In a calculation that is not spin polarized the spin difference handed
+!   over is zero at every point (formMeshDensities sets it so), the two
+!   potentials returned are then equal, and the first is THE potential.
+!
+! SECOND it adds each answer, multiplied by the weight of the point and by
+!   the value of every potential Gaussian at the point, to the matching
+!   member of exchCorrIntegrals, in one loop over the points. Summed over
+!   all points of all sites, a member of exchCorrIntegrals becomes the
+!   integral of that quantity against each Gaussian, which is what the fit
+!   that closes makeExchCorrPot needs. What the members hold is listed at
+!   the head of the module O_SCFData. The spin of a calculation and its
+!   functional are taken from one row of the table of functionals, so
+!   exchCorrIntegrals%potential has one column without spin polarization
+!   and two with it.
+!
+! The potential's line has two forms, and the reason is in the comment
+!   beside the first of them. A functional of the gradient in a spin
+!   polarized calculation is a combination that setPotControlParameters
+!   refuses, because no such functional is coded for a spin difference.
+!   That is why the second potential (spin down) has no term from the
+!   gradient here. The work of TODO R59 adds it.
 !
 !! Reads:
 !!    exchCorrRho, exchCorrRhoCore, exchCorrRhoSpin   The densities at the
 !!                        mesh points, from formMeshDensities.
 !!    radialWeight        Weight of each mesh point in an integral.
 !!    exchRhoOp(:,j,1)    Value of every potential Gaussian at point j.
-!!    xcCode              Which functional to use.
-!!    For a functional of the gradient only (see its branch):
+!!    xcFunctional        Which functional to use.
+!!    usesGradient        Whether it is a functional of the gradient.
+!!    meshZeros           Zeros at every point.
+!!    For a functional of the gradient only:
 !!    gradRho, gradSqRho, gradSqRhoCore   The gradient of the total
 !!                        density and its square, and the square of the
 !!                        gradient of the core density, at the mesh
@@ -506,9 +588,11 @@ end subroutine formMeshDensities
 !!    potAlphas           The exponent of every Gaussian.
 !! Sets:
 !!    exchCorrIntegrals   Running integrals (added to, never reset here).
-!!    currentExchCorrPot  Work space: the functional's answers at one point.
-!!    energyByGradSq      Work space: one more answer of a functional of
-!!                        the gradient at one point.
+!!    meshEnergy, meshPotUp, meshPotDown, meshCoreEnergy   Work space: the
+!!                        functional's answers at the mesh points.
+!!    meshEnergyByGradSq, meshUnusedByGradDot, meshUnusedByGradSqSpin
+!!                        Work space: the further answers of a functional
+!!                        of the gradient.
 subroutine evaluateFunctionalOnMesh
 
    ! Make sure that no funny variables are defined.
@@ -517,247 +601,103 @@ subroutine evaluateFunctionalOnMesh
    ! Define the loop index variables of this routine.
    integer :: j
 
-   ! Define the exchange correlation functions
-   ! 100 = Wigner LDA
-   ! 101 = Ceperley-Alder LDA
-   ! 102 = Hedin-Lundqvist LDA
-   ! 150 = Ceperley-Alder LSDA
-   ! 151 = von Barth-Hedin LSDA
-   ! 200 = Perdew, Burke and Ernzerhof (PBE) GGA
-   ! 300 = Scalar relativistic Wigner LDA
-   ! 301 = Scalar relativistic Ceperley-Alder LDA
-   ! 302 = Scalar relativistic Hedin-Lundqvist LDA
-   ! 350 = Scalar relativistic Ceperley-Alder LSDA
-   ! 351 = Scalar relativistic von Barth-Hedin LSDA
-   ! 400 = Scalar relativistic Perdew, Burke and Ernzerhof (PBE) GGA
+   ! Ask the functional, at the total density and at the core density, for
+   !   all the points of the mesh at once.
+   if (usesGradient) then
+      call evaluateFunctional (xcFunctional, numRayPoints, exchCorrRho, &
+            & exchCorrRhoSpin, meshEnergy, potUp=meshPotUp, &
+            & potDown=meshPotDown, gradSqTotal=gradSqRho, &
+            & gradTotalDotSpin=meshZeros, gradSqSpin=meshZeros, &
+            & energyByGradSqTotal=meshEnergyByGradSq, &
+            & energyByGradTotalDotSpin=meshUnusedByGradDot, &
+            & energyByGradSqSpin=meshUnusedByGradSqSpin)
+      call evaluateFunctional (xcFunctional, numRayPoints, &
+            & exchCorrRhoCore, meshZeros, meshCoreEnergy, &
+            & gradSqTotal=gradSqRhoCore, gradTotalDotSpin=meshZeros, &
+            & gradSqSpin=meshZeros)
+   else
+      call evaluateFunctional (xcFunctional, numRayPoints, exchCorrRho, &
+            & exchCorrRhoSpin, meshEnergy, potUp=meshPotUp, &
+            & potDown=meshPotDown)
+      call evaluateFunctional (xcFunctional, numRayPoints, &
+            & exchCorrRhoCore, meshZeros, meshCoreEnergy)
+   endif
 
-   if ((xcCode == 100) .or. (xcCode == 300)) then
-         ! Wigner Exchange-Correlation (LDA). This functional is
-         !   defined for equal spin populations only, so it is called
-         !   with a spin difference of zero and the potential of a
-         !   spin-up electron (which equals that of a spin-down one)
-         !   is THE potential. The results go where the three
-         !   accumulations below expect them: (1) the potential and (2)
-         !   the energy for each electron at the total density, (3)
-         !   the energy for each electron at the core density.
-         do j = 1, numRayPoints
-            call wigner (exchCorrRho(1,j), 0.0_double, &
-                  & currentExchCorrPot(2), currentExchCorrPot(1), &
-                  & unusedPotDown)
-            ! The core density is given a spin difference of zero
-            !   because the core electrons are taken to have none.
-            call wigner (exchCorrRhoCore(1,j), 0.0_double, &
-                  & currentExchCorrPot(3), unusedPotUp, unusedPotDown)
-            exchCorrIntegrals%potential(:,1) = &
-                  & exchCorrIntegrals%potential(:,1) + &
-                  & radialWeight(j) * currentExchCorrPot(1) * &
-                  & exchRhoOp(:potDim,j,1)
-            exchCorrIntegrals%energyTotal(:) = &
-                  & exchCorrIntegrals%energyTotal(:) + &
-                  & radialWeight(j) * currentExchCorrPot(2) * &
-                  & exchRhoOp(:potDim,j,1)
-            exchCorrIntegrals%energyCore(:) = &
-                  & exchCorrIntegrals%energyCore(:) + &
-                  & radialWeight(j) * currentExchCorrPot(3) * &
-                  & exchRhoOp(:potDim,j,1)
-         enddo
-   elseif ((xcCode == 101) .or. (xcCode == 301)) then
-         ! Ceperley and Alder Exchange-Correlation (LDA). The density
-         !   has no spin difference here, so the functional is called
-         !   with a spin difference of zero and the potential of a
-         !   spin-up electron (which then equals that of a spin-down
-         !   one) is THE potential. The results go where the three
-         !   accumulations below expect them: (1) the potential and (2)
-         !   the energy for each electron at the total density, (3)
-         !   the energy for each electron at the core density.
-         do j = 1, numRayPoints
-            call ceperleyAlder (exchCorrRho(1,j), 0.0_double, &
-                  & currentExchCorrPot(2), currentExchCorrPot(1), &
-                  & unusedPotDown)
-            ! The core density is given a spin difference of zero
-            !   because the core electrons are taken to have none.
-            call ceperleyAlder (exchCorrRhoCore(1,j), 0.0_double, &
-                  & currentExchCorrPot(3), unusedPotUp, unusedPotDown)
-            exchCorrIntegrals%potential(:,1) = &
-                  & exchCorrIntegrals%potential(:,1) + &
-                  & radialWeight(j) * currentExchCorrPot(1) * &
-                  & exchRhoOp(:potDim,j,1)
-            exchCorrIntegrals%energyTotal(:) = &
-                  & exchCorrIntegrals%energyTotal(:) + &
-                  & radialWeight(j) * currentExchCorrPot(2) * &
-                  & exchRhoOp(:potDim,j,1)
-            exchCorrIntegrals%energyCore(:) = &
-                  & exchCorrIntegrals%energyCore(:) + &
-                  & radialWeight(j) * currentExchCorrPot(3) * &
-                  & exchRhoOp(:potDim,j,1)
-         enddo
-   elseif ((xcCode == 102) .or. (xcCode == 302)) then
-         ! Hedin and Lundqvist Exchange-Correlation (LDA). Defined for
-         !   equal spin populations only, and called as the Wigner
-         !   functional is above: (1) the potential and (2) the energy
-         !   for each electron at the total density, (3) the energy
-         !   for each electron at the core density.
-         do j = 1, numRayPoints
-            call hedinLundqvist (exchCorrRho(1,j), 0.0_double, &
-                  & currentExchCorrPot(2), currentExchCorrPot(1), &
-                  & unusedPotDown)
-            ! The core density is given a spin difference of zero
-            !   because the core electrons are taken to have none.
-            call hedinLundqvist (exchCorrRhoCore(1,j), 0.0_double, &
-                  & currentExchCorrPot(3), unusedPotUp, unusedPotDown)
-            exchCorrIntegrals%potential(:,1) = &
-                  & exchCorrIntegrals%potential(:,1) + &
-                  & radialWeight(j) * currentExchCorrPot(1) * &
-                  & exchRhoOp(:potDim,j,1)
-            exchCorrIntegrals%energyTotal(:) = &
-                  & exchCorrIntegrals%energyTotal(:) + &
-                  & radialWeight(j) * currentExchCorrPot(2) * &
-                  & exchRhoOp(:potDim,j,1)
-            exchCorrIntegrals%energyCore(:) = &
-                  & exchCorrIntegrals%energyCore(:) + &
-                  & radialWeight(j) * currentExchCorrPot(3) * &
-                  & exchRhoOp(:potDim,j,1)
-         enddo
-   elseif ((xcCode == 150) .or. (xcCode == 350)) then
-         ! Ceperley and Alder Exchange-Correlation (LSDA). The results
-         !   go where the four accumulations below expect them: (1)
-         !   the potential of a spin-up electron, (2) that of a
-         !   spin-down electron, (3) the energy for each electron at
-         !   the total density, (4) the energy for each electron at
-         !   the core density.
-         do j = 1, numRayPoints
-            call ceperleyAlder (exchCorrRho(1,j), exchCorrRhoSpin(1,j), &
-                  & currentExchCorrPot(3), currentExchCorrPot(1), &
-                  & currentExchCorrPot(2))
-            ! The core density is given a spin difference of zero
-            !   because the core electrons are taken to have none.
-            call ceperleyAlder (exchCorrRhoCore(1,j), 0.0_double, &
-                  & currentExchCorrPot(4), unusedPotUp, unusedPotDown)
-            exchCorrIntegrals%potential(:,1) = &
-                  & exchCorrIntegrals%potential(:,1) + &
-                  & radialWeight(j) * currentExchCorrPot(1) * &
-                  & exchRhoOp(:,j,1)
-            exchCorrIntegrals%potential(:,2) = &
-                  & exchCorrIntegrals%potential(:,2) + &
-                  & radialWeight(j) * currentExchCorrPot(2) * &
-                  & exchRhoOp(:,j,1)
-            exchCorrIntegrals%energyTotal(:) = &
-                  & exchCorrIntegrals%energyTotal(:) + &
-                  & radialWeight(j) * currentExchCorrPot(3) * &
-                  & exchRhoOp(:,j,1)
-            exchCorrIntegrals%energyCore(:) = &
-                  & exchCorrIntegrals%energyCore(:) + &
-                  & radialWeight(j) * currentExchCorrPot(4) * &
-                  & exchRhoOp(:,j,1)
-         enddo
+   ! Add the answers at each point to the running integrals.
+   do j = 1, numRayPoints
 
-   elseif ((xcCode == 151) .or. (xcCode == 351)) then
-         ! von Barth and Hedin Exchange-Correlation (LSDA). The results
-         !   go where the four accumulations below expect them: (1)
-         !   the potential of a spin-up electron, (2) that of a
-         !   spin-down electron, (3) the energy for each electron at
-         !   the total density, (4) the energy for each electron at
-         !   the core density.
-         do j = 1, numRayPoints
-            call vonBarthHedin (exchCorrRho(1,j), exchCorrRhoSpin(1,j), &
-                  & currentExchCorrPot(3), currentExchCorrPot(1), &
-                  & currentExchCorrPot(2))
-            ! The core density is given a spin difference of zero
-            !   because the core electrons are taken to have none.
-            call vonBarthHedin (exchCorrRhoCore(1,j), 0.0_double, &
-                  & currentExchCorrPot(4), unusedPotUp, unusedPotDown)
-            exchCorrIntegrals%potential(:,1) = &
-                  & exchCorrIntegrals%potential(:,1) + &
-                  & radialWeight(j) * currentExchCorrPot(1) * &
-                  & exchRhoOp(:potDim,j,1)
-            exchCorrIntegrals%potential(:,2) = &
-                  & exchCorrIntegrals%potential(:,2) + &
-                  & radialWeight(j) * currentExchCorrPot(2) * &
-                  & exchRhoOp(:potDim,j,1)
-            exchCorrIntegrals%energyTotal(:) = &
-                  & exchCorrIntegrals%energyTotal(:) + &
-                  & radialWeight(j) * currentExchCorrPot(3) * &
-                  & exchRhoOp(:potDim,j,1)
-            exchCorrIntegrals%energyCore(:) = &
-                  & exchCorrIntegrals%energyCore(:) + &
-                  & radialWeight(j) * currentExchCorrPot(4) * &
-                  & exchRhoOp(:potDim,j,1)
-         enddo
-   elseif ((xcCode == 200) .or. (xcCode == 400)) then
-         ! Perdew, Burke and Ernzerhof Exchange-Correlation (GGA). A
-         !   functional of the gradient: besides the density it is
-         !   given the square of the gradient of the density, which
-         !   formMeshDensities formed. It is coded for equal spin
-         !   populations only, so it is called with a spin difference
-         !   of zero, as the Wigner functional is above, and with
-         !   zeros for the two numbers that belong to the gradient of
-         !   the spin difference: (1) the potential and (2) the energy
-         !   for each electron at the total density, (3) the energy
-         !   for each electron at the core density.
-         !
-         ! THE POTENTIAL OF THIS FUNCTIONAL IS NEVER FORMED AT A POINT.
-         !   What pbe returns in place (1) is only the first part of
-         !   it, f_rho: the derivative of the energy in a unit volume
-         !   with respect to the density. The whole potential is
+      if (usesGradient) then
+
+         ! THE POTENTIAL OF A FUNCTIONAL OF THE GRADIENT IS NEVER FORMED AT
+         !   A POINT. What the functional returns as the potential
+         !   (meshPotUp) is only the first part of it, f_rho: the
+         !   derivative of the energy in a unit volume with respect to the
+         !   density. The whole potential is
          !
          !!   v = f_rho - 2 div( f_sigma grad rho )
          !
-         !   with f_sigma (energyByGradSq) the derivative with respect
-         !   to the square of the gradient. The second part holds
-         !   second derivatives of the density. But the fit needs v
-         !   only multiplied by each Gaussian G and integrated, and in
-         !   that integral the derivative can be moved from the
-         !   density onto the Gaussian (integration by parts):
+         !   with f_sigma (meshEnergyByGradSq) the derivative with respect
+         !   to the square of the gradient. The second part holds second
+         !   derivatives of the density. But the fit needs v only
+         !   multiplied by each Gaussian G and integrated, and in that
+         !   integral the derivative can be moved from the density onto
+         !   the Gaussian (integration by parts):
          !
          !!   integral of v G
          !!      = integral of [ f_rho G + 2 f_sigma (grad rho).(grad G) ]
          !
          !   The gradient of Gaussian i at point j is -2 alpha_i times
          !   rows 2 to 4 of exchRhoOp, so the second term is -4 f_sigma
-         !   alpha_i times the gradient of the density dotted with
-         !   those rows. That is the second line of the first
-         !   accumulation below.
+         !   alpha_i times the gradient of the density dotted with those
+         !   rows. That is the second line of the accumulation below.
          !
-         ! THE TWO SIDES ARE EQUAL AS INTEGRALS OVER ALL SPACE. The
-         !   sums made here are not such integrals: the points and
-         !   weights of the mesh are those of a least-squares fit, and
-         !   the meshes of neighbouring sites lie over one another. So
-         !   on these points the equality holds only approximately,
-         !   and what is fitted differs a little from a fit of the
-         !   potential's values (DESIGN 41.2 measures it). An energy
-         !   has no such second part, and is accumulated as for every
-         !   other functional.
-         do j = 1, numRayPoints
-            call pbe (exchCorrRho(1,j), 0.0_double, gradSqRho(j), &
-                  & 0.0_double, 0.0_double, currentExchCorrPot(2), &
-                  & currentExchCorrPot(1), unusedPotDown, &
-                  & energyByGradSq, unusedByGradDot, unusedByGradSqSpin)
-            ! The core density is given the square of its own
-            !   gradient: the energy of the core alone depends on how
-            !   the core density changes in space, and not on how the
-            !   total density does.
-            call pbe (exchCorrRhoCore(1,j), 0.0_double, &
-                  & gradSqRhoCore(j), 0.0_double, 0.0_double, &
-                  & currentExchCorrPot(3), unusedPotUp, unusedPotDown, &
-                  & unusedByGradSq, unusedByGradDot, unusedByGradSqSpin)
-            exchCorrIntegrals%potential(:,1) = &
-                  & exchCorrIntegrals%potential(:,1) + &
-                  & radialWeight(j) * (currentExchCorrPot(1) * &
-                  & exchRhoOp(:potDim,j,1) &
-                  & - 4.0_double * energyByGradSq * potAlphas(:potDim) * &
-                  & (gradRho(1,j) * exchRhoOp(:potDim,j,2) &
-                  & + gradRho(2,j) * exchRhoOp(:potDim,j,3) &
-                  & + gradRho(3,j) * exchRhoOp(:potDim,j,4)))
-            exchCorrIntegrals%energyTotal(:) = &
-                  & exchCorrIntegrals%energyTotal(:) + &
-                  & radialWeight(j) * currentExchCorrPot(2) * &
-                  & exchRhoOp(:potDim,j,1)
-            exchCorrIntegrals%energyCore(:) = &
-                  & exchCorrIntegrals%energyCore(:) + &
-                  & radialWeight(j) * currentExchCorrPot(3) * &
-                  & exchRhoOp(:potDim,j,1)
-         enddo
-   endif
+         ! THE TWO SIDES ARE EQUAL AS INTEGRALS OVER ALL SPACE. The sums
+         !   made here are not such integrals: the points and weights of
+         !   the mesh are those of a least-squares fit, and the meshes of
+         !   neighbouring sites lie over one another. So on these points
+         !   the equality holds only approximately, and what is fitted
+         !   differs a little from a fit of the potential's values (DESIGN
+         !   41.2 measures it). An energy has no such second part, and is
+         !   accumulated as for every other functional.
+         exchCorrIntegrals%potential(:,1) = &
+               & exchCorrIntegrals%potential(:,1) + &
+               & radialWeight(j) * (meshPotUp(j) * &
+               & exchRhoOp(:potDim,j,1) &
+               & - 4.0_double * meshEnergyByGradSq(j) * &
+               & potAlphas(:potDim) * &
+               & (gradRho(1,j) * exchRhoOp(:potDim,j,2) &
+               & + gradRho(2,j) * exchRhoOp(:potDim,j,3) &
+               & + gradRho(3,j) * exchRhoOp(:potDim,j,4)))
+      else
+
+         ! A functional of the density alone returns the whole potential,
+         !   and it is accumulated as it stands.
+         exchCorrIntegrals%potential(:,1) = &
+               & exchCorrIntegrals%potential(:,1) + &
+               & radialWeight(j) * meshPotUp(j) * &
+               & exchRhoOp(:potDim,j,1)
+      endif
+
+      ! In a spin polarized calculation, the potential of a spin down
+      !   electron; the line above was then that of a spin up electron.
+      if (spin == 2) then
+         exchCorrIntegrals%potential(:,2) = &
+               & exchCorrIntegrals%potential(:,2) + &
+               & radialWeight(j) * meshPotDown(j) * &
+               & exchRhoOp(:potDim,j,1)
+      endif
+
+      ! The energy for each electron at the total density, and that at
+      !   the core density.
+      exchCorrIntegrals%energyTotal(:) = &
+            & exchCorrIntegrals%energyTotal(:) + &
+            & radialWeight(j) * meshEnergy(j) * &
+            & exchRhoOp(:potDim,j,1)
+      exchCorrIntegrals%energyCore(:) = &
+            & exchCorrIntegrals%energyCore(:) + &
+            & radialWeight(j) * meshCoreEnergy(j) * &
+            & exchRhoOp(:potDim,j,1)
+   enddo ! j = 1, numRayPoints
 
 end subroutine evaluateFunctionalOnMesh
 

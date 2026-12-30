@@ -93,6 +93,10 @@ module O_Potential
    integer :: lastIteration
    integer :: currIteration
    integer :: xcCode
+   integer :: xcFunctional ! Which functional of O_XCFunctionals the
+         ! calculation uses: what functionalIndex returned for the name in
+         ! the row of xc_code.dat that xcCode names. Set once, in
+         ! setPotControlParameters.
    integer :: converged
    real (kind=double) :: relaxFactor
    ! The limits that the measures of convergence of an SCF iteration are
@@ -364,6 +368,8 @@ subroutine setPotControlParameters (fbL,lastIt,corrCode,rlxFact,cTest,&
    ! Use necessary modules.
    use O_Kinds
    use O_PotTypes, only: numPotTypes
+   use O_XCFunctionals, only: functionalIndex, functionalUnknown, &
+         & functionalUsesGradient, functionalAllowsSpin
 
    implicit none
 
@@ -392,6 +398,9 @@ subroutine setPotControlParameters (fbL,lastIt,corrCode,rlxFact,cTest,&
    integer :: GGAParam
    logical :: foundCode ! True once a row of the table matches xcCode.
    character(len=25) :: functionalName
+   character(len=25) :: matchedName ! The name in the row that matches
+         ! xcCode. Kept apart because functionalName holds the name of the
+         ! LAST row of the table when the loop over rows ends.
    character(len=100) :: dataDirectory
    character(len=100) :: xcCodeDataFile
 
@@ -469,6 +478,11 @@ subroutine setPotControlParameters (fbL,lastIt,corrCode,rlxFact,cTest,&
          rel = relParam
          GGA = GGAParam
          foundCode = .true.
+         ! The name in the row says which functional is evaluated. Ask
+         !   the module of the functionals for its number for that name,
+         !   once, here; the rest of the calculation uses the number.
+         matchedName  = functionalName
+         xcFunctional = functionalIndex (functionalName)
       endif
    enddo
    close (9)
@@ -481,6 +495,54 @@ subroutine setPotControlParameters (fbL,lastIt,corrCode,rlxFact,cTest,&
       write (20,*) 'XC_CODE ', xcCode, ' is not in the table of'
       write (20,*) 'exchange-correlation codes: ', trim(xcCodeDataFile)
       write (20,*) 'Check XC_CODE in the input and $IMAGO_DATA. Stopping.'
+      stop
+   endif
+
+   ! Three checks that the row agrees with the functional it names. The
+   !   table is a file that a person can edit, and each of these mistakes
+   !   would otherwise go on into the calculation:
+   !
+   !!   1. A name the program does not have. There would be no functional
+   !!      to evaluate, and the calculation would stop only when it first
+   !!      reached the exchange-correlation potential, after the integrals.
+   !!   2. A GGA column that disagrees with the functional. The column
+   !!      decides whether the gradient of the density is prepared on the
+   !!      sample points; the functional decides whether it is used. One
+   !!      without the other is either a functional of the gradient with
+   !!      no gradient to read, or a gradient prepared and never used.
+   !!   3. A spin polarized calculation with a functional coded for equal
+   !!      spin populations only. Such a functional does not look at the
+   !!      spin difference, so both spin directions would be given one
+   !!      potential and the result would look like an answer.
+   !
+   ! The checks ASK the module of the functionals (functionalUsesGradient,
+   !   functionalAllowsSpin) and name no functional themselves. When the
+   !   module gains a functional, or an existing one gains spin
+   !   polarization, they follow it with no change here.
+   if (xcFunctional == functionalUnknown) then
+      write (20,*) 'XC_CODE ', xcCode, ' names the functional ', &
+            & trim(matchedName), ', which this program does not have.'
+      write (20,*) 'Check the table of exchange-correlation codes: ', &
+            & trim(xcCodeDataFile)
+      write (20,*) 'Stopping.'
+      stop
+   endif
+   if ((GGA == 1) .neqv. functionalUsesGradient(xcFunctional)) then
+      write (20,*) 'XC_CODE ', xcCode, ' has ', GGA, ' in the column GGA,', &
+            & ' which does not agree with the functional ', &
+            & trim(matchedName), '.'
+      write (20,*) 'Check the table of exchange-correlation codes: ', &
+            & trim(xcCodeDataFile)
+      write (20,*) 'Stopping.'
+      stop
+   endif
+   if ((spin == 2) .and. .not. functionalAllowsSpin(xcFunctional)) then
+      write (20,*) 'XC_CODE ', xcCode, ' asks for a spin polarized ', &
+            & 'calculation, which the functional ', trim(matchedName), &
+            & ' is not coded for.'
+      write (20,*) 'Check the table of exchange-correlation codes: ', &
+            & trim(xcCodeDataFile)
+      write (20,*) 'Stopping.'
       stop
    endif
 
