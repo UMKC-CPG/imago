@@ -1,9 +1,10 @@
 ## 44. The Force on the Atoms: the Exchange-Correlation Mesh Term
 
 **Status: drafted 2026-12-30; its four points were ruled on the
-same day (44.14).** No PSEUDOCODE exists for this section and
-nothing is coded. The shared mesh routines it asks for (44.8) are
-DESIGN 45.
+same day (44.14).** Its PSEUDOCODE is sections 71 (part A and
+form 2) and 72 (the mesh), drafted 2026-12-30; nothing is coded.
+The shared mesh routines it asks for (44.8) are DESIGN 45, coded
+and tested.
 
 Parent: ARCHITECTURE 20 (forces and stress), which serves VISION
 Goal 10. This section completes DESIGN 42 (the plain case): it is

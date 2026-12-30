@@ -103,6 +103,10 @@ section.
 | 67 | [Dividing `makeSCFPot`, Step 7: One Call of the Functional][67] | 40 |
 | 68 | [The Real-Space Sum of the Residual-Charge Potential][68] | 43 |
 | 69 | [The Exchange-Correlation Mesh: One Rule for Rays and Points][69] | 45 |
+| 70 | [The Force on the Atoms: the Frame of the Stage][70] | 42 |
+| 71 | [The Force on the Atoms: the Terms of the Fitted Charges][71] | 42, 44 |
+| 72 | [The Force on the Atoms: the Exchange-Correlation Mesh][72] | 44 |
+| 73 | [The Force on the Atoms: the Terms of the Basis Functions][73] | 42 |
 
 [1]: pseudocode/01-generate-tetrahedra.md
 [2]: pseudocode/02-lat-tdos.md
@@ -182,6 +186,10 @@ section.
 [67]: pseudocode/67-one-call-of-the-functional.md
 [68]: pseudocode/68-residual-sum-loop-exit.md
 [69]: pseudocode/69-xc-mesh-one-rule.md
+[70]: pseudocode/70-force-frame.md
+[71]: pseudocode/71-force-fitted-charges.md
+[72]: pseudocode/72-force-xc-mesh.md
+[73]: pseudocode/73-force-basis-functions.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates
      the file. Numbers are never reused. -->

@@ -282,9 +282,32 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   ray are each one routine, and only the root process counts
   the mesh. All four tests of DESIGN 45.5 pass, the 24 reference
   runs byte for byte among them
-  (`jobs/claude/xc_mesh_one_rule/`). Still open: commit and
-  install. For the force PSEUDOCODE: `gatherRayBounds` is still
-  to return the site and the fraction of each dividing plane.
+  (`jobs/claude/xc_mesh_one_rule/`). Committed as `4c25018`.
+  Still open: install. `gatherRayBounds` returning the site and
+  the fraction of each dividing plane is PSEUDOCODE 72.3.
+- [ ] F26. Deal the force loops among the processes. The first
+  version runs them on the root process (PSEUDOCODE 71.5, 72.2,
+  73.10 item 2), because during the cycle the other processes
+  wait in `solveServerLoop` and dealing needs a new task there
+  and the sending of the density matrices. The routines already
+  take a range of sites or pairs. Needs a pseudocode section of
+  its own before any large run; ARCHITECTURE 20.6 and DESIGN
+  42.7 say what it must do.
+- [ ] F27. One walk over the cells and primitives of a pair of
+  atoms for the setup stages and the force (PSEUDOCODE 73.4).
+  The force has its own statement of the walk and the four
+  setup stages each keep theirs. Not needed for the plain case.
+- [ ] F28. The force PSEUDOCODE (sections 70 to 73, drafted
+  2026-12-30) awaits review. The three points of 73.10 were
+  ruled on 2026-12-30, all as recommended: the range tables, the
+  basis and `coreValeOL` are kept through the cycle in a force
+  run (the code releases them at the end of the setup, which
+  DESIGN 42.15 had wrong); the first version runs on the root
+  process; the setup keeps its own copies of the walk. Task F4
+  (the overlap derivative in the generator) still has no
+  pseudocode: 73.9 gives only its contract, and term 2 cannot be
+  coded before it is written from the generator's source. Order
+  of coding once reviewed: 70, 71, 72, 73.
 - [ ] F21. Measure the fixed cost of a step (ARCHITECTURE 20.14,
   item 3; ruled 2026-12-29). Once relaxation runs with one
   engine run for each step, measure what each step costs beyond

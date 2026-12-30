@@ -2,8 +2,9 @@
 
 **Status: drafted 2026-12-29; its four points for ruling were
 decided 2026-12-30 (42.17). One part of the force is not here: the
-exchange-correlation mesh term, which is DESIGN 44.** No
-PSEUDOCODE exists for this section and nothing is coded.
+exchange-correlation mesh term, which is DESIGN 44.** Its
+PSEUDOCODE is sections 70, 71 and 73, drafted 2026-12-30;
+nothing is coded.
 
 Parent: ARCHITECTURE 20 (forces and stress), which serves VISION
 Goal 10. This is step 2 of the order of work in ARCHITECTURE 20.12.
@@ -668,8 +669,9 @@ task F15.
 
 1. **Density matrices:** the two traces of 42.6.
 2. **Term 6:** against the slope of the electrostatic energy
-   recomputed at fixed coefficients, +0.031559 on hydrogen 2 along
-   x (note 3, section 2). The energy at fixed coefficients is
+   recomputed at fixed coefficients, which is -0.031559 for
+   hydrogen 2 along x, so that term 6 gives +0.031559 to the
+   force (note 3, section 2). The energy at fixed coefficients is
    smooth to 1e-13, so this comparison can be held to about 1e-8.
 3. **Term 5:** against a finite difference of `vhat . S . q` with
    S taken from the displaced setups and the coefficients fixed.
@@ -721,15 +723,21 @@ Read from the code on 2026-12-29 unless marked otherwise.
   calculation with an excited core electron; whether anything else
   in the routine is disturbed by a call outside the cycle is
   checked line by line when the PSEUDOCODE is written.
-- **`coreValeOL`.** Allocated by the setup, every k-point; left in
-  memory (`imago.F90:423`; its release routine is called from
-  nowhere).
+- **`coreValeOL`.** Allocated by the setup, every k-point.
+  CORRECTED 2026-12-30, when the code was read again for
+  PSEUDOCODE 73: `setupSCF` releases it when the integrals are
+  done (`secondCleanUpIntegrals`). This entry first said it was
+  left in memory, which was wrong.
 - **Basis-function data for an atom** (`initializeAtomSite`),
   **lattice vectors** (`findLatticeVector`, `cellDimsReal`,
   `cellSizesReal`), **ranges** (`alphaDist`), **phases**
-  (`phaseFactor`, `kPoints`): as the setup stages use them. All
-  must still be allocated when the force stage runs; `cleanUpSCF`
-  releases them after `mainSCF` returns.
+  (`phaseFactor`, `kPoints`): as the setup stages use them. The
+  lattice vectors and the phases are held until `cleanUpSCF`.
+  CORRECTED 2026-12-30: the ranges and the basis-function data
+  are not; `setupSCF` releases them too (`cleanUpGaussRelations`,
+  `cleanUpBasis`). PSEUDOCODE 73.3 keeps all three sets in a run
+  that asked for a force, which is for the programmer's ruling
+  (PSEUDOCODE 73.10).
 - **The deal of pairs:** `dealPairRange`.
 - **The derivative routines:** `gaussIntegrals.f90`, generated.
   Interfaces `(a1, a2, A, B, l1l2switch, result)` for two centres
