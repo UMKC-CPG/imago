@@ -823,9 +823,10 @@ operations as-is alongside two small metadata blocks:
   carries implicit knowledge of which cell the
   operations live in.
 - `CELL_MODE`: a string flag, `full` or `prim`,
-  matching the skeleton's choice and therefore
-  matching whatever ended up in `O_Lattice` at
-  consumer time.
+  matching the skeleton's choice.  It records what was
+  asked for; the consumer forms its change of basis
+  from the two lattices and does not read a path from
+  the flag (see "The flag is a record" below).
 
 The `POINT_OPS` matrices and per-operation translation
 vectors are written exactly as they appear in
@@ -874,13 +875,101 @@ producing `abcRealPointOps` and `abcRealFracTrans` in
 the basis of whichever cell `O_Lattice` holds -- which
 is exactly the basis `buildAtomPerm` uses for atom
 positions (themselves built as `L^{-1} x`, i.e. a dot
-with the *columns* of `invRealVectors`).  In `full`
-mode the `CELL_MODE` flag tells the routine that
-`L == Lc`, so `T = I` and the loop collapses to a copy
-of the on-disk arrays.  In `prim` mode the flag
-selects the full conjugation path.  No cell-shape,
-centering, or symmetry assumption is built into the
-math.
+with the *columns* of `invRealVectors`).  The same
+conjugation is applied in every cell mode.  When the
+loaded cell is the conventional cell, `T` is the
+identity and the result equals the on-disk arrays;
+when it is a primitive reduction, `T` is the centering
+matrix; when a supercell has been applied to either,
+`T` carries the repeat counts as well.  The routine
+does not ask which of these it has been given: `T` is
+formed from the two lattices, and `CELL_MODE` is not
+consulted.  No cell-shape, centering, or symmetry
+assumption is built into the math.
+
+**Supercells: an operation is kept only if the loaded
+lattice has it.**  `apply_supercell()` runs after
+`apply_space_group()`, so the loaded cell may be
+`n1 x n2 x n3` copies of the conventional or primitive
+cell, while `CONV_LATTICE` and the operations still
+describe the one conventional cell.  A supercell made
+of plain copies is the same crystal, so every
+operation of the space group still maps the atoms onto
+atoms.  That is not enough.  The k-point mesh belongs
+to the reciprocal lattice of the *loaded* cell, and an
+operation may be used to fold that mesh only if it
+maps the loaded lattice onto itself.  Take a cubic
+crystal doubled along `a` alone: the four-fold
+rotation about `c` turns the doubled axis into an
+undoubled one.  The bands of the supercell at a point
+`k` are the bands of the crystal at `k` and at `k`
+plus each reciprocal vector of the supercell; the
+rotation carries those vectors off the supercell's
+reciprocal lattice, so the bands at the rotated point
+are a different set.  Folding by such an operation
+would give two inequivalent points one weight.
+
+The test is exact and needs no knowledge of the
+supercell counts.  An operation maps the loaded
+lattice onto itself if and only if `R_loaded` is a
+matrix of whole numbers:
+
+```
+keep operation i   iff   every entry of
+                         T^{-1} * R_conv(i) * T
+                         is a whole number
+```
+
+(its determinant is then +/-1, because the determinant
+of a rotation is unchanged by conjugation).  The kept
+operations are closed under multiplication and
+inversion, so they are a group: the part of the point
+group that the supercell preserves.  A kept `R_loaded`
+is stored as the whole numbers themselves, not as the
+floating-point result that lay within tolerance of
+them, so that everything downstream starts from exact
+operations whatever the cell mode.  The translations
+`T^{-1} * t_conv` need no test; for a supercell they
+are the on-disk translations divided by the counts.
+
+`numPointOps` becomes the number kept, and the kept
+operations keep their order, so the identity stays
+first.  The engine reports the two counts.  With equal
+counts (`2 2 2` on a cubic cell) nothing is dropped.
+The pure translations that a supercell gains (the
+lattice vectors of the single cell) are not point
+operations and are not added; without them the mesh is
+reduced a little less than it could be, never wrongly.
+
+**What still guards against a wrong cell.**  Dropping
+must not hide a cell that lacks the symmetry its space
+group claims.  It does not, because such a cell fails
+a different test.  Where no supercell is applied, `T`
+is the identity or a centering matrix, and `R_loaded`
+is then a matrix of whole numbers for *any* cell
+lengths and angles, so nothing is dropped and the
+operation goes on to `computeXyzPointOps`, whose
+orthogonality check (DESIGN 13.4) stops the run if the
+operation is not a rigid motion of the loaded cell.
+`buildAtomPerm` still stops when a kept operation
+leaves an atom without an image.  The count of dropped
+operations is therefore non-zero only for a supercell
+with unequal counts, or for a `CONV_LATTICE` that does
+not belong to the loaded cell, and the report makes
+either visible.
+
+**Mirrored supercells carry the identity alone.**  The
+optional mirror flags of the skeleton's `supercell`
+line reflect alternate copies, which makes a different
+crystal from the one the space group describes.  Its
+symmetry is not derived.  When any axis is both
+repeated and mirrored, `makeinput.py` writes one
+operation, the identity, into the k-point files.
+
+**The flag is a record.**  `CELL_MODE` stays in the
+k-point file as a statement of what the skeleton asked
+for.  Nothing in the engine or in the producer selects
+a path from it.
 
 `computeRecipPointOps` then builds the reciprocal-
 space twin.  k-point (reciprocal) fractional
@@ -899,8 +988,7 @@ matrices of its own.  kpoint folding via
 `abcRecipPointOps` and atom permutation via
 `abcRealPointOps` thus descend from a single source of
 operations and a single change-of-basis step `T`.  No
-full/prim branching exists anywhere outside the two
-transform routines.
+full/prim branching exists anywhere.
 
 **Generality.**  `R_loaded` and `R_recip` come out as
 integer matrices with determinant +/-1 that close the

@@ -2562,14 +2562,15 @@ def build_climb_config(ref, structure, confidence, under_trained,
     #   share a k-point count.  The rotations come from the cell's
     #   own space group via the shared reader, so the classes the
     #   climb seeds from are derived from the operations imago will
-    #   run under.  cell_mode is "full" when the loaded cell IS the
-    #   conventional cell (do_full_cell), else "prim".
-    cell_mode = "full" if cell.do_full_cell else "prim"
+    #   run under.  real_lattice is the cell imago will load (the
+    #   conventional cell or its primitive reduction, with any
+    #   supercell applied) and full_cell_real_lattice is the one
+    #   conventional cell; the change of basis between them is all
+    #   the routine needs, whatever kind of cell this is.
     classes = mesh_climb.axis_classes_for_cell(
         cell.point_ops(),
         _lattice_rows(cell.real_lattice),
-        _lattice_rows(cell.full_cell_real_lattice),
-        cell_mode)
+        _lattice_rows(cell.full_cell_real_lattice))
 
     # Confidence -> the shape of the search (4e.4): dispatch mode,
     #   flatness persistence, grid width, climb start offset.  The

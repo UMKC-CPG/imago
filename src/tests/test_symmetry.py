@@ -118,3 +118,64 @@ def test_structure_control_accessor_returns_rotations(sc_c2_molecule):
     rotations = sc_c2_molecule.point_ops()
 
     assert rotations == [_IDENTITY]
+
+
+class _CellStandIn:
+    """Just the attributes that the supercell rule of
+    ``StructureControl`` reads, so that the rule can be tested
+    without building a structure.  The lists are 1-indexed, with an
+    unused first slot, as in ``StructureControl``."""
+
+    def __init__(self, space_group_db, space_group_name, repeats,
+                 mirrors):
+        self.space_group_db = space_group_db
+        self.space_group_name = space_group_name
+        self.supercell = [None] + list(repeats)
+        self.sc_mirror = [None] + list(mirrors)
+
+    # Borrow the two methods under test; they use nothing of the
+    #   object beyond the four attributes above.
+    from structure_control import StructureControl as _Real
+    supercell_is_mirrored = _Real.supercell_is_mirrored
+    operations_for_loaded_cell = _Real.operations_for_loaded_cell
+    point_ops = _Real.point_ops
+
+
+def _four_fold_group_file(directory):
+    """Write a space-group file with two operations, the identity
+    and a four-fold rotation that carries a translation."""
+    _write_space_group_file(
+        directory / "Ptest", num_space_ops=2, num_shifts=1,
+        operations=[(_IDENTITY, [0.0, 0.0, 0.0]),
+                    (_ROT4_Z, [0.5, 0.0, 0.0])])
+
+
+def test_plain_supercell_keeps_the_space_group_operations(tmp_path):
+    """A supercell made of plain copies is the same crystal, so the
+    structure offers every operation of its space group, whatever
+    the repeat counts (PSEUDOCODE 4b.1).  A mirror flag on an axis
+    that is not repeated does nothing and does not count."""
+    _four_fold_group_file(tmp_path)
+    cell = _CellStandIn(str(tmp_path), "Ptest",
+                        repeats=(2, 1, 1), mirrors=(False, True, False))
+
+    assert not cell.supercell_is_mirrored()
+    rotations, translations = cell.operations_for_loaded_cell()
+    assert rotations == [_IDENTITY, _ROT4_Z]
+    assert translations == [[0.0, 0.0, 0.0], [0.5, 0.0, 0.0]]
+    assert cell.point_ops() == [_IDENTITY, _ROT4_Z]
+
+
+def test_mirrored_supercell_offers_the_identity_alone(tmp_path):
+    """Reflecting alternate copies along a repeated axis makes a
+    crystal that the space group no longer describes, so the only
+    operation offered is the identity (DESIGN 2.7; BUG-039)."""
+    _four_fold_group_file(tmp_path)
+    cell = _CellStandIn(str(tmp_path), "Ptest",
+                        repeats=(2, 1, 1), mirrors=(True, False, False))
+
+    assert cell.supercell_is_mirrored()
+    rotations, translations = cell.operations_for_loaded_cell()
+    assert rotations == [_IDENTITY]
+    assert translations == [[0.0, 0.0, 0.0]]
+    assert cell.point_ops() == [_IDENTITY]

@@ -4072,9 +4072,61 @@ class StructureControl:
         very operations imago will run under.
         """
         rotation_matrices, _fractional_translations = (
-            symmetry.read_conv_abc_point_ops(
-                self.space_group_db, self.space_group_name))
+            self.operations_for_loaded_cell())
         return rotation_matrices
+
+    def supercell_is_mirrored(self):
+        """Say whether the supercell reflects alternate copies of the
+        cell along any axis that it repeats.
+
+        The skeleton's ``supercell`` line may carry three mirror flags
+        after its three repeat counts.  A flag on an axis whose count
+        is 1 does nothing (``apply_supercell`` skips such an axis), so
+        only an axis that is both repeated and flagged counts here.
+        """
+        return any(
+            self.supercell[abc_axis] > 1 and self.sc_mirror[abc_axis]
+            for abc_axis in range(1, 4))
+
+    def operations_for_loaded_cell(self):
+        """Return the space-group operations that may be offered for
+        the cell this object holds, as ``(rotations, translations)``
+        in the on-disk conventional-cell-abc fractional form
+        (PSEUDOCODE 4b.1; DESIGN 2.7).
+
+        For every cell but one kind these are simply the operations
+        of the space group, read through the shared
+        :func:`symmetry.read_conv_abc_point_ops`.  A supercell made of
+        plain copies is still the same crystal, so it keeps them; the
+        engine (and its Python twin,
+        :func:`mesh_climb.axis_classes_for_cell`) later sets aside any
+        that the supercell's lattice does not have.
+
+        The exception is a mirrored supercell.  Reflecting alternate
+        copies makes a different crystal from the one the space group
+        describes, and its symmetry is not derived here, so the only
+        operation that can be vouched for is the identity.
+
+        This is the one place the rule is stated.  The k-point writer
+        of ``makeinput.py`` and :meth:`point_ops` (which the mesh
+        climb uses) both take what this method returns, so the
+        operations written to a k-point file and the operations the
+        climb plans with cannot differ.
+
+        Returns
+        -------
+        tuple of (list, list)
+            ``rotations`` -- 3x3 matrices, each a list of three rows.
+            ``translations`` -- one list of three fractions for each
+            rotation.
+        """
+        if self.supercell_is_mirrored():
+            identity_rotation = [[1.0, 0.0, 0.0],
+                                 [0.0, 1.0, 0.0],
+                                 [0.0, 0.0, 1.0]]
+            return [identity_rotation], [[0.0, 0.0, 0.0]]
+        return symmetry.read_conv_abc_point_ops(
+            self.space_group_db, self.space_group_name)
 
     def make_inv_or_recip_lattice(self, lattice=None, lattice_inv=None,
                                    make_recip=True):

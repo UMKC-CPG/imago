@@ -139,6 +139,38 @@ def _round_to_integer_matrix(matrix, tolerance=1.0e-6):
     return cleaned
 
 
+# How far an entry of a rotation, written in the basis of the loaded
+#   lattice, may lie from a whole number and the operation still count
+#   as one the loaded lattice has.  imago's computeRealPointOps uses
+#   the same number (PSEUDOCODE 4b.3), and the two must agree, because
+#   the producer's axis classes are checked against imago's.
+WHOLE_NUMBER_TOLERANCE = 1.0e-6
+
+
+def _whole_number_matrix_or_none(matrix):
+    """Return ``matrix`` with every entry replaced by the whole number
+    it lies beside, or ``None`` when some entry is not beside one.
+
+    This is the test of whether a point-group operation belongs to
+    the loaded lattice (DESIGN 2.7).  An operation maps a lattice
+    onto itself exactly when its rotation, written in that lattice's
+    basis, is a matrix of whole numbers.  A supercell with unequal
+    repeat counts fails this for some operations of the crystal: a
+    cubic cell doubled along ``a`` alone turns the four-fold rotation
+    about ``c`` into a matrix that holds a one-half.  ``None`` is the
+    answer for such an operation, and the caller leaves it out; it is
+    not an error.
+    """
+    whole = [[0] * 3 for _ in range(3)]
+    for row in range(3):
+        for col in range(3):
+            nearest = round(matrix[row][col])
+            if abs(matrix[row][col] - nearest) > WHOLE_NUMBER_TOLERANCE:
+                return None
+            whole[row][col] = int(nearest)
+    return whole
+
+
 # ==================================================================
 #  Axis classes (DESIGN 3.8; PSEUDOCODE 4c.1, 4c.7)
 # ==================================================================
@@ -180,7 +212,7 @@ def compute_axis_classes(recip_point_ops):
 
 
 def axis_classes_for_cell(conv_abc_point_ops, loaded_lattice,
-                          conv_lattice, cell_mode):
+                          conv_lattice):
     """Return a cell's axis classes, sourced the way the producer
     must (PSEUDOCODE 4c.7; DESIGN 2.7).
 
@@ -203,48 +235,59 @@ def axis_classes_for_cell(conv_abc_point_ops, loaded_lattice,
         The loaded and conventional cells, 3x3, with their lattice
         vectors as ROWS (the ``StructureControl`` layout), in a
         common length unit.  Only their ratio enters, so the unit
-        cancels.
-    cell_mode
-        ``"full"`` when the loaded cell IS the conventional cell
-        (the common case) -- the change of basis is the identity
-        and the conjugation collapses to a copy.  ``"prim"`` when
-        the structure loaded a primitive reduction, where the
-        conventional-abc operations must be conjugated into the
-        loaded basis before they mean anything (DESIGN 2.7).
+        cancels.  ``loaded_lattice`` is the cell imago will load:
+        the conventional cell or its primitive reduction, repeated
+        by any supercell the skeleton asked for
+        (``StructureControl.real_lattice``).  ``conv_lattice`` is
+        the one conventional cell
+        (``StructureControl.full_cell_real_lattice``).
+
+    The change of basis is formed from the two lattices in the same
+    way for every cell, as in imago: it comes out as the identity
+    when the loaded cell is the conventional cell, as the centering
+    matrix for a primitive reduction, and with the repeat counts in
+    it for a supercell.
+
+    An operation is used only if the loaded lattice has it, which is
+    so exactly when its rotation in the loaded basis is a matrix of
+    whole numbers (see ``_whole_number_matrix_or_none``).  imago
+    leaves out the same operations by the same test, so the classes
+    returned here are computed from the operations imago folds its
+    mesh under.  For a single cell none is left out.  A cell that
+    lacks the symmetry its space group claims is not detected here;
+    imago's orthogonality check stops such a run when it starts.
 
     Returns
     -------
     list of int
         The three axis-class labels (see ``compute_axis_classes``).
     """
-    if cell_mode == "full":
-        change_of_basis = _identity3x3()
-        inverse_change = _identity3x3()
-    elif cell_mode == "prim":
-        # Vectors-as-columns are the transpose of the row-major
-        #   storage.  T = Lc^-1 * L carries loaded-fractional to
-        #   conventional-fractional coordinates (DESIGN 2.7).
-        conv_columns = _transpose(conv_lattice)
-        loaded_columns = _transpose(loaded_lattice)
-        change_of_basis = _mat_mul(
-            _inverse3x3(conv_columns), loaded_columns)
-        inverse_change = _inverse3x3(change_of_basis)
-    else:
-        raise ValueError(
-            f"cell_mode must be 'full' or 'prim', got "
-            f"{cell_mode!r}")
+    # Vectors-as-columns are the transpose of the row-major storage.
+    #   T = Lc^-1 * L carries loaded-fractional to
+    #   conventional-fractional coordinates (DESIGN 2.7).
+    conv_columns = _transpose(conv_lattice)
+    loaded_columns = _transpose(loaded_lattice)
+    change_of_basis = _mat_mul(
+        _inverse3x3(conv_columns), loaded_columns)
+    inverse_change = _inverse3x3(change_of_basis)
 
     recip_point_ops = []
     for conventional_op in conv_abc_point_ops:
         # Direct-space op in the loaded basis: an ordinary
         #   similarity, because direct fractional coordinates are
         #   covariant (DESIGN 2.7).
-        loaded_op = _mat_mul(
+        loaded_op = _whole_number_matrix_or_none(_mat_mul(
             inverse_change, _mat_mul(conventional_op,
-                                     change_of_basis))
+                                     change_of_basis)))
+        # Leave out an operation that the loaded lattice does not
+        #   have (a supercell with unequal repeat counts).
+        if loaded_op is None:
+            continue
         # Reciprocal-space twin: the inverse transpose, because
         #   k-point fractional coordinates are contravariant.  This
-        #   is the operation the mesh actually folds under.
+        #   is the operation the mesh actually folds under.  The
+        #   inverse of a whole-number matrix of determinant +/-1 is
+        #   another, so the rounding here only cleans the division.
         recip_op = _transpose(_inverse3x3(loaded_op))
         recip_point_ops.append(_round_to_integer_matrix(recip_op))
 

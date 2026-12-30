@@ -3556,6 +3556,124 @@ underflow really does reach exactly zero.
             longer searches or allocates follows from the moved
             call and was not measured.
 
+### BUG-039 -- a space group together with a supercell stops the
+### engine in the full cell, and in any cell keeps operations
+### that the supercell does not have
+- File:     `src/imago/kpoints.f90` (`computeRealPointOps`, the
+            `full` branch); `src/scripts/mesh_climb.py`
+            (`axis_classes_for_cell`, the same branch);
+            `src/scripts/makeinput.py` (`_make_kp`, for a
+            mirrored supercell)
+- Variant:  [BOTH]
+- Category: LOGIC
+- Severity: S3 for the stop (no number is produced). S2 for the
+            kept operations: a k-point mesh may be reduced by an
+            operation that is not a symmetry of the loaded cell.
+            No wrong number has been observed from it.
+- Status:   coded and accepted 2026-12-30 in a serial build of
+            its own (`jobs/claude/supercell_symmetry/bin`); not
+            committed, not installed. Found the same day while
+            building silicon supercells for the charged-cell
+            test (`jobs/claude/charged_cell/`). Specified as the
+            amended DESIGN 2.7 and PSEUDOCODE 4b.3, 4b.5, 4c.7.
+            The table below is the engine before the repair;
+            the Fix entry has the engine after it.
+- Evidence: runs under `jobs/claude/supercell_symmetry/`, silicon
+            in space group 227, a 2 x 2 x 2 mesh with no shift,
+            each made twice: with the 48 operations, and with
+            only the identity left in the k-point files
+            (`trim_ops.py`), which is the reference.
+
+            | cell | supercell | with operations | identity only |
+            | --- | --- | --- | --- |
+            | prim | 1 1 1 | -7.66359840 | -7.66359840 |
+            | prim | 2 2 2 | -62.14368702 | -62.14368703 |
+            | prim | 2 1 1 | -15.43325684 | -15.43325684 |
+            | full | 1 1 1 | -31.06680262 | -31.06680261 |
+            | full | 2 2 2 | stops in `buildAtomPerm` | not run |
+            | full | 2 1 1 | stops in `computeXyzPointOps` | not run |
+
+            The two stops are `buildAtomPerm: no atom match
+            found` and `computeXyzPointOps: rotations are not
+            orthogonal`.
+- Analysis: `makeinput.py` writes the operations in the
+            fractional coordinates of the one conventional cell
+            and writes that cell beside them (`CONV_LATTICE`),
+            taken before the supercell is applied. The engine
+            must carry them into the cell it loaded. For
+            `CELL_MODE` `prim` it does, by the change of basis
+            of DESIGN 2.7, and that change of basis is as right
+            for a supercell as for a primitive cell. For `full`
+            it copies them unchanged, on the assumption that the
+            loaded cell is the conventional cell. A supercell
+            breaks the assumption: the loaded cell is 20.5 bohr
+            where the recorded one is 10.26, so a translation of
+            0.25 is applied where 0.125 is meant, and with
+            unequal counts the copied rotations are not rigid
+            motions of the loaded cell at all.
+
+            The second defect is in both branches. A supercell
+            with unequal counts has fewer symmetries than the
+            crystal: an operation that turns the doubled axis
+            into an undoubled one does not map the lattice of
+            the supercell onto itself. Nothing removes such an
+            operation. `prim 2 1 1` built all 48, and
+            `initializeKPointMesh` folds a mesh point onto
+            another whenever any operation happens to land on
+            it. The energies of that run agree with the
+            reference, so no error was seen, but nothing in the
+            code makes that so.
+
+            A mirrored supercell (`supercell 2 1 1  1 0 0`) is a
+            different crystal from the one the space group
+            describes, and its k-point files carry the space
+            group's operations all the same. Not run.
+- Fix:      one change of basis for every cell mode; an
+            operation is kept only if its rotation in the loaded
+            basis is a matrix of whole numbers, and the engine
+            says how many were kept; `makeinput.py` writes the
+            identity alone for a mirrored supercell; the Python
+            twin in `mesh_climb.py` follows the engine.
+
+            Acceptance (PSEUDOCODE 4b.6), all seven items met.
+            Runs are `jobs/claude/supercell_symmetry/runs_new/`
+            (`accept_one.sh`), same mesh, each against its
+            identity-only reference:
+
+            | case | kept | with operations | identity only |
+            | --- | --- | --- | --- |
+            | Si prim 1 1 1 | 48 of 48 | -7.66359840 | -7.66359840 |
+            | Si full 1 1 1 | 48 of 48 | -31.06680262 | -31.06680261 |
+            | Si prim 2 2 2 | 48 of 48 | -62.14368702 | -62.14368703 |
+            | Si prim 2 1 1 | 12 of 48 | -15.43325684 | -15.43325684 |
+            | Si full 2 1 1 | 16 of 48 | -62.18612867 | -62.18612867 |
+            | Si full 2 2 2 | 48 of 48 | -248.86805699 | -248.86805698 |
+            | quartz 1 1 1 | 6 of 6 | -108.52652203 | -108.52652202 |
+            | quartz 2 2 1 | 6 of 6 | -434.11421282 | -434.11421282 |
+            | quartz 2 1 1 | 2 of 6 | -217.05575278 | -217.05575278 |
+            | Si full 2 1 1, mirrored | 1 of 1 | -59.64494574 | -59.64494574 |
+
+            The 12 of `prim 2 1 1` are the operations that send
+            one body diagonal of the cube to plus or minus
+            itself (the doubled primitive axis singles that
+            diagonal out); the number was reasoned after the run
+            was seen, not before as item 4 asks. The mirrored
+            case uses origin choice 2: with an atom at the
+            origin the mirror lands it on its own image and the
+            overlap matrix is not positive definite, which is a
+            fault of that structure and not of the repair.
+
+            The 21 serial reference runs repeated with the new
+            engine (`rerun_reference.sh`, `runs_reference/`)
+            write the same three data files and the same main
+            output as the engine before it
+            (`jobs/claude/xc_mesh_one_rule/runs_onerule`), with
+            every operation kept in each. `twin_check.py` finds
+            the classes of `axis_classes_for_cell` equal to the
+            engine's `RESOLVED_KP_CLASSES` in all ten cases.
+            Not tested: the engine built for several processes
+            (`kpoints.f90` holds no message passing).
+
 <!-- Template -- copy for each new finding:
 
 ### BUG-001 -- <short title>

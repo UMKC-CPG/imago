@@ -103,7 +103,12 @@ module O_KPoints
    integer :: numPointOps ! Number of point group operations for IBZ
          !   symmetry reduction. Read from the kpoint input file for style
          !   codes 1 and 2. These are the rotational parts of the space
-         !   group operations (translations stripped).
+         !   group operations (translations stripped). The number read
+         !   is the number on file; computeRealPointOps, the first
+         !   routine to use the operations, resets it to the number that
+         !   the loaded lattice has, which is smaller for a supercell
+         !   with unequal repeat counts. Every array of operations is
+         !   indexed from 1 to this number.
    real (kind=double), allocatable, dimension (:,:,:) :: convAbcPointOps
          !   The 3x3 rotation matrices for each point group operation,
          !   in their conventional-cell-abc fractional form as written
@@ -134,19 +139,19 @@ module O_KPoints
          !   computeRealPointOps builds the change of basis T = Lc^{-1}
          !   L from). Note this row layout is the TRANSPOSE of
          !   O_Lattice's realVectors, whose columns are the vectors.
-         !   Used only on the prim conjugation path; for style code 0
-         !   and full mode the identity shortcut leaves it untouched
-         !   (style 0 defaults it to realVectors). See DESIGN 2.7.
+         !   It is the one conventional cell even when the skeleton
+         !   asked for a supercell. Style code 0, which has no such
+         !   block, sets it to the loaded cell in this same row layout.
+         !   See DESIGN 2.7.
    character (len=4) :: cellMode
          !   Cell-mode flag read from the kp file's CELL_MODE block --
-         !   either 'full' (the loaded cell IS the conventional cell:
-         !   M_loaded == M_conv, so C = I and the transform routines
-         !   take the identity shortcut) or 'prim' (the loaded cell is
-         !   a primitive reduction of the conventional cell: C != I
-         !   and the full similarity transform runs).  This mirrors the
-         !   skeleton's full/prim lattice-mode flag.  Defaults to
-         !   'full' for style code 0 so the trivial-identity path goes
-         !   through the same shortcut.  See DESIGN 2.7.
+         !   'full' when the skeleton asked for the conventional cell,
+         !   'prim' when it asked for a primitive reduction. It is a
+         !   record of that request and is echoed to the output; no
+         !   routine selects a path from it, because the change of
+         !   basis in computeRealPointOps is formed from the two
+         !   lattices themselves. Style code 0 sets it to 'full'. See
+         !   DESIGN 2.7.
    real (kind=double), allocatable, dimension (:,:,:) :: abcRecipPointOps
          !   The point group operations converted to reciprocal-space abc
          !   coordinates using the real and reciprocal lattice vectors.
@@ -414,11 +419,11 @@ subroutine readKPoints(readUnit, writeUnit)
       enddo
       call flush (writeUnit)
 
-      ! Read the cell-mode flag.  'full' means the loaded cell IS
-      !   the conventional cell (so C = I and the transform routines
-      !   take the identity shortcut); 'prim' means the loaded cell
-      !   is a primitive reduction (so C != I and the full
-      !   conjugation runs).
+      ! Read the cell-mode flag.  'full' means the skeleton asked
+      !   for the conventional cell, 'prim' for a primitive
+      !   reduction.  It is kept as a record of the request; the
+      !   change of basis is formed from the lattices and does not
+      !   depend on it.
       call readAndCheckLabel(readUnit,writeUnit,&
             & len('CELL_MODE'),'CELL_MODE')
       read (readUnit,*) cellMode
@@ -1169,8 +1174,8 @@ subroutine initializeKPoints (inSCF)
    use O_Lattice, only: realVectors
          ! Used by the style-code-0 trivial-identity setup to seed
          !   convLattice with the currently-loaded cell, so that
-         !   computeRealPointOps' identity shortcut applies (see
-         !   DESIGN 2.7).
+         !   the change of basis in computeRealPointOps is the
+         !   identity (see DESIGN 2.7).
 
    ! Prevent accidental variable definition.
    implicit none
@@ -1302,13 +1307,15 @@ subroutine initializeKPoints (inSCF)
 
       ! Style code 0 never sees a CONV_LATTICE / CELL_MODE block on
       !   disk because there are no real symmetry operations to
-      !   rebase. Default to 'full' with convLattice = realVectors so
-      !   computeRealPointOps' identity shortcut applies trivially --
-      !   M_loaded == M_conv gives C = I and the single identity op
-      !   passes through unchanged. See DESIGN 2.7 for the shortcut
-      !   convention.
+      !   rebase. Default the flag to 'full' and the conventional
+      !   lattice to the loaded cell, written in the layout of the
+      !   block it stands in for: one lattice vector per ROW, which
+      !   is the transpose of realVectors (whose columns are the
+      !   vectors). The change of basis T in computeRealPointOps is
+      !   then the identity and the single identity op passes through
+      !   unchanged. See DESIGN 2.7 and PSEUDOCODE 4b.2.
       cellMode = 'full'
-      convLattice(:,:) = realVectors(:,:)
+      convLattice(:,:) = transpose(realVectors(:,:))
 
       ! Build the real-abc twin of the (trivial) identity operation in
       !   the basis of whichever cell is currently loaded. For a single
@@ -2361,8 +2368,9 @@ end subroutine computeRecipPointOps
 ! Output convention. Whichever cell ended up in O_Lattice after
 !   the input pipeline (the full conventional cell when the
 !   skeleton's flag is `full`, a primitive reduction when it is
-!   `prim`), the conjugation below uses realVectors together with
-!   the conventional cell read from the kp file's CONV_LATTICE
+!   `prim`, and either of them repeated when the skeleton asked for
+!   a supercell), the conjugation below uses realVectors together
+!   with the conventional cell read from the kp file's CONV_LATTICE
 !   block. The result is correct for any cell imago can describe.
 !
 ! Mathematics. Let the loaded and conventional lattice vectors be
@@ -2386,12 +2394,39 @@ end subroutine computeRecipPointOps
 !   not this T and was correct only for cubic-like cells; see
 !   DESIGN 2.7.)
 !
-! Identity shortcut. In `full` mode the loaded cell IS the
-!   conventional cell, so L == Lc and T = I; the conjugation
-!   collapses to a copy of both the rotation matrices and the
-!   translation vectors.  The cellMode flag (read from the kp
-!   file's CELL_MODE block) selects between the shortcut and the
-!   full conjugation path.
+! One path for every cell. T is formed from the two lattices and
+!   the cellMode flag is not consulted. When the loaded cell is the
+!   conventional cell T is the identity; when it is a primitive
+!   reduction T is the centering matrix; when a supercell was
+!   applied T carries the repeat counts as well.
+!
+! Which operations are kept (DESIGN 2.7; PSEUDOCODE 4b.3). A
+!   supercell made of plain copies is the same crystal, so every
+!   operation of the space group still sends atoms onto atoms. That
+!   is not enough to use it. The kpoint mesh belongs to the
+!   reciprocal lattice of the LOADED cell, and an operation may fold
+!   that mesh only if it maps the loaded lattice onto itself. Take a
+!   cubic crystal doubled along a alone: the four-fold rotation about
+!   c turns the doubled axis into an undoubled one. The bands of the
+!   supercell at a point k are the bands of the crystal at k and at
+!   k plus each reciprocal vector of the supercell, and the rotation
+!   carries those vectors off the supercell's reciprocal lattice, so
+!   the bands at the rotated point are a different set. Folding by
+!   that rotation would give two inequivalent kpoints one weight.
+!
+!   An operation maps the loaded lattice onto itself exactly when
+!   R_loaded is a matrix of whole numbers. That is the test applied
+!   below. The operations that pass are closed under multiplication
+!   and inversion, so they are a group: the part of the point group
+!   that the supercell preserves. They keep their order, numPointOps
+!   becomes their number, and the two counts are reported.
+!
+! What this does NOT hide. Without a supercell T is the identity or
+!   a centering matrix, and R_loaded is then a matrix of whole
+!   numbers whatever the cell lengths and angles are. So a cell that
+!   lacks the symmetry its space group claims loses no operation
+!   here; it is stopped by the orthogonality check of
+!   computeXyzPointOps, as before.
 !
 ! Relationship to computeRecipPointOps above. This routine produces
 !   the direct-space (real) operations; computeRecipPointOps then
@@ -2425,49 +2460,119 @@ subroutine computeRealPointOps
    real (kind=double), dimension (3,3) :: convToLoaded
          !   T^{-1}, the conjugating factor that carries a conv-abc
          !   operation into the loaded-cell basis.
+   real (kind=double), dimension (3,3) :: loadedOp
+         !   R_loaded = T^{-1} R_conv T for the operation in hand, as
+         !   the arithmetic gives it.
+   real (kind=double), dimension (3,3) :: wholeNumberOp
+         !   loadedOp with every entry rounded to the nearest whole
+         !   number. This is what is stored when the operation is kept.
+   real (kind=double), dimension (3,3) :: identityOp
+         !   The identity, for the check that it is the first kept.
+   integer :: numOpsOnFile ! Operations the kpoint file held.
+   integer :: numKept ! Operations that the loaded lattice has.
+   logical :: identityIsFirst ! Result of the check on operation 1.
 
-   ! Allocate storage for both transformed quantities. The arrays
-   !   are freed in cleanUpKPoints alongside the other point-group
-   !   tables.
-   allocate (abcRealPointOps(3, 3, numPointOps))
-   allocate (abcRealFracTrans(3, numPointOps))
+   ! How far an entry of R_loaded may lie from a whole number and the
+   !   operation still be kept. It sits far above the round-off of the
+   !   conjugation (about 1e-12, set by the 12 decimals of the
+   !   CONV_LATTICE block) and far below the smallest departure a
+   !   dropped operation shows: such an operation carries an entry of
+   !   1/n for a repeat count n, or a half or a third from a
+   !   centering matrix. mesh_climb.py uses the same number.
+   real (kind=double), parameter :: wholeNumberTol = 1.0e-6_double
 
-   if (cellMode == 'full') then
-      ! Identity shortcut: the loaded cell IS the conventional cell,
-      !   so T = I and each operation passes through unchanged. This
-      !   path also serves style code 0, whose convLattice is a
-      !   column-layout copy of realVectors that the conjugation
-      !   below (which reads convLattice as rows) must not touch.
-      do i = 1, numPointOps
-         abcRealPointOps(:,:,i)  = convAbcPointOps(:,:,i)
-         abcRealFracTrans(:,i)   = convAbcFracTrans(:,i)
-      enddo
-   else
-      ! Prim mode: the loaded cell is a primitive reduction of the
-      !   conventional cell. Form the loaded<->conv change of basis
-      !   T once, then conjugate each operation into the loaded
-      !   cell's fractional basis:
-      !     R_loaded = T^{-1} * R_conv * T
-      !     t_loaded = T^{-1} * t_conv
-      !   Direct-space fractional coordinates are covariant, so this
-      !   ordinary similarity is the correct transform for an
-      !   operation acting as r' = R*r. The reciprocal twin (the
-      !   inverse transpose) is built in computeRecipPointOps. See
-      !   DESIGN 2.7.
-      convVecCols = transpose(convLattice)
-      call invert3x3(convVecCols, convVecColsInv)
-      loadedToConv = matmul(convVecColsInv, realVectors)
-      call invert3x3(loadedToConv, convToLoaded)
+   ! Remember how many operations the kpoint file held. numPointOps
+   !   itself becomes the number KEPT before this routine returns.
+   numOpsOnFile = numPointOps
 
-      do i = 1, numPointOps
-         abcRealPointOps(:,:,i) = matmul( &
-               & convToLoaded, &
-               & matmul(convAbcPointOps(:,:,i), &
-               &        loadedToConv))
-         abcRealFracTrans(:,i) = matmul( &
-               & convToLoaded, convAbcFracTrans(:,i))
-      enddo
+   ! Allocate storage for both transformed quantities at the size of
+   !   the file's list. When some operations are dropped the tail of
+   !   each array is simply unused: every reader indexes them from 1
+   !   to numPointOps. The arrays are freed in cleanUpKPoints
+   !   alongside the other point-group tables.
+   allocate (abcRealPointOps(3, 3, numOpsOnFile))
+   allocate (abcRealFracTrans(3, numOpsOnFile))
+
+   ! Form the loaded<->conv change of basis T once. This is done for
+   !   every cell alike: T comes out as the identity when the loaded
+   !   cell is the conventional cell, as the centering matrix when it
+   !   is a primitive reduction, and with the repeat counts in it
+   !   when a supercell was applied to either.
+   convVecCols = transpose(convLattice)
+   call invert3x3(convVecCols, convVecColsInv)
+   loadedToConv = matmul(convVecColsInv, realVectors)
+   call invert3x3(loadedToConv, convToLoaded)
+
+   ! Conjugate each operation into the loaded cell's fractional basis:
+   !     R_loaded = T^{-1} * R_conv * T
+   !     t_loaded = T^{-1} * t_conv
+   !   Direct-space fractional coordinates are covariant, so this
+   !   ordinary similarity is the correct transform for an operation
+   !   acting as r' = R*r. The reciprocal twin (the inverse
+   !   transpose) is built in computeRecipPointOps. See DESIGN 2.7.
+   numKept = 0
+   do i = 1, numOpsOnFile
+      loadedOp = matmul(convToLoaded, &
+            & matmul(convAbcPointOps(:,:,i), loadedToConv))
+
+      ! Keep the operation only if the loaded lattice has it, which
+      !   is so exactly when every entry of R_loaded is a whole
+      !   number. An operation that fails is a symmetry of the
+      !   crystal but not of this (super)cell's lattice, and must
+      !   not be used to fold the kpoint mesh.
+      wholeNumberOp = anint(loadedOp)
+      if (maxval(abs(loadedOp - wholeNumberOp)) > wholeNumberTol) cycle
+
+      numKept = numKept + 1
+
+      ! Store the whole numbers themselves, not the floating-point
+      !   result that lay within tolerance of them, so that a kept
+      !   operation is exact whatever the cell.
+      abcRealPointOps(:,:,numKept) = wholeNumberOp
+      abcRealFracTrans(:,numKept) = matmul( &
+            & convToLoaded, convAbcFracTrans(:,i))
+
+      ! Move the on-disk forms down beside it, so that one index
+      !   means the same operation in all four arrays. numKept never
+      !   exceeds i, so nothing still to be read is overwritten.
+      convAbcPointOps(:,:,numKept) = convAbcPointOps(:,:,i)
+      convAbcFracTrans(:,numKept)  = convAbcFracTrans(:,i)
+   enddo
+
+   ! The identity is the first operation of every space-group file
+   !   and is always a matrix of whole numbers, so it must have been
+   !   kept and must still be first. initializeKPointMesh relies on
+   !   that: it records operation 1 for every irreducible kpoint.
+   identityOp(:,:) = 0.0_double
+   do i = 1, 3
+      identityOp(i,i) = 1.0_double
+   enddo
+   identityIsFirst = .false.
+   if (numKept > 0) then
+      identityIsFirst = all(abcRealPointOps(:,:,1) == identityOp(:,:))
    endif
+   if (.not. identityIsFirst) then
+      write (20,*) 'ERROR in computeRealPointOps: the identity is not'
+      write (20,*) 'the first point group operation kept. Operations'
+      write (20,*) 'kept: ',numKept,' of ',numOpsOnFile
+      call flush (20)
+      stop 'computeRealPointOps: identity is not the first operation'
+   endif
+
+   ! From here on the count is the number of operations kept.
+   numPointOps = numKept
+
+   ! Say how many were kept, and what a smaller number means.
+   write (20,fmt="(a,i4,a,i4)") " Point group operations kept: ",&
+         & numKept," of ",numOpsOnFile
+   if (numKept < numOpsOnFile) then
+      write (20,*) 'The loaded cell does not have the others.'
+      write (20,*) 'This is expected for a supercell with unequal'
+      write (20,*) 'repeat counts. For any other cell it means'
+      write (20,*) 'that the CONV_LATTICE of the kpoint file does'
+      write (20,*) 'not belong to the cell that was loaded.'
+   endif
+   call flush (20)
 
 end subroutine computeRealPointOps
 
@@ -2581,13 +2686,12 @@ end subroutine computeXyzPointOps
 
 
 ! Invert a 3x3 real matrix using cofactor expansion.  Used by
-!   computeRealPointOps and computeRecipPointOps to form
-!   C^{-1} from C = invRealVectors^T * convLattice when the
-!   `prim` cell-mode path is taken (the `full` path skips this
-!   entirely via the identity shortcut).
+!   computeRealPointOps to form the change of basis T = Lc^{-1} L
+!   and its inverse, by computeRecipPointOps to invert each
+!   operation, and by computeXyzPointOps to invert the lattice.
 !
 ! A non-singular convLattice and realVectors are preconditions of
-!   the calling code, so a singular C here means the kp file's
+!   the calling code, so a singular matrix here means the kp file's
 !   CONV_LATTICE block is corrupt or the loaded real lattice has
 !   collapsed -- either points to an input problem rather than a
 !   bug in this routine.  The check uses |det| < 1.0e-14 as the

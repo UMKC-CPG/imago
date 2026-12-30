@@ -173,18 +173,19 @@ def test_two_operations_chain_all_axes_together():
     assert classes[0] == classes[1] == classes[2]
 
 
-def test_full_mode_collapses_to_recip_of_ops():
-    """In "full" cell mode the change of basis is the identity, so
-    the resolved classes must equal those of the reciprocal twins
-    ``transpose(inverse(op))`` of the given operations -- exactly
-    what the code computes with no conjugation."""
+def test_equal_cells_collapse_to_recip_of_ops():
+    """When the loaded cell is the conventional cell the change of
+    basis is the identity, so the resolved classes must equal those
+    of the reciprocal twins ``transpose(inverse(op))`` of the given
+    operations -- what the conjugation reduces to."""
     identity = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
     rot_z = [[0, -1, 0], [1, 0, 0], [0, 0, 1]]
     ops = [identity, rot_z]
-    lattice = mesh_climb._identity3x3()
+    lattice = [[2.0, 0.0, 0.0],
+               [0.0, 2.0, 0.0],
+               [0.0, 0.0, 3.0]]
 
-    resolved = mesh_climb.axis_classes_for_cell(
-        ops, lattice, lattice, "full")
+    resolved = mesh_climb.axis_classes_for_cell(ops, lattice, lattice)
     expected = mesh_climb.compute_axis_classes(
         [mesh_climb._transpose(mesh_climb._inverse3x3(op))
          for op in ops])
@@ -193,32 +194,86 @@ def test_full_mode_collapses_to_recip_of_ops():
     assert resolved[0] == resolved[1] != resolved[2]
 
 
-def test_prim_mode_with_equal_cells_matches_full():
-    """When the loaded cell equals the conventional cell the change
-    of basis T = Lc^-1 * L is the identity, so "prim" conjugation
-    must reproduce the "full" result -- a check that the full
-    conjugation path collapses correctly in the degenerate case."""
-    rot_z = [[0, -1, 0], [1, 0, 0], [0, 0, 1]]
-    ops = [[[1, 0, 0], [0, 1, 0], [0, 0, 1]], rot_z]
-    lattice = [[2.0, 0.0, 0.0],
-               [0.0, 2.0, 0.0],
-               [0.0, 0.0, 3.0]]
+# The 48 rotations of the cube in the axes of a cubic cell: every way
+#   of sending the three axes to one another, with every choice of
+#   signs.  Enough of a point group to exercise a supercell.
+def _cube_rotations():
+    rotations = []
+    for permutation in ((0, 1, 2), (0, 2, 1), (1, 0, 2),
+                        (1, 2, 0), (2, 0, 1), (2, 1, 0)):
+        for sign_a in (1, -1):
+            for sign_b in (1, -1):
+                for sign_c in (1, -1):
+                    signs = (sign_a, sign_b, sign_c)
+                    rotation = [[0, 0, 0] for _row in range(3)]
+                    for row in range(3):
+                        rotation[row][permutation[row]] = signs[row]
+                    rotations.append(rotation)
+    return rotations
 
-    via_prim = mesh_climb.axis_classes_for_cell(
-        ops, lattice, lattice, "prim")
-    via_full = mesh_climb.axis_classes_for_cell(
-        ops, lattice, lattice, "full")
-    assert via_prim == via_full
+
+def _cubic_lattice(repeat_a=1, repeat_b=1, repeat_c=1, edge=10.0):
+    """A cubic cell of the given edge repeated along a, b and c,
+    with its lattice vectors as rows."""
+    return [[edge * repeat_a, 0.0, 0.0],
+            [0.0, edge * repeat_b, 0.0],
+            [0.0, 0.0, edge * repeat_c]]
 
 
-def test_axis_classes_rejects_unknown_cell_mode():
-    """Only "full" and "prim" are meaningful cell modes; anything
-    else is a programming error and raises."""
-    identity = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
-    lattice = mesh_climb._identity3x3()
-    with pytest.raises(ValueError):
-        mesh_climb.axis_classes_for_cell(
-            [identity], lattice, lattice, "sideways")
+def test_supercell_with_equal_counts_keeps_every_operation():
+    """A cubic cell doubled along all three axes is still cubic, so
+    all 48 rotations belong to its lattice and the three axes stay
+    in one class (PSEUDOCODE 4c.7; BUG-039)."""
+    conventional = _cubic_lattice()
+    doubled = _cubic_lattice(2, 2, 2)
+
+    classes = mesh_climb.axis_classes_for_cell(
+        _cube_rotations(), doubled, conventional)
+    assert classes[0] == classes[1] == classes[2]
+
+
+def test_supercell_with_unequal_counts_drops_operations():
+    """A cubic cell doubled along ``a`` alone has a tetragonal
+    lattice whose special axis is ``a``.  A rotation that turns
+    ``a`` into ``b`` or ``c`` does not map that lattice onto itself
+    and must be left out, so ``a`` ends in a class of its own while
+    ``b`` and ``c`` stay coupled (DESIGN 2.7)."""
+    conventional = _cubic_lattice()
+    doubled_along_a = _cubic_lattice(2, 1, 1)
+
+    classes = mesh_climb.axis_classes_for_cell(
+        _cube_rotations(), doubled_along_a, conventional)
+    assert classes[1] == classes[2]
+    assert classes[0] != classes[1]
+
+    # Count what survives: the rotations that send a to +a or -a.
+    #   There are 2 signs for a, 2 ways to place b and c, and 2
+    #   signs for each of them: 16 of the 48.
+    change_of_basis = [[2.0, 0.0, 0.0], [0.0, 1.0, 0.0],
+                       [0.0, 0.0, 1.0]]
+    inverse_change = mesh_climb._inverse3x3(change_of_basis)
+    kept = [
+        rotation for rotation in _cube_rotations()
+        if mesh_climb._whole_number_matrix_or_none(
+            mesh_climb._mat_mul(
+                inverse_change,
+                mesh_climb._mat_mul(rotation, change_of_basis)))
+        is not None]
+    assert len(kept) == 16
+
+
+def test_whole_number_matrix_or_none():
+    """Round-off beside whole numbers is cleaned to integers; an
+    entry of one half marks an operation the lattice does not have
+    and gives ``None`` and no exception."""
+    almost = [[1.0 + 1.0e-10, 0.0, 0.0],
+              [0.0, -1.0, 2.0e-11],
+              [0.0, 0.0, 1.0]]
+    assert mesh_climb._whole_number_matrix_or_none(almost) == [
+        [1, 0, 0], [0, -1, 0], [0, 0, 1]]
+
+    with_a_half = [[0.0, -0.5, 0.0], [2.0, 0.0, 0.0], [0.0, 0.0, 1.0]]
+    assert mesh_climb._whole_number_matrix_or_none(with_a_half) is None
 
 
 # ==================================================================

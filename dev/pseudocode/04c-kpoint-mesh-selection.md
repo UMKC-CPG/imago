@@ -388,37 +388,46 @@ reciprocal lattice the climb needs for `recipMag` and
 
 ```
 function axisClassesForCell(convAbcPointOps,
-                            loadedLattice, convLattice, cellMode):
+                            loadedLattice, convLattice):
     # loadedLattice, convLattice: 3x3, lattice vectors as ROWS
     #   (the StructureControl layout), in a common length unit.
+    #   loadedLattice is the cell AFTER any supercell was applied
+    #   (sc.real_lattice); convLattice is the one conventional
+    #   cell (sc.full_cell_real_lattice).
     # convAbcPointOps: the rotation matrices R acting as r' = R*r
     #   on conventional-abc fractional coordinates -- iterated
     #   directly, so the count is not a separate argument (this is
     #   a producer-only Python routine, unlike the shared
-    #   computeAxisClasses of 4c.1).
+    #   computeAxisClasses of 4c.1).  They come from the cell's
+    #   point_ops(), which for a mirrored supercell returns the
+    #   identity alone, as the k-point writer receives (4b.1).
 
     # Change of basis loaded-fractional -> conventional-fractional
     #   (DESIGN 2.7).  Vectors-as-columns are the transpose of the
     #   row-major storage: Lc = transpose(convLattice),
-    #   L = transpose(loadedLattice).  In `full` mode L == Lc so
-    #   T = I and the conjugation collapses to a copy.
-    if cellMode == "full":
-        T    = identity(3)
-        Tinv = identity(3)
-    else:                                   # "prim"
-        Lc   = transpose(convLattice)
-        L    = transpose(loadedLattice)
-        T    = matmul(inverse(Lc), L)       # r_conv = T * r_loaded
-        Tinv = inverse(T)
+    #   L = transpose(loadedLattice).  One path for every cell, as
+    #   in the engine (4b.3): the cell mode is not an argument.
+    Lc   = transpose(convLattice)
+    L    = transpose(loadedLattice)
+    T    = matmul(inverse(Lc), L)           # r_conv = T * r_loaded
+    Tinv = inverse(T)
 
     recipOps = []
     for each Rconv in convAbcPointOps:
         # Direct-space op in the loaded basis: ordinary similarity
         #   (covariant fractional coords), DESIGN 2.7.
         Rloaded = matmul(Tinv, matmul(Rconv, T))
+        # Keep the operation only if the loaded lattice has it:
+        #   every entry within 1.0e-6 of a whole number, the same
+        #   test and the same tolerance as the engine (4b.3).
+        if Rloaded is not a matrix of whole numbers:
+            continue
+        Rloaded = the whole numbers themselves
         # Reciprocal-space twin: inverse transpose (contravariant),
-        #   DESIGN 2.7.  This is what the mesh folds under.
-        Rrecip  = transpose(inverse(Rloaded))
+        #   DESIGN 2.7.  This is what the mesh folds under.  The
+        #   inverse of a whole-number matrix of determinant +/-1 is
+        #   again one, so round it to clean the inversion.
+        Rrecip  = round(transpose(inverse(Rloaded)))
         recipOps.append(Rrecip)
 
     # 4c.1 union-find over the reciprocal ops' off-diagonal
@@ -426,12 +435,18 @@ function axisClassesForCell(convAbcPointOps,
     return computeAxisClasses(recipOps, len(recipOps))
 ```
 
-The producer rounds each `Rloaded`/`Rrecip` to the nearest
-integer before the union-find: a valid lattice automorphism is
-integer with determinant +/-1 (DESIGN 2.7), so the conjugation's
-floating-point residue is round-off to be cleaned, and a
-non-integer result after rounding-tolerance check is a corrupt
-cell or space group and is raised, not silently classed.
+An operation whose `Rloaded` is not a matrix of whole numbers is
+one that the loaded lattice does not have (DESIGN 2.7), and it is
+left out, exactly as the engine leaves it out, so that the two
+compute the classes from the same operations.  For a single cell
+none is left out.  A cell that lacks the symmetry its space group
+claims is not caught here; it is caught by the engine's
+orthogonality check when the run starts (4b.3).
+
+Callers pass the lattice that the engine will load.  The two
+callers are the climb's seeding in `build_initial_potentials.py`
+and the tests; both hold a loaded `StructureControl`, whose
+`real_lattice` already includes the supercell.
 
 **Validation against the runtime.**  The producer's classes must
 match the ones imago resolves for the same cell, or the climb

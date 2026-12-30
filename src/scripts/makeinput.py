@@ -91,8 +91,6 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
 
-import symmetry
-
 
 # ---------------------------------------------------------------------------
 # Error type for the callable build API
@@ -4242,7 +4240,22 @@ def _make_kp(settings, sc):
     # C = invRealVectors^T * convLattice.  See DESIGN 2.7 for the
     # diagnostic background that motivated moving the conjugation
     # onto the consumer side.
-    point_ops, frac_trans = _extract_point_ops(settings)
+    #
+    # A supercell made of plain copies needs nothing more from this
+    # writer: the same operations and the same single conventional
+    # cell are written, and imago keeps the operations that the
+    # supercell's lattice has (PSEUDOCODE 4b.3).  A MIRRORED
+    # supercell is a different crystal from the one the space group
+    # describes, so for it the structure hands back the identity
+    # alone (PSEUDOCODE 4b.1), and the run is then reduced by no
+    # symmetry.  Say so, because a mesh that is not reduced costs
+    # more than the user may expect.
+    point_ops, frac_trans = _extract_point_ops(sc)
+    if sc.supercell_is_mirrored():
+        print("      The supercell is mirrored, so the space group no "
+              "longer describes it:")
+        print("      the k-point files carry the identity operation "
+              "only.")
 
     if settings.use_kp_density:
         print("      Generating KPoints (density mode).")
@@ -4295,9 +4308,9 @@ def _make_kp(settings, sc):
     # No kpSpecs.dat is produced (the legacy makeKPoints path is gone).
 
 
-def _extract_point_ops(settings):
+def _extract_point_ops(sc):
     """Extract point group operations from the space
-    group database.
+    group database, for the cell that ``sc`` holds.
 
     The space group database file has this format:
       - Line 1: description (e.g. ``"F Fm3~m"``)
@@ -4319,9 +4332,10 @@ def _extract_point_ops(settings):
 
     Parameters
     ----------
-    settings : ScriptSettings
-        Must have ``space_db`` and
-        ``space_group_name`` set.
+    sc : StructureControl
+        The loaded structure.  Its space group names the
+        database file, and its supercell request decides
+        whether the space group still describes it.
 
     Returns
     -------
@@ -4334,16 +4348,17 @@ def _extract_point_ops(settings):
 
     The parse itself lives once, in the shared
     :func:`symmetry.read_conv_abc_point_ops` (PSEUDOCODE
-    4b.4): the k-point writer here and the
-    initial-potential producer read the same operation
-    file through it, so the operations the producer
-    seeds its mesh climb from cannot drift from the ones
-    this writer emits.  This function only adapts the
-    settings' ``space_db`` name to that reader's
-    ``space_group_db`` argument.
+    4b.4), and the choice of which operations a loaded
+    cell may be given lives once, in
+    :meth:`StructureControl.operations_for_loaded_cell`
+    (PSEUDOCODE 4b.1): the space group's own operations,
+    or the identity alone for a mirrored supercell.  The
+    k-point writer here and the initial-potential
+    producer both go through that method, so the
+    operations the producer seeds its mesh climb from
+    cannot drift from the ones this writer emits.
     """
-    return symmetry.read_conv_abc_point_ops(
-        settings.space_db, settings.space_group_name)
+    return sc.operations_for_loaded_cell()
 
 
 def _write_mesh_kp_file(dest_path, kp_mesh,
