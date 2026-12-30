@@ -184,6 +184,44 @@ def test_no_two_rows_are_the_same_combination():
     assert len(combinations) == len(set(combinations))
 
 
+# The module of the functionals, which the engine and the atomic program
+#   both compile, and the line that declares the name of a functional in
+#   it: a character constant whose own name begins with "name".
+FUNCTIONAL_MODULE = os.path.normpath(os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "xcFunctionals.f90"))
+MODULE_NAME_PATTERN = re.compile(
+    r"^\s*character \(len=\*\), parameter :: name\w+\s*=\s*\"([^\"]+)\"",
+    re.MULTILINE)
+
+# How many functionals the module has.  A functional added to the module
+#   changes this number here, in the same piece of work.
+NUM_MODULE_FUNCTIONALS = 5
+
+
+def _module_functional_names():
+    """The names of the functionals the module has, read from the text
+    of its source: the values of its name constants."""
+    with open(FUNCTIONAL_MODULE, encoding="ascii") as module_file:
+        return MODULE_NAME_PATTERN.findall(module_file.read())
+
+
+def test_every_name_in_the_table_is_a_functional_of_the_module():
+    """The engine turns the name in a row of the table into a functional
+    by asking the module, and stops when the module does not have the
+    name.  So a row whose name is spelled differently from the module's
+    constant is a code that no calculation can use.  This holds the two
+    files together without running a program.  The module's names are
+    found by a search of its source, and the search is itself checked:
+    it must find the number of functionals the module has, each once."""
+    module_names = _module_functional_names()
+    assert len(module_names) == NUM_MODULE_FUNCTIONALS
+    assert len(set(module_names)) == len(module_names)
+    for name, code, _, _, _ in _source_table_rows():
+        assert name in module_names, (
+            f"code {code} names {name!r}, which is not a functional of "
+            f"{FUNCTIONAL_MODULE}")
+
+
 def test_gradient_flag_is_a_property_of_the_functional():
     """Whether a functional uses the density gradient does not depend
     on spin or relativity, so every row of one name agrees on GGA."""
