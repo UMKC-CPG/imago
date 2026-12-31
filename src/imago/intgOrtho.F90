@@ -16,6 +16,44 @@ module O_Orthogonalization
    ! Begin list of module data.!
    !!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 
+   ! THE CUT OF SMALL ELEMENTS IN THE STORED MATRICES (DESIGN 48).
+   !
+   ! When makeValeVale and makeValeValeGamma copy a finished matrix into
+   !   the packed list that is written to the HDF5 file, every element whose
+   !   magnitude is below this value is stored as exactly zero (for a
+   !   complex matrix the real and the imaginary part are tested one by one).
+   !
+   ! WHAT IT IS FOR. Compression of the file, and nothing else. Many
+   !   elements are zero by the symmetry of the structure, or are between
+   !   functions too far apart to overlap, and the computation leaves
+   !   rounding noise of about 1e-17 in their place: a different meaningless
+   !   number in each. Noise does not compress, and a run of exact zeros
+   !   compresses to almost nothing. Roughly half of the elements of a
+   !   typical matrix are of this kind. The method does not need the cut and
+   !   nothing that reads the matrices relies on an element being zero.
+   !
+   ! WHY THE VALUE MUST BE THIS SMALL. A stored matrix is used multiplied by
+   !   a coefficient: the matrix of one Gaussian of the fitted potential is
+   !   multiplied by that Gaussian's coefficient when the Hamiltonian is
+   !   assembled. The error that the cut can put into an element of the
+   !   Hamiltonian is therefore the cut TIMES the coefficients, and some of
+   !   those are very large. The sharpest Gaussians of the potential have
+   !   small integrals (a narrow function fills almost no volume) and, in a
+   !   scalar relativistic calculation, carry the Darwin correction with
+   !   large coefficients. With the cut at 1e-10 most of the matrix of such
+   !   a Gaussian was stored as zeros although its elements were far above
+   !   the noise; the total energy of scalar relativistic gold was wrong by
+   !   48 hartree, while calculations that are not relativistic showed
+   !   nothing in eight decimals. At 1e-16 every result agrees with a run
+   !   that makes no cut, and the file grows by only 3 to 9 percent, because
+   !   nearly all of the elements below 1e-10 are noise below 1e-16.
+   !
+   ! Do not raise this value to make a file smaller without repeating the
+   !   measurement recorded in DESIGN 48.3. The value equals the default of
+   !   the input's cutoff for negligible products of Gaussians, but it is a
+   !   fixed number of its own and is not read from the input.
+   real (kind=double), parameter :: storedElementCut = 1.0e-16_double
+
    !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
    ! Begin list of module subroutines.!
    !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
@@ -135,11 +173,6 @@ subroutine makeValeVale (valeDim,coreDim,packedValeDim,valeCore,coreVale,&
    integer :: currentIndex
 
 
-   ! Define the small threshhold for eliminating resultant values
-   real (kind=double) :: smallThresh10
-   smallThresh10 = real(1.0D-10,double)
-
-
    ! Only the upper triangle is computed. Every matrix this routine
    !   serves is Hermitian, so the lower triangle carries no further
    !   information.
@@ -169,11 +202,14 @@ subroutine makeValeVale (valeDim,coreDim,packedValeDim,valeCore,coreVale,&
             packedValeVale(1,currentIndex) =  real(valeVale(j,i),double)
             packedValeVale(2,currentIndex) = aimag(valeVale(j,i))
 
-            ! Check for negligable components and reduce them to 0.
-            if (abs(packedValeVale(1,currentIndex)) < smallThresh10) then
+            ! Store a part that is only rounding noise as exactly zero, so
+            !   that the file compresses (see storedElementCut at the head
+            !   of the module). The real and the imaginary part are tested
+            !   separately; valeVale itself keeps its computed value.
+            if (abs(packedValeVale(1,currentIndex)) < storedElementCut) then
                packedValeVale(1,currentIndex) = 0.0_double
             endif
-            if (abs(packedValeVale(2,currentIndex)) < smallThresh10) then
+            if (abs(packedValeVale(2,currentIndex)) < storedElementCut) then
                packedValeVale(2,currentIndex) = 0.0_double
             endif
          enddo
@@ -391,10 +427,6 @@ subroutine makeValeValeGamma (valeDim,coreDim,packedValeDim,valeCoreGamma,&
    integer :: i,j
    integer :: currentIndex
 
-   ! Define the small threshhold for eliminating resultant values
-   real (kind=double) :: smallThresh10
-   smallThresh10 = real(1.0D-10,double)
-
    if (storeFlag == 0) then
       do i = 1, valeDim
          do j = 1, i
@@ -420,8 +452,10 @@ subroutine makeValeValeGamma (valeDim,coreDim,packedValeDim,valeCoreGamma,&
             ! Pack it.
             packedValeVale(1,currentIndex) = valeValeGamma(j,i)
 
-            ! Check for negligable components and reduce them to 0.
-            if (abs(packedValeVale(1,currentIndex)) < smallThresh10) then
+            ! Store an element that is only rounding noise as exactly zero,
+            !   so that the file compresses (see storedElementCut at the
+            !   head of the module). valeValeGamma keeps its computed value.
+            if (abs(packedValeVale(1,currentIndex)) < storedElementCut) then
                packedValeVale(1,currentIndex) = 0.0_double
             endif
          enddo

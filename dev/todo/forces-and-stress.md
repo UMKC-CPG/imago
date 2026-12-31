@@ -518,6 +518,17 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   cut at 1e-10 is suspect, the reference baselines included.
   That belongs to the relativistic work as much as to this
   list.
+  DOWN THE CHAIN 2026-12-31 by the programmer's word: the cut
+  becomes 1e-16, stated in DESIGN 48 and PSEUDOCODE 78
+  (`intgOrtho.F90`). The checks and their results are in
+  PSEUDOCODE 78.3 and 78.4.
+- [ ] F33. A system with no core function is stored with no cut
+  at all: `orthoOL`, `ortho`, `ortho3Terms` and `orthoHamPSCF`
+  pack the matrix in a loop of their own when `coreDim == 0`
+  and do not pass through the routines that make the cut
+  (DESIGN 48.5, PSEUDOCODE 78.1). The results are right; the
+  file is larger than it need be. Small: one packing routine
+  for both cases. Not urgent.
 - [ ] F28. The force PSEUDOCODE (sections 70 to 73, drafted
   2026-12-30). Checked by `/refine` on 2026-12-30 against
   ARCHITECTURE 20 and DESIGN 42 and 44, and corrected: the

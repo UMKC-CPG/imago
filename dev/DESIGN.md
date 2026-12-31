@@ -63,6 +63,7 @@ governs this file and its directory is stated once, in `README.md`.
 | 45 | [The Exchange-Correlation Mesh: One Rule for Rays and Points][45] |
 | 46 | [The Electrostatic Energy of a Cell with Net Charge][46] |
 | 47 | [Stating the Net Charge of a Cell][47] |
+| 48 | [The Cut of Small Elements in the Stored Matrices][48] |
 | — | [References][references] |
 
 [1]: design/01-lat-kpoint-integration.md
@@ -112,6 +113,7 @@ governs this file and its directory is stated once, in `README.md`.
 [45]: design/45-xc-mesh-one-rule.md
 [46]: design/46-charged-cell-energy.md
 [47]: design/47-stating-the-net-charge.md
+[48]: design/48-stored-matrix-cut.md
 [references]: design/references.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates
