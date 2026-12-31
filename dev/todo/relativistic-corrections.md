@@ -340,6 +340,22 @@ that follows, each needing its own design before any code.
   to the test programme of `atomic-basis.md`, whose plan was
   written for the Grasp2K route only and needs a revision to
   admit this one.
+  SETTLED 2026-12-30, for when the lists are thinned: the
+  engine does not assume that s and p use the same number of
+  Gaussians. `basis.f90` gives each Gaussian of the list the
+  number of orbital types that use it from the four counts
+  separately, and its comment works an example with counts of
+  22, 20 and 16. Tested on silicon with the core in the
+  valence, full basis: the p count lowered from 21 to 18, and
+  the count kept at 21 with the last three coefficients of
+  every p function set to zero, give energy files that are
+  identical byte for byte
+  (`jobs/claude/basis_reach/trial/free/si_p_cut`, `si_p_zero`).
+  What the engine does require is that the counts do not
+  rise with l (s at least p, p at least d, d at least f), and
+  that each l uses the first so-many Gaussians of the one
+  list, counted from the widest. The three narrowest
+  Gaussians of silicon's p list are worth 1e-6 Hartree.
 - [ ] R26. `atomRSCF`: the Dirac local-density atom on a
   radial grid (ARCHITECTURE 17.6). DESIGN, PSEUDOCODE, code.
   Its design decides whether the relativistic correction to
