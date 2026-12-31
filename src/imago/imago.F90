@@ -628,7 +628,7 @@ subroutine getImplicitInfo
    use O_Lattice, only: getRecipCellVectors
    use O_Potential, only: initPotStructures
    use O_Populate, only: initCoreStateStructures
-   use O_Input, only: getDipoleMomentCenter
+   use O_Input, only: getDipoleMomentCenter, checkNetCharge
 
    implicit none
 
@@ -643,6 +643,12 @@ subroutine getImplicitInfo
 
    call getAtomicTypeImplicitInfo
    call getAtomicSiteImplicitInfo
+
+   ! The number of core states is now known, so the electron count of the
+   !   input can be compared with the net charge it asks for. A mismatch
+   !   stops the run here, before any integral is computed.
+   call checkNetCharge
+
    call getPotSiteImplicitInfo
    call getPotTypeImplicitInfo
 

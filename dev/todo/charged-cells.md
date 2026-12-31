@@ -35,13 +35,16 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   21.9, step 3; 21.11, item 2). Written 2026-12-30 as DESIGN 47
   and PSEUDOCODE 75. RULED the same day: the tag `NET_CHARGE` is
   required (DESIGN 47.4), so every deck made earlier stops until
-  the two lines are added to it. Coded 2026-12-30 except for the
-  call of `checkNetCharge` in `getImplicitInfo` of `imago.F90`,
-  which is a file of the force work and awaits the programmer's
-  word. With that call made in a test copy, all eight items of
-  PSEUDOCODE 75.5 are met on the serial engine
+  the two lines are added to it. Coded 2026-12-30; the call of
+  `checkNetCharge` in `getImplicitInfo` of `imago.F90` was added
+  on 2026-12-31. All eight items of PSEUDOCODE 75.5 are met on a
+  serial engine built from the source of commit c77f59f with the
+  files of this work laid over it
   (`jobs/claude/charged_cell/runs_charge_option/`,
-  `accept_charge_option_2.log`). Not committed, not installed.
+  `accept_charge_option_2.log`). Still to do: a build from the
+  present source, the MPI engine, and the install, at which every
+  kept deck needs the tag
+  (`jobs/claude/charged_cell/net_charge_tag.py add <deck>`).
 - [ ] Q4. DESIGN and PSEUDOCODE for the warning on an odd number
   of electrons without spin polarization, and a spin-polarized
   repeat of the standing test (ARCHITECTURE 21.9, step 4).
