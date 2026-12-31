@@ -477,6 +477,56 @@ hydrogen basis can serve both. Not yet done: the extended basis
 of hydrogen; a solid in which hydrogen is bonded as in water;
 the same test on another element.
 
+**The same comparison for oxygen** (`trial/free/oxygen.txt`,
+script `el_basis.py`, which reproduces oxygen's shipped functions
+and the atom's orbital energies). Oxygen's occupied 2s and 2p have
+mean radii 1.15 and 1.27; its shipped added 3s and 3p, 3.46 and
+3.73. "Split k" takes the widest k Gaussians of the 2s and of the
+2p. Water, above the reference for the molecule, with hydrogen as
+shipped and with hydrogen's best basis from above (split of 2
+Gaussians, one Gaussian of 1.157 for p):
+
+| Oxygen's added s and p | Hydrogen shipped | Hydrogen best |
+| --- | --- | --- |
+| shipped | 69.7 | 20.5 |
+| split 1 | 38.7 | 14.2 |
+| split 2 | 55.1 | 10.8 |
+| split 3 | 75.8 | 15.1 |
+| split 4 | 83.4 | 24.8 |
+| split 2, s only | 68.3 | 19.4 |
+| split 2, p only | 66.0 | 14.1 |
+| wall at 3 | 63.6 | 14.9 |
+| wall at 4 | 50.4 | 15.4 |
+
+With both atoms split the full basis is 10.8 above the reference,
+against 31.5 for the shipped extended basis, and the error of the
+difference between the geometries is -1.5, against -11.3 for the
+shipped full basis. For oxygen the p function carries the gain.
+
+**A construction must be judged beside a good partner.** Beside
+the shipped hydrogen, oxygen prefers its widest function; beside
+the better hydrogen, a more compact one. Wide functions on one
+atom do the work of a poor basis on its neighbour, and a score
+rewards that. Quartz showed it again, for each cell, against
+oxygen as shipped:
+
+| Oxygen's added s and p | Silicon shipped | Silicon free |
+| --- | --- | --- |
+| split 1 | -93.7 | -9.5 |
+| split 2 | +5.1 | -13.5 |
+| wall at 4 | -38.0 | -6.3 |
+
+With silicon's own functions no longer the weak point, oxygen's
+choice matters seven times less and its preference is the same as
+in water. The large effects of oxygen's list in quartz, here and
+in sections 4 and 6, were mostly oxygen covering for silicon.
+Freeing silicon's functions lowers quartz by 189 for each cell,
+63 for each silicon atom, where the silicon crystal lacks 6.4 for
+each atom in the same basis: silicon's shipped full basis is far
+weaker in the oxide than in its own crystal. (The lists were two
+wider terms for every type; a run with silicon free takes about
+five minutes.)
+
 ## 8. What Is Open
 
 - The scores so far cover three solids and a molecule. Quartz,
