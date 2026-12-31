@@ -412,6 +412,71 @@ had settled to 0.002); the run with oxygen free and hydrogen in
 its full basis stopped with "Total energy is positive", not
 explained.
 
+**The first comparison of constructions: hydrogen** (2026-12-31;
+`trial/free/hydrogen.txt`, script `h_basis.py`). Hydrogen's
+shipped added functions lie outside the molecule: mean radius 3.15
+for its 2s and 3.42 for its 2p, where the O-H bond is 1.81 long
+and the 1s has 1.64. Only the two functions that the full basis
+adds to hydrogen were replaced; the 1s stayed the atom's own and
+oxygen kept its shipped full basis. Water: above the reference for
+the molecule, and the error of the difference between the two
+geometries.
+
+| Added s | Added p | Above | Difference |
+| --- | --- | --- | --- |
+| shipped | shipped | 69.7 | -11.3 |
+| shipped | wall at 1.5 | 68.6 | |
+| split, 2 Gaussians | shipped | 38.4 | -5.2 |
+| split, 2 Gaussians | field response | 33.8 | -4.8 |
+| split, 2 Gaussians | wall at 2 | 26.5 | -5.1 |
+| split, 2 Gaussians | wall at 1.5 | 21.4 | -4.2 |
+| split, 2 Gaussians | one Gaussian, 1.157 | 20.5 | -3.5 |
+| split, 1 Gaussian | one Gaussian, 1.157 | 22.6 | -4.0 |
+| wall at 3 | one Gaussian, 1.157 | 30.8 | -5.6 |
+| (shipped extended basis, five functions) | | 31.5 | -6.1 |
+| (hydrogen free) | | 4.0 | |
+
+"Split, k Gaussians" is the widest k Gaussians of the 1s with the
+coefficients they have in it. "Wall at rc" is the second s state,
+or the lowest p state, of the atom's own potential plus (r/rc)^6
+Hartree; with no wall the script reproduces the shipped functions
+and the atom's 1s energy (-0.2337 against -0.2347). "Field
+response" is the p function that a weak uniform field mixes into a
+hydrogen 1s, (r + r^2/2) exp(-r), fitted in the list.
+
+- **The s function matters most, and the split is what works.**
+  It gains 31 with the shipped p. A compact p gains almost nothing
+  beside the shipped s (1) and 17 beside the split s.
+- **Three functions built this way beat the five shipped ones**,
+  in energy and in the difference between geometries.
+- **The p function wants a mean radius near 1.1**: a wall at 1.5
+  or one Gaussian of exponent 1.157, close to the exponents long
+  used for molecules (0.727 in Dunning, J. Chem. Phys. 90, 1007
+  (1989); 1.1 in Hariharan and Pople, Theor. Chim. Acta 28, 213
+  (1973); both quoted from memory). The field response is too wide
+  (mean radius 2.98).
+- **A scan with one Gaussian as each function** gave the same
+  picture: best with 0.12 for s and 1.157 for p (22.6); a second s
+  of 0.544, which repeats the 1s, is the worst (70).
+
+Lithium hydride (rock salt, 4.083 Angstrom from memory), where
+hydrogen is an anion, as the check that one basis can serve both.
+Its shipped potential lists are adequate (charge missed 0.000002)
+and no enlarged list passed the fit. For each cell of two atoms:
+
+| Added s | Added p | Above | Difference |
+| --- | --- | --- | --- |
+| shipped | shipped | 1.50 | +0.16 |
+| shipped | one Gaussian, 1.157 | 1.36 | +0.12 |
+| split, 2 Gaussians | one Gaussian, 1.157 | 2.03 | +0.24 |
+| split, 2 Gaussians | wall at 1.5 | 2.00 | +0.25 |
+| (shipped minimal / extended) | | 5.06 / 0.68 | +0.84 / +0.01 |
+
+The split costs the hydride 0.5 where it gains water 49. One
+hydrogen basis can serve both. Not yet done: the extended basis
+of hydrogen; a solid in which hydrogen is bonded as in water;
+the same test on another element.
+
 ## 8. What Is Open
 
 - The scores so far cover three solids and a molecule. Quartz,
