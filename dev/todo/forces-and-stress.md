@@ -70,6 +70,59 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   the electrons missed, whose slope with the position of an
   atom is 0.021 on water, a fifth of the force. Silicon could
   not be run: the force refuses k-points reduced by symmetry.
+  (d) THE GAP IS NOT SMALL EVERYWHERE. Quartz, one oxygen moved
+  along y, five tightly converged runs: the coded force is
+  +0.0722 and the difference of the energy gives -0.0123. Water
+  with both O-H bonds stretched: the energy is lowest at a
+  stretch of 0.18 bohr and the coded force vanishes near 0.6.
+  A relaxation with the force as coded would not find the
+  minimum of the energy.
+  (e) THIRD ROUTE, tried the same day in the same scratch
+  engine: leave out the correction of the electron count, so
+  that energy and potential are both made from the fit as it
+  comes. The Hamiltonian the cycle solves is then the
+  derivative of the energy, the force uses the fitted potential
+  in place of the modified one, and nothing else changes. It
+  costs nothing. The converged state stays where it is: in
+  water the top level moves 0.0003 and the electrons missed are
+  the same 0.0029; the energy moves -0.0010 (water), -0.0003
+  (KNbO3), -0.0156 (quartz). Coded force against the difference
+  of the energy: water 0.08508 against 0.08517; quartz +0.0015
+  against +0.0024. On quartz at the measured structure every
+  force is then below 0.009, where the coded forces of today
+  reach 0.08. Water's O-H stretch: energy lowest at 0.188,
+  force zero at 0.186 (0.180 for the energy of today; all of
+  them about 0.16 bohr longer than a converged calculation
+  with this functional would give, which is a matter of the
+  basis and the fit and not of this task). WHAT IT LEAVES: the
+  fitted charge no longer holds exactly the electrons of the
+  cell (0.003 too many in water, 0.02 in quartz), so every cell
+  is treated as slightly charged and the net-charge term of
+  PSEUDOCODE 74 is live in every run; the gap that remains
+  (1e-4 water, 9e-4 quartz) grows with that net charge and is
+  probably the derivative of that term, which neither the
+  Hamiltonian nor the force has. Not shown. Every reference
+  energy changes. It would enter at DESIGN (42.4, 46) and the
+  charge fit.
+  (f) RULED 2026-12-31: none of the remedies is taken down the
+  chain yet. The programmer is first improving the fitting
+  functions as part of the basis construction work, and once a
+  better starting basis exists a process is to be built that
+  refines the basis and the functions of the charge and the
+  potential together, for a better fit of the charge in
+  general. The choice among the routes above is made after
+  that, on the fit as it then stands. (What follows in this
+  item is a consequence drawn when the ruling was recorded, not
+  part of it.) Until then the force as coded carries the gap of
+  (d), so a relaxation with it would not reach the minimum of
+  the energy. Two quantities measure what the better fit buys,
+  and both are printed by a force run: the electrons missed by
+  the uncorrected fit, and the coded force against a difference
+  of the energy (`gap_runs.sh`, `gap_check.py`). The options
+  not tried (a fit whose energy error is of second order; the
+  exchange-correlation energy by integration on a mesh; other
+  shapes for the correction) were set out for him on
+  2026-12-30 and are not recorded beyond this line.
 - [x] F2. Finish the theory discussion. One note for each topic
   in `dev/notes/`. CLOSED 2026-12-30: all five notes are written
   and ruled on, and their rulings are carried by ARCHITECTURE 20.
