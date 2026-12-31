@@ -108,6 +108,7 @@ section.
 | 72 | [The Force on the Atoms: the Exchange-Correlation Mesh][72] | 44 |
 | 73 | [The Force on the Atoms: the Terms of the Basis Functions][73] | 42 |
 | 74 | [The Electrostatic Energy of a Cell with Net Charge][74] | 46 |
+| 75 | [Stating the Net Charge of a Cell][75] | 47 |
 
 [1]: pseudocode/01-generate-tetrahedra.md
 [2]: pseudocode/02-lat-tdos.md
@@ -192,6 +193,7 @@ section.
 [72]: pseudocode/72-force-xc-mesh.md
 [73]: pseudocode/73-force-basis-functions.md
 [74]: pseudocode/74-charged-cell-energy.md
+[75]: pseudocode/75-stating-the-net-charge.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates
      the file. Numbers are never reused. -->

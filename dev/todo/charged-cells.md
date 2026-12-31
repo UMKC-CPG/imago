@@ -8,7 +8,9 @@ The programmer accepted the goal on 2026-12-30 (entry V6 of
 
 The chain so far: ARCHITECTURE 21; DESIGN 46 with PSEUDOCODE 74
 (the bookkeeping of the electrostatic energy, which repairs
-BUG-040). The derivation and the runs behind them are recorded in
+BUG-040); DESIGN 47 with PSEUDOCODE 75 (the statement of the
+charge in `makeinput.py` and the engine's check of it). The
+derivation and the runs behind them are recorded in
 `dev/notes/charged-cell-energy-2026-12-30.md` and
 `jobs/claude/charged_cell/`.
 
@@ -30,7 +32,10 @@ Nothing is coded until the governing PSEUDOCODE section exists.
 - [ ] Q3. DESIGN and PSEUDOCODE for the statement of the charge:
   the option of `makeinput.py`, the record in `imago.dat`, and the
   stop when the electron count disagrees with it (ARCHITECTURE
-  21.9, step 3; 21.11, item 2).
+  21.9, step 3; 21.11, item 2). Written 2026-12-30 as DESIGN 47
+  and PSEUDOCODE 75. RULED the same day: the tag `NET_CHARGE` is
+  required (DESIGN 47.4), so every deck made earlier stops until
+  the two lines are added to it. Not coded.
 - [ ] Q4. DESIGN and PSEUDOCODE for the warning on an odd number
   of electrons without spin polarization, and a spin-polarized
   repeat of the standing test (ARCHITECTURE 21.9, step 4).

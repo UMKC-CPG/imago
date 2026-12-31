@@ -62,6 +62,7 @@ governs this file and its directory is stated once, in `README.md`.
 | 44 | [The Force on the Atoms: the Exchange-Correlation Mesh Term][44] |
 | 45 | [The Exchange-Correlation Mesh: One Rule for Rays and Points][45] |
 | 46 | [The Electrostatic Energy of a Cell with Net Charge][46] |
+| 47 | [Stating the Net Charge of a Cell][47] |
 | — | [References][references] |
 
 [1]: design/01-lat-kpoint-integration.md
@@ -110,6 +111,7 @@ governs this file and its directory is stated once, in `README.md`.
 [44]: design/44-force-exchange-correlation-mesh.md
 [45]: design/45-xc-mesh-one-rule.md
 [46]: design/46-charged-cell-energy.md
+[47]: design/47-stating-the-net-charge.md
 [references]: design/references.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates
