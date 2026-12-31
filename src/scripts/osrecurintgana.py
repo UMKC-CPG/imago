@@ -2668,7 +2668,7 @@ def print_production_overlap(conversion, triads, matrix, lam_sh_list,
    PA = P - A
    PB = P - B
    d = A - B
-   preFactorOL = ((pi/zeta)**1.5)*exp(-xi*sum(d**2))
+   preFactorOL = ((pi/zeta)*sqrt(pi/zeta))*exp(-xi*sum(d**2))
 
 """
     f.write(head)
@@ -2728,7 +2728,7 @@ def print_production_kinetic(conversion, triads, matrix_ke, matrix_ol,
    PA = P - A
    PB = P - B
    d = A - B
-   preFactorOL = ((pi/zeta)**1.5)*exp(-xi*sum(d*d))
+   preFactorOL = ((pi/zeta)*sqrt(pi/zeta))*exp(-xi*sum(d*d))
    preFactorKE = xi*(3 - 2*xi*sum(d*d))*preFactorOL
 
 """
@@ -2789,7 +2789,7 @@ def print_production_electron(conversion, triads, matrix, lam_sh_list,
    GB = G - B
    PC_3C = P - C
    d = A - B
-   preFactorOL = ((pi/zeta3C)**1.5) &
+   preFactorOL = ((pi/zeta3C)*sqrt(pi/zeta3C)) &
          & * exp(-xi*sum(d**2)-(zeta*a3/zeta3C)*sum(PC_3C**2))
 
 """
@@ -2919,7 +2919,7 @@ def print_production_momentum(conversion, triads, matrix_mm, matrix_ol,
    PA = P - A
    PB = P - B
    d = A - B
-   preFactorOL = ((pi/zeta)**1.5)*exp(-xi*sum(d*d))
+   preFactorOL = ((pi/zeta)*sqrt(pi/zeta))*exp(-xi*sum(d*d))
    preFactorMM(1) = preFactorOL*2.0d0*a1*PA(1) ! a or b arbitrary
    preFactorMM(2) = preFactorOL*2.0d0*a1*PA(2) ! a or b arbitrary
    preFactorMM(3) = preFactorOL*2.0d0*a1*PA(3) ! a or b arbitrary
@@ -2988,7 +2988,7 @@ def print_production_massvel(conversion, triads, matrix_mv, matrix_ke,
    PA = P - A
    PB = P - B
    d = A - B
-   preFactorOL = ((pi/zeta)**1.5)*exp(-xi*sum(d*d))
+   preFactorOL = ((pi/zeta)*sqrt(pi/zeta))*exp(-xi*sum(d*d))
    preFactorKE = xi*(3 - 2*xi*sum(d*d))*preFactorOL
    preFactor02 = sum(PB(:)**2) + 3.0d0/(2.0d0*zeta)
    preFactor04 = sum(PB(:)**4) + sum(PB(:)**2)*3.0d0/zeta &
@@ -3061,7 +3061,7 @@ def print_production_dipole(conversion, triads, matrix_dm, matrix_ol,
    PB = P - B
    PC_3C = P - C
    
-   preFactorOL = ((pi/zeta)**1.5)*exp(-xi*sum(d**2))
+   preFactorOL = ((pi/zeta)*sqrt(pi/zeta))*exp(-xi*sum(d**2))
    
    ! These are the (s|M(mu)|s) integrals
    preFactorDM(1) = preFactorOL*PC_3C(1)
@@ -3145,7 +3145,7 @@ def print_production_doverlap(conversion, triads, matrix_dol, matrix_ol,
    PA = P - A
    PB = P - B
    d = A - B
-   preFactorOL = ((pi/zeta)**1.5)*exp(-xi*sum(d*d))
+   preFactorOL = ((pi/zeta)*sqrt(pi/zeta))*exp(-xi*sum(d*d))
    ! The starting elements: minus those of momentum2CIntg.
    preFactorMM(1) = -preFactorOL*2.0d0*a1*PA(1)
    preFactorMM(2) = -preFactorOL*2.0d0*a1*PA(2)
@@ -3217,7 +3217,7 @@ def print_production_dkinetic(conversion, triads, matrix_dk, matrix_ke,
    PA = P - A
    PB = P - B
    d = A - B
-   preFactorOL = ((pi/zeta)**1.5)*exp(-xi*sum(d**2))
+   preFactorOL = ((pi/zeta)*sqrt(pi/zeta))*exp(-xi*sum(d**2))
    preFactorKE = xi*(3 - 2*xi*sum(d*d))*preFactorOL
 
 """
@@ -3293,7 +3293,7 @@ def print_production_delectroncb(conversion, triads, matrix_de, matrix_ol,
    GC = G - C
    PC_3C = P - C
    d = A - B
-   preFactorOL = ((pi/zeta3C)**1.5) &
+   preFactorOL = ((pi/zeta3C)*sqrt(pi/zeta3C)) &
          & * exp(-xi*sum(d**2)-(zeta*a3/zeta3C)*sum(PC_3C**2))
 
 """
@@ -3443,7 +3443,7 @@ def print_production_Koverlap(conversion, triads, matrix, lam_sh_list,
    d(:) = A(:) - B(:)
    !delta_K(:,:) = Kf(:,:) - Ki(:,:)
    !Solving Hermite Polynomials
-   hermite_r(:) = -deltaK(:)/(2*(zeta)**0.5)
+   hermite_r(:) = -deltaK(:)/(2*sqrt(zeta))
 
    
    ! Calculate Hermite based on the value of compined_l
@@ -3456,15 +3456,15 @@ def print_production_Koverlap(conversion, triads, matrix, lam_sh_list,
    Hn(6,:) = 64.0*hermite_r(:)**6 - 480.0*hermite_r(:)**4 + 720.0*hermite_r(:)**2 - 120.0
 
    !hermite_term(0,:) = Hn(1,:) ! Combined_l = 0
-   hermite_term(1,:) = Hn(1,:)*(((cmplx(0.0d0,1.0d0,double))/(2.0d0*((zeta)**0.5)))**1)
-   hermite_term(2,:) = Hn(2,:)*(((cmplx(0.0d0,1.0d0,double))/(2.0d0*((zeta)**0.5)))**2)
-   hermite_term(3,:) = Hn(3,:)*(((cmplx(0.0d0,1.0d0,double))/(2.0d0*((zeta)**0.5)))**3)
-   hermite_term(4,:) = Hn(4,:)*(((cmplx(0.0d0,1.0d0,double))/(2.0d0*((zeta)**0.5)))**4)
-   hermite_term(5,:) = Hn(5,:)*(((cmplx(0.0d0,1.0d0,double))/(2.0d0*((zeta)**0.5)))**5)
-   hermite_term(6,:) = Hn(6,:)*(((cmplx(0.0d0,1.0d0,double))/(2.0d0*((zeta)**0.5)))**6)
+   hermite_term(1,:) = Hn(1,:)*(((cmplx(0.0d0,1.0d0,double))/(2.0d0*(sqrt(zeta))))**1)
+   hermite_term(2,:) = Hn(2,:)*(((cmplx(0.0d0,1.0d0,double))/(2.0d0*(sqrt(zeta))))**2)
+   hermite_term(3,:) = Hn(3,:)*(((cmplx(0.0d0,1.0d0,double))/(2.0d0*(sqrt(zeta))))**3)
+   hermite_term(4,:) = Hn(4,:)*(((cmplx(0.0d0,1.0d0,double))/(2.0d0*(sqrt(zeta))))**4)
+   hermite_term(5,:) = Hn(5,:)*(((cmplx(0.0d0,1.0d0,double))/(2.0d0*(sqrt(zeta))))**5)
+   hermite_term(6,:) = Hn(6,:)*(((cmplx(0.0d0,1.0d0,double))/(2.0d0*(sqrt(zeta))))**6)
  
    ! This is the (s|K|s) integral
-   preFactorKO(:) = ((pi/zeta)**0.5)*exp(-xi*d(:)*d(:))&
+   preFactorKO(:) = (sqrt(pi/zeta))*exp(-xi*d(:)*d(:))&
            & *exp(-(deltaK(:))**2/(4*zeta)) &
            & *exp(cmplx(0.0d0,-1.0d0,double)*deltaK(:)*P(:))   
 
@@ -3523,7 +3523,7 @@ def print_test_overlap_ana(conversion, triads, matrix, f):
    PA = P - A
    PB = P - B
    d = A - B
-   preFactorOL = ((pi/zeta)**1.5)*exp(-xi*sum(d**2))
+   preFactorOL = ((pi/zeta)*sqrt(pi/zeta))*exp(-xi*sum(d**2))
 
 """
     f.write(head)
@@ -3585,7 +3585,7 @@ def print_test_kinetic_ana(conversion, triads, matrix_ke, matrix_ol, f):
    PA = P - A
    PB = P - B
    d = A - B
-   preFactorOL = ((pi/zeta)**1.5)*exp(-xi*sum(d*d))
+   preFactorOL = ((pi/zeta)*sqrt(pi/zeta))*exp(-xi*sum(d*d))
    preFactorKE = xi*(3 - 2*xi*sum(d*d))*preFactorOL
    altPreFactorKE = a2*(3.0d0 - 2.0d0*a2*(sum(PB*PB) + 3.0d0/(2.0d0*zeta))) &
          & * preFactorOL
@@ -3651,7 +3651,7 @@ def print_test_electron_ana(conversion, triads, matrix, f):
    GB = G - B
    PC_3C = P - C
    d = A - B
-   preFactorOL = ((pi/zeta3C)**1.5) &
+   preFactorOL = ((pi/zeta3C)*sqrt(pi/zeta3C)) &
          & * exp(-xi*sum(d**2)-(zeta*a3/zeta3C)*sum(PC_3C**2))
 
 """
@@ -4633,7 +4633,7 @@ def print_test_momentum_ana(conversion, triads, matrix_mm, matrix_ol, f,
    PA = P - A
    PB = P - B
    d = A - B
-   preFactorOL = ((pi/zeta)**1.5)*exp(-xi*sum(d**2))
+   preFactorOL = ((pi/zeta)*sqrt(pi/zeta))*exp(-xi*sum(d**2))
    preFactorMM(1) = """ + start_sign \
            + """preFactorOL*2.0d0*a1*PA(1) ! a or b arbitrary"
    preFactorMM(2) = """ + start_sign \
@@ -4706,7 +4706,7 @@ def print_test_massvel_ana(conversion, triads, matrix_mv, matrix_ke,
    PA = P - A
    PB = P - B
    d = A - B
-   preFactorOL = ((pi/zeta)**1.5)*exp(-xi*sum(d*d))
+   preFactorOL = ((pi/zeta)*sqrt(pi/zeta))*exp(-xi*sum(d*d))
    preFactorKE = xi*(3 - 2*xi*sum(d*d))*preFactorOL
    preFactor02 = sum(PB(:)**2) + 3.0d0/(2.0d0*zeta)
    preFactor04 = sum(PB(:)**4) + sum(PB(:)**2)*3.0d0/zeta &
@@ -4781,7 +4781,7 @@ def print_test_dipole_ana(conversion, triads, matrix_dm, matrix_ol, f):
    PB = P - B
    PC_3C = P - C
    
-   preFactorOL = ((pi/zeta)**1.5)*exp(-xi*sum(d**2))
+   preFactorOL = ((pi/zeta)*sqrt(pi/zeta))*exp(-xi*sum(d**2))
    
    ! These are the (s|M(mu)|s) integrals
    preFactorDM(1) = preFactorOL*PC_3C(1)
@@ -4855,7 +4855,7 @@ def print_test_dkinetic_ana(conversion, triads, matrix_dk, matrix_ke,
    PA = P - A
    PB = P - B
    d = A - B
-   preFactorOL = ((pi/zeta)**1.5)*exp(-xi*sum(d**2))
+   preFactorOL = ((pi/zeta)*sqrt(pi/zeta))*exp(-xi*sum(d**2))
    preFactorKE = xi*(3 - 2*xi*sum(d*d))*preFactorOL
 
 """
@@ -4930,7 +4930,7 @@ def print_test_delectroncb_ana(conversion, triads, matrix_de, matrix_ol, f):
    GC = G - C
    PC_3C = P - C
    d = A - B
-   preFactorOL = ((pi/zeta3C)**1.5) &
+   preFactorOL = ((pi/zeta3C)*sqrt(pi/zeta3C)) &
          & * exp(-xi*sum(d**2)-(zeta*a3/zeta3C)*sum(PC_3C**2))
 
 """
@@ -5004,7 +5004,7 @@ def print_test_delectronbb_ana(conversion, triads, matrix_de, matrix_ol, f):
    GC = G - C
    PC_3C = P - C
    d = A - B
-   preFactorOL = ((pi/zeta3C)**1.5) &
+   preFactorOL = ((pi/zeta3C)*sqrt(pi/zeta3C)) &
          & * exp(-xi*sum(d**2)-(zeta*a3/zeta3C)*sum(PC_3C**2))
 
 """
@@ -5079,7 +5079,7 @@ def print_test_delectronbc_ana(conversion, triads, matrix_de, matrix_ol, f):
    GC = G - C
    PC_3C = P - C
    d = A - B
-   preFactorOL = ((pi/zeta3C)**1.5) &
+   preFactorOL = ((pi/zeta3C)*sqrt(pi/zeta3C)) &
          & * exp(-xi*sum(d**2)-(zeta*a3/zeta3C)*sum(PC_3C**2))
 
 """
@@ -5227,7 +5227,7 @@ def print_test_Koverlap_ana(conversion, triads, matrix, f):
    d(:) = A(:) - B(:)
    
    ! Solving Hermite Polynomials
-   hermite_r(:) = -deltaK(:)/(2*(zeta)**0.5)
+   hermite_r(:) = -deltaK(:)/(2*sqrt(zeta))
 
 
    ! Calculate Hermite based on the value of compined_l
@@ -5242,20 +5242,20 @@ def print_test_Koverlap_ana(conversion, triads, matrix, f):
 
    !hermite_term(0,:) = Hn(1,:) ! Combined_l = 0
    hermite_term(1,:) = Hn(1,:) * &
-         & (((cmplx(0.0d0,1.0d0,double))/(2.0d0*((zeta)**0.5)))**1)
+         & (((cmplx(0.0d0,1.0d0,double))/(2.0d0*(sqrt(zeta))))**1)
    hermite_term(2,:) = Hn(2,:) * &
-         & (((cmplx(0.0d0,1.0d0,double))/(2.0d0*((zeta)**0.5)))**2)
+         & (((cmplx(0.0d0,1.0d0,double))/(2.0d0*(sqrt(zeta))))**2)
    hermite_term(3,:) = Hn(3,:) * &
-         & (((cmplx(0.0d0,1.0d0,double))/(2.0d0*((zeta)**0.5)))**3)
+         & (((cmplx(0.0d0,1.0d0,double))/(2.0d0*(sqrt(zeta))))**3)
    hermite_term(4,:) = Hn(4,:) * &
-         & (((cmplx(0.0d0,1.0d0,double))/(2.0d0*((zeta)**0.5)))**4)
+         & (((cmplx(0.0d0,1.0d0,double))/(2.0d0*(sqrt(zeta))))**4)
    hermite_term(5,:) = Hn(5,:) * &
-         & (((cmplx(0.0d0,1.0d0,double))/(2.0d0*((zeta)**0.5)))**5)
+         & (((cmplx(0.0d0,1.0d0,double))/(2.0d0*(sqrt(zeta))))**5)
    hermite_term(6,:) = Hn(6,:) * &
-         & (((cmplx(0.0d0,1.0d0,double))/(2.0d0*((zeta)**0.5)))**6)
+         & (((cmplx(0.0d0,1.0d0,double))/(2.0d0*(sqrt(zeta))))**6)
 
    ! This is the (s|K|s) integral
-   preFactorKO(:) = ((pi/zeta)**0.5)*exp(-xi*d(:)*d(:))&
+   preFactorKO(:) = (sqrt(pi/zeta))*exp(-xi*d(:)*d(:))&
            & *exp(-(deltaK(:))**2/(4*zeta)) &
            & *exp(cmplx(0.0d0,-1.0d0,double)*deltaK(:)*P(:))
 

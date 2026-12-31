@@ -1767,6 +1767,36 @@ so it will not show up in a time map of the engine at all; it is
 its own small optimization target, separate from the parallel
 work.
 
+### HOT-002 -- a real power in the prefactor of every integral
+- Site:      `src/imago/gaussIntegrals.f90`, the first statement
+             of each of ten generated routines (templates in
+             `src/scripts/osrecurintgana.py`): `(pi/zeta)**1.5`,
+             and `**0.5` in `Koverlap2CIntg`
+- Variant:   [BOTH]
+- Deck:      `skl/silica` repeated 2 x 2 x 2 (72 atoms), gamma
+             point, full basis, one process; engines built from
+             commit `9c7d451` with and without the change, in
+             `jobs/claude/lattice_sum_factorization/`
+- Cost:      a power with a real exponent is a call to the general
+             power routine of the math library: 63 ns, against 15
+             ns for `x*sqrt(x)`, once per integral. In the engine:
+             9% of the electronic potential stage (47.1 s to 42.9
+             s), 11% of the overlap and kinetic energy stages, 5%
+             of the whole run (85.7 s to 81.4 s)
+- Scaling:   with the number of integrals, so with every stage
+             that calls these routines
+- Parallel:  not a parallel matter; the saving is per integral on
+             every process
+- Status:    addressed 2026-12-31 (PSEUDOCODE 77). The vectorized
+             routines of `gaussIntegrals.vec.f90`, which the engine
+             does not call, keep the power. Other real powers in
+             the sources are listed in
+             `dev/notes/lattice-sum-factorization-2026-12-31.md`,
+             section 11, and are open
+- Evidence:  three runs of each engine in alternation; every time
+             is in PSEUDOCODE 77.8. Total energies agree to 2e-12
+             Hartree or better on three decks
+
 Entry schema, deliberately different from the bug ledger's --
 these rank by cost and by how well the site will parallelize:
 

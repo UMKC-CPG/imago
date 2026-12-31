@@ -110,6 +110,7 @@ section.
 | 74 | [The Electrostatic Energy of a Cell with Net Charge][74] | 46 |
 | 75 | [Stating the Net Charge of a Cell][75] | 47 |
 | 76 | [The Force on the Atoms: Dealing the Loops among the Processes][76] | 42 |
+| 77 | [Square Roots in Place of Real Powers in the Integrals][77] | — |
 
 [1]: pseudocode/01-generate-tetrahedra.md
 [2]: pseudocode/02-lat-tdos.md
@@ -196,6 +197,7 @@ section.
 [74]: pseudocode/74-charged-cell-energy.md
 [75]: pseudocode/75-stating-the-net-charge.md
 [76]: pseudocode/76-force-deal.md
+[77]: pseudocode/77-square-roots-in-the-integrals.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates
      the file. Numbers are never reused. -->

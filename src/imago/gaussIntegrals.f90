@@ -60,7 +60,7 @@ module O_GaussianIntegrals
    PA = P - A
    PB = P - B
    d = A - B
-   preFactorOL = ((pi/zeta)**1.5)*exp(-xi*sum(d**2))
+   preFactorOL = ((pi/zeta)*sqrt(pi/zeta))*exp(-xi*sum(d**2))
 
 ! 0000 0000 = 128,64,32,16  8,4,2,1 for b, a
 
@@ -4460,7 +4460,7 @@ end if
    PA = P - A
    PB = P - B
    d = A - B
-   preFactorOL = ((pi/zeta)**1.5)*exp(-xi*sum(d*d))
+   preFactorOL = ((pi/zeta)*sqrt(pi/zeta))*exp(-xi*sum(d*d))
    preFactorKE = xi*(3 - 2*xi*sum(d*d))*preFactorOL
 
 ! 0000 0000 = 128,64,32,16  8,4,2,1 for b, a
@@ -11662,7 +11662,7 @@ end if
    GB = G - B
    PC_3C = P - C
    d = A - B
-   preFactorOL = ((pi/zeta3C)**1.5) &
+   preFactorOL = ((pi/zeta3C)*sqrt(pi/zeta3C)) &
          & * exp(-xi*sum(d**2)-(zeta*a3/zeta3C)*sum(PC_3C**2))
 
 ! 0000 0000 = 128,64,32,16  8,4,2,1 for b, a
@@ -27352,7 +27352,7 @@ end if
    PA = P - A
    PB = P - B
    d = A - B
-   preFactorOL = ((pi/zeta)**1.5)*exp(-xi*sum(d*d))
+   preFactorOL = ((pi/zeta)*sqrt(pi/zeta))*exp(-xi*sum(d*d))
    preFactorMM(1) = preFactorOL*2.0d0*a1*PA(1) ! a or b arbitrary
    preFactorMM(2) = preFactorOL*2.0d0*a1*PA(2) ! a or b arbitrary
    preFactorMM(3) = preFactorOL*2.0d0*a1*PA(3) ! a or b arbitrary
@@ -43385,7 +43385,7 @@ end if
    PA = P - A
    PB = P - B
    d = A - B
-   preFactorOL = ((pi/zeta)**1.5)*exp(-xi*sum(d*d))
+   preFactorOL = ((pi/zeta)*sqrt(pi/zeta))*exp(-xi*sum(d*d))
    preFactorKE = xi*(3 - 2*xi*sum(d*d))*preFactorOL
    preFactor02 = sum(PB(:)**2) + 3.0d0/(2.0d0*zeta)
    preFactor04 = sum(PB(:)**4) + sum(PB(:)**2)*3.0d0/zeta &
@@ -53716,7 +53716,7 @@ end if
    PB = P - B
    PC_3C = P - C
    
-   preFactorOL = ((pi/zeta)**1.5)*exp(-xi*sum(d**2))
+   preFactorOL = ((pi/zeta)*sqrt(pi/zeta))*exp(-xi*sum(d**2))
    
    ! These are the (s|M(mu)|s) integrals
    preFactorDM(1) = preFactorOL*PC_3C(1)
@@ -69828,7 +69828,7 @@ end if
    PA = P - A
    PB = P - B
    d = A - B
-   preFactorOL = ((pi/zeta)**1.5)*exp(-xi*sum(d**2))
+   preFactorOL = ((pi/zeta)*sqrt(pi/zeta))*exp(-xi*sum(d**2))
    preFactorKE = xi*(3 - 2*xi*sum(d*d))*preFactorOL
 
 ! 0000 0000 = 128,64,32,16  8,4,2,1 for b, a
@@ -92402,7 +92402,7 @@ end if
    PA = P - A
    PB = P - B
    d = A - B
-   preFactorOL = ((pi/zeta)**1.5)*exp(-xi*sum(d*d))
+   preFactorOL = ((pi/zeta)*sqrt(pi/zeta))*exp(-xi*sum(d*d))
    ! The starting elements: minus those of momentum2CIntg.
    preFactorMM(1) = -preFactorOL*2.0d0*a1*PA(1)
    preFactorMM(2) = -preFactorOL*2.0d0*a1*PA(2)
@@ -132656,7 +132656,7 @@ end if
    GC = G - C
    PC_3C = P - C
    d = A - B
-   preFactorOL = ((pi/zeta3C)**1.5) &
+   preFactorOL = ((pi/zeta3C)*sqrt(pi/zeta3C)) &
          & * exp(-xi*sum(d**2)-(zeta*a3/zeta3C)*sum(PC_3C**2))
 
 ! 0000 0000 = 128,64,32,16  8,4,2,1 for b, a
@@ -149768,7 +149768,7 @@ end if
    d(:) = A(:) - B(:)
    !delta_K(:,:) = Kf(:,:) - Ki(:,:)
    !Solving Hermite Polynomials
-   hermite_r(:) = -deltaK(:)/(2*(zeta)**0.5)
+   hermite_r(:) = -deltaK(:)/(2*sqrt(zeta))
 
    
    ! Calculate Hermite based on the value of compined_l
@@ -149781,15 +149781,15 @@ end if
    Hn(6,:) = 64.0*hermite_r(:)**6 - 480.0*hermite_r(:)**4 + 720.0*hermite_r(:)**2 - 120.0
 
    !hermite_term(0,:) = Hn(1,:) ! Combined_l = 0
-   hermite_term(1,:) = Hn(1,:)*(((cmplx(0.0d0,1.0d0,double))/(2.0d0*((zeta)**0.5)))**1)
-   hermite_term(2,:) = Hn(2,:)*(((cmplx(0.0d0,1.0d0,double))/(2.0d0*((zeta)**0.5)))**2)
-   hermite_term(3,:) = Hn(3,:)*(((cmplx(0.0d0,1.0d0,double))/(2.0d0*((zeta)**0.5)))**3)
-   hermite_term(4,:) = Hn(4,:)*(((cmplx(0.0d0,1.0d0,double))/(2.0d0*((zeta)**0.5)))**4)
-   hermite_term(5,:) = Hn(5,:)*(((cmplx(0.0d0,1.0d0,double))/(2.0d0*((zeta)**0.5)))**5)
-   hermite_term(6,:) = Hn(6,:)*(((cmplx(0.0d0,1.0d0,double))/(2.0d0*((zeta)**0.5)))**6)
+   hermite_term(1,:) = Hn(1,:)*(((cmplx(0.0d0,1.0d0,double))/(2.0d0*(sqrt(zeta))))**1)
+   hermite_term(2,:) = Hn(2,:)*(((cmplx(0.0d0,1.0d0,double))/(2.0d0*(sqrt(zeta))))**2)
+   hermite_term(3,:) = Hn(3,:)*(((cmplx(0.0d0,1.0d0,double))/(2.0d0*(sqrt(zeta))))**3)
+   hermite_term(4,:) = Hn(4,:)*(((cmplx(0.0d0,1.0d0,double))/(2.0d0*(sqrt(zeta))))**4)
+   hermite_term(5,:) = Hn(5,:)*(((cmplx(0.0d0,1.0d0,double))/(2.0d0*(sqrt(zeta))))**5)
+   hermite_term(6,:) = Hn(6,:)*(((cmplx(0.0d0,1.0d0,double))/(2.0d0*(sqrt(zeta))))**6)
  
    ! This is the (s|K|s) integral
-   preFactorKO(:) = ((pi/zeta)**0.5)*exp(-xi*d(:)*d(:))&
+   preFactorKO(:) = (sqrt(pi/zeta))*exp(-xi*d(:)*d(:))&
            & *exp(-(deltaK(:))**2/(4*zeta)) &
            & *exp(cmplx(0.0d0,-1.0d0,double)*deltaK(:)*P(:))   
 

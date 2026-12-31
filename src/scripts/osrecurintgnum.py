@@ -508,7 +508,7 @@ def print_test_kinetic_full_num(conversion, triads, f):
    d = A - B
    S = (a1*A + a2*B) / zeta
    SB = S - B
-   preFactorOL = ((pi/zeta)**1.5)*exp(-xi*sum(d*d))
+   preFactorOL = ((pi/zeta)*sqrt(pi/zeta))*exp(-xi*sum(d*d))
    preFactorKE = a2 * (3.0d0 - 2*a2 * (sum(SB(:)**2) + 3/(2.0d0*zeta)))
 
    ! Initialize numerical mesh quantities.
@@ -1687,7 +1687,7 @@ def print_test_massvel_full_num(conversion, triads, f):
    d = A - B
    S = (a1*A + a2*B) / zeta
    SB = S - B
-   preFactorOL = ((pi/zeta)**1.5)*exp(-xi*sum(d*d))
+   preFactorOL = ((pi/zeta)*sqrt(pi/zeta))*exp(-xi*sum(d*d))
    preFactor02 = (sum(SB(:)**2) + 3.0d0/(2.0d0*zeta))
    preFactor04 = sum(SB(:)**4) + sum(SB(:)**2)*3.0d0/zeta &
          & + 9.0d0/(4.0d0*zeta**2)
