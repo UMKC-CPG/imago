@@ -58,8 +58,11 @@ module O_MPI
    !   complex three-index form of the multi-k build and the real
    !   two-index form of the gamma build. Callers write plain
    !   `call bcastMPI (array)` in either build.
+   !   The force stage adds a third shape, a real vector: the potential
+   !   coefficients that every process needs for its share of the force
+   !   (PSEUDOCODE 76.5).
    interface bcastMPI
-      module procedure bcastComplexCube, bcastRealMatrix
+      module procedure bcastComplexCube, bcastRealMatrix, bcastRealVector
    end interface bcastMPI
 
    ! One generic name for summing partial accumulators onto root
@@ -99,6 +102,10 @@ module O_MPI
    integer, parameter :: valenceTask = 4 ! Join a dealt valence
          ! density rank-k update (PSEUDOCODE 36); the message's second
          ! integer carries the k-point index for the worker's log.
+   integer, parameter :: forceTask = 5 ! Join a dealt part of the force
+         ! on the atoms (PSEUDOCODE 76.4); the message's second integer
+         ! names the part: 1, the core blocks; 2, terms 1 to 4; 3,
+         ! release what was kept from the setup for the force.
    integer, parameter :: mpiTagCtrl  = 100 ! (code, k-point) pair.
    integer, parameter :: mpiTagHam   = 101 ! Packed Hamiltonian.
    integer, parameter :: mpiTagOvlp  = 102 ! Packed overlap.
@@ -348,6 +355,30 @@ subroutine bcastRealMatrix (buffer)
 #endif
 
 end subroutine bcastRealMatrix
+
+
+subroutine bcastRealVector (buffer)
+
+   ! Root broadcasts a real rank-1 array: every other process leaves with
+   !   root's values in its own copy, which it must have allocated to the
+   !   same length. The force stage sends the coefficients of the
+   !   potential this way (see the bcastMPI generic above). Serial: no-op.
+
+   implicit none
+
+   ! Define passed parameters.
+   real (kind=double), dimension (:), intent (inout) :: buffer
+
+#ifdef IMAGO_MPI
+   call MPI_Bcast (buffer, size (buffer), MPI_DOUBLE_PRECISION, 0,&
+         & MPI_COMM_WORLD)
+#else
+   ! Serial no-op; see bcastIntVecMPI.
+   associate (unused => buffer)
+   end associate
+#endif
+
+end subroutine bcastRealVector
 
 
 subroutine sendCtrlMPI (code, kPointIndex, destination)

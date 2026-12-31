@@ -686,7 +686,7 @@ subroutine assembleSecularSCF (kPointIndex, spinDirection, packedHam,&
 end subroutine assembleSecularSCF
 
 
-subroutine solveServerLoop
+subroutine solveServerLoop (joinForce)
 
    ! The worker side of the k-point deal (PSEUDOCODE 26.4). Between
    !   the term stage and the certificate barrier, every worker rank
@@ -710,7 +710,7 @@ subroutine solveServerLoop
    use O_LAPACKParameters, only: setBlockSize
    use O_MPI, only: recvCtrlMPI, recvPackedMPI, sendDblVecMPI, &
          & solveShutdown, solveTask, solveCollective, elecStatTask, &
-         & valenceTask, &
+         & valenceTask, forceTask, &
          & stopMPI, mpiTagHam, mpiTagOvlp, mpiTagVals, mpiTagVecs
    use O_ELPASolve, only: workerCollectiveSolve
    use O_ElectroStatics, only: neutralAndNuclearQPot, residualQ
@@ -727,6 +727,23 @@ subroutine solveServerLoop
 
    ! Make sure that no funny variables are defined.
    implicit none
+
+   ! Define the passed dummy procedure: what this process does when the
+   !   root asks it to join a dealt part of the force on the atoms
+   !   (PSEUDOCODE 76.4). Its one argument is the part, as the root named
+   !   it in the control message.
+   !
+   ! WHY IT IS AN ARGUMENT, where the electrostatic setup and the valence
+   !   density are called by name a few lines below. The force is made in
+   !   the module O_Force, and O_Force uses this module (for the
+   !   eigenvalues and the wave functions on file). A module cannot use
+   !   one that uses it, so this routine cannot name anything in O_Force.
+   !   The main program uses both modules, and hands the routine over.
+   interface
+      subroutine joinForce (subStage)
+         integer, intent (in) :: subStage
+      end subroutine joinForce
+   end interface
 
    ! Define the local variables used in this subroutine.
    integer :: code
@@ -805,6 +822,15 @@ subroutine solveServerLoop
          call dealtValenceRankUpdate (workerRho)
          deallocate (workerRho)
          write (20,*) 'Joined valence update for k-point ', kPointIndex
+         cycle
+      endif
+      if (code == forceTask) then
+         ! Join a dealt part of the force on the atoms (PSEUDOCODE 76):
+         !   the root is inside the same routine of O_Force and this
+         !   process takes its own share of the pairs of atoms. The second
+         !   control integer names the part.
+         call joinForce (kPointIndex)
+         write (20,*) 'Joined part ', kPointIndex, ' of the force'
          cycle
       endif
       if (code /= solveTask) then

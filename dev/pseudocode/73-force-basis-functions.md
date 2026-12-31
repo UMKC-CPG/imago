@@ -1,7 +1,8 @@
 ## 73. The Force on the Atoms: the Terms of the Basis Functions
 
-**Status: coded 2026-12-30, on the root process only (dealing
-the loops among the processes is task F26). The checks of 73.11
+**Status: coded 2026-12-30 on the root process only; since
+2026-12-31 its two walks over pairs of atoms are dealt among
+the processes by PSEUDOCODE 76. The checks of 73.11
 hold, with one result that needs a ruling: the total force on
 the reference water is 6 percent above the finite difference of
 the energy (check 7), and the whole of that gap is measured to
@@ -199,6 +200,11 @@ nothing is left allocated on a process that has no stage to
 release it. When the loops are dealt (task F26) the workers will
 need the three sets too, and the condition and the release change
 together in that section.
+
+**PSEUDOCODE 76.3 replaces this condition** (2026-12-31): in a
+force run every process keeps the basis and the range tables,
+and only the root keeps the core-valence overlap. What is said
+below about the root holds as written.
 
 The root releases all three in `computeForce`, by the same three
 calls (`cleanUpBasis` only if `doField_SCF /= 1`, as in the

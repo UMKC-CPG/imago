@@ -419,7 +419,7 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   Installed by the programmer 2026-12-30, which closes this
   entry. `gatherRayBounds` returning the site and
   the fraction of each dividing plane is PSEUDOCODE 72.3.
-- [ ] F26. Deal the force loops among the processes. REQUIRED
+- [x] F26. Deal the force loops among the processes. REQUIRED
   SOON AFTER the plain case passes its tests, and before any
   large system is run (the programmer, 2026-12-30). The first
   version runs them on the root process (PSEUDOCODE 71.5, 72.2,
@@ -431,7 +431,26 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   its own; ARCHITECTURE 20.6 and DESIGN 42.7 say what it must
   do. That section also changes PSEUDOCODE 73.3, under which
   only the root keeps the range tables, the basis and
-  `coreValeOL` through the cycle.
+  `coreValeOL` through the cycle. DRAFTED 2026-12-31 as
+  PSEUDOCODE 76, not coded: the two walks over pairs of atoms
+  are 97 percent of the stage (measured) and are the loops it
+  deals. The three points of 76.8 were ruled on 2026-12-31,
+  all as recommended.
+  CODED AND CHECKED 2026-12-31 (PSEUDOCODE 76.10): serial and
+  one-process results unchanged byte for byte, two and four
+  processes equal to 1.2e-13, the stage 2.6 times faster on
+  four processes. Accepted and closed 2026-12-31.
+- [ ] F31. Deal the pairs of the force by cost, not by count
+  (PSEUDOCODE 76.10 item 6). On four processes the busiest one
+  works 1.5 times the mean share in terms 1 to 4, which is most
+  of what keeps the stage at 2.6 times faster and not near 4.
+  The integral stages of the setup use the same deal
+  (`dealPairRange`), so a remedy belongs to both.
+- [ ] F30. Hold the core blocks of the force as `coreDim` by
+  `allDim` (DESIGN 42.9, PSEUDOCODE 76.8 item 2). `hamAll` and
+  `overlapAll` are whole matrices on every process, and only
+  their rows for a core function are read. For memory in large
+  systems only; no result changes.
 - [ ] F27. One walk over the cells and primitives of a pair of
   atoms for the setup stages and the force (PSEUDOCODE 73.4).
   The force has its own statement of the walk and the four

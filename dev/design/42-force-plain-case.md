@@ -448,6 +448,16 @@ used.
 
 The pass is skipped when `coreDim == 0`.
 
+**For more than one process** (ruled 2026-12-31; ARCHITECTURE
+20.6) the pass is dealt among the processes by pairs of atoms,
+as the loop of 42.8 is. The blocks of different pairs do not
+overlap, so each process fills its own pairs' blocks in an array
+that starts from zero and the arrays are added together on the
+root process, which alone goes on to form G. Each process holds
+the two arrays whole while it does so. Only the rows that belong
+to a core function are ever read, so the arrays could be held as
+`coreDim` by `allDim`; that saving is left for later (task F30).
+
 **The printed summary** (ruled 2026-12-29). Over all k-points, of
 the matrix `H_vc - O^H H_cc`, which is the Hamiltonian between an
 orthogonalized valence function and a core function: its largest

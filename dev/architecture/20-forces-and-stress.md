@@ -214,6 +214,15 @@ integral stages use (section 6.5), accumulates its own copy of
 those numbers, and the copies are added at the end. Nothing the
 size of a matrix crosses between processes for the force itself.
 
+One thing the size of a matrix does cross on the way to the
+force (ruled 2026-12-31). The Hamiltonian and the overlap
+between the core functions and all functions, from which the
+weight G is made, are formed by a walk over the same pairs of
+atoms, which is a fifth of the cost of the whole. That walk is
+dealt as the others are, and each process's blocks are added
+together on the root process. Left on the root alone it would
+cap the gain from any number of processes at five.
+
 What each process must hold is the density matrices of stage 1 in
 their form for each cell, and the weight G. How those reach every
 process, given how the eigenvectors are held when the solve itself

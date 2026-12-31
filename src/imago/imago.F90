@@ -17,6 +17,7 @@ subroutine Imago
    use O_MPI, only: mpiRank, mpiSize, barrierMPI, sendCtrlMPI, &
          & solveShutdown
    use O_SecularEquation, only: solveServerLoop
+   use O_Force, only: joinForceSubStage
    use O_ELPASolve, only: teardownELPA
 
    ! Make sure that there are no accidental variable declarations.
@@ -52,9 +53,12 @@ subroutine Imago
    if (doSCF == 1) then
       call setupSCF ! Preparation for SCF cycle and wave function calculation.
 
-      ! Worker ranks serve solves until root sends the shutdown.
+      ! Worker ranks serve solves until root sends the shutdown. The
+      !   server is handed the routine by which a worker joins a dealt
+      !   part of the force (PSEUDOCODE 76.4): the server's own module
+      !   cannot name it, because the force module uses that module.
       if (mpiRank /= 0) then
-         call solveServerLoop
+         call solveServerLoop (joinForceSubStage)
       endif
 
       if (mpiRank == 0) then
@@ -541,19 +545,26 @@ subroutine setupSCF
    !   matrix), the tables of the ranges beyond which a pair or a triple
    !   of Gaussians is negligible, and the basis functions themselves.
    !
-   ! A RUN THAT ASKED FOR THE FORCE KEEPS ALL THREE on the root process,
-   !   through the SCF cycle. The force is made, after the cycle, of the
-   !   derivatives of the same integrals that the matrices were made of.
-   !   It must walk the same pairs of Gaussians with the same ranges and
-   !   contract them with the same basis functions, and it carries the
-   !   density matrix from the orthogonalized valence functions to all
-   !   basis functions with the same overlap. computeForce (forces.F90)
-   !   releases them when it has finished. Only the root keeps them
-   !   because only the root computes the force in this version; the
-   !   other processes release them here as in any other run.
-   keepForForce = (doForce_SCF == 1) .and. (mpiRank == 0)
-   if (.not. keepForForce) then
+   ! A RUN THAT ASKED FOR THE FORCE KEEPS THEM through the SCF cycle. The
+   !   force is made, after the cycle, of the derivatives of the same
+   !   integrals that the matrices were made of. It must walk the same
+   !   pairs of Gaussians with the same ranges and contract them with the
+   !   same basis functions, and it carries the density matrix from the
+   !   orthogonalized valence functions to all basis functions with the
+   !   same overlap.
+   !
+   ! WHICH PROCESS KEEPS WHAT (PSEUDOCODE 76.3). The walk over the pairs
+   !   of atoms is shared among the processes, so EVERY process keeps the
+   !   range tables and the basis functions. Carrying the density matrix
+   !   to all basis functions is done on the root process alone, so ONLY
+   !   THE ROOT keeps the core-valence overlap. Each process releases what
+   !   it kept in releaseKeptSetupArrays (forces.F90): the root when the
+   !   force stage ends, the others when the root tells them to.
+   keepForForce = (doForce_SCF == 1)
+   if (.not. (keepForForce .and. (mpiRank == 0))) then
       call secondCleanupIntegrals ! Overlap matrix parts used for ortho.
+   endif
+   if (.not. keepForForce) then
       call cleanUpGaussRelations
    endif
    if ((doField_SCF /= 1) .and. (.not. keepForForce)) then

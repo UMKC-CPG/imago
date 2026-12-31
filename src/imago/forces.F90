@@ -102,6 +102,7 @@ module O_Force
    !   and their names, which the routines that compute a part will need.
    private
    public :: computeForce
+   public :: joinForceSubStage
    public :: forceByTerm, termPresent, numForceTerms
    public :: termKinetic, termOverlap, termNuclear, termPotential
    public :: termFitOverlap, termElectrostatic
@@ -281,10 +282,16 @@ module O_Force
    integer, dimension (16), parameter :: powerOfTwo = &
          & (/0,1,1,1,2,2,2,2,2,3,3,3,3,3,3,3/)
 
+   ! THE POTENTIAL OF THE TWO WALKS over pairs of atoms (formCoreBlocks and
+   !   basisFunctionForce): the coefficient of each potential Gaussian in
+   !   the Hamiltonian. The root process fills it before each of the two
+   !   calls, and each routine broadcasts it to the other processes, which
+   !   have no potential of their own (PSEUDOCODE 76.5). It is released by
+   !   releaseKeptSetupArrays.
+   real (kind=double), allocatable, dimension (:) :: forcePotentialShared
+
    ! WORK OF formCoreBlocks, shared with the procedures it gives to the
    !   walk.
-   !!     blockPotential      the coefficient of each potential Gaussian in
-   !!                         the Hamiltonian being formed;
    !!     hamXBasisFn2        the Hamiltonian between the primitives of the
    !!                         first atom and the functions of the second,
    !!                         for the cell in hand: (angular component,
@@ -295,7 +302,6 @@ module O_Force
    !!     blockOfFunctions    one cell's block between functions;
    !!     pairHam, pairOverlap  the blocks of the pair summed over the
    !!                         cells with the phase of each k-point.
-   real (kind=double), allocatable, dimension (:) :: blockPotential
    real (kind=double), allocatable, dimension (:,:,:) :: hamXBasisFn2
    real (kind=double), allocatable, dimension (:,:,:) :: overlapXBasisFn2
    real (kind=double), allocatable, dimension (:,:) :: blockOfFunctions
@@ -310,8 +316,6 @@ module O_Force
 
    ! WORK OF basisFunctionForce, shared with the procedures it gives to
    !   the walk.
-   !!     forcePotential      the modified potential, one coefficient for
-   !!                         each potential Gaussian;
    !!     pairFactor          2 for a pair of different atoms, which stands
    !!                         for both halves of a Hermitian matrix, and 1
    !!                         for an atom with itself;
@@ -328,7 +332,6 @@ module O_Force
    !!                         slot 5 is the share of the coupling to the
    !!                         core in the overlap part.
    integer, parameter :: slotCoupling = 5
-   real (kind=double), allocatable, dimension (:) :: forcePotential
    real (kind=double) :: pairFactor
    real (kind=double), allocatable, dimension (:,:,:) :: halfRho
    real (kind=double), allocatable, dimension (:,:,:) :: halfEnergyRho
@@ -376,8 +379,9 @@ subroutine computeForce (forceInputs)
    use O_TimeStamps
    use O_Constants, only: dim3
    use O_AtomicSites, only: numAtomSites, valeDim, coreDim
-   use O_Potential, only: potDim
+   use O_Potential, only: potDim, potCoeffs
    use O_SCFData, only: scfForceInputs
+   use O_MPI, only: mpiSize, stopMPI
 
    ! Make sure that no funny variables are defined.
    implicit none
@@ -391,6 +395,12 @@ subroutine computeForce (forceInputs)
          ! of the exchange-correlation potential at the core density. The
          ! mesh routine makes it and the routine of the fitted charges
          ! uses it, so it is held here between the two calls.
+   integer, parameter :: largestSharedDim = 46340 ! The largest allDim for
+         ! which one k-point of a matrix (allDim squared elements) can
+         ! still be counted by the default integer in which a message
+         ! between processes counts its elements.
+   integer :: clockBefore, clockAfter, clockRate ! For the time of the
+         ! steps that the root process does alone.
 
    ! Log the date and time we start.
    call timeStampStart (35)
@@ -402,6 +412,7 @@ subroutine computeForce (forceInputs)
       write (20,*) "No force was computed: the self-consistent cycle did ",&
             & "not converge."
       call flush (20)
+      call tellWorkersOfForce (3) ! They release what they kept, too.
       call releaseKeptSetupArrays
       call timeStampEnd (35)
       return
@@ -424,7 +435,11 @@ subroutine computeForce (forceInputs)
 
    ! Step 5. Form the two density matrices of the converged iteration from
    !   its wave functions, and check them against what the cycle found.
+   call system_clock (clockBefore,clockRate)
    call formValenceDensityMatrices (forceInputs)
+   call system_clock (clockAfter)
+   call recordRootPhase (35,'density matrices',&
+         & real(clockAfter - clockBefore,double) / real(clockRate,double))
 
    ! Step 6. The parts of the force. Each will be one call here whose
    !   result is added to its own part of forceByTerm, and which marks that
@@ -439,21 +454,58 @@ subroutine computeForce (forceInputs)
    !   Terms 1 to 4 (PSEUDOCODE 73.8). The Hamiltonian between the core
    !   functions and all functions is needed only if there are core
    !   functions (or by the test build, which checks the whole of it).
-   !   The pair loop is called once with every atom as the first atom;
-   !   dealing the pairs among the processes is a later step.
+   !
+   !   THE TWO WALKS OVER PAIRS OF ATOMS ARE SHARED AMONG THE PROCESSES
+   !   (PSEUDOCODE 76): formCoreBlocks and basisFunctionForce. They are
+   !   nearly all of the cost of this stage. Each of the two wakes the
+   !   other processes, which take their share of the pairs, and the
+   !   results are added together on this process. Everything else in
+   !   the stage is done by this process alone. The other processes have
+   !   no potential of their own, so it is put into forcePotentialShared
+   !   here before each walk, and the walk sends it to them.
    allDim = valeDim + coreDim
+
+   ! The matrices over all functions go between the processes one k-point
+   !   at a time, and a message counts its elements in a default integer.
+   if ((mpiSize > 1) .and. (allDim > largestSharedDim)) then
+      write (20,*) "The force cannot be shared among processes: the ",&
+            & "number of basis functions,",allDim,", is more than",&
+            & largestSharedDim,"."
+      call stopMPI ("computeForce: too many basis functions to share; "//&
+            & "see the output.")
+   endif
+
+   if (.not. allocated(forcePotentialShared)) then
+      allocate (forcePotentialShared (potDim))
+   endif
    if ((coreDim > 0) .or. testCoreBlocks) then
-      call formCoreBlocks (forceInputs%modifiedPot(:,1))
+      ! The test build forms the blocks with the fitted potential of the
+      !   run, so that their eigenvalues can be held against the run's.
+      if (testCoreBlocks) then
+         forcePotentialShared(:) = potCoeffs(:,1)
+      else
+         forcePotentialShared(:) = forceInputs%modifiedPot(:,1)
+      endif
+      call formCoreBlocks
    endif
    call formAllFunctionDensities
-   call basisFunctionForce (1,numAtomSites,forceInputs%modifiedPot(:,1))
+   forcePotentialShared(:) = forceInputs%modifiedPot(:,1)
+   call basisFunctionForce
    deallocate (rhoAll)
    deallocate (energyRhoAll)
    if (allocated(couplingRhoAll)) deallocate (couplingRhoAll)
 
    allocate (xcPotCore (potDim))
+   call system_clock (clockBefore,clockRate)
    call addExchCorrMeshTerm (forceInputs,xcPotCore)
+   call system_clock (clockAfter)
+   call recordRootPhase (35,'mesh',&
+         & real(clockAfter - clockBefore,double) / real(clockRate,double))
+   call system_clock (clockBefore,clockRate)
    call addFittedChargeTerms (forceInputs,xcPotCore)
+   call system_clock (clockAfter)
+   call recordRootPhase (35,'fitted charges',&
+         & real(clockAfter - clockBefore,double) / real(clockRate,double))
    deallocate (xcPotCore)
 
    ! Step 7. Add the parts up and write the result.
@@ -463,6 +515,7 @@ subroutine computeForce (forceInputs)
    !   matrices in the valence functions were released when the ones over
    !   all functions had been made from them.)
    deallocate (forceByTerm)
+   call tellWorkersOfForce (3) ! They release what they kept, too.
    call releaseKeptSetupArrays
    deallocate (forceInputs%total)
    deallocate (forceInputs%valence)
@@ -1291,14 +1344,21 @@ subroutine addFittedChargeTerms (forceInputs,xcPotCore)
 end subroutine addFittedChargeTerms
 
 
-! Release the three sets of arrays that the setup kept for the force
-!   (PSEUDOCODE 73.3).
+! Release the arrays that the setup kept for the force (PSEUDOCODE 73.3,
+!   76.3), on the process that calls this.
 !
 ! In any other run setupSCF (imago.F90) releases these when the integrals
-!   are done. In a run that asked for the force it leaves them on the root
-!   process, and they are released here, by the same three calls and with
-!   the same exception: a run that also computes fields on a mesh needs
-!   the basis functions afterwards, and releases them itself.
+!   are done. In a run that asked for the force it leaves the tables of
+!   ranges and the basis functions on every process, and the core-valence
+!   overlap on the root process only. Each process releases here what it
+!   kept, by the same calls as the setup and with the same exception: a
+!   run that also computes fields on a mesh needs the basis functions
+!   afterwards, and releases them itself. The root calls this when the
+!   stage ends; another process calls it when the root tells it to
+!   (joinForceSubStage, part 3).
+!
+! The potential that the two walks over pairs of atoms shared is released
+!   here too, since this is the one call every process makes at the end.
 subroutine releaseKeptSetupArrays
 
    ! Import necessary modules.
@@ -1306,17 +1366,96 @@ subroutine releaseKeptSetupArrays
    use O_Integrals, only: secondCleanUpIntegrals
    use O_GaussianRelations, only: cleanUpGaussRelations
    use O_Basis, only: cleanUpBasis
+   use O_MPI, only: mpiRank
 
    ! Make sure that no funny variables are defined.
    implicit none
 
-   call secondCleanUpIntegrals ! The core-valence overlap.
+   if (mpiRank == 0) then
+      call secondCleanUpIntegrals ! The core-valence overlap.
+   endif
    call cleanUpGaussRelations  ! The tables of ranges.
    if (doField_SCF /= 1) then
       call cleanUpBasis        ! The basis functions.
    endif
+   if (allocated(forcePotentialShared)) deallocate (forcePotentialShared)
 
 end subroutine releaseKeptSetupArrays
+
+
+! Tell every other process to join a part of the force (PSEUDOCODE 76.4).
+!
+! While the root process runs the SCF cycle and this stage, the other
+!   processes wait in solveServerLoop (secularEqn.F90) for a message that
+!   says what to do next. This sends each of them the message "a part of
+!   the force", with the number of the part. Each then calls
+!   joinForceSubStage, below, with that number. With one process, and in
+!   the build without MPI, there is nobody to tell and nothing is sent.
+subroutine tellWorkersOfForce (subStage)
+
+   ! Import necessary modules.
+   use O_MPI, only: mpiSize, sendCtrlMPI, forceTask
+
+   ! Make sure that no funny variables are defined.
+   implicit none
+
+   ! Define passed dummy variables.
+   integer, intent (in) :: subStage ! The part: 1, the core blocks; 2,
+         ! terms 1 to 4; 3, release what was kept from the setup.
+
+   ! Define local variables.
+   integer :: worker ! The number of another process.
+
+   do worker = 1, mpiSize - 1
+      call sendCtrlMPI (forceTask,subStage,worker)
+   enddo
+
+end subroutine tellWorkersOfForce
+
+
+! What a process other than the root does when the root tells it to join
+!   a part of the force (PSEUDOCODE 76.4). solveServerLoop calls this; the
+!   main program handed it the routine, because the module of the server
+!   cannot name anything in this module.
+!
+! For parts 1 and 2 the process calls the very routine that the root is
+!   inside at that moment. The two then run side by side: each takes its
+!   own share of the pairs of atoms, and the steps in which they exchange
+!   data (the broadcast of the inputs, the sum of the results) meet because
+!   both run the same statements in the same order. The few steps that only
+!   the root may do are skipped inside those routines on another process.
+subroutine joinForceSubStage (subStage)
+
+   ! Import necessary modules.
+   use O_AtomicSites, only: valeDim, coreDim
+   use O_MPI, only: stopMPI
+
+   ! Make sure that no funny variables are defined.
+   implicit none
+
+   ! Define passed dummy variables.
+   integer, intent (in) :: subStage ! The part, as the root named it.
+
+   select case (subStage)
+   case (1)
+      ! The Hamiltonian and overlap between core functions and all
+      !   functions. allDim is set by the root in computeForce, which this
+      !   process never runs.
+      allDim = valeDim + coreDim
+      call formCoreBlocks
+   case (2)
+      ! The parts kinetic, overlap, nuclear and potential of the force.
+      allDim = valeDim + coreDim
+      call basisFunctionForce
+   case (3)
+      ! The stage is over (or will not be run): release what was kept.
+      call releaseKeptSetupArrays
+   case default
+      call stopMPI ("joinForceSubStage: the root named a part of the "//&
+            & "force that does not exist.")
+   end select
+
+end subroutine joinForceSubStage
 
 
 ! The product of two matrices, each taken as it is ('N') or as its
@@ -1804,24 +1943,34 @@ end subroutine listThirdCentres
 ! THE TEST BUILD (testCoreBlocks) forms the blocks for all pairs and with
 !   the fitted potential of the run, and checkCoreBlocksAgainstRun then
 !   compares the eigenvalues they give with those of the run.
-subroutine formCoreBlocks (modifiedPot)
+!
+! THE PAIRS ARE SHARED AMONG THE PROCESSES (PSEUDOCODE 76.5). Every process
+!   runs this routine at the same time: the root from computeForce, the
+!   others because the root's first act here is to tell them to. Each
+!   takes its own share of the pairs of atoms and fills the blocks of
+!   those pairs in arrays that start from zero. The blocks of different
+!   pairs lie in different places, so adding the arrays of all processes
+!   together gives the whole of each matrix, and that sum is left on the
+!   root, which alone goes on to use it. The coefficients of the potential
+!   are in forcePotentialShared, which the root filled before the call
+!   and which is sent to the others here.
+subroutine formCoreBlocks
 
    ! Import necessary modules.
    use O_Kinds
    use O_AtomicSites, only: numAtomSites, atomSites
    use O_AtomicTypes, only: atomTypes, maxNumAtomAlphas, maxNumStates
    use O_KPoints, only: numKPoints
-   use O_Potential, only: potDim, potCoeffs
+   use O_Potential, only: potDim
+   use O_Integrals, only: dealPairRange
+   use O_MPI, only: mpiRank, mpiSize, stopMPI, bcastMPI, reduceSumMPI
+   use O_TimeStamps, only: recordDealtPhase
 #ifndef GAMMA
    use O_IntgSaving, only: kPointLatticeOriginShift
 #endif
 
    ! Make sure that no funny variables are defined.
    implicit none
-
-   ! Define passed dummy variables.
-   real (kind=double), dimension (:), intent (in) :: modifiedPot ! The
-         ! coefficient of each potential Gaussian in the Hamiltonian.
 
    ! Define local variables.
    integer :: atom1, atom2 ! The pair of atoms in hand.
@@ -1830,20 +1979,37 @@ subroutine formCoreBlocks (modifiedPot)
    integer :: k ! K-point index.
    logical :: firstHasCore, secondHasCore ! Whether each atom of the pair
          ! has core functions.
+   integer :: firstAtomOfShare, firstPartnerOfShare ! The first pair of
+         ! atoms that this process computes ...
+   integer :: lastAtomOfShare, lastPartnerOfShare ! ... and the last.
+   integer :: firstPartner, lastPartner ! The second atoms of the pairs
+         ! that this process computes for the first atom in hand.
+   integer :: clockBefore, clockAfter, clockRate ! For the time this
+         ! process spends in its share of the pairs.
+
+   ! Only the root: wake the other processes, which then run this routine
+   !   too. The test build compares with the eigenvalues and the potential
+   !   of the run, which only the root holds, so it is run on one process.
+   if (mpiRank == 0) then
+      if (testCoreBlocks .and. (mpiSize > 1)) then
+         call stopMPI ("formCoreBlocks: run the test build of the core "//&
+               & "blocks on one process.")
+      endif
+      call tellWorkersOfForce (1)
+   endif
+
+   ! The potential of the Hamiltonian that is formed, from the root to
+   !   every process.
+   if (.not. allocated(forcePotentialShared)) then
+      allocate (forcePotentialShared (potDim))
+   endif
+   call bcastMPI (forcePotentialShared)
 
    ! Make room for the results, and start them from zero.
    allocate (hamAll     (allDim,allDim,numKPoints))
    allocate (overlapAll (allDim,allDim,numKPoints))
    hamAll(:,:,:)     = 0.0_double
    overlapAll(:,:,:) = 0.0_double
-
-   ! The potential of the Hamiltonian that is formed.
-   allocate (blockPotential (potDim))
-   if (testCoreBlocks) then
-      blockPotential(:) = potCoeffs(:,1)
-   else
-      blockPotential(:) = modifiedPot(:)
-   endif
 
    ! Make room for the work arrays (see the list of module data).
    call allocatePairArrays
@@ -1858,13 +2024,27 @@ subroutine formCoreBlocks (modifiedPot)
    allocate (pairOverlap (maxNumStates,maxNumStates))
 #endif
 
+   ! This process's share of the pairs of atoms, by the rule the integral
+   !   stages of the setup use (dealPairRange, integrals.F90). The pairs
+   !   are counted row by row, a row being one first atom with every
+   !   second atom not before it; a share is a run of that count, so it
+   !   may begin and end part way along a row. With one process the share
+   !   is every pair.
+   call dealPairRange (firstAtomOfShare,firstPartnerOfShare,&
+         & lastAtomOfShare,lastPartnerOfShare)
+   call system_clock (clockBefore,clockRate)
+
    ! The pairs of atoms. Only the pairs with the second atom not before
    !   the first are computed; the other half of each matrix follows from
    !   its being Hermitian.
-   do atom1 = 1, numAtomSites
+   do atom1 = firstAtomOfShare, lastAtomOfShare
       firstHasCore = &
             & (atomTypes(atomSites(atom1)%atomTypeAssn)%numCoreStates > 0)
-      do atom2 = atom1, numAtomSites
+      firstPartner = atom1
+      lastPartner  = numAtomSites
+      if (atom1 == firstAtomOfShare) firstPartner = firstPartnerOfShare
+      if (atom1 == lastAtomOfShare)  lastPartner  = lastPartnerOfShare
+      do atom2 = firstPartner, lastPartner
          secondHasCore = &
                & (atomTypes(atomSites(atom2)%atomTypeAssn)%numCoreStates > 0)
 
@@ -1922,15 +2102,37 @@ subroutine formCoreBlocks (modifiedPot)
          enddo
       enddo
    enddo
+   call system_clock (clockAfter)
+
+   ! Add the arrays of all processes together, onto the root. One k-point
+   !   at a time, so that the number of elements in one message stays
+   !   within what a default integer can count (computeForce checked that
+   !   one k-point does).
+   do k = 1, numKPoints
+      call reduceSumMPI (hamAll(:,:,k))
+      call reduceSumMPI (overlapAll(:,:,k))
+   enddo
+
+   ! The seconds each process spent on its share, for the timing report.
+   call recordDealtPhase (35,'core blocks',&
+         & real(clockAfter - clockBefore,double) / real(clockRate,double))
 
    ! Release the work arrays.
    call releasePairArrays
-   deallocate (blockPotential)
    deallocate (hamXBasisFn2)
    deallocate (overlapXBasisFn2)
    deallocate (blockOfFunctions)
    deallocate (pairHam)
    deallocate (pairOverlap)
+
+   ! A process other than the root has given its share to the sum and has
+   !   no further use for the two matrices. On the root they stay, for
+   !   formAllFunctionDensities.
+   if (mpiRank /= 0) then
+      deallocate (hamAll)
+      deallocate (overlapAll)
+      return
+   endif
 
    ! In the test build, hold the result against the run.
    if (testCoreBlocks) call checkCoreBlocksAgainstRun
@@ -2076,7 +2278,7 @@ subroutine addPrimitiveToBlocks (alpha1, alpha2, placedPosition, sepSqrd)
          call listThirdCentres (centreVector,imagePosition,reachFraction * &
                & alphaPotDist(alpha1,alpha2,potAlpha,pairElements(1),&
                & pairElements(2),potElement),numCentres)
-         coefficient = blockPotential(potTypes(potType)%cumulAlphaSum + &
+         coefficient = forcePotentialShared(potTypes(potType)%cumulAlphaSum+&
                & potAlpha)
          do image = 1, numCentres
             call electron3CIntg (pairAlphas(alpha1,1),pairAlphas(alpha2,2),&
@@ -2603,42 +2805,96 @@ end subroutine formAllFunctionDensities
 !   three positions, and moving all three together changes nothing, so
 !   the derivative for the third centre is minus the sum of the other two.
 !
-! THE RANGE. The loop runs over the pairs whose first atom is in the range
-!   given, with every second atom that is not before the first. A pair of
-!   different atoms is counted twice (pairFactor), which stands for the
-!   other half of each Hermitian matrix.
+! THE PAIRS. The loop runs over pairs of a first atom with a second atom
+!   that is not before it. A pair of different atoms is counted twice
+!   (pairFactor), which stands for the other half of each Hermitian
+!   matrix.
+!
+! THE PAIRS ARE SHARED AMONG THE PROCESSES (PSEUDOCODE 76.6). Every process
+!   runs this routine at the same time: the root from computeForce, the
+!   others because the root's first act here is to tell them to. The root
+!   sends the others what the walk needs and they do not have: the
+!   coefficients of the potential (forcePotentialShared, which the root
+!   filled before the call) and the density matrices over all functions.
+!   Each process then takes its own share of the pairs and adds what they
+!   give to its own copy of the derivative. The copies are small (a few
+!   numbers for each atom) and are added together on the root.
 !
 ! THE RESULT is subtracted from the four parts of forceByTerm, since the
 !   force is minus the derivative, and the four parts are marked present.
-subroutine basisFunctionForce (firstAtom, lastAtom, modifiedPot)
+!   That, and the line of the summary, are done by the root alone.
+subroutine basisFunctionForce
 
    ! Import necessary modules.
    use O_Kinds
    use O_Constants, only: dim3
    use O_AtomicSites, only: numAtomSites, atomSites, coreDim
    use O_AtomicTypes, only: atomTypes, maxNumAtomAlphas, maxNumStates
+   use O_KPoints, only: numKPoints
    use O_Potential, only: potDim
+   use O_Integrals, only: dealPairRange
+   use O_MPI, only: mpiRank, bcastMPI, reduceSumMPI
+   use O_TimeStamps, only: recordDealtPhase
 
    ! Make sure that no funny variables are defined.
    implicit none
 
-   ! Define passed dummy variables.
-   integer, intent (in) :: firstAtom, lastAtom ! The range of first atoms.
-   real (kind=double), dimension (:), intent (in) :: modifiedPot ! The
-         ! coefficient of each potential Gaussian (DESIGN 42.4).
-
    ! Define local variables.
    integer :: atom1, atom2 ! The pair of atoms in hand.
    integer :: a ! Atom index.
+   integer :: k ! K-point index.
+   integer :: slot ! One of the slots of the derivative.
    integer :: largestAtom ! The atom that feels the coupling to the core
          ! most.
    real (kind=double) :: largestCoupling ! The magnitude of that force.
    real (kind=double) :: couplingMagnitude ! The same for one atom.
    character (len=3) :: elementOfAtom ! The element name of one atom.
+   integer :: firstAtomOfShare, firstPartnerOfShare ! The first pair of
+         ! atoms that this process computes ...
+   integer :: lastAtomOfShare, lastPartnerOfShare ! ... and the last.
+   integer :: firstPartner, lastPartner ! The second atoms of the pairs
+         ! that this process computes for the first atom in hand.
+   integer :: clockBefore, clockAfter, clockRate ! For the time this
+         ! process spends in its share of the pairs.
+
+   ! Only the root: wake the other processes, which then run this routine
+   !   too.
+   if (mpiRank == 0) call tellWorkersOfForce (2)
+
+   ! The potential, from the root to every process.
+   if (.not. allocated(forcePotentialShared)) then
+      allocate (forcePotentialShared (potDim))
+   endif
+   call bcastMPI (forcePotentialShared)
+
+   ! The density matrices over all functions, from the root to every
+   !   process. The root made them (formAllFunctionDensities); another
+   !   process makes room for them here. Whether the third exists is the
+   !   same question on every process: are there core functions. They go
+   !   one k-point at a time, so that the number of elements in one
+   !   message stays within what a default integer can count.
+   if (mpiRank /= 0) then
+      allocate (rhoAll       (allDim,allDim,numKPoints))
+      allocate (energyRhoAll (allDim,allDim,numKPoints))
+      if (coreDim > 0) then
+         allocate (couplingRhoAll (allDim,allDim,numKPoints))
+      endif
+   endif
+   do k = 1, numKPoints
+#ifndef GAMMA
+      ! (The broadcast of complex numbers is written for an array of three
+      !   indices, so one k-point is passed as a slice of extent one.)
+      call bcastMPI (rhoAll(:,:,k:k))
+      call bcastMPI (energyRhoAll(:,:,k:k))
+      if (coreDim > 0) call bcastMPI (couplingRhoAll(:,:,k:k))
+#else
+      call bcastMPI (rhoAll(:,:,k))
+      call bcastMPI (energyRhoAll(:,:,k))
+      if (coreDim > 0) call bcastMPI (couplingRhoAll(:,:,k))
+#endif
+   enddo
 
    ! Make room for the work arrays (see the list of module data).
-   allocate (forcePotential (potDim))
-   forcePotential(:) = modifiedPot(:)
    call allocatePairArrays
    allocate (halfRho         (16,maxNumAtomAlphas,maxNumStates))
    allocate (halfEnergyRho   (16,maxNumAtomAlphas,maxNumStates))
@@ -2646,9 +2902,19 @@ subroutine basisFunctionForce (firstAtom, lastAtom, modifiedPot)
    allocate (derivative      (dim3,numAtomSites,slotCoupling))
    derivative(:,:,:) = 0.0_double
 
+   ! This process's share of the pairs of atoms (see formCoreBlocks for
+   !   how the pairs are counted). With one process it is every pair.
+   call dealPairRange (firstAtomOfShare,firstPartnerOfShare,&
+         & lastAtomOfShare,lastPartnerOfShare)
+   call system_clock (clockBefore,clockRate)
+
    ! The pairs of atoms.
-   do atom1 = firstAtom, lastAtom
-      do atom2 = atom1, numAtomSites
+   do atom1 = firstAtomOfShare, lastAtomOfShare
+      firstPartner = atom1
+      lastPartner  = numAtomSites
+      if (atom1 == firstAtomOfShare) firstPartner = firstPartnerOfShare
+      if (atom1 == lastAtomOfShare)  lastPartner  = lastPartnerOfShare
+      do atom2 = firstPartner, lastPartner
          if (atom1 == atom2) then
             pairFactor = 1.0_double
          else
@@ -2658,6 +2924,32 @@ subroutine basisFunctionForce (firstAtom, lastAtom, modifiedPot)
                & noCellWork)
       enddo
    enddo
+   call system_clock (clockAfter)
+
+   ! Add the derivatives of all processes together, onto the root, one
+   !   slot (a matrix of three components by the atoms) at a time.
+   do slot = 1, slotCoupling
+      call reduceSumMPI (derivative(:,:,slot))
+   enddo
+
+   ! The seconds each process spent on its share, for the timing report.
+   call recordDealtPhase (35,'terms 1 to 4',&
+         & real(clockAfter - clockBefore,double) / real(clockRate,double))
+
+   ! A process other than the root has given its share to the sum. It
+   !   releases its copies of the density matrices and its work arrays,
+   !   and goes back to waiting.
+   if (mpiRank /= 0) then
+      deallocate (rhoAll)
+      deallocate (energyRhoAll)
+      if (allocated(couplingRhoAll)) deallocate (couplingRhoAll)
+      call releasePairArrays
+      deallocate (halfRho)
+      deallocate (halfEnergyRho)
+      deallocate (halfCouplingRho)
+      deallocate (derivative)
+      return
+   endif
 
    ! The force is minus the derivative of the energy.
    forceByTerm(:,:,termKinetic) = forceByTerm(:,:,termKinetic) - &
@@ -2698,7 +2990,6 @@ subroutine basisFunctionForce (firstAtom, lastAtom, modifiedPot)
 
    ! Release the work arrays.
    call releasePairArrays
-   deallocate (forcePotential)
    deallocate (halfRho)
    deallocate (halfEnergyRho)
    deallocate (halfCouplingRho)
@@ -3026,7 +3317,7 @@ subroutine addPrimitiveForce (alpha1, alpha2, placedPosition, sepSqrd)
          call listThirdCentres (centreVector,imagePosition,reachFraction * &
                & alphaPotDist(alpha1,alpha2,potAlpha,pairElements(1),&
                & pairElements(2),potElement),numCentres)
-         coefficient = forcePotential(potTypes(potType)%cumulAlphaSum + &
+         coefficient = forcePotentialShared(potTypes(potType)%cumulAlphaSum+&
                & potAlpha)
          do image = 1, numCentres
             call delectron3CIntgCB (pairAlphas(alpha1,1),&
