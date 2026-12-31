@@ -194,9 +194,12 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   hydrogen 2 along x, with the reference water converged
   tightly, the engine gives +0.112799 and a five-point
   difference of the energy of four converged runs gives
-  +0.106412. The gap, 0.0064, is of the kind F1 expects, but it
-  has not been shown that F1 is its cause. Open until that is
-  settled.
+  +0.106412. The gap, 0.0064, is the piece of F1 and nothing
+  else: measured directly from the density matrices of the five
+  converged runs it is +0.006385 against a gap of +0.006388
+  (PSEUDOCODE 73.11, item 7). The force is therefore complete
+  but for the ruling of F1; DESIGN 42.14 still quotes the older
+  numbers.
 - [ ] F17. Partial occupations (topic 5 note, sections 1 and 4).
   (a) Compute the entropy of the smeared occupations and report
   the free energy beside the energy; the force is its
@@ -391,8 +394,9 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   and quartz, and a run that asks for no force is unchanged.
   All nine parts of the force are now computed. ONE RESULT
   NEEDS A RULING: the total on the reference water is 0.0064 (6
-  percent) above the finite difference of the energy (F15, F1).
-  Not committed. Next: find the cause of that gap; then F26.
+  percent) above the finite difference of the energy, and the
+  gap is measured to be the piece of F1 to 3e-6 (F15).
+  Committed `79e0713`. Next: the ruling of F1; then F26.
 - [ ] F29. The exchange-correlation energy is not a smooth
   function of the positions (found 2026-12-30, PSEUDOCODE 72.6;
   DESIGN 44.5 and 44.11). At fixed coefficients it has steps of

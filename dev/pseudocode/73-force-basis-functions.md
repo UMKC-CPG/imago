@@ -4,8 +4,9 @@
 the loops among the processes is task F26). The checks of 73.11
 hold, with one result that needs a ruling: the total force on
 the reference water is 6 percent above the finite difference of
-the energy (check 7). The three points of 73.10 were ruled on
-2026-12-30. Not committed, not installed.**
+the energy (check 7), and the whole of that gap is measured to
+be the piece that task F1 is about. The three points of 73.10
+were ruled on 2026-12-30. Committed `79e0713`; not installed.**
 
 Implements DESIGN 42.6 (from the engine's functions to all basis
 functions), 42.7 (the density matrices by pair and cell), 42.8
@@ -771,9 +772,21 @@ eigenvalues can be compared with the run's.
    is inside the upper estimate of DESIGN 42.14 (0.021) and is
    the kind of gap DESIGN 42.4 expects while the Hamiltonian is
    built with the fitted potential and the energy is stationary
-   only for the modified one (task F1). THAT THIS IS THE CAUSE
-   HAS NOT BEEN SHOWN: one rough estimate of the piece left out
-   gave 0.031, not 0.0064. The parts, in hartree/bohr: kinetic
+   only for the modified one (task F1). THIS IS THE CAUSE, AND
+   IT IS NOW MEASURED (`gap_runs.sh`, `gap_check.py`, result in
+   `gap_check.txt`, runs in `gap/`). The piece DESIGN 42.4 says
+   is left out is `Tr[dP'/dR (H'[vhat] - H'[v])]`. Each factor
+   was taken from the runs, none estimated: `dP'/dR` as the
+   five-point difference of the density matrices of the five
+   converged runs, the two Hamiltonians from the potential
+   matrices, `vhat` and `v` of the middle run. The piece is
+   +0.00638501; the gap is +0.00638750; they differ by 2.5e-6,
+   which is what the eight printed decimals of the energy allow
+   at this step. Two controls on the same data hold: `Tr(P' S')`
+   is 8.000000000000 in all five runs, and `Tr(dP'/dR H'[v]) +
+   Tr(W' dS'/dR)` is 4e-9. So the coded force is the derivative
+   of the energy but for the choice of task F1, and nothing else
+   is missing at the level of 3e-6. The parts, in hartree/bohr: kinetic
    +0.291234, overlap +0.029393, nuclear -0.021899, potential
    -0.995172, fit-overlap +0.841941, electrostatic +0.031559,
    xc-overlap -0.405564, xc-mesh +0.341308.
