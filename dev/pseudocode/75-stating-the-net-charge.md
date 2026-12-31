@@ -9,14 +9,15 @@
   of the summary file.
 - In `src/imago/input.f90` (module `O_Input`): the read of the tag
   and one new routine, `checkNetCharge` (NEW).
-- In `src/imago/loen.f90` (module `O_LocalEnv`): one call of that
-  routine in `getImplicitInfo`.
+- In `src/imago/imago.F90` (the main program file): one call of
+  that routine in `getImplicitInfo`.
 - A new test file, `src/tests/test_makeinput_charge.py`.
 
 The routines named below were read on 2026-12-30:
-`_get_elec_and_states`, its three callers and the option parser in
+`_get_elec_and_states`, its three callers (`_print_imago_input`,
+`_compute_and_print_mem`, `print_imago`) and the option parser in
 `makeinput.py`; `readSharedControl` and `parseInput` in
-`input.f90`; `getImplicitInfo` in `loen.f90`;
+`input.f90`; `getImplicitInfo` in `imago.F90` and its three calls;
 `getAtomicSiteImplicitInfo` in `atomicSites.f90`; `readPotTypes`
 in `potTypes.f90`; `readPotSites` in `potSites.f90`;
 `readAndCheckLabel` in `src/readData.f90`. No section was used as
@@ -28,20 +29,21 @@ a model for the algorithm. Names marked NEW do not exist yet.
 
 | Quantity | Where it comes from | Who sets it | When |
 | --- | --- | --- | --- |
-| `rc["net_charge"]` (NEW) | `parameters_and_defaults` of `makeinputrc.py` | the resource file, value 0 | import |
+| `rc["net_charge"]` (NEW) | `parameters_and_defaults` of the `makeinputrc.py` found in the working directory or under `$IMAGO_RC` (an installed copy, possibly older than the source) | the resource file, value 0; absent from an older copy | import |
 | `settings.net_charge` (NEW) | `ScriptSettings` | from `rc`, then from `-charge` if given | start of the script |
 | `settings.xanes` | `ScriptSettings` | from `rc`, then from `-xanes` | the same |
 | `nuc_charge` | `_print_scf_pot` | sum over potential types of nuclear charge times atoms of the type | each file set |
 | `num_total_core_states` | the basis step of `print_imago` | counted while the basis is written | each file set |
-| `num_electrons`, `num_states_used` | `_get_elec_and_states` | computed on each call | three calls: `_print_scf_pot` (the deck), `_compute_and_print_mem` (memory), `print_imago` (data kept for `print_summary`) |
+| `num_electrons`, `num_states_used` | `_get_elec_and_states` | computed on each call | three calls: `_print_imago_input` (the deck), `_compute_and_print_mem` (memory), `print_imago` (data kept for `print_summary`) |
 
 Consequences.
 
 - **All three callers take the count from the one function**, so
   the change is made inside it and no caller is edited for the
   count itself.
-- **`_print_scf_pot` writes the `SHARED_INPUT_DATA` block** and is
-  the only writer of `NUM_ELECTRONS` in `src/`. The new tag is
+- **`_print_imago_input` writes the `SHARED_INPUT_DATA` block**,
+  after it has called `_print_scf_pot` for the nuclear charge, and
+  is the only writer of `NUM_ELECTRONS` in `src/`. The new tag is
   written by the same function, directly after it.
 - **A core-hole job writes several file sets**, each through the
   same functions. The refusal of `-charge` with `-xanes` is made
@@ -72,7 +74,13 @@ Consequences.
   `initPotStructures` and long before any integral.
 - **`getImplicitInfo` is called once in each of the three phases**
   (`imago.F90`, after each `parseInput`), so one call inside it
-  covers all three and `imago.F90` is not edited.
+  covers all three.
+- **There are two routines of this name, and only one runs.** The
+  one the program calls is a routine of `imago.F90` itself. Module
+  `O_LocalEnv` (`loen.f90`) holds another `getImplicitInfo` with
+  nearly the same body, which nothing calls; a call placed there
+  is never made. The call of `checkNetCharge` goes in the routine
+  of `imago.F90`, and `loen.f90` is not edited.
 - **`O_Input` may use the three modules.** `O_AtomicSites`,
   `O_PotSites` and `O_PotTypes` do not use `O_Input`, so no cycle
   is made; `O_Input` already uses `O_PotTypes`.
@@ -96,7 +104,13 @@ miscellaneous defaults,
     "net_charge": 0     net charge of the cell, in units of the
                         proton charge
 
-**`ScriptSettings.__init__`:** `self.net_charge = rc["net_charge"]`.
+**`ScriptSettings.assign_rc_defaults`:**
+`self.net_charge = rc.get("net_charge", 0)`. The fall-back is the
+script's existing practice for an entry added to the resource file
+(`xc_spacing_samp_gradient`, the convergence criteria): the file a
+run loads is the installed copy under `$IMAGO_RC`, or one in the
+working directory, and either may have been written before the
+entry existed.
 
 **The option parser:** one option, declared with the miscellaneous
 options beside `-statefactor`:
@@ -130,7 +144,7 @@ The rest of the function (the number of states from
 that the count is the neutral count less the net charge, and why
 the number of states follows it.
 
-**`_print_scf_pot`:** directly after the two lines that write
+**`_print_imago_input`:** directly after the two lines that write
 `NUM_ELECTRONS` and its value,
 
     write "NET_CHARGE"
@@ -193,8 +207,8 @@ charge is, the sign, why the engine counts the neutral electrons
 from its own data, and that the uniform background is what
 completes a charged cell (DESIGN 46, 47).
 
-**`getImplicitInfo` (`O_LocalEnv`):** add
-`use O_Input, only: checkNetCharge` and, directly after
+**`getImplicitInfo` (`imago.F90`):** add `checkNetCharge` to the
+names the routine already takes from `O_Input` and, directly after
 `call getAtomicSiteImplicitInfo`,
 
     call checkNetCharge
@@ -218,12 +232,19 @@ files of 75.1.
    cell asked for:' 1 and -1 in the output.
 3. **An edited deck stops.** The neutral deck with its electron
    count changed by one stops in setup with the message of 75.4,
-   writes no `fort.2`, and `imago.py` reports failure.
+   writes no `fort.2`, and `imago.py` reports failure. The message
+   is in the run's main output, which a failed run leaves in its
+   scratch directory as `fort.20`.
 4. **A deck without the tag stops** with "NET_CHARGE label not
    found".
 5. **The refusals.** `-charge 40` on the 8-atom silicon cell (32
    valence electrons) and `-charge 1 -xanes` each stop
-   `makeinput.py` with their message and write no deck.
+   `makeinput.py` with their message, and neither leaves a deck
+   the engine can run. `-charge 1 -xanes` is refused while the
+   options are read and writes nothing. `-charge 40` is refused
+   where the electrons are counted, which is after the basis has
+   been written: it leaves an `inputs/` whose `imago.dat` ends
+   before `SHARED_INPUT_DATA`.
 6. **A core-hole deck with no charge passes the check.** One
    `-xanes` job on a small cell runs through setup in its ground
    and excited file sets without stopping in `checkNetCharge`. If

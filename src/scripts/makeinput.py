@@ -566,6 +566,14 @@ class ScriptSettings:
 
         # Misc.
         self.state_factor = rc["state_factor"]
+        # Net charge of the cell in units of the proton charge (+1 is
+        #   a cell that has lost one electron).  It lowers the electron
+        #   count by the same number (_get_elec_and_states) and is
+        #   written to imago.dat beside that count (_print_imago_input).
+        #   Read with a fall-back so that a makeinputrc.py written
+        #   before this entry existed still works; the same number is
+        #   the entry's value in the makeinputrc.py that is shipped.
+        self.net_charge = rc.get("net_charge", 0)
         self.do_basis_vis = rc["do_basis_vis"]
         self.emu = rc["emu"]
         self.no_core = rc["no_core"]
@@ -1426,6 +1434,24 @@ Defaults are given in ./makeinputrc.py or $IMAGO_RC/makeinputrc.py.
                             default=None,
                             help="State factor: num_states = factor * "
                                  "num_valence_electrons.  Default: 2.5.")
+        # The -charge option asks for a cell whose electrons do not
+        # balance its nuclei: an ion, or a defect in a charge state.
+        # The sign is the one written on an ion: -charge 1 is a cell
+        # that has LOST one electron.  The electron count written to
+        # imago.dat is lowered by the charge, and the charge itself is
+        # written beside it, so that the engine can confirm that the
+        # count it reads is the one that was asked for.  The sums over
+        # the lattice that give the electrostatic potential exist only
+        # for a neutral cell, so the engine completes a charged cell
+        # with a uniform background of the opposite charge.
+        parser.add_argument("-charge", dest="charge", type=int,
+                            default=None,
+                            help="Net charge of the cell in units of the "
+                                 "proton charge: 1 removes one electron, "
+                                 "-1 adds one.  The engine completes a "
+                                 "charged cell with a uniform background "
+                                 "of the opposite charge.  Default: 0 (a "
+                                 "neutral cell).")
         # The -bfcut option sets the exponent cutoff for negligible
         # Gaussian basis function interactions.  Default: 16.
         parser.add_argument("-bfcut", dest="bfcut", type=float, default=None,
@@ -1792,6 +1818,15 @@ Defaults are given in ./makeinputrc.py or $IMAGO_RC/makeinputrc.py.
         # Misc flags.
         if args.statefactor is not None:
             self.state_factor = args.statefactor
+        if args.charge is not None:
+            self.net_charge = args.charge
+        # A core-hole (XANES) run changes its own electron count while
+        #   it runs, and how that combines with a net charge has not
+        #   been examined, so the two are refused together.
+        if self.net_charge != 0 and self.xanes == 1:
+            sys.exit("-charge cannot be combined with -xanes: a "
+                     "core-hole run changes its own electron count, "
+                     "and the two have not been examined together.")
         if args.bfcut is not None:
             self.bf_cutoff = args.bfcut
         if args.escort is not None:
@@ -6140,6 +6175,15 @@ def _print_imago_input(settings, sc, file_set,
     imago_fh.write("NUM_ELECTRONS\n")
     imago_fh.write(f"{int(num_electrons)}\n")
 
+    # Net charge of the cell, in units of the proton charge.  Written
+    #   for every cell, zero included: the engine counts the electrons
+    #   of the neutral cell from its own data and stops unless
+    #   NUM_ELECTRONS equals that count less this charge, so an
+    #   electron count edited by hand cannot make a charged cell that
+    #   nobody asked for.
+    imago_fh.write("NET_CHARGE\n")
+    imago_fh.write(f"{int(settings.net_charge)}\n")
+
     # Thermal smearing.
     imago_fh.write("THERMAL_SMEARING_SIGMA__SIGMA_CUTOFF\n")
     imago_fh.write(f"{settings.therm_smear_main} 11.5\n")
@@ -6772,9 +6816,16 @@ def _get_elec_and_states(settings, nuc_charge, num_total_core_states,
     """Compute the number of electrons and states to use.
 
     After orthogonalization, the number of electrons in the calculation is
-    the total nuclear charge minus the core-state charge.  The number of
+    the total nuclear charge minus the core-state charge, less the net
+    charge of the cell (settings.net_charge, in units of the proton charge,
+    so that a charge of +1 removes one electron).  The number of
     states for each basis size is the lesser of (num_electrons × state_factor)
-    and the total number of valence states.
+    and the total number of valence states.  It is derived from the charged
+    count, so a cell with an electron added is given the states to hold it.
+
+    Every user of the electron count (the deck, the memory estimate and the
+    summary) calls this function, so the charge is applied here and nowhere
+    else.  A charge that leaves no valence electron stops the script.
 
     Parameters
     ----------
@@ -6788,7 +6839,12 @@ def _get_elec_and_states(settings, nuc_charge, num_total_core_states,
     num_electrons : int
     num_states_used : list [0, MB, FB, EB]
     """
-    num_electrons = int(nuc_charge - num_total_core_states[1] * 2)
+    neutral_electrons = int(nuc_charge - num_total_core_states[1] * 2)
+    num_electrons = neutral_electrons - settings.net_charge
+    if num_electrons < 1:
+        sys.exit(f"A net charge of {settings.net_charge} leaves "
+                 f"{num_electrons} valence electrons in a cell that "
+                 f"holds {neutral_electrons} when neutral.")
 
     num_states_used = [0, 0, 0, 0]
     for basis in range(1, 4):
@@ -7901,6 +7957,7 @@ def print_summary(settings, sc):
         # System statistics.
         f.write(f"Number of Atoms         =  {settings.num_atoms}\n")
         f.write(f"Number of Electrons     =  {int(num_electrons)}\n")
+        f.write(f"Net Charge of the Cell  =  {int(settings.net_charge)}\n")
         f.write(f"Number of States        ="
                 f" {num_states_used[1]}"
                 f" {num_states_used[2]}"

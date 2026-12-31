@@ -20,6 +20,10 @@ module O_Input
    ! Define shared control variables that are used by all (or most) programs.
    integer :: numStates    ! The total number of states in the system.
    integer :: numElectrons ! The number of electrons in the system.
+   integer :: netCharge ! The net charge of the cell that the input asks
+         ! for, in units of the proton charge: +1 when one electron has
+         ! been removed, -1 when one has been added, 0 for a neutral cell.
+         ! Note the sign: it is opposite to a count of electrons.
 
    ! Define control variables that apply only to the main program or its
    !   population subroutine (used by many other programs).
@@ -388,6 +392,12 @@ subroutine readSharedControl(readUnit,writeUnit,inSCF)
    call readData(readUnit,writeUnit,numElectrons,len('NUM_ELECTRONS'),&
       & 'NUM_ELECTRONS')
 
+   ! Read the net charge of the cell that the input asks for. The tag is
+   !   required, zero included. It is compared with the electron count in
+   !   checkNetCharge, once the number of core states is known.
+   call readData(readUnit,writeUnit,netCharge,len('NET_CHARGE'),&
+      & 'NET_CHARGE')
+
 
    ! Read the thermal smearing parameters.
    call readData(readUnit,writeUnit,thermalSigma,maxThermalRange,&
@@ -409,6 +419,106 @@ subroutine readSharedControl(readUnit,writeUnit,inSCF)
 
 
 end subroutine readSharedControl
+
+
+! Confirm that the electron count of the input is the one that belongs to
+!   the net charge the input asks for, and stop the run if it is not.
+!
+! WHAT A NET CHARGE IS. A cell is neutral when its electrons balance the
+!   charge of its nuclei. A cell that has lost or gained electrons (an ion,
+!   or a defect that has trapped or released a carrier) has net charge. The
+!   charge is given in units of the proton charge, so +1 is a cell with one
+!   electron REMOVED. The sums over the lattice that give the electrostatic
+!   potential exist only for a neutral cell; a charged cell is completed
+!   by a uniform background of the opposite charge, which is what leaving
+!   out the term of zero wave vector in the reciprocal-space sum amounts to
+!   (see sumElecStatEnergy in scfEnergy.F90 for what that does to the
+!   energy).
+!
+! WHY THE CHECK. The input holds two numbers: NUM_ELECTRONS, the valence
+!   electrons that the states are filled with, and NET_CHARGE. makeinput
+!   writes both from its -charge option. If only the electron count were
+!   read, an edit of that one line, made on purpose or by mistake, would
+!   produce a charged cell that looks like any other run. So the count of
+!   the NEUTRAL cell is made here from the program's own data, not from
+!   anything the input says about it:
+!!     neutral electrons = (sum of the nuclear charges of all sites)
+!!                         - 2 * (number of core states of the cell)
+!   The core states are orthogonalized out of the problem and each holds
+!   two electrons, so what remains is the valence electrons of the neutral
+!   cell. The run continues only if
+!!     NUM_ELECTRONS = neutral electrons - NET_CHARGE
+!
+! WHEN IT IS CALLED. From getImplicitInfo of imago.F90, after the core
+!   dimension has been counted (getAtomicSiteImplicitInfo); that is the
+!   first moment at which every number used here exists, and it is before
+!   any integral is computed. A core-hole run changes numElectrons later,
+!   while it fills the states; that is after this check.
+!
+! Reads from other modules:
+!    coreDim             Number of core states of the cell.
+!    numPotSites         Number of potential sites (one for each atom).
+!    potSites            For each site, the potential type it belongs to.
+!    potTypes            For each potential type, its nuclear charge.
+subroutine checkNetCharge
+
+   ! Import necessary modules.
+   use O_Kinds
+   use O_AtomicSites, only: coreDim
+   use O_PotSites, only: numPotSites, potSites
+   use O_PotTypes, only: potTypes
+
+   ! Make sure no funny variables are defined.
+   implicit none
+
+   ! Define the local variables of this routine.
+   integer :: i ! Loop index over the potential sites.
+   real (kind=double) :: nuclearCharge ! Sum of the nuclear charges of
+         ! every site of the cell, in units of the proton charge.
+   integer :: neutralElectrons ! Valence electrons of the cell when its
+         ! electrons balance its nuclei.
+
+   ! Add up the nuclear charge of every site of the cell.
+   nuclearCharge = 0.0_double
+   do i = 1, numPotSites
+      nuclearCharge = nuclearCharge + &
+            & potTypes(potSites(i)%potTypeAssn)%nucCharge
+   enddo
+
+   ! The nuclear charge of every element is a whole number, so the sum must
+   !   be one. A sum that is not means that a fraction of charge has been
+   !   put on some nucleus, which was once the way to imitate a charged
+   !   cell. It is not supported: the comparison below needs whole numbers.
+   if (abs(nuclearCharge - real(nint(nuclearCharge),double)) > &
+         & 1.0e-6_double) then
+      write (20,*) 'The nuclear charges of the cell add up to', &
+            & nuclearCharge
+      write (20,*) 'which is not a whole number. A cell with a fractional'
+      write (20,*) 'nuclear charge is not supported; state a net charge'
+      write (20,*) 'with the -charge option of makeinput instead.'
+      stop
+   endif
+
+   ! Each core state holds two electrons that take no part in the valence
+   !   problem.
+   neutralElectrons = nint(nuclearCharge) - 2 * coreDim
+
+   ! Every run states the charge it was asked for, zero included.
+   write (20,*) 'Net charge of the cell asked for:', netCharge
+
+   ! Removing electrons makes the charge positive, hence the minus sign.
+   if (numElectrons /= neutralElectrons - netCharge) then
+      write (20,*) 'NUM_ELECTRONS and NET_CHARGE of the input disagree.'
+      write (20,*) 'Electrons of the neutral cell:', neutralElectrons
+      write (20,*) 'NET_CHARGE:', netCharge
+      write (20,*) 'NUM_ELECTRONS expected:', neutralElectrons - netCharge
+      write (20,*) 'NUM_ELECTRONS found:', numElectrons
+      write (20,*) 'Make the input again with makeinput and its -charge'
+      write (20,*) 'option; do not edit either number by hand.'
+      stop
+   endif
+
+end subroutine checkNetCharge
 
 
 subroutine readMainControl(readUnit,writeUnit)

@@ -178,6 +178,9 @@ def parameters_and_defaults():
 
         # ---- Misc defaults ----
         "state_factor":     2.5,
+        # Net charge of the cell in units of the proton charge:
+        #   1 means one electron removed, -1 one added, 0 neutral.
+        "net_charge":       0,
         "do_basis_vis":     0,
         "emu":              0,
         "no_core":          0,       # 0=core orbitals orthogonalized out
