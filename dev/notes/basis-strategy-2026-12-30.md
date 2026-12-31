@@ -339,11 +339,86 @@ and costs under a second, and then the solids. The engine allows p
 to use fewer Gaussians than s (TODO R25); silicon's three narrowest
 p Gaussians are worth 0.001.
 
+**The first scores of the shipped basis** under these conditions
+(`trial/free/yardstick.txt`): energy above the free basis in the
+same orbital list, for each atom. Each solid was run with two
+enlarged potential lists; the last column is how far the scores
+differ between them.
+
+| Solid | Minimal | Full | Extended | Between lists |
+| --- | --- | --- | --- | --- |
+| Silicon | 35.8 | 6.4 | 1.1 | 0.1 |
+| Magnesium oxide | 19.1 | 2.3 | 1.0 | 0.1 |
+| Potassium metal | 41.0 | 1.2 | 0.2 | 0.2 |
+| Water molecule | 60.6 | 23.2 | 10.5 | 0.3 |
+
+The potential lists were: one and two wider terms for silicon and
+potassium; two and three wider terms for water; one wider term,
+and doubled density, for magnesium oxide. The absolute energies
+differ between the two lists by up to 1.4, but reference and
+candidate move together. The extended basis is within about 1 of
+the limit of its list in the three solids. The full basis is
+uneven. Water is far off at every size. The shipped potential
+lists had flattered the minimal basis: silicon's scored 19 for
+each atom with the shipped list. No run with the shipped basis
+printed the warning of a near-singular overlap. A reference costs
+12 to 87 s where the extended basis costs 1 to 9 s.
+
+These scores are the contraction's error alone. Oxygen's orbital
+list has no d Gaussians and silicon's no f, so the reference lacks
+them as well; the list's error needs a second reference in a more
+generous list, not yet run.
+
+**The error of an energy difference.** Each system was run at a
+second geometry: the lattice constant shortened by 3%, and for
+water the two O-H bonds lengthened by 5%. The table gives the
+change of energy from the first geometry to the second in the
+reference, and how far each basis is from that, for each cell
+(two atoms for silicon and magnesium oxide, one for potassium,
+three for water).
+
+| System | Reference | Minimal | Full | Extended |
+| --- | --- | --- | --- | --- |
+| Silicon | +5.74 | +6.84 | +2.02 | +0.17 |
+| Magnesium oxide | +2.87 | +2.90 | +0.73 | +0.30 |
+| Potassium metal | -5.42 | -0.34 | -0.48 | -0.01 |
+| Water molecule | -0.55 | -22.6 | -11.3 | -6.1 |
+
+In the three solids the error of the difference is several times
+smaller than the error of the energy, and the extended basis is
+within 0.3. In the minimal and full bases it is not small against
+the difference itself: silicon's minimal basis more than doubles
+it. Water is wrong at every size, in the direction of a bond that
+is too long.
+
+**Which element limits water.** With the functions of one element
+free and the other in its shipped basis, at the first geometry,
+above the reference for the molecule:
+
+| Oxygen | Hydrogen | Above the reference |
+| --- | --- | --- |
+| extended | extended | 31.5 |
+| free | extended | 19.6 |
+| extended | free | 3.5 |
+| full | free | 4.0 |
+
+Hydrogen's functions are what is missing. With hydrogen free,
+oxygen's full basis is as good as its extended. Two cautions. The
+free functions of hydrogen sit 0.96 Angstrom from the oxygen and
+so serve it too; the test says the region of the bond is poorly
+drawn, more than it says whose functions should draw it. And the
+run of the third row did not converge in 50 iterations (its energy
+had settled to 0.002); the run with oxygen free and hydrogen in
+its full basis stopped with "Total energy is positive", not
+explained.
+
 ## 8. What Is Open
 
-- No reference run has yet been made under the conditions of
-  section 7. The free runs that exist used the shipped potential
-  lists.
+- The scores so far cover three solids and a molecule. Quartz,
+  potassium chloride and copper, the list's error, and the lowest
+  empty states have not been scored.
+- Why the shipped basis of hydrogen falls so far short in water,
+  and whether the same holds for hydrogen in a solid.
 - Whether a potential list can be found for quartz, and for dense
   solids, that is adequate and still lets the fit and the cycle
   work. The range between too small and too large is narrow.
