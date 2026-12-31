@@ -527,6 +527,48 @@ weaker in the oxide than in its own crystal. (The lists were two
 wider terms for every type; a run with silicon free takes about
 five minutes.)
 
+**The same comparison for silicon** (`trial/free/silicon.txt`,
+`silicon_quartz.txt`). The full basis adds a 4s, a 4p and a 3d to
+silicon, shipped with mean radii 3.46, 3.51 and 3.63; the d has no
+occupied orbital to be split from. The silicon crystal is scored
+above its reference for each cell of two atoms; quartz above the
+run with silicon free, for each cell of nine atoms, with oxygen
+split (2 Gaussians) throughout.
+
+| Added s and p | Added d | Silicon crystal | Quartz |
+| --- | --- | --- | --- |
+| shipped | shipped | 12.8 | 207.6 |
+| shipped | wall at 3 | 4.9 | 44.5 |
+| shipped | wall at 3.5 | 3.3 | |
+| shipped | wall at 4 | 3.7 | 52.0 |
+| shipped | wall at 5 | 5.6 | |
+| shipped | one Gaussian, 0.50 | 9.4 | 87.2 |
+| split 1 | wall at 3 (quartz), 4 (crystal) | 9.4 | 31.6 |
+| split 2 | the same | 11.4 | 41.5 |
+| split 3 | the same | 24.4 | 90.7 |
+| wall at 4 (quartz), 6 (crystal) | the same | 3.3 | 51.1 |
+| split 2 | shipped | 26.3 | 230.6 |
+
+- **Silicon's fault is its d function.** A d confined by a wall at
+  3 to 4 (mean radius 1.8 to 2.3) removes 163 of the 208 in quartz
+  and 9 of the 13 in the crystal. With it the full basis of the
+  crystal (3.3) is close to the shipped extended basis (2.2).
+- **The split does little for silicon's s and p.** The shipped
+  functions are as good or better in the crystal; in quartz the
+  widest split gains 13 and a narrower one loses. Silicon's 3s and
+  3p already reach as far as the list allows, so "the widest k
+  Gaussians" is a different thing here than for oxygen: a split at
+  a chosen radius would be the fair test and was not made.
+- **The partner effect again:** beside the shipped d the split
+  looks harmful (26 and 231), beside the walled d it does not.
+- A walled function for a new angular momentum, a split for one
+  that has an occupied orbital: that is what the three elements
+  have in common. The wall is second best for s and p everywhere
+  and best for d.
+
+Not done for silicon: the second geometry, the extended basis, and
+a full reference for quartz with an adequate potential list.
+
 ## 8. What Is Open
 
 - The scores so far cover three solids and a molecule. Quartz,
