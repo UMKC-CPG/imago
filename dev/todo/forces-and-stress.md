@@ -455,6 +455,28 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   atoms for the setup stages and the force (PSEUDOCODE 73.4).
   The force has its own statement of the walk and the four
   setup stages each keep theirs. Not needed for the plain case.
+  RULED 2026-12-31: not to be done now. A shared walk would
+  have to carry many small differences between the stages and
+  could easily go wrong; the walks are kept apart and kept in
+  agreement by maintaining one set of guards. A test on four
+  systems the same day (PSEUDOCODE 73.11, item 9) found the
+  walks to cover the same pairs: every difference between the
+  matrices of the force walk and of the setup is the cut of
+  task F32.
+- [ ] F32. The setup sets every stored matrix element below
+  1e-10 to zero (`makeValeVale`, `makeValeValeGamma` in
+  `intgOrtho.F90`; only when there are core functions). Found
+  2026-12-31 (PSEUDOCODE 73.11, item 9). Each potential
+  Gaussian has its own matrix, cut separately and then
+  multiplied by its coefficient, so the Hamiltonian of the
+  cycle is off by 2e-9 (water) to 1.6e-8 (KNbO3) in an element
+  and its eigenvalues by up to 1e-5 in the highest unoccupied
+  states. The force is the derivative of the Hamiltonian
+  without the cut. An element that crosses 1e-10 as an atom
+  moves makes a small step in the energy. Needs a ruling: keep
+  the cut, lower it, or remove it; removing it changes every
+  reference run in the last digits. No DESIGN section states
+  the cut.
 - [ ] F28. The force PSEUDOCODE (sections 70 to 73, drafted
   2026-12-30). Checked by `/refine` on 2026-12-30 against
   ARCHITECTURE 20 and DESIGN 42 and 44, and corrected: the

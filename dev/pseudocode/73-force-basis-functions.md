@@ -756,6 +756,10 @@ eigenvalues can be compared with the run's.
    every k-point, and 6e-6 to 8e-6 for the eigenvalues. Both
    decks are converged only to about 1e-4 in the potential,
    which is what the eigenvalue figures show.
+   **That last sentence was wrong** (found 2026-12-31, item 9):
+   the eigenvalue figures do not fall when the decks are
+   converged to 1e-9. They come from the setup, which sets
+   every stored matrix element below 1e-10 to zero.
 3. **The identity of DESIGN 42.6.**
    `src/tests/test_force_core_identity.py`, two tests, both
    pass; the second shows that the identity fails without the
@@ -798,6 +802,42 @@ eigenvalues can be compared with the run's.
    xc-overlap -0.405564, xc-mesh +0.341308.
 8. **Two processes.** Water on two processes (`force_mpi/`)
    gives the force of the serial engine to 1.2e-14.
+9. **The walk of the force against the walks of the setup,
+   2026-12-31** (asked for with the ruling on task F27; runs
+   `force_walk_*` in `jobs/claude/force_basis_functions/`, the
+   test engine with the additions of `walk_patch.py` in the
+   scratch source only). Water, silicon (216 k-points), KNbO3
+   (125 k-points) and quartz, converged to 1e-9. The matrices
+   in the orthogonalized valence functions that the force walk
+   gives were compared element by element with the ones the
+   cycle assembles from what the setup stored:
+   - overlap: equal to 3e-14 at worst;
+   - kinetic energy plus attraction to the nuclei (water,
+     silicon): equal to 1.5e-14;
+   - with the fitted potential: different by 2e-9 (water,
+     silicon), 5e-9 (quartz) and 1.6e-8 (KNbO3), and the
+     eigenvalues by 1e-7 to 1e-5 in the highest unoccupied
+     states (about 1e-9 in the occupied states of water).
+
+   The difference is not in the walks. For one potential
+   Gaussian at a time on water, the two matrices agree to
+   rounding for every Gaussian but the sharpest ones, and there
+   the setup's matrix holds an exact zero wherever the force
+   walk has a value below 1e-10 (the largest difference found
+   is 9.99e-11). For the oxygen atom with itself, and each
+   hydrogen with itself, the 912 pairs of primitives give the
+   same integrals in both walks. The zeros are made by
+   `makeValeVale` and `makeValeValeGamma` (`intgOrtho.F90`),
+   which set every element of a packed matrix below 1e-10 to
+   zero when there are core functions. Each potential Gaussian
+   has a matrix of its own, cut separately and then multiplied
+   by a coefficient of up to about 100, which gives the figures
+   above. The rule of the setup that lets a later potential
+   Gaussian skip a cell an earlier one did not reach
+   (`checkElecPotInteraction`) was switched off in a scratch
+   engine and changes no stored element. Gold was not tested:
+   the force stage refuses partly filled states. Whether the
+   cut should stay is task F32.
 
 **Cost.** On one core the force stage takes 10 seconds on KNbO3
 (5 atoms, 6 k-points) and on quartz (9 atoms), against 17 and
