@@ -476,7 +476,48 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   moves makes a small step in the energy. Needs a ruling: keep
   the cut, lower it, or remove it; removing it changes every
   reference run in the last digits. No DESIGN section states
-  the cut.
+  the cut. THE PROGRAMMER, 2026-12-31: the zeros were put in to
+  make the stored file compress better, and a much smaller file
+  was the only consequence looked at; the others were not
+  checked and the force was not in view. The cut is to be
+  evaluated (what it costs in accuracy, what it saves in file
+  size), its value reconsidered, and the choice documented in
+  DESIGN.
+  MEASURED 2026-12-31 with a scratch engine in which the cut is
+  set when the run starts (`cut_patch.py`, `cut_runs.sh`,
+  `cut_compare.py` and the runs `cutrun_1em10`, `cutrun_1em16`,
+  `cutrun_none` in `jobs/claude/force_basis_functions/`), on
+  the 21 serial reference runs:
+  (a) Runs that are not relativistic and not spin-polarized
+  (silicon, KNbO3, water, helium): the total energy does not
+  change in its eight printed decimals.
+  (b) SCALAR RELATIVISTIC RUNS CHANGE, and by far more than
+  the cut would suggest. Change of the total energy when the
+  cut is lowered to 1e-16 or removed, in hartree: quartz
+  +6e-5 and +7e-5; KNbO3 +8.6e-3 (two runs); gold +48.5 (from
+  -84.149 to -35.685, and 8 iterations in place of 17). The
+  kinetic and mass-velocity energies hardly move; the Darwin
+  energy does: for gold it is -52.7 hartree with the cut and
+  +0.13 without. The Darwin correction is a set of
+  coefficients on the potential Gaussians, largest on the
+  sharpest ones, whose matrices are the ones the cut empties
+  (PSEUDOCODE 73.11, item 9). That mechanism is inferred from
+  those two facts and has not been traced through the code.
+  (c) The results with the cut at 1e-16 and with no cut agree
+  (gold to 3e-8 hartree), so 1e-10 is the outlier.
+  (d) The three iron runs (spin-polarized, not converged in 50
+  iterations) change by 2e-8 to 7e-3; they are not a clean
+  measure.
+  (e) Size of the stored file, megabytes, at 1e-10 / 1e-16 /
+  no cut: silicon 3.1 / 3.2 / 3.7; KNbO3 13.4 / 14.5 / 22.0;
+  gold 7.6 / 7.8 / 9.4; quartz 16.8 / 17.2 / 17.2; water
+  1.2 / 1.2 / 1.2. Between 44 and 63 percent of the elements
+  are below 1e-10, and nearly all of those are below 1e-16
+  too, so a cut at 1e-16 keeps most of the saving.
+  CONSEQUENCE: every scalar relativistic result made with the
+  cut at 1e-10 is suspect, the reference baselines included.
+  That belongs to the relativistic work as much as to this
+  list.
 - [ ] F28. The force PSEUDOCODE (sections 70 to 73, drafted
   2026-12-30). Checked by `/refine` on 2026-12-30 against
   ARCHITECTURE 20 and DESIGN 42 and 44, and corrected: the
