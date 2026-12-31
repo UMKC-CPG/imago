@@ -611,5 +611,154 @@ All under `jobs/claude/basis_reach/`. None is in the repository.
   `pot_extend.py`, `c_run.sh` (an enlarged potential list);
   `validate.txt`, `potfit.txt`; one directory for each run. Runs
   named `p_...` have the core apart, `n_...` the core in the
-  valence, `v_...` and `..._free` a free basis.
+  valence, `v_...` and `..._free` a free basis. `y_free.sh`,
+  `yardstick.txt` (the first scores); `h_basis.py`, `el_basis.py`,
+  `hydrogen.txt`, `oxygen.txt`, `silicon.txt`,
+  `silicon_quartz.txt` (the comparisons of constructions).
 - Scratch: `$IMAGO_TEMP/imago/jobs/claude/basis_reach/`.
+
+## 10. Proposal: How the Added Functions Are Made
+
+Written 2026-12-31 for the programmer's review. Nothing in this
+section is decided. It rests on three elements (hydrogen, oxygen,
+silicon) in five systems, at the full basis only, and says so
+where a rule comes from two cases.
+
+### 10.1 The three kinds of function
+
+1. **An occupied orbital** (core or valence). The atom's own, from
+   the atom solved with the engine's Hamiltonian. No setting. This
+   is the minimal basis, and it is as decided in section 2.
+2. **A split function**: an added function of an angular momentum
+   that has an occupied valence orbital. It is the outer part of
+   that orbital. It takes the next label (the split of oxygen's 2p
+   is "3p").
+3. **A confined function**: an added function of an angular
+   momentum that no occupied valence orbital has (hydrogen's p,
+   silicon's d). It is the lowest state of that angular momentum
+   in the atom's own potential with a confining wall added.
+
+The full basis adds one split function for each angular momentum
+of the valence, and one confined function of the next angular
+momentum where the element has one today. The extended basis is
+not proposed here (10.5).
+
+### 10.2 The setting of each, and what would fix it from the atom
+
+**The split function: its size.** In the trials it was "the widest
+k Gaussians of the orbital", which is a setting that means
+different things for different elements. The proposal is to state
+it as a size and let the number of Gaussians follow: the split
+function's mean radius is a fixed multiple of the occupied
+orbital's. What the trials gave:
+
+| Orbital | Its mean radius | Best split | Ratio |
+| --- | --- | --- | --- |
+| H 1s | 1.64 | 2.24 | 1.4 |
+| O 2s | 1.15 | 1.74 | 1.5 |
+| O 2p | 1.27 | 2.54 | 2.0 |
+| Si 3s | 2.15 | (shipped 4s: 3.46) | (1.6) |
+| Si 3p | 2.63 | (shipped 4p: 3.51) | (1.3) |
+
+A ratio of about 1.5 covers the first three within the coarseness
+of the trial (the next choice on either side was worse by 2 to 5
+for the molecule). It also explains silicon: the widest function
+its list can hold has a ratio of 1.2 for p, short of 1.5, and the
+shipped functions, at 1.3 to 1.6, are the nearest thing on offer.
+On this reading silicon's split is not a failure of the split but
+of the list's reach, which is the question of 10.3.
+
+**The confined function: the wall's radius.** The two cases:
+
+| Element | Best wall | Its mean radius | Occupied peak |
+| --- | --- | --- | --- |
+| H (p) | 1.5 | 1.13 | 1.07 (1s) |
+| Si (d) | 3 to 3.5 | 1.82 to 2.04 | 1.77 (3s), 2.10 (3p) |
+
+"Occupied peak" is the radius at which the outermost occupied
+orbital has its maximum. In both, the confined function sits at
+that radius, which is where a function that reshapes the occupied
+orbital should be. The proposed rule: choose the wall so that
+the confined function's mean radius equals the radius of the
+maximum of the outermost occupied orbital. Two cases are not a
+law; the rule is a starting value.
+
+Both settings are then numbers of the atom (a ratio, and a peak
+radius that `atomRSCF` already reports), not of any solid, and one
+value of each would serve every element. That is what makes them
+a reference point: the later refinement with forces adjusts two
+numbers, or a few for each element, and not the Gaussian lists.
+
+### 10.3 The orbital list is then set by the occupied orbitals
+
+With the added functions made this way the smallest exponent no
+longer shapes them, and it can be chosen for its other job alone:
+to hold the outermost occupied orbital of the `scalar` atom to a
+stated share (section 3: 98 to 99% leaves today's good elements
+where they are), and to hold the split function of 10.2. The
+second is the stricter for silicon, and it is what the list should
+be tested against there.
+
+### 10.4 What the engine and the tools would need
+
+- **The engine: nothing.** It takes any coefficients, uses the
+  principal quantum number as a label, and computes each pair of
+  Gaussians once whatever the functions are (section 5).
+- **`basisContract`** would gain the two constructions. The split
+  needs only the coefficients it already has. The confined
+  function needs the atom's potential on the grid, which
+  `atomRSCF` provides, and a wall; DESIGN 27 (set aside) already
+  describes a potential for added functions and is the place to
+  look before writing anything.
+- **The contract input** would gain the two settings in place of
+  nothing: today the added functions have no setting at all.
+- **The Python tools that read orbital labels** have to be checked
+  for an assumption that a label names an atomic state.
+
+### 10.5 What the proposal does not cover
+
+The programmer's response to this list (2026-12-31): none of it is
+a second-class issue. Accurate spectra are a main attraction of
+the code, they rest on the extended basis and the empty states,
+and a change to the basis that harms them may be very hard to put
+right afterwards. So the items below are conditions of the
+proposal and not its remainder: it is not ready for a ruling until
+the empty states and a spectrum have been compared and the
+extended basis has been treated with the same care as the full
+basis. The shipped basis stays reproducible throughout, so that
+any change can be undone.
+
+- **The extended basis.** Not tested. The idea on the table is the
+  full basis plus functions of the atom that has lost charge or
+  has a core hole, for spectra (section 5).
+- **Metals, and elements with d or f electrons.** None tested.
+  Potassium metal is the one case where the occupied orbital
+  itself was cut by the list.
+- **Anions.** In lithium hydride the split cost 0.5 for each cell;
+  one case.
+- **The potential list.** The tie between the two lists (section
+  6) stands whatever the construction; a more compact added
+  function should make the charge easier to fit, and that was not
+  measured.
+- **Empty states and spectra.** Principle 18 asks that a
+  construction be tested on more than energy. Every score so far
+  is an energy. A compact added function may serve the lowest
+  empty states less well than a wide one, and the extended basis
+  is where that would be answered.
+- **Ionic radii.** The element data has none. If a setting turns
+  out to need the size of an ion, the source is Shannon, Acta
+  Cryst. A 32, 751 (1976), which the programmer has to hand; the
+  rules of 10.2 do not need it.
+
+### 10.6 The checks that would come before any ruling
+
+1. Make the split at a stated size (10.2) and repeat the three
+   elements: does a ratio of 1.5 reproduce the best scores?
+2. Give silicon a list that can hold a split of that size, with a
+   potential list that can draw it, and see whether its split then
+   gains as oxygen's does.
+3. Apply both rules, unchanged, to elements that were not used to
+   find them (magnesium, potassium, chlorine, copper), in the
+   solids of section 7. This is the test the rules could fail.
+4. Score the lowest empty states for the old and the new full
+   basis in silicon and quartz.
