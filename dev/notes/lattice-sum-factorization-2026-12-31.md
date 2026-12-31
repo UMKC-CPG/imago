@@ -7,9 +7,15 @@ against the integral routines of `imago`, and two extensions of the
 paper's idea that came out of the discussion.
 
 **Nothing in this note has been run.** Every count and every gain
-below is derived on paper from the cutoff formulas of
+in sections 1 to 9 is derived on paper from the cutoff formulas of
 `src/imago/gaussRelations.f90` and the exponents of the shipped
 database. Section 9 says what would have to be measured first.
+
+Section 10 was added later the same day. It concerns the routine
+that computes one integral, apart from any lattice sum, and it
+corrects several statements made in the discussion before they were
+checked. Its counts of operations were made on the generated source;
+no timing has been made there either.
 
 Lengths are in Bohr. "The stage" means the electronic potential
 integrals, the time stamp `Electronic Potential Integrals`, which
@@ -35,6 +41,9 @@ integrals, the time stamp `Electronic Potential Integrals`, which
 - The choice between the present routine and a factorized one can be
   made inside the loop, for each alpha pair and potential site, from
   the count of images. Only the break-even count is empirical.
+- For one integral, with no lattice sum, the separated form costs
+  about the same arithmetic as the present recurrences (section 10).
+  It makes the lattice sums possible; by itself it is not faster.
 
 ## 2. What Lafon Proposes
 
@@ -108,8 +117,14 @@ which is a sphere of 8,000 to 33,000 cubic Bohr.
 
 - **Large cells.** The cost of the stage is the number of atom
   triples times the number of primitive Gaussians, which no
-  factorization of a lattice sum reduces. With one image a separated
-  sum needs three exponentials where the present routine needs one.
+  factorization of a lattice sum reduces. A sum separated by
+  direction evaluates one exponential for each image along each
+  direction: 3N of them, where the present routine evaluates one for
+  each of the N^3 images. That is 9 against 27 for three images
+  along each direction, and 3 against 1 for a single image, which is
+  why a large cell must stay on the present routine. (For a single
+  image the form of section 10.5 keeps one exponential in front of
+  the three tables, so it loses nothing, but it gains nothing.)
 - **Small cells.** The stage is 45 to 77 percent of a small run in
   the time map of the performance ledger. A gain of ten on the stage
   would then shorten the whole run by a factor of about 1.7 to 3.3.
@@ -336,3 +351,260 @@ The generated integrals have had defects before (BUG-033 and BUG-034).
   the rule that chooses between them) and DESIGN (the sums of
   sections 5 and 6), with an inventory of what `electronicPE`
   receives and returns before any pseudocode.
+- **For section 10:** a count of calls for each case of
+  `l1l2switch` in a few typical materials; a profile of the stage
+  that separates the tests, the exponential and power calls, and the
+  arithmetic; and the vector overlap routine timed again with the
+  wider instructions and the vector math routines enabled.
+
+## 10. The Routine for One Integral
+
+The discussion went on from the lattice sums to the routines of
+`src/imago/gaussIntegrals.f90` themselves: the vector versions tried
+before the move to `imago`, the chain of tests on `l1l2switch`, and
+whether the recurrences should be written out as explicit terms.
+Several first answers were too strong. This section records the
+corrected positions. All of it comes from reading the sources and
+counting; none of it is timed.
+
+### 10.1 The Order of the Tests on `l1l2switch`
+
+**First statement, withdrawn:** that the present order of the tests
+is probably wrong. **Corrected:** for a material with s and p
+orbitals only, the present order is already the best one.
+
+- The switch is set from the two exponents of the pair, not from the
+  material. Each exponent carries the highest angular momentum that
+  uses it. The widest exponents of an atom are used by all of its
+  orbital types, the tightest by s alone.
+- A pair of wide exponents reaches third centres out to 12 to 20
+  Bohr; a pair of tight ones reaches only the nearest. Most calls
+  therefore come from wide pairs, and wide pairs carry the highest
+  angular momentum the two atoms have.
+- In `electron3CIntg` the order of the tests is 34, 17, 33, 65, 129,
+  18, 66, 130, 20, 36, 68, 132, 24, 40, 72, and 136 last. Case 34 is
+  p with p, case 68 is d with d, case 136 is f with f.
+
+So in a material of s and p orbitals the commonest case is tested
+first. With d orbitals the commonest case is tested eleventh, and
+with f orbitals last. The order is poor only for the less common
+materials. The chain is expected to be cheap in any case: the value
+does not change within the loop over images, so the processor
+guesses the outcome of each test correctly, and each call also makes
+one exponential and one power call that should cost more than the
+whole chain.
+
+Two changes remain worth considering. The switch depends on the
+alpha pair alone, yet it is recomputed and tested inside the
+innermost loop over images in `electronicPE`. One routine for each
+case, chosen once for the alpha pair and given the whole list of
+third centres, would remove the tests and allow the quantities of
+section 10.6 to be computed once. A `select case` on an index from 1
+to 16 is the small interim change.
+
+### 10.2 The Vector Routines and the Cache
+
+`src/imago/gaussIntegrals.vec.f90` is the file of the old tree
+(`v34/src/olcao`) with a licence header added. Of its routines only
+`overlap2CIntgVec` was ever called, from `integralsSCF.vec.F90`;
+`electron3CIntgVec` has no caller. The earlier test was therefore
+made on the cheapest stage.
+
+The routine computes one element for every alpha pair, then the next
+element for every alpha pair, with arrays `pc(pairs,20,20)` and
+`sh(pairs,16,16)`.
+
+**First statement, withdrawn:** that these arrays, 1.4 MB and 0.9 MB,
+fall out of the fastest memory and that this explains the slow
+result. Those sizes are for f with f and all 441 pairs of two atoms
+with 21 exponents each. **Corrected:** only the columns that are
+touched count.
+
+- The compute nodes (Xeon Gold 6252) have 32 KB of the fastest
+  memory for each core, which is 4,096 double-precision numbers, and
+  1 MB at the next level, which is about three times slower to
+  reach.
+- For s and p only, about 47 columns are touched: 16 Cartesian
+  elements, 16 results, and the work arrays. With 441 pairs that is
+  about 166 KB; with the hundred or so pairs that survive the test
+  on distance it is about 38 KB.
+- With d orbitals it is about 640 KB for 441 pairs, and with f
+  orbitals more than 2 MB.
+
+For the common case the cache is at most a small cost. The larger
+cost is expected to be this: the present routine computes the 16
+elements of an s and p pair in about 30 operations on values the
+processor holds internally, with almost no traffic to memory, while
+the vector routine reads two or three columns from memory and writes
+one for every element. The caller adds to it by building lists of
+segments for every atom pair and image and by scattering the results
+through a list of indices.
+
+If the kernels are vectorized again, the loop to vectorize is the
+one over third centres for a single alpha pair. Every third centre
+takes the same path through the code, so no segments are needed and
+the arrays stay small.
+
+### 10.3 The Width of the Vectors and the Math Routines
+
+- A processor can apply one instruction to several numbers at once.
+  The instructions that every 64-bit Intel or AMD processor has
+  handle two double-precision numbers. Later processors handle four,
+  and these nodes handle eight. Unless told otherwise the compiler
+  uses only the two-wide instructions, so that the program runs on
+  any such processor. The option `-march=native` lets it use all
+  that the build machine has; the executable then fails on an older
+  node.
+- The exponential and the general power are routines of the math
+  library, not instructions of the processor. The library has
+  versions that take several numbers in one call, and the file that
+  tells gfortran of them is present on this system
+  (`/usr/include/finclude/math-vector-fortran.h`). As far as is
+  known here, gfortran uses them only when allowed to relax the
+  strict rules of rounding (`-ffast-math` or a narrower option).
+  Whether the gfortran 15.2 of the conda environment finds that file
+  has not been checked.
+
+The release build for gfortran is `-O3` alone (`CMakeLists.txt`). The
+earlier vector test is therefore expected to have run two numbers at
+a time, with the exponential still called once for each pair. That
+limits the gain to less than a factor of two before the costs of
+section 10.2 are counted.
+
+### 10.4 An Array Element or a Written-Out Expression
+
+The question was whether, at low angular momentum, a line such as
+
+```fortran
+pc(1,20) = PB(3)*pc(1,7) + inv_2zeta*(2*pc(1,4))
+```
+
+would be better with `pc(1,7)` and `pc(1,4)` replaced by their own
+expressions, in the way a sort changes to a simpler method for a
+short list.
+
+**First statement, withdrawn:** that the cost of the present form is
+a chain of dependent loads and stores. **Corrected:** the compiler
+treats the two forms almost alike, and there is no size at which the
+written-out form wins.
+
+- An element of a local array with fixed indices is not a costly
+  reference. Once `pc(1,4)` has been assigned, the compiler knows
+  the value and uses it directly where `pc(1,7)` needs it.
+- Every lower element is itself a required result of the same case:
+  `pc(1,4)` and `pc(1,7)` are outputs of case 129. Writing their
+  expressions into `pc(1,20)` either repeats the arithmetic or, if
+  the compiler recognises the repeat, gives the same machine code.
+- Writing an expression out helps only where the intermediate value
+  is needed nowhere else, which does not happen in these routines.
+
+The count for f with f in `overlap2CIntg` is 794 multiplications and
+316 additions for 400 elements, fewer than three operations for each
+element. The recurrences are already economical.
+
+### 10.5 The Separated Form, by Example
+
+**First statement, withdrawn:** that the separated form is a better
+routine for one integral. **Corrected:** it costs about the same.
+
+The present code reaches the element "xy on atom 1, xyz on atom 2"
+of the overlap in two steps, each of which refers to complete
+three-dimensional elements:
+
+```fortran
+pc(2,11) = PA(1)*pc(1,11) + inv_2zeta*(pc(1,10))
+pc(8,11) = PA(2)*pc(2,11) + inv_2zeta*(pc(2,9))
+```
+
+The separated form first fills three small tables, one for each
+direction, indexed by the power on each atom:
+
+```fortran
+X(1,1) = PA(1)*PB(1) + inv_2zeta
+Y(1,1) = PA(2)*PB(2) + inv_2zeta
+Z(0,1) = PB(3)
+Z(0,2) = PB(3)*PB(3) + inv_2zeta
+Z(0,3) = PB(3)*Z(0,2) + inv_2zeta*(2*Z(0,1))
+```
+
+and every element is then one entry of each table multiplied
+together:
+
+```fortran
+pc(8,11) = preFactorOL * X(1,1) * Y(1,1) * Z(0,1)
+pc(1,20) = preFactorOL * Z(0,3)
+```
+
+The results are the same. The last line of the tables is the
+recurrence for `pc(1,20)` of section 10.4, in one direction.
+
+- **Arithmetic.** About 800 multiplications for the 400 elements and
+  about 100 operations for the tables, against the 794 and 316
+  counted above. No saving worth the name.
+- **Form.** Recurrences occur only in three tables of 16 entries.
+  The 400 elements become one short loop over a fixed list of
+  indices, where the generated code has several hundred lines for
+  each case. With `powX`, `powY` and `powZ` holding the powers of x,
+  y and z of each of the 20 Cartesian functions (for function 8,
+  which is xy, they are 1, 1 and 0), the whole block is
+
+  ```fortran
+  do fn2 = 1, lastFn2
+     do fn1 = 1, lastFn1
+        pc(fn1,fn2) = preFactorOL &
+              & * X(powX(fn1),powX(fn2)) &
+              & * Y(powY(fn1),powY(fn2)) &
+              & * Z(powZ(fn1),powZ(fn2))
+     enddo
+  enddo
+  ```
+
+  and the 16 cases of `l1l2switch` differ only in `lastFn1` and
+  `lastFn2`, which are 1, 4, 10 or 20 for s, p, d or f. Whether the
+  references through the lists of powers make this slower than the
+  straight lines of the present code for the small cases is not
+  known. It serves the integrals that are products by direction:
+  the overlap and the electronic potential, and with three such
+  products the kinetic energy and the momentum. The nuclear
+  potential is not of this kind.
+- **Lattice sums.** The tables are the quantities that sections 2, 5
+  and 6 add over images. This is the one place where a saving
+  appears.
+
+### 10.6 The Power 1.5 and Other Repeated Work
+
+- `(pi/(a1+a2))**1.5` depends on the pair of exponents alone, and
+  for three centres `(pi/(a1+a2+a3))**1.5` depends on the triple.
+  Both can be computed once and stored. `alphaPotDist` in
+  `gaussRelations.f90` is already a table over those triples, so a
+  second table of the same shape fits the code as it stands.
+- A power with a whole-number constant, such as `x**2`, is turned
+  into multiplications by gfortran. A power with a real exponent,
+  such as `x**1.5`, becomes a call to the general power routine,
+  which costs far more. Writing it as `x*sqrt(x)` in the generator
+  avoids the call with no compiler option, because the square root
+  is an instruction of the processor. This one point was timed, in a
+  stand-alone program (`jobs/claude/lattice_sum_factorization/`
+  `pow_test/`, gfortran 15.2, `-O3`, one call after another): 63 ns
+  for the real power, 15 ns for `x*sqrt(x)` and 19 ns for one
+  exponential, each including about the same small cost of the loop.
+  The two forms differed by at most 2.2e-16 of the value, which is
+  one unit in the last digit.
+- `electron3CIntg` is called once for each third centre, and on
+  every call it recomputes the sum of the two exponents, `xi` and
+  the weighted centre `P`, which depend on the alpha pair and the
+  two atoms only.
+
+For materials of s and p orbitals, removing the power call and this
+repeated work is the change most likely to pay, and it is the
+simplest of those discussed.
+
+### 10.7 The Deal Across Processes
+
+The electronic potential stage is dealt to processes by potential
+term: each process runs the whole of `gaussOverlapEP` for its terms.
+A factorized sum would lie inside `electronicPE`, two levels below
+the deal, so the deal, the mask of excluded cells and the writing of
+each term would be unchanged. For sweeps of small cells, separate
+jobs run side by side are expected to use the cores better than one
+job divided among them.
