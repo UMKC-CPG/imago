@@ -762,3 +762,78 @@ any change can be undone.
    solids of section 7. This is the test the rules could fail.
 4. Score the lowest empty states for the old and the new full
    basis in silicon and quartz.
+
+### 10.7 Checks 1 and 3: the rules of 10.2 do not hold as stated
+
+Run 2026-12-31 (`trial/free/rules.txt`; kinds `splitr` and `meanr`
+of `el_basis.py`). The split at a stated size was made as in
+numerical orbitals: the occupied function unchanged beyond a
+radius and r^l (a - b r^2) inside it, fitted in the list, the
+radius found so that the mean radius has the stated ratio.
+
+**Check 1: no one ratio serves.** Water, above the reference, with
+the other atom at its best basis of section 7:
+
+| Function varied | Ratio 1.2 | 1.35 | 1.5 | 1.65 | 2.0 |
+| --- | --- | --- | --- | --- | --- |
+| Hydrogen's split s | 19.5 | 13.3 | 31.6 | 26.3 | |
+| Oxygen's split s | | | 12.1 | | |
+| Oxygen's split p | | | 16.4 | | 14.0 |
+
+(11.4 with the widest-two-Gaussians split for all three; the run
+at 1.5 for hydrogen did not converge.) Hydrogen wants 1.35 and
+loses 6 to 18 a step away; oxygen's s takes 1.5; oxygen's p wants
+about 2 and is still 2.6 short of the cruder split. With one ratio
+for everything water scored 28.0 (1.3), 29.0 (1.5), 37.3 (1.75)
+and 59.1 (2.0), against 10.8 for the best of section 7. The
+silicon crystal: 10.3 (1.2), 3.8 (1.35), 10.7 (1.5), against 3.3
+with its shipped s and p. The size is not a robust setting: the
+score is sharp in it, and the best value differs from orbital to
+orbital by more than the sharpness allows.
+
+**The wall rule held for the two elements it came from**: hydrogen
+11.4 with the rule against 10.8, silicon 3.3 with the rule against
+3.3 at the best wall.
+
+**Check 3: neither rule transfers to magnesium or potassium.**
+
+| System | Change from the shipped full basis | Above |
+| --- | --- | --- |
+| Magnesium oxide | none | 4.62 |
+| | oxygen split | 4.35 |
+| | and magnesium's d by the wall rule (2.60) | 3.95 |
+| | and magnesium's d at a mean radius of 2.0 | 2.26 |
+| | and magnesium's s and p split, 1.35 | 5.70 |
+| Potassium metal | none | 1.17 |
+| | s split, 1.35 | 1.63 |
+| | p by the wall rule (3.38) | 10.47 |
+| | d by the wall rule (3.38) | 1.17 |
+
+- The list cannot hold a split of magnesium's 3s or potassium's 4s
+  at any ratio above 1 (the search for the split radius ran to its
+  limit), and what it made is worse than the shipped function.
+- The wall rule gives magnesium's d a small gain and a smaller
+  radius a larger one; for potassium's p it is harmful.
+- For these two solids the shipped full basis is already within
+  1 to 2 for each atom, and nothing tried improves it by much.
+
+**What the two checks leave standing.** The shipped added
+functions are too wide for small, compact atoms (hydrogen,
+oxygen, and silicon's d in an oxide), and a compact replacement
+gains tens for each atom there. They are about right for large,
+electropositive atoms, where their size happens to suit. That is
+the one-number-for-every-element fault of section 4 seen from the
+other side: 0.12 sets one size of added function for the whole
+table. A construction with a size of its own is still what is
+needed (section 2), but its size is not given by one ratio or by
+the peak rule. It has to come either from a quantity of the
+element that tracks how compact it is, or from a score.
+
+**A gap in 10.1.** The shipped minimal basis is not only occupied
+orbitals. It holds empty orbitals of the valence shell as well:
+magnesium's 3p, potassium's 3d, copper's 4p. The three kinds of
+10.1 do not say what those are or how they are made, and the
+added functions of the same angular momentum (magnesium's 4p)
+then have an empty orbital, not an occupied one, below them.
+Potassium chloride and copper were not run: they have no
+reference yet, and for copper the rules do not say what to do.
