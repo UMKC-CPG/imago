@@ -14,8 +14,14 @@ database. Section 9 says what would have to be measured first.
 Section 10 was added later the same day. It concerns the routine
 that computes one integral, apart from any lattice sum, and it
 corrects several statements made in the discussion before they were
-checked. Its counts of operations were made on the generated source;
-no timing has been made there either.
+checked. Its counts of operations were made on the generated source,
+and the one timing in it is of a stand-alone program, not of the
+engine.
+
+Section 11 was added after that. It lists every power with an
+exponent that is not a whole number in the Fortran sources, with
+what the compiler makes of each form and what each costs. Its
+timings too are of stand-alone programs.
 
 Lengths are in Bohr. "The stage" means the electronic potential
 integrals, the time stamp `Electronic Potential Integrals`, which
@@ -608,3 +614,126 @@ the deal, so the deal, the mask of excluded cells and the writing of
 each term would be unchanged. For sweeps of small cells, separate
 jobs run side by side are expected to use the cores better than one
 job divided among them.
+
+## 11. Real Powers Throughout the Source
+
+Section 10.6 found that `x**1.5` is a call to the general power
+routine of the math library. This section records a search of every
+Fortran source under `src/` for powers of that kind. Nothing has
+been changed. The generator of the integrals and its output are
+named in the claim of another session (`force_frame`), and the
+programmer has said they will be released to this work.
+
+### 11.1 What the Compiler Makes of Each Form
+
+One small function for each form was compiled with gfortran 15.2 at
+`-O3` and the machine code was read (`pow_forms.f90` in
+`jobs/claude/lattice_sum_factorization/pow_test/`):
+
+| Written as | Becomes |
+|---|---|
+| `x**2`, `x**3`, `x**5` | multiplications |
+| `x**2.0_double` | one multiplication |
+| `x**3.0_double` | a call to the general power routine |
+| `x**0.5`, `x**1.5`, `x**0.25` | a call to the general power routine |
+| `x**(1.0_double/3.0_double)` | a call to the general power routine |
+| `x**n`, `n` an integer variable | a call to a helper that multiplies |
+
+A whole-number exponent is therefore safe only when it is written as
+an integer. The value 2.0 is the one exception.
+
+### 11.2 What Each Costs
+
+Timed as in section 10.6, with `pow_test.f90` and `root_test.f90` in
+the same directory: one call after another, each figure including
+about the same small cost of the loop.
+
+| Power | Time | Special form | Time |
+|---|---|---|---|
+| `x**1.5` | 63 ns | `x*sqrt(x)` | 15 ns |
+| `x**0.5` | 59 ns | `sqrt(x)` | 9 ns |
+| `x**0.25` | 59 ns | `sqrt(sqrt(x))` | 15 ns |
+| `x**(1/3)` | 60 ns | `cbrt(x)` | 37 ns |
+
+The square root is an instruction of the processor. The cube root is
+not, and Fortran has no intrinsic function for it; `cbrt` is the
+routine of the C math library, reached through a short interface
+block. The sums of the two forms agreed to every printed digit in
+each of the four tests.
+
+The engine is built through `h5pfc`, and these programs were built
+with plain `gfortran`. The times should be confirmed in the engine.
+
+### 11.3 Where They Occur
+
+**Once for every call of an integral routine.** This is the only
+place where a gain in run time is expected.
+
+- `**1.5` in nine routines of `src/imago/gaussIntegrals.f90`:
+  `overlap2CIntg`, `kinetic2CIntg`, `electron3CIntg`,
+  `momentum2CIntg`, `massvel2CIntg`, `dipole3CIntg`,
+  `dkinetic2CIntg`, `doverlap2CIntg` and `delectron3CIntgCB`. The
+  nuclear routines do not contain it.
+- `Koverlap2CIntg` writes a square root as a power: `(zeta)**0.5`
+  seven times and `(pi/zeta)**0.5` once.
+- The same lines are in the templates of the generator: 25 in
+  `src/scripts/osrecurintgana.py` and 2 in
+  `src/scripts/osrecurintgnum.py`. They are also in
+  `src/imago/gaussIntegrals.vec.f90` (4 lines) and in the test
+  program `src/imago/auxiliary/gaussIntgTest.f90`.
+
+**Once for every mesh point in every iteration**
+(`src/xcFunctionals.f90`).
+
+- Cube roots and four-thirds powers in `ceperleyAlder`, in the von
+  Barth and Hedin routine near line 1074, in `exchangeUnpol`, in
+  `exchangeRelCorrection`, in `pbeExchange` and in `pbeCorrelation`.
+- The spin-polarized routines make four calls on
+  `1 + spinFraction` and `1 - spinFraction`: two four-thirds powers
+  and two cube roots. A four-thirds power is the number times its
+  cube root, so two calls would serve.
+- `pbeCorrelation` takes the cube roots of two quantities of which
+  one is a constant divided by the other. One cube root and a
+  division would serve.
+- What share of the `Make SCF Potential` stage these calls take is
+  not known. A profile should come before any change here.
+
+**Once for each pair of exponents, during setup.** These lie outside
+the lattice sums and will not show in the time of a run.
+
+- `src/imago/elecStat.f90`, lines 442 and 1632.
+- `src/imago/coreCharge.f90`, lines 424 and 494.
+- `src/imago/darwin.f90`, lines 150, 353 and 401.
+- `src/imago/potential.f90`, line 179.
+- `src/imago/kpoints.f90`, line 1664.
+
+**The other programs,** all of which run for a short time.
+
+- `src/atomSCF/exchCorrSubs.f90` has `x**3.0_double` in six places.
+  Written `x**3` it would be two multiplications.
+- `src/atomSCF/computeElectPot.f90`, `src/atomicBasis/atomXC.f90`,
+  `src/contract/normalization.f90` and `src/gaussFit/gaussFit.f90`
+  have cube roots or fourth roots written as powers.
+- The powers `**2.0_double` in `src/atomSCF/` are harmless, by the
+  table of section 11.1.
+
+**Integer variables as exponents.** `src/imago/mathSubs.f90`, lines
+361 to 363 (the rotation functions used for the bispectrum), and
+`src/atomicBasis/radialTerms.f90`. These use the helper that
+multiplies and are of no concern.
+
+### 11.4 The Order of Work
+
+1. The generated integrals, by changing the templates of the
+   generator and generating `gaussIntegrals.f90` again, once those
+   files are released.
+2. `src/xcFunctionals.f90`, after a profile of the stage.
+3. The setup routines and the other programs, for the sake of
+   uniform style only.
+
+Every such change moves a result by about one unit in its last
+digit (section 10.6 measured 2.2e-16 of the value for `x**1.5`), so
+a comparison with stored values needs a tolerance. Each file is to
+be checked against the claims of the other sessions before it is
+edited, and a change to the generated integrals needs the governing
+PSEUDOCODE section to state the form of the prefactor first.
