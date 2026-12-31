@@ -467,7 +467,12 @@ that follows, each needing its own design before any code.
   to be decided by scores on a fixed set of solids against a
   reference in which every Gaussian is free (first trials:
   `jobs/claude/basis_reach/trial/`). Not yet in
-  ARCHITECTURE. RESUME FROM
+  ARCHITECTURE. The state of 2026-12-30, with the strategy,
+  every measurement of that day and what is open, is in
+  `dev/notes/basis-strategy-2026-12-30.md`: read that first.
+  It also covers R34 and R35, and shows that the list of
+  potential functions has to be decided together with the
+  orbital basis. The earlier state: RESUME FROM
   `dev/notes/basis-strategy-2026-12-23.md`, which holds every
   measurement and every point decided; DESIGN 27 is an earlier
   draft, set aside, whose rulings are no longer awaited. State

@@ -1,0 +1,383 @@
+# The Orbital Basis and the Potential Functions: a Strategy
+
+Date: 2026-12-30. Follows `basis-strategy-2026-12-23.md`, which it
+does not replace: that note holds the survey of the atoms and the
+three remedies tried on the added functions. A working note: nothing
+here is binding. Decisions the programmer made are marked DECIDED;
+everything else is measurement or proposal. The one thing promoted
+into the chain so far is VISION Principle 18. The task entries are
+R25, R33 to R35 and R37 of `todo/relativistic-corrections.md`.
+
+Lengths are in Bohr. Energies are in thousandths of a Hartree (mHa)
+unless a full value in Hartree is given. Every run is under
+`jobs/claude/basis_reach/`; section 9 says which directory holds
+what. Unless stated, a run uses the shipped basis and potential
+database, the Wigner functional (code 100) and a rough k-point mesh
+(`makeinput.py -xccode 100 -kpd 200`), and the engine built from
+commit `825c3a2`.
+
+## 1. The Terms
+
+- **The orbital list** of an element is its list of Gaussian
+  exponents for the basis: a geometric series, for silicon 21 terms
+  from 0.12 to 200,000. Each angular momentum uses the first
+  so-many of them, counted from the widest.
+- **The potential list** of an element is a second list of
+  Gaussians, on which the engine fits the charge density and builds
+  the potential: for silicon 16 terms from 0.15 to 1,000,000.
+- **Minimal, full, extended** are the three sizes of basis, as in
+  the earlier note. The **added functions** are those of the full
+  and extended bases beyond the atom's own occupied orbitals.
+- **A free basis** has every Gaussian of the orbital list as a
+  basis function by itself. It is the limit that any set of atomic
+  functions made in that list approaches.
+- **The charge missed** is the number the engine prints as
+  "Unconstrained Vale Electron Fit Error": how many electrons the
+  fit of the charge fails to hold before it is constrained to the
+  right total. It measures the total only, not the shape.
+- **r99** of an orbital is the radius that holds 99% of it.
+
+## 2. The Strategy
+
+DECIDED, in the programmer's words: "we want to be good and
+recognize the physics now, but we will optimize later." The lists
+and the construction of the basis are to be put on a physical
+footing now, to within "pretty close". The exact values for each
+element are to be refined afterwards with the force and relaxation
+tool that is being built (TODO F28 of `todo/forces-and-stress.md`).
+What is established now is the reference point that later
+optimization starts from; that optimization may alter the basis or
+the potential lists.
+
+Three things are decided together, because each constrains the
+others (sections 4 to 6):
+
+1. **The range of the orbital list** serves the occupied orbitals
+   and is set from the atom.
+2. **The construction of the added functions** has a setting of its
+   own and does not depend on where the orbital list ends.
+3. **The potential list** must be able to draw the charge that the
+   orbital list produces, must stay small enough for the fit to
+   work, and costs a set of three-centre integrals for every term.
+
+DECIDED: the occupied orbitals stay the atom's own, made with the
+Hamiltonian the engine uses. Everything that must match the engine
+depends on them alone: the core that the engine orthogonalizes
+against, and the atomic density and potential a calculation starts
+from. The added functions have no such requirement and may come
+from a second solve under a different condition.
+
+DECIDED: a candidate construction is judged by scores on a fixed
+set of solids against a reference (section 7), not by argument.
+
+DECIDED (VISION Principle 18): the basis must serve interpretation
+and spectra, not only energy.
+
+DECIDED: an adapted basis is the user's choice, case by case.
+Comparing systems across a change of basis is close to meaningless,
+which is the pressure against adapting; within one series of
+calculations an adapted and then fixed basis may be useful and must
+stay reachable. VISION Principle 17 stands as written.
+
+## 3. What the Atom Says About the Orbital List
+
+`atomRSCF` was run for all 103 elements with the occupations of the
+shipped `atomSCF.dat`, with the three equations (`reach_table.py`;
+`table.txt`, `table_dirac.txt`, `percent_table.txt`,
+`valence_table.txt`). Every `schroedinger` and `scalar` atom
+converged with its outermost orbital bound.
+
+- **The free atom asks for more than the list can give.** By r99 of
+  the outermost occupied orbital, 80 elements need a smallest
+  exponent below today's 0.12 and 65 need one below 0.10. The
+  alkali metals ask for 0.03 to 0.05.
+- **What today's 0.12 does** is told by the share of the outermost
+  orbital that lies inside its reach (6.15): carbon, oxygen,
+  silicon, iron and copper 98% or more; titanium, molybdenum and
+  lead about 95%; the lanthanides and actinides 86 to 94%;
+  potassium 77%, rubidium 74%, francium 69%, caesium 66%. A rule of
+  90% or 95% would cut the elements that work today; only 98 to 99%
+  leaves them where they are.
+- **Relativity matters from the 4d row down.** The outer s orbital
+  contracts by 0.1 (3d row), 0.3 (4d row), 0.5 to 1.1 (lanthanides
+  to gold) and 1.0 to 1.35 (actinides). The reach must be taken
+  from the `scalar` atom. The two j partners of the `dirac` atom
+  differ by up to 1.2 for 6p; the scalar orbital lies between them.
+- **The 99% radius of the whole valence charge is not usable** as
+  the measure. It depends on which orbitals the shipped atom calls
+  valence, and jumps between neighbours for that reason alone (tin
+  5.49 with 4d in the valence, antimony 6.15 without).
+- The shipped element data has no ionic radii, and no covalent
+  radius from radon on except for thorium and uranium.
+
+## 4. What the Engine Says About the Orbital List
+
+The smallest exponent of one element was changed, one element at a
+time (`trial/results.txt`). The numbers of this section were made
+with the shipped potential lists and the core apart; section 6 says
+what of them survives.
+
+- **The large effects exist only in the full basis.** Quartz with
+  oxygen's widest Gaussian dropped: minimal -5, full -127, extended
+  +18. Water the same: +9, -31, -4. In the full basis each angular
+  momentum has one added function, and its shape is whatever the
+  wide end of the list makes it.
+- **The energy does not follow reach.** Adding one wider Gaussian
+  to silicon's list, with every other exponent unchanged, raises
+  the energy of the silicon crystal by 5. The basis is a set of
+  fixed atomic functions, so a change of the list reshapes every
+  one of them.
+- **Potassium metal is the exception.** Widening its list to 0.08
+  gains 38 in the minimal basis: there the occupied orbital itself
+  is cut off. In potassium chloride, where the cation has given the
+  electron up, the same change gains under 1.
+- **What an element needs depends on its surroundings.** Oxygen
+  gains in quartz and water and is indifferent in magnesium oxide.
+  Chlorine as an anion, and hydrogen in water, are worse with a
+  shorter list.
+- Nothing failed below 0.10: potassium and caesium ran at 0.06 and
+  0.08 with no warning and no extra cost.
+
+So one number, the smallest exponent, does two jobs: it limits how
+far the occupied orbitals can be drawn, and it sets the size of the
+added functions. The two jobs pull in different directions, which
+is the reason for item 2 of section 2.
+
+## 5. The Added Functions
+
+The earlier note found that nearly every added function is unbound
+in the neutral atom and takes its shape from the widest Gaussian.
+What was added on 2026-12-30:
+
+- **They are worth their weight, as corrections.** No electron sits
+  in one basis function. An occupied state of a solid is a mixture
+  of all of them, and the added functions are the only freedom the
+  basis has to let an occupied orbital swell, shrink or lean toward
+  a neighbour. Minimal to full lowers quartz by 672 per cell.
+  Charge transfer makes them more important: an atom that has
+  gained charge is not well drawn by the neutral atom's orbitals.
+- **They are not to be judged as states of the atom.** Whether an
+  added function is bound, or lies outside the one before it, is
+  not what a solid uses. On this evidence the open question of the
+  earlier note, whether radial order is a requirement, is answered
+  no. (Proposal; not yet ruled.)
+- **Three constructions** are the candidates, each with one setting
+  of its own: a confining wall at a chosen radius; the positive ion
+  of a chosen charge; and a split, in which the outer part of an
+  occupied orbital is offered as a second function. The split is
+  the long-established way in Gaussian basis sets for molecules
+  (Ditchfield, Hehre and Pople, J. Chem. Phys. 54, 724 (1971)) and,
+  with a split radius, in numerical atomic orbitals (Junquera, Paz,
+  Sanchez-Portal and Artacho, Phys. Rev. B 64, 235111 (2001)). A
+  related method chooses each added function from a pool by the
+  energy it gains (Blum and co-workers, Comput. Phys. Commun. 180,
+  2175 (2009)).
+- **An idea the programmer found interesting:** split functions for
+  the full basis, which serves the ground state, and orbitals of
+  the ion for the extended basis, which serves spectra and already
+  contains the full basis. An excited atom, or one with a hole in
+  its core, does hold the orbitals that the neutral atom does not,
+  so there the ion's orbitals are real states. A new angular
+  momentum (silicon's d) has no occupied orbital to split and might
+  be taken from the ion in both.
+- **A split function takes the next label.** The outer part of
+  silicon's 3p is written as "4p", so no two functions share
+  quantum numbers and the sequence still rises. The engine uses
+  the principal quantum number of a valence function only as a
+  label (`atomicTypes.f90`, `dos.F90`); the fixed table of
+  `populate.F90` concerns the core orbital of a near-edge
+  calculation. The Python tools that read those labels have NOT
+  been checked.
+- **It costs no extra integrals.** The engine computes each pair of
+  Gaussians once and then multiplies by the coefficients of each
+  function (`integrals.F90`), so a function that uses three of the
+  21 Gaussians adds no integral that the occupied orbital did not
+  already need.
+
+## 6. The Potential List
+
+Found while the free basis was being checked as a reference
+(`trial/free/validate.txt`, `potfit.txt`).
+
+**A wider free basis raised the energy.** Adding one Gaussian
+(0.059) to the free basis of silicon raised the energy by 126,
+which a basis that contains the old one can never do. The cause was
+the fit of the charge: the charge missed went from 0.046 to 0.29 of
+28 electrons. With one wider term in the potential list (0.053) the
+charge missed is 0.00004 and the wider free basis is lower by 1.2,
+as it must be.
+
+**The wide ends of the two lists are tied.** The product of two
+orbital Gaussians of exponent a is a charge of exponent 2a. A
+potential list that ends at 0.15 draws the charge of orbital
+Gaussians down to about 0.075.
+
+**How much the shipped potential lists miss**, with the core in the
+valence, full basis:
+
+| Solid | Charge missed | Error of the energy, per atom |
+| --- | --- | --- |
+| Silicon | 0.046 of 28 | -16 (energy too high) |
+| Quartz | 0.11 | +9 (energy too low) |
+| Water | 0.005 | -4 |
+| Magnesium oxide | 0.0005 | under 1 |
+| Potassium metal | 0.0008 | under 0.5 |
+
+The error has either sign: with a poor fit the energy is not
+bounded by the true value. Silicon is converged to 0.2 per atom
+(three different enlargements agree), water to 0.3, quartz only to
+about 0.5. These are errors of the absolute energy. A difference
+between two structures of one material, which is what the lists
+were chosen for, will carry much less; how much was not measured.
+
+**The gain is at the wide end.** One wider term recovers silicon
+completely. Doubling the density of the list without widening it
+does not.
+
+**The list cannot simply be enlarged.** The fitting step fails
+("Fitting dposvx failed") for magnesium oxide with two wider terms,
+for quartz with three, for water with three at doubled density. In
+quartz with two wider terms at doubled density the cycle does not
+converge in 50 iterations. Dense solids fail soonest.
+
+**Cost** (the programmer's point, and measured): every term of
+every type adds a set of three-centre integrals. Quartz takes 16 s
+with the shipped lists, 48 s with two wider terms, 106 s with two
+wider terms at doubled density, and the iterations rise from 11 to
+26 to more than 50.
+
+**Hydrogen's potential list is very coarse**: 6 terms from 0.2 to
+1000, each 5.5 times the last, where oxygen has 16. That is why the
+water runs looked erratic until carried far enough.
+
+**How the shipped lists were chosen** (the programmer's account):
+by a long series of calculations by hand with the orbital basis
+taken as fixed. Crystals were relaxed with a conjugate-gradient
+method that coupled OLCAO to GULP, and each element's smallest and
+largest exponent and number of terms were chosen to give the best
+lattice fits on average over a diverse set of materials.
+
+**Energies can be compared across potential lists only with the
+core in the valence** (`makeinput.py -nocore`). With the core apart
+the printed energy leaves out, by design, the kinetic energy of the
+core, its interactions within one site with its own nucleus and
+with itself, and its own exchange-correlation energy
+(`scfEnergy.F90`). Those are the same for every structure, but the
+core charge is fitted with the potential list (`coreCharge.f90`),
+so the terms that are kept move when the list changes. Silicon's
+printed energy moved by 148 to 344 between lists that each fitted
+the charge well; with the core in the valence the same lists agree
+to 0.4. This is not a fault and nothing in ordinary use is wrong.
+Making the energy absolute would add four terms for each atom in
+the energy step of `makeSCFPot`; it was judged not quick and left.
+
+**What survives of section 4** once the potential list is adequate:
+
+| Trial | Shipped lists | Adequate lists |
+| --- | --- | --- |
+| Quartz, oxygen's widest Gaussian dropped | -127 | -48 |
+| Silicon, one wider Gaussian added | +5.0 | +5.7 |
+| Potassium metal, list widened to 0.08 | -17.5 | -16.0 |
+
+Sixty percent of the quartz result was the fit of the charge: a
+shorter orbital list for oxygen made its charge easier to draw. The
+conclusions of section 4 stand in direction, with a smaller size
+for the oxide. A guess made along the way, that the fit explained
+why silicon is worse with a wider list, was wrong: that effect is
+unchanged, and so belongs to the shapes of the atomic functions.
+
+## 7. The Yardstick
+
+**The reference** is the free basis. It needs no change to the
+engine: a work script writes one function for each Gaussian into
+the input (`trial/free/free_basis.py`). For silicon with the
+shipped lists it gives minimal 38.5, full 13.0 and extended 1.3
+above the free basis, per cell of two atoms.
+
+**It is stable against small changes** (identical when repeated and
+when every coefficient is doubled; 0.004 for a change of 0.4% in
+the smallest exponent), although every free run prints the warning
+that the overlap matrix is close to singular (1e-17 to 1e-21).
+With a potential list of 33 terms and the wider free basis the
+cycle did not converge: there the near-dependence does break the
+calculation.
+
+**The conditions under which it may be used:** the core in the
+valence; potential lists enlarged at the wide end until the charge
+missed is below about 0.0001; the charge missed reported with every
+energy.
+
+**An error then splits in two.** The list's error is the free basis
+in a candidate list against the free basis in a generous list. The
+contraction's error is the actual basis against the free basis in
+its own list. The first says the list is too short or too thin, the
+second that the atomic functions are the wrong shapes, and the
+constructions of section 5 are compared by the second.
+
+**The set of solids** (approved 2026-12-30): silicon; quartz;
+magnesium oxide; potassium chloride; potassium metal; a water
+molecule in a box; copper; and gold in a second round. Each at two
+volumes, for an energy difference. Iron is left out (its reference
+runs end with a return code of 1, and it is magnetic).
+
+**The scores:** energy above the reference for each atom, in the
+three sizes; the error of the energy difference between the two
+volumes; the lowest empty states; the engine's measure of
+near-dependence; the charge missed; cost (wall time, and the number
+of Gaussian pairs within range); and a spectral measure, for which
+the optical sum rule is proposed but what the engine's optical
+output provides has not been looked at.
+
+**Cost of a free reference**, measured with the shipped lists:
+silicon 29 s, water 26 s, magnesium oxide 87 s, potassium metal
+8 s, quartz 968 s.
+
+**Thinning the lists** uses the logic `interFit.py` already has for
+the Grasp2K fits (search for the smallest list that passes), with
+two judges: the atom on the grid from `atomRSCF`, which is exact
+and costs under a second, and then the solids. The engine allows p
+to use fewer Gaussians than s (TODO R25); silicon's three narrowest
+p Gaussians are worth 0.001.
+
+## 8. What Is Open
+
+- No reference run has yet been made under the conditions of
+  section 7. The free runs that exist used the shipped potential
+  lists.
+- Whether a potential list can be found for quartz, and for dense
+  solids, that is adequate and still lets the fit and the cycle
+  work. The range between too small and too large is narrow.
+- The lattice constants of magnesium oxide (4.212 Angstrom),
+  potassium chloride (6.29), potassium metal (5.33) and caesium
+  chloride (4.123) are from memory, not from a source.
+- No construction of section 5 has been scored. A split basis can
+  be written into the input by a work script, and ion functions can
+  be made with the existing programs, so the first comparison needs
+  no change under `src/`.
+- Band gaps and empty states were not compared in any trial.
+- VISION Principle 17 asks that a revision be justified by tests it
+  could have failed and "not from closer agreement with one
+  experiment". Choosing lists by lattice fits, as before and as
+  planned with the force tool, is agreement with experiment
+  averaged over many materials. How the two fit together is the
+  programmer's to say.
+- ARCHITECTURE 17 does not yet hold any of this. The sections to be
+  checked against Principle 18 are listed in TODO R33.
+- Defects found along the way, in TODO R37: the shipped nobelium
+  atom has 5f with one electron; `atomRSCF` with `dirac` stops on
+  thallium.
+
+## 9. Directories That Hold the Evidence
+
+All under `jobs/claude/basis_reach/`. None is in the repository.
+
+- `reach_table.py`, `valence_table.py`, `percent_table.py` and
+  their tables; `runs/<equation>/<element>/`, the 308 atoms.
+- `trial/`: `run_one.sh`, `change_list.py`, `skeletons/`,
+  `results.txt`, `runs/` (the trials of section 4).
+- `trial/free/`: `free_basis.py`, `free_run.sh` (the free basis);
+  `pot_extend.py`, `c_run.sh` (an enlarged potential list);
+  `validate.txt`, `potfit.txt`; one directory for each run. Runs
+  named `p_...` have the core apart, `n_...` the core in the
+  valence, `v_...` and `..._free` a free basis.
+- Scratch: `$IMAGO_TEMP/imago/jobs/claude/basis_reach/`.
