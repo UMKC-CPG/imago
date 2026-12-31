@@ -737,3 +737,80 @@ a comparison with stored values needs a tolerance. Each file is to
 be checked against the claims of the other sessions before it is
 edited, and a change to the generated integrals needs the governing
 PSEUDOCODE section to state the form of the prefactor first.
+
+Step 1 is done: PSEUDOCODE 77, commit `c90b52b`, finding HOT-002 of
+`dev/campaigns/performance.md`.
+
+### 11.5 The Profile of the Functionals (step 2)
+
+**The answer: the functionals are 1% to 3% of a run, and their
+powers are not worth changing for speed.** The time of the stage is
+somewhere else, and that is the finding of this section.
+
+**How it was measured.** Clock readings were added to a copy of
+`scfExchCorrPot.F90` in an export of the sources
+(`jobs/claude/lattice_sum_factorization/tree/`), never to `src/`.
+They time the loop over the potential sites and three parts of it:
+forming the densities at the mesh points, the two calls to
+`evaluateFunctional` (at the total density and at the core density),
+and adding the answers to the running integrals. The deck is the one
+of PSEUDOCODE 77.8: quartz repeated 2 x 2 x 2 (72 atoms), gamma
+point, one process, run once for each functional
+(`profile_runs.sh`; the lines the engine wrote are in
+`profile_runs/collected/`). One run of each, on a shared node.
+
+**Seconds in one iteration**, in this order: the whole `Make SCF
+Potential` stage; the loop over the sites; of that loop, the
+densities, the functional and the accumulation; and what is left of
+the loop, which is the three reads from the HDF5 file made for every
+site (the count of points, the weights, and the values of the
+potential Gaussians at the points, `exchRhoOp`).
+
+- Wigner (code 100): 0.605; 0.339; 0.013, 0.060, 0.014; 0.252.
+- Ceperley and Alder (101): 0.679; 0.413; 0.013, 0.136, 0.013;
+  0.251.
+- Hedin and Lundqvist (102): 0.626; 0.362; 0.013, 0.085, 0.013;
+  0.251.
+- von Barth and Hedin, spin polarized (151): 0.732; 0.461; 0.019,
+  0.171, 0.018; 0.253.
+- PBE (200): 4.494; 2.499; 0.125, 0.364, 0.046; 1.964.
+
+**The functional's share.**
+
+- Of the stage: Wigner 10%, Hedin and Lundqvist 14%, Ceperley and
+  Alder 20%, von Barth and Hedin 23%, PBE 8%.
+- Of the whole run (83 s, 83 s, 82 s, 104 s and 138 s): 0.7%, 1.0%,
+  1.6%, 1.6% and 2.9%.
+- For each mesh point (306,912 points; 629,680 for PBE), both calls
+  together: 197 ns, 277 ns, 442 ns, 556 ns and 578 ns.
+
+The powers are a large part of the functional's own time: Wigner
+makes three calls of about 60 ns in each evaluation, which is most
+of its 98 ns. But the most that could be saved is a part of a share
+that is itself under 3% of the run. Fortran has no cube root
+function; the one of the C library measured 37 ns against 60 ns
+(section 11.2), so the saving would be about a third of the
+functional's time, or less than 1% of a run. Fewer calls in the
+spin-polarized routines (section 11.3) would save a little more of
+the same small share.
+
+**Where the time of the stage is.** Three quarters of the loop is
+reading from the file: 0.25 s of 0.34 s for Wigner and 1.96 s of
+2.50 s for PBE, in every iteration, for values that do not change
+from one iteration to the next. For PBE the array read is four
+times as large (the values of the Gaussians and their three
+derivatives) and the mesh has twice the points. A further 0.27 s of
+the stage (2.0 s for PBE) lies outside this loop and was not divided
+by these clocks.
+
+**What follows.**
+
+- Step 2 of 11.4 is withdrawn as a matter of speed. If the powers
+  of `src/xcFunctionals.f90` are changed, it is for uniform style,
+  with step 3.
+- The reads of the mesh in every iteration are the larger target of
+  this stage: keeping the mesh arrays in memory between iterations
+  where they fit. This is a question for ARCHITECTURE (memory
+  against time, and each process holds its own sites), and nothing
+  is proposed here beyond naming it.
+- The part of the stage outside the loop is not yet measured.
