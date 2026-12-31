@@ -920,6 +920,46 @@ argues against replacing any shipped function. It was not tested
 in that form. And for silicon the first thing wrong with the
 spectrum is the potential list.
 
+**The combined form, tested** (kind `wide3` of `el_basis.py`).
+The full basis takes the compact functions. The extended basis is
+that full basis plus the shipped wide functions of the full basis,
+which take the places of the functions the shipped extended basis
+adds for the same angular momenta; the number of functions is
+unchanged. For silicon the compact function is the d (mean radius
+2.10) with s and p as shipped; for magnesium oxide, oxygen's split
+s and p and magnesium's d (mean radius 2.0). "Energy" is above the
+reference for each cell, in thousandths of a Hartree.
+
+| Silicon | Energy | Gap | Valence | Levels 0-5 | 5-10 | Dielectric |
+| --- | --- | --- | --- | --- | --- | --- |
+| reference | 0 | 0.773 | | | | 15.80 |
+| full, shipped | 12.8 | 0.789 | 0.270 | 0.21 | 0.33 | 15.13 |
+| full, compact | 3.3 | 0.908 | 0.020 | 0.75 | 2.53 | 14.15 |
+| extended, shipped | 2.2 | 0.775 | 0.012 | 0.03 | 0.23 | 15.95 |
+| extended, combined | 1.1 | 0.779 | 0.007 | 0.04 | 0.20 | 15.81 |
+
+| Magnesium oxide | Energy | Gap | Valence | Levels 5-10 | 10-20 | Dielectric |
+| --- | --- | --- | --- | --- | --- | --- |
+| reference | 0 | 4.614 | | | | 3.11 |
+| full, shipped | 4.6 | 4.712 | 0.052 | 0.29 | 2.82 | 2.83 |
+| full, compact | 2.3 | 4.605 | 0.009 | 3.80 | 5.31 | 2.65 |
+| extended, shipped | 2.0 | 4.722 | 0.017 | 0.20 | 0.79 | 2.99 |
+| extended, combined | 1.6 | 4.599 | 0.008 | 0.17 | 2.06 | 2.98 |
+
+- **The combined extended basis is as good as the shipped one for
+  the spectrum, and better for the energy, the occupied bands and
+  the gap** (magnesium oxide's gap error goes from +0.108 to
+  -0.015 eV). Its one loss is in magnesium oxide between 10 and 20
+  eV above the valence band (2.06 against 0.79 eV), where the
+  functions it gave up were doing work; keeping those too would
+  cost three more functions for each atom and was not tried.
+- **The compact full basis is better for the ground state and
+  worse for the spectrum**, in both solids. That matches how the
+  bases are used already: the self-consistent cycle defaults to
+  the full basis, the optical and near-edge jobs to the extended.
+  It would make a spectrum computed in the full basis worse than
+  it is today, which has to be weighed.
+
 Not done: quartz; a near-edge spectrum, which needs the core kept
 and the reference script extended; a denser k-point mesh; the
 partial density of states.
