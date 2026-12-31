@@ -837,3 +837,89 @@ added functions of the same angular momentum (magnesium's 4p)
 then have an empty orbital, not an occupied one, below them.
 Potassium chloride and copper were not run: they have no
 reference yet, and for copper the rules do not say what to do.
+
+## 11. Empty States and the Optical Spectrum
+
+Run 2026-12-31 (`trial/free/spectra.txt`; `optc_run.sh` runs the
+self-consistent cycle and the optical job in one basis;
+`levels.py` reads the levels from the post-SCF file and
+`spectrum.py` the dielectric function). Levels are measured from
+the highest occupied level of the same run, because the zero of
+energy differs: with an enlarged potential list every level is
+shifted by a large constant (silicon's highest occupied level
+reads -4.7 eV with the shipped list and -9836 eV with two wider
+terms; not traced). The reference is the free basis with as many
+states as the extended basis keeps; the free-basis script leaves
+`NUM_STATES_TO_USE` at the minimal basis's value, which has to be
+raised by hand. The k-point mesh is rough, so the spectra are
+spiky and a level that moves by a tenth of an eV moves a spike:
+the difference of two curves overstates the error, and the static
+dielectric constant and the sums are the steadier measures.
+
+**Silicon** (reference: gap 0.773 eV, static dielectric constant
+15.80). "Levels" is the largest deviation of an empty level, in
+eV, among those within 5 and within 5 to 10 eV of the top of the
+valence band; "valence" the same for the top four occupied bands.
+
+| Basis | Gap | Valence | Levels 0-5 | 5-10 | Dielectric |
+| --- | --- | --- | --- | --- | --- |
+| minimal | 1.801 | 0.445 | 3.61 | 3.76 | 7.58 |
+| full | 0.789 | 0.270 | 0.21 | 0.33 | 15.13 |
+| extended | 0.775 | 0.012 | 0.03 | 0.23 | 15.95 |
+| full, d walled | 0.908 | 0.020 | 0.75 | 2.53 | 14.15 |
+| extended, d walled | 0.792 | 0.008 | 0.12 | 0.86 | 15.54 |
+| extended, shipped potential list | 0.943 | 0.078 | 0.20 | 0.60 | 14.68 |
+| extended, the ordinary way | 0.963 | 0.091 | 0.20 | 0.63 | 14.58 |
+
+All but the last two rows have the core in the valence and two
+wider terms in the potential list. "The ordinary way" is the core
+apart and the shipped potential list.
+
+- **The shipped extended basis is very good for silicon's empty
+  states**: within 0.03 eV for the first 5 eV, 0.23 to 10 eV, and
+  1% in the dielectric constant. Above 10 eV it degrades (2 eV by
+  20 eV), as does the reference's own meaning.
+- **The walled d function, which won on energy, damages the empty
+  states.** In the full basis it brings the energy from 12.8 to
+  3.3 and the occupied bands from 0.27 to 0.02 eV, and it raises
+  the gap by 0.12 eV, the error of the empty levels from 0.21 to
+  0.75 eV (2.5 eV by 10 eV), and takes the dielectric constant
+  from 15.13 to 14.15. In the extended basis, where the shipped d
+  of the next level is still present, the harm is smaller and
+  still there. A wide d is what the conduction band of silicon
+  needs. This is the risk of 10.5, measured.
+- **The shipped potential list costs silicon 0.17 to 0.19 eV in
+  the gap and 8% in the dielectric constant**, whichever way the
+  core is treated. That is a larger error in the spectrum than the
+  step from the full to the extended basis, and it comes from the
+  fit of the charge (section 6), not from the orbital basis.
+
+**Magnesium oxide** (reference: gap 4.614 eV, dielectric constant
+3.11, with one wider term in the potential lists):
+
+| Basis | Gap | Valence | Levels 5-10 | 10-20 | Dielectric | Sum to 40 eV |
+| --- | --- | --- | --- | --- | --- | --- |
+| minimal | 4.435 | 0.474 | 3.66 | 12.9 | 2.26 | 49% |
+| full | 4.712 | 0.052 | 0.29 | 2.82 | 2.83 | 78% |
+| extended | 4.722 | 0.017 | 0.20 | 0.79 | 2.99 | 90% |
+| extended, the ordinary way | 4.741 | 0.014 | 0.22 | 0.81 | 2.97 | 89% |
+
+The gap is 0.1 eV too large in the full and the extended basis
+alike. The extended basis holds the levels to 0.2 eV up to 10 eV
+above the valence band and loses a tenth of the absorption below
+40 eV. The shipped potential lists of magnesium oxide are adequate
+and the ordinary way agrees with the other.
+
+**What this says for the strategy.** The energy and the spectrum
+ask different things of an added function: the ground state wants
+compact functions where atoms are small, the empty states want the
+wide ones that are shipped. That is the case for the idea of
+section 5 in a firmer form: compact functions as the full basis,
+with the shipped wide functions kept in the extended basis, and it
+argues against replacing any shipped function. It was not tested
+in that form. And for silicon the first thing wrong with the
+spectrum is the potential list.
+
+Not done: quartz; a near-edge spectrum, which needs the core kept
+and the reference script extended; a denser k-point mesh; the
+partial density of states.
