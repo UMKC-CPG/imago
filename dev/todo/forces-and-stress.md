@@ -34,6 +34,42 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   compared for speed and correctness: adding the matching term to
   the SCF potential, or leaving the potential alone and adding
   terms to the force.
+  EXPLORED 2026-12-30, in a scratch engine only
+  (`jobs/claude/force_basis_functions/`: `f1_patch.py`,
+  `f1_runs.sh`, runs in `f1/`, engine `bin_f1`). Nothing under
+  `src/` is changed and NEITHER REMEDY IS CHOSEN; DESIGN 42.4
+  needs the programmer's ruling before it is amended.
+  (a) First remedy, the modified potential builds the
+  Hamiltonian. It costs nothing and the force becomes the
+  derivative of the energy: on water the gap falls from 0.0064
+  to 3e-5. BUT THE CONVERGED STATE MOVES wherever the fit of a
+  constant function is poor, which is wherever the cell has
+  empty space. Water: energy -0.040, force on hydrogen 2 from
+  0.106 to 0.091, levels +0.35. Quartz: energy -0.19, levels
+  +0.74. KNbO3: energy -2e-6. The reason is measured: the
+  electrons that the uncorrected fit fails to hold rise from
+  0.003 to 0.28 in water and from 0.02 to 0.57 in quartz. The
+  reported energy, minimized honestly, rewards a density that
+  the fit cannot hold, because the correction puts the lost
+  electrons back as a fit of a constant at lower energy. The
+  cycle of today does not find that state only because it does
+  not minimize the reported energy.
+  (b) Second remedy, terms added to the force. The piece left
+  out (+0.006385 on water) splits into a part that needs no
+  response, the average potential times `Tr(P' dS'/dR)`,
+  -0.030818, and a part that does need it, +0.037203, which
+  multiplies the error of the fit of a constant. The two nearly
+  cancel, so the part without the response is worse than
+  nothing, and the exact remedy needs the response of the
+  density matrix: one more self-consistent linear solve for
+  each geometry, with code that does not exist (the response of
+  the fit and of the exchange-correlation potential). Not
+  built, not timed.
+  (c) What the two have in common: the correction of the
+  electron count carries an energy, the average potential times
+  the electrons missed, whose slope with the position of an
+  atom is 0.021 on water, a fifth of the force. Silicon could
+  not be run: the force refuses k-points reduced by symmetry.
 - [x] F2. Finish the theory discussion. One note for each topic
   in `dev/notes/`. CLOSED 2026-12-30: all five notes are written
   and ruled on, and their rulings are carried by ARCHITECTURE 20.
