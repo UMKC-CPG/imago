@@ -1767,6 +1767,102 @@ interpolation, or beyond gold; a lanthanide; and the relation of
 the needed ratio to Z, which rests on eleven elements and is a
 trend, not yet a formula.
 
+**A test of the spacing on the free atom** (work scripts
+`atom_fit.py` and `atom_scan.py`; the table for all 103 elements
+is `trial/free/atom_scan.txt`). The atom's charge density, as
+stored in the basis database (`numericalRho.dat`), is fitted
+with a list of potential functions as the engine fits a charge:
+least squares in the overlap of the Gaussians, then held to the
+right total. The score is the electrostatic self-energy of what
+the fit leaves out. The smallest exponent is put at 0.02, wide
+enough for every atom's tail, so that only the spacing is
+tested; the largest is 80 times Z squared.
+
+The widest ratio at which the atom's leftover is under 0.05 mHa
+(and stays under it for every closer spacing), against what the
+solids showed:
+
+| Element | Atom test | Solid |
+| --- | --- | --- |
+| O, Mg | 2.8, 2.65 | 2.85 not enough, 2.3 enough |
+| Cl, K | 2.35, 2.2 | converged near 2.0 |
+| Fe | 2.15 | 2.27 off by 2.7 mHa, 2.0 converged |
+| Cu | 2.05 | 2.0 converged, 2.3 off by 2 |
+| Sr | 2.05 | 2.0 converged, 2.3 off by 26 |
+| Ag | 1.9 | 1.9 converged, 2.0 off by 2.4 |
+| Au | about 1.75 | 1.7 to 1.6 converged, 2.0 off by 40 |
+| C | 2.9 | diamond needs about 2.0 |
+
+The atom test reproduces the solids, down to the size of the
+errors (gold at 2.0 leaves 19 mHa in the atom), with the
+covalent solids as the exception: the free atom holds no charge
+in bonds. Over the periodic table the allowed ratio falls
+smoothly, from 3.0 for the lightest elements through 2.5 to 2.65
+(Na to Si), 2.1 to 2.2 (K to Fe), 1.9 to 2.0 (Y to Cd) and 1.75
+to 1.8 (Cs to Pt) to 1.7 for the actinides. The form
+coefficient times Z to the power -0.2, with a coefficient of
+4.3 and a cap at 3, follows it. A stricter limit of 0.01 mHa
+cannot be applied to the heavy elements, whose leftover does not
+fall below 0.01 to 0.03 mHa at any spacing with the largest
+exponent at 80 times Z squared.
+
+**Twenty solids with lists made by formula** (runs
+`m_*_zrule*`; figures in `trial/free/formula.txt`). Eight solids
+were added: sodium chloride, calcium oxide, barium oxide,
+aluminium, germanium, molybdenum, tungsten and lead (lattice
+constants from memory). Each element has the current smallest
+exponent, a largest exponent of 80 times Z squared, and its own
+ratio: list A has 4.3 times Z to the power -0.2, list B has 4.0
+times the same. The comparison is with list B made closer (its
+number of steps multiplied by 1.4). Energy in mHa per cell from
+that closer list; time of the three-centre stage in seconds.
+
+| Solid | Current | A | B | Stage now | Stage B | Terms now | Terms B |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| magnesium oxide | +1.44 | -0.80 | -0.25 | 1.9 | 1.7 | 16, 16 | 14, 12 |
+| lithium hydride | -0.23 | -0.23 | -0.23 | 1.4 | 1.2 | 16, 6 | 10, 7 |
+| sodium chloride | -2.07 | +2.28 | 0.00 | 1.0 | 0.8 | 16, 20 | 14, 15 |
+| potassium chloride | +0.50 | +1.96 | +0.12 | 0.8 | 0.7 | 20, 20 | 18, 15 |
+| calcium oxide | +0.01 | -2.43 | +0.40 | 1.8 | 1.5 | 22, 16 | 18, 12 |
+| barium oxide | -2.03 | -3.53 | +0.02 | 2.1 | 1.7 | 31, 16 | 27, 12 |
+| SrTiO3 | -2.26 | -0.03 | -1.23 | 4.5 | 3.9 | 24, 22, 16 | 23, 18, 12 |
+| potassium | +0.67 | +1.06 | +1.27 | 0.2 | 0.2 | 20 | 18 |
+| aluminium | +1.23 | +2.68 | +1.58 | 0.7 | 0.7 | 16 | 15 |
+| iron | -2.70 | -2.60 | +0.30 | 2.2 | 1.9 | 23 | 19 |
+| copper | -0.18 | -0.89 | -0.11 | 2.5 | 1.9 | 27 | 20 |
+| molybdenum | +2.12 | +2.34 | +1.04 | 2.0 | 1.8 | 26 | 23 |
+| silver | +1.06 | +1.93 | +0.08 | 2.1 | 1.9 | 26 | 24 |
+| tungsten | +0.30 | +1.94 | +0.43 | 6.7 | 5.1 | 42 | 30 |
+| gold | -0.13 | -0.27 | -0.08 | 6.8 | 5.3 | 40 | 31 |
+| lead | +1.11 | +3.21 | +1.05 | 3.4 | 2.6 | 42 | 31 |
+| germanium | -1.41 | -8.77 | -0.96 | 1.4 | 1.3 | 24 | 21 |
+| diamond | -2.61 | -3.82 | -2.59 | 2.6 | 2.0 | 16 | 11 |
+
+- **List B is the candidate.** It is within 0.5 mHa of its closer
+  form in eleven of the eighteen solids and within 1.6 in all but
+  diamond. It is as close as the current list or closer in
+  fourteen of the eighteen; in the four where it is not
+  (potassium, aluminium, calcium oxide, tungsten) the difference
+  is 0.1 to 0.6 mHa. List A is too coarse (2 to 9 mHa in several).
+- **It costs less.** Every list B is shorter than the current
+  one, and the three-centre stage takes 0 to 25% less time
+  (tungsten 6.7 to 5.1 s, copper 2.5 to 1.9 s).
+- **Whether the closer list is itself converged has not been
+  checked** for these solids. The solids where B is 1 mHa or
+  more from it are mostly metals (potassium, aluminium,
+  molybdenum, lead), whose energies on this rough mesh of k
+  points are uncertain at about that level.
+- **The covalent solids need closer terms than the atom test
+  allows.** Germanium's gap is 0.747 eV with the current list
+  (ratio 2.23), 0.676 with A (2.15), 0.489 with B (2.0) and
+  0.470 with the closer list (1.64): a change of 0.28 eV from
+  the spacing alone. Diamond is 2.6 mHa from the closer list
+  with B as with the current one. Silicon and quartz were run
+  too and are as unsettled as before (section above); they are
+  left out of the table.
+- The gaps of the six ionic solids agree between B and the
+  closer list to 0.005 eV.
+
 **What follows.** Two separate things are wrong with the current
 lists for these two solids. They do not reach wide enough, which
 moving the list cures with no more terms but at several times
