@@ -1676,6 +1676,97 @@ above, and it confirms only part of it.
 - Water's matrix is well conditioned throughout (4e3 at most),
   so its erratic results have another cause.
 
+**Heavier elements** (runs `m_copper_*`, `m_silver_*`,
+`m_gold_*`, `m_ironfcc_*`, `m_srtio3_*`; figures in
+`trial/free/heavy.txt`). Copper, silver and gold in the
+face-centred cubic cell of one atom, iron in the same cell
+without magnetism (the cell `fe_fm-3m_225_1963` of the reference
+list), and strontium titanate (five atoms). The lattice
+constants other than iron's are from memory. Gold is run without
+relativity: this tests the fit and is not a calculation of gold.
+Four of the five are metals, so the score is the total energy
+with the cores in the valence, in mHa per cell from the current
+list; "converged" means unchanged, to the figure shown, when the
+number of terms is raised by 20%, 40% and 100% between the same
+ends.
+
+The current lists: smallest exponent 0.15 (strontium 0.10), and
+
+| Element | Z | Terms | Largest | Ratio | Largest over Z squared |
+| --- | --- | --- | --- | --- | --- |
+| Ti | 22 | 22 | 1e7 | 2.36 | 20661 |
+| Fe | 26 | 23 | 1e7 | 2.27 | 14793 |
+| Cu | 29 | 27 | 1e7 | 2.00 | 11891 |
+| Sr | 38 | 24 | 1e7 | 2.23 | 6925 |
+| Ag | 47 | 26 | 1e7 | 2.06 | 4527 |
+| Au | 79 | 40 | 1e8 | 1.68 | 16023 |
+
+*The tight end.* With the tightest terms removed:
+
+| Solid | Largest over Z squared | Change |
+| --- | --- | --- |
+| copper | 186, then 47 | 0.00, 0.04 |
+| silver | 60, then 14 | -0.02, -0.33 |
+| gold | 248 | 0.00 |
+| iron | 109, then 21 | -0.03, -0.54 |
+| strontium titanate | 281 to 668, then 38 to 120 | 0.10, 0.97 |
+
+The criterion found for the light elements holds: at 80 times Z
+squared nothing is lost (the one case near it that shows a loss,
+strontium titanate at 38 to 120, has oxygen at 38), and the loss
+sets in between about 15 and 50. Gold's list loses eight terms,
+copper's eight, silver's and iron's six, for nothing.
+
+*The spacing.* The converged value and what each ratio gives,
+with the largest exponent at 80 times Z squared:
+
+| Solid | Converged | 2.3 | 2.0 | 1.9 | 1.8 | 1.7 | 1.6 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| iron | +2.7 | +0.4 | +2.7 | | | | |
+| copper | +0.15 | -2.0 | 0.0 | | +0.2 | | |
+| strontium titanate | +2.2 | +26.5 | +2.4 | | +2.3 | | |
+| silver | -1.1 | -15.5 | +1.3 | -1.2 | -1.1 | -1.1 | -1.1 |
+| gold | +0.15 | +132 | +39.7 | | -0.25 | -0.02 | +0.17 |
+
+- **One ratio does not serve every element.** The ratio of 2.3
+  that is enough for magnesium oxide is wrong by 15 mHa for
+  silver, 26 for strontium titanate and 132 for gold. The ratio
+  that is needed falls as the nuclear charge rises: about 2.3 up
+  to potassium (2.0 for carbon and potassium), 2.0 for titanium
+  to strontium, 1.9 for silver, 1.7 to 1.6 for gold. An atom
+  with more shells has more structure in its charge for the list
+  to follow.
+- **The fall-off beyond the needed ratio is steep**, so this
+  number has to be set with a margin.
+- **The current database already follows this trend**, from 2.85
+  for silicon to 1.68 for gold, but not evenly: iron (2.27),
+  strontium and titanium (2.23, 2.36) and silver (2.06) are
+  each 1 to 3 mHa per cell from their converged values, and
+  copper and gold are converged.
+
+*Lists from the two criteria*, with the ratio each element
+needs, against the current lists:
+
+| Solid | Terms now | Terms | Stage now (s) | Stage (s) | From converged |
+| --- | --- | --- | --- | --- | --- |
+| iron, 2.0 | 23 | 20 | 2.2 | 1.9 | 0.0 (now 2.7) |
+| copper, 2.0 | 27 | 20 | 2.5 | 1.9 | 0.15 (now 0.15) |
+| strontium titanate, 2.0 | 24, 22, 16 | 22, 19, 16 | 4.5 | 4.2 | 0.2 (now 2.2) |
+| silver, 1.9 | 26 | 23 | 2.1 | 1.9 | 0.1 (now 1.1) |
+| gold, 1.6 | 40 | 33 | 6.8 | 5.8 | 0.0 (now 0.15) |
+
+In every case the list from the criteria is shorter than the
+current one, takes 7% to 24% less time in the three-centre
+stage, and is as close or closer to the converged value. The
+gap and the dielectric constant of strontium titanate are the
+same to 0.01 eV and 0.1% in all the lists that are converged.
+
+Not covered by this: the smallest exponent, which is left as it
+is; any element between potassium and titanium other than by
+interpolation, or beyond gold; a lanthanide; and the relation of
+the needed ratio to Z, which rests on eleven elements and is a
+trend, not yet a formula.
+
 **What follows.** Two separate things are wrong with the current
 lists for these two solids. They do not reach wide enough, which
 moving the list cures with no more terms but at several times
