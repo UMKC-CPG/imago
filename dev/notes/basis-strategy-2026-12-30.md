@@ -1631,6 +1631,51 @@ across the solids tried. The third cannot be given one of the
 same kind while the fit stops, or degrades, on a matrix that is
 nearly singular.
 
+**The condition number of the fit's matrix, computed** (work
+script `cond.py`, from the matrix each run stores as
+`elecStatGroup/potAlphaOverlap`, scaled to a unit diagonal as
+the solver scales it). This was a test of the conclusion just
+above, and it confirms only part of it.
+
+| Run | Condition number | Outcome |
+| --- | --- | --- |
+| silicon, current list | 7e2 | gap 0.965 |
+| silicon, ratio 2.3, factor 1.4 | 6e3 | gap 1.038 |
+| silicon, ratio 2.3, factor 2.8 | 3e4 | gap 0.821 |
+| silicon, ratio 2.3, factor 4 | 1e6 | gap 0.856 |
+| silicon, ratio 2.85, factor 8 | 1.4e8 | gap 0.789, the best |
+| silicon, ratio 2.3, factor 5.6 | 2.3e8 | gap 1.002, 35 iterations |
+| quartz, ratio 2.3, factor 8 | 2.7e9 | runs, 32 iterations |
+| magnesium oxide, ratio 2.3, factor 2.8 | 1.2e10 | energy off 0.8 mHa |
+| diamond, ratio 2.3, factor 4 | 2.5e10 | energy off 57 mHa |
+| every run that fails | negative eigenvalue | stops |
+
+- **The failures are explained.** In every failed run the
+  smallest eigenvalue of the matrix is negative, by 1e-9 to
+  1e-13. A true overlap matrix cannot have one, so the computed
+  matrix is wrong at about that level, and the practical limit
+  is a condition number near 1e10, not the 1e16 of double
+  precision. Gross degradation (diamond) appears only at that
+  edge.
+- **The scatter in silicon's gap is not explained.** The best
+  silicon run has a condition number of 1.4e8 and a poor one has
+  6e3. The statement above, that conditioning is what limits the
+  list in silicon, is withdrawn for everything but the outright
+  failures.
+- **What the scatter does follow is the smallest exponent
+  itself.** Over the silicon runs of this section that have 15
+  or more terms, whatever the ratio (from 2.0 to 3.2):
+  with the smallest exponent from 0.115 to 0.15 the gap is 0.81
+  to 0.97 eV; from 0.06 to 0.107 it is 1.00 to 1.16 eV in all
+  seven runs; at 0.054 and below it is 0.75 to 0.86 eV in nine
+  runs of ten (the tenth is the run at the edge of failure).
+  So there is a range of the smallest exponent that is worse
+  than either side of it. The reason is not known. It means a
+  smallest exponent cannot be chosen by moving it a little and
+  watching for improvement.
+- Water's matrix is well conditioned throughout (4e3 at most),
+  so its erratic results have another cause.
+
 **What follows.** Two separate things are wrong with the current
 lists for these two solids. They do not reach wide enough, which
 moving the list cures with no more terms but at several times
