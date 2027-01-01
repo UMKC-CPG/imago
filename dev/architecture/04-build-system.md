@@ -25,9 +25,10 @@
 The top-level `CMakeLists.txt` carries opt-in instrumentation
 options -- `IMAGO_CHECKS`, `IMAGO_FPE_TRAP`, `IMAGO_INIT_SNAN`,
 `IMAGO_WARN_EXTRA`, and `IMAGO_SANITIZE` -- all default OFF.  With
-every option off the compile and link flags are byte-for-byte
-identical to the historical build, so the production default is
-never disturbed; the instrumentation is only ever appended.
+every one of these off they add nothing to the compile and link
+flags, so the production default is never disturbed; the
+instrumentation is only ever appended. (The processor level of 4.3
+is a separate setting, and is on by default.)
 `CMakePresets.json` bundles the common combinations as named
 presets (`gfortran-serial` / `-mpi` / `-debug` / `-audit` / `-asan`
 / `-profile` / `-gprof`), each
@@ -123,6 +124,56 @@ configuration; (2) prove the noise-floor agreement gate above;
 no longer conflates a build name with the installed default);
 (4) update `BUILD.md` and the preset list in 4.1; (5) retire or
 rename `gfortran-debug`.
+
+### 4.3 The processor level of the build
+
+**One build serves every node, at a named processor level.** The
+programs are compiled for the level `x86-64-v3` unless the builder
+says otherwise (ruled by the programmer 2027-01-01). The setting is
+`IMAGO_MARCH` in the top-level `CMakeLists.txt`, and its value is
+given to gfortran as `-march=<value>`.
+
+**Why a level is named at all.** With no such flag a compiler
+writes for the first processor of the x86-64 family and uses nothing
+added since. The level `x86-64-v3` admits vectors of four double
+precision numbers (AVX2) and the fused multiply and add. Measured on
+a 72-atom quartz cell, the electronic potential integrals are 16%
+faster and the run 9% faster than with no level
+(`dev/notes/lattice-sum-factorization-2026-12-31.md`, section 12.6).
+
+**Why this level and not the machine's own.** The cluster this code
+is developed on is mixed: AMD nodes and three generations of Intel
+nodes. A build for the machine it is made on (`native`) may stop
+with "Illegal instruction" on another kind of node, and to avoid
+that it would take a build for each kind and a way to choose among
+them at run time. `x86-64-v3` is held by Intel processors since 2013
+and AMD processors since about 2015, so one build runs on all of
+them; and where `native` was measured it gave nothing more. Builds
+for each kind of node are not made unless a measurement shows a gain
+that is worth that machinery.
+
+**The values.** `x86-64-v3` (default); `native`; `none` (no flag, for
+a machine older than the level); any other name goes to `-march` as
+it stands.
+
+**What a user can meet.**
+
+- On a processor older than the level a program stops at once with
+  "Illegal instruction". The cure is `-DIMAGO_MARCH=none` and a
+  rebuild. `BUILD.md` says so.
+- Results differ in their last digits between levels (2e-11 Hartree
+  in the total energy of the measured cell), because the fused
+  instruction rounds once where two instructions round twice. A
+  comparison of energies between builds at different levels needs a
+  tolerance.
+
+**Limits.** The flag is applied for gfortran on x86-64 only; for
+another compiler or processor the setting is reported and ignored
+(ifort has a like flag, not wired in). A level the compiler does not
+know is reported and left out. The machines of nanoHUB have not been
+examined; if they are older than the level, that build sets `none`.
+The linear algebra libraries are outside this setting: they are
+built by others and choose their own instructions.
 
 ---
 

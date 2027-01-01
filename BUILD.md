@@ -72,6 +72,32 @@ complex build) and `imagoG` (the gamma-point-only, real build,
 which is faster and uses about half the memory). `imago.py`
 selects between them automatically from the k-point files.
 
+### The processor level (`IMAGO_MARCH`)
+
+The programs are compiled for processors of the level `x86-64-v3`:
+those with AVX2 and the fused multiply and add, which is every
+Intel processor since 2013 and every AMD processor since about
+2015. This makes a calculation about 9% faster than a build that
+assumes nothing, and one build still runs on every node of a mixed
+cluster.
+
+**If a program stops at once with `Illegal instruction`,** the
+processor it is running on is older than the level. Configure again
+without a level and rebuild:
+
+```
+cmake -DIMAGO_MARCH=none ../..
+make install
+```
+
+Other values: `-DIMAGO_MARCH=native` compiles for the machine doing
+the build alone (the programs may then fail on a different machine),
+and any other name is passed to the compiler's `-march` as it
+stands. The default is `x86-64-v3`. The setting applies to gfortran;
+it needs gfortran 11 or later, and an older compiler is told to go
+on without it. Total energies differ in about the eleventh decimal
+place between levels.
+
 ### Updating only the scripts and data files
 
 The scripts, the `kaleidoscope` package, and the `.imago/` rc files

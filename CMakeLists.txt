@@ -85,9 +85,11 @@ message("CMAKE_EXE_LINKER_FLAGS= ${CMAKE_EXE_LINKER_FLAGS}")
 #   runtime leak / uninitialized-value / floating-point hunting without
 #   disturbing the known-good default build.
 #
-# Crucially, with every option left at its default (OFF / "none") the
-#   compile and link flags are byte-for-byte identical to the historical
-#   build.  The instrumentation is only ever appended, never substituted,
+# Crucially, with every option of this block left at its default (OFF /
+#   "none") it adds nothing to the compile and link flags.  (The one
+#   flag that a default build does add is the processor level,
+#   IMAGO_MARCH, further down.)  The instrumentation is only ever
+#   appended, never substituted,
 #   and the append itself is skipped when nothing is enabled.  Turn the
 #   options on only for a throwaway / instrumented build tree, e.g.:
 #     cmake -DCMAKE_BUILD_TYPE=Debug -DIMAGO_SANITIZE=address ../..
@@ -263,6 +265,83 @@ if (NOT IMAGO_INSTRUMENT_FLAGS STREQUAL "")
    set (CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS}${IMAGO_INSTRUMENT_FLAGS}")
 endif ()
 message("IMAGO_INSTRUMENT_FLAGS=${IMAGO_INSTRUMENT_FLAGS}")
+
+# ----------------------------------------------------------------------
+# The processor level the programs are compiled for (ARCHITECTURE 4.3).
+#
+# Left to itself a compiler for the x86-64 family writes code for the
+#   first processor of that family (2003), so that the program runs on
+#   every one made since. The price is that it may use none of what
+#   later processors added: vectors of four double precision numbers
+#   in one register (AVX2), and one instruction that multiplies and
+#   adds with a single rounding (FMA). IMAGO_MARCH names the level to
+#   compile for, and it is passed to the compiler as -march=<level>.
+#
+#   x86-64-v3   (the default) AVX2 and FMA. Intel processors have had
+#               these since 2013 (Haswell) and AMD processors since
+#               about 2015, so one build at this level runs on every
+#               node of a mixed cluster whose machines are younger
+#               than that. Measured on a 72-atom cell, it makes the
+#               electronic potential integrals 16% faster and the
+#               whole calculation 9% faster than no level at all.
+#   native      everything the machine doing the build has. The
+#               programs may then fail on a different machine. On the
+#               one processor where it was measured it was no faster
+#               than x86-64-v3.
+#   none        no -march flag: the compiler's own default. Choose
+#               this for a machine older than the level above.
+#   any other   value is handed to -march as it stands (x86-64-v4,
+#               znver3, ...).
+#
+# WHAT GOES WRONG, AND HOW IT SHOWS. A program compiled for a level
+#   that the processor running it lacks stops at once with the
+#   message "Illegal instruction". The cure is to configure again
+#   with -DIMAGO_MARCH=none (or a lower level) and rebuild.
+#
+# RESULTS MOVE IN THEIR LAST DIGITS with the level, because of the
+#   single rounding of FMA: total energies of the measured cell
+#   agreed to 2e-11 Hartree between none, x86-64-v3 and native.
+#
+# The flag is applied to every build type, so that a Debug build does
+#   the same arithmetic as the Release build it is there to explain.
+#   It is applied only for gfortran on a processor of the x86-64
+#   family; for any other compiler or processor the setting is
+#   reported and ignored. If the compiler does not know the level
+#   (gfortran older than 11 does not know the x86-64-v names) the
+#   configuration says so and goes on without it.
+# ----------------------------------------------------------------------
+set (IMAGO_MARCH "x86-64-v3" CACHE STRING
+   "Processor level for -march: x86-64-v3, native, none, or any name")
+if (IMAGO_MARCH STREQUAL "none" OR IMAGO_MARCH STREQUAL "")
+   message ("IMAGO_MARCH=none: no -march flag is used.")
+elseif (NOT CMAKE_Fortran_COMPILER_ID MATCHES "GNU")
+   message ("IMAGO_MARCH=${IMAGO_MARCH} is ignored: it is applied "
+      "only for gfortran.")
+elseif (NOT CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64")
+   message ("IMAGO_MARCH=${IMAGO_MARCH} is ignored: this processor "
+      "(${CMAKE_SYSTEM_PROCESSOR}) is not of the x86-64 family.")
+else ()
+   # Ask the compiler whether it knows the level before using it. The
+   #   name of the result variable carries the level, because cmake
+   #   remembers such a result by its name and would otherwise give
+   #   the answer for one level when asked about another.
+   include (CheckFortranCompilerFlag)
+   string (MAKE_C_IDENTIFIER "IMAGO_FC_KNOWS_MARCH_${IMAGO_MARCH}"
+      IMAGO_MARCH_CHECK_NAME)
+   check_fortran_compiler_flag ("-march=${IMAGO_MARCH}"
+      ${IMAGO_MARCH_CHECK_NAME})
+   if (${IMAGO_MARCH_CHECK_NAME})
+      set (CMAKE_Fortran_FLAGS
+         "${CMAKE_Fortran_FLAGS} -march=${IMAGO_MARCH}")
+      message ("IMAGO_MARCH=${IMAGO_MARCH}: compiling with "
+         "-march=${IMAGO_MARCH}.")
+   else ()
+      message (WARNING
+         "IMAGO_MARCH=${IMAGO_MARCH} is not known to this compiler; "
+         "no -march flag is used. Choose a level it knows, or "
+         "-DIMAGO_MARCH=none to silence this.")
+   endif ()
+endif ()
 
 # Proceed to the source directory and its subdirectories.
 add_subdirectory(src)

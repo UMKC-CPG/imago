@@ -915,3 +915,111 @@ small cells, and are a design project of their own.
 The build tree and the engine with clocks that items 7 and 8 could
 reuse are in `jobs/claude/lattice_sum_factorization/` for as long as
 that directory is kept.
+
+### 12.6 The Compiler Flags (item 8), Measured 2027-01-01
+
+**The answer: one flag, `-march=x86-64-v3`, makes the electronic
+potential stage 16% faster and the run 9% faster, and a binary built
+with it should run on every kind of node of the cluster.
+`-march=native` gave nothing beyond it.**
+
+Three engines were built from the same sources (`build_flags.sh`),
+with gfortran 15.2 and the release flags of the package, differing
+in one added flag. Each ran the 72-atom quartz cell (gamma point,
+Wigner, one process) three times, in turn with the others
+(`flag_runs.sh`, results in `flag_runs/`), on a Xeon Gold 6252.
+Seconds, as the mean of three; the repeats of a stage differ by 0.7 s
+at most.
+
+| Stage | `-O3` alone | `x86-64-v3` | `native` |
+| --- | --- | --- | --- |
+| Electronic potential integrals | 51.3 | 43.0 | 43.4 |
+| Nuclear potential integrals | 3.3 | 2.8 | 2.8 |
+| Exchange-correlation mesh | 4.1 | 3.7 | 4.1 |
+| Make SCF potential (10 calls) | 6.3 | 6.3 | 6.3 |
+| Whole run (wall clock) | 94.4 | 85.3 | 86.1 |
+
+The three total energies agree to 1.8e-11 Hartree, with the same
+number of iterations. They are not equal to the last digit: with
+these flags the compiler joins a multiplication and an addition
+into one instruction that rounds once.
+
+**What the flag means.** `x86-64-v3` is a named level of the
+processor family: everything up to AVX2 (vectors of four double
+precision numbers) and the fused multiply and add. Intel processors
+have had it since 2013 and AMD processors since 2015 or so.
+`native` means whatever the building machine has, which here adds
+AVX-512.
+
+**Why `native` adds nothing here.** On this processor gfortran
+chooses vectors of four numbers even when vectors of eight are
+allowed, because the wider instructions slow the clock of these
+Intel processors. The native engine holds four instructions on the
+wide registers in all.
+
+**Forcing the wide vectors makes it slower.** A fourth engine was
+built with `-march=native -mprefer-vector-width=512`
+(`build_w512.sh`; it holds 6,743 instructions on the wide registers)
+and run three times in turn with the first two (`flag_runs_w512/`,
+same node). Seconds, mean of three:
+
+| Stage | `-O3` alone | `x86-64-v3` | native, width 512 |
+| --- | --- | --- | --- |
+| Electronic potential integrals | 51.2 | 43.6 | 48.5 |
+| Nuclear potential integrals | 3.3 | 2.8 | 3.2 |
+| Whole run (wall clock) | 95.5 | 87.1 | 92.9 |
+
+So on this processor the compiler's own choice of the narrower
+vector is the right one, and the wide vectors give back most of the
+gain. Its energy agrees with the others to 1e-11 Hartree. A build
+made ON a Sapphire Rapids or an AMD Zen 4 node, where the wide
+instructions cost less, was not tried.
+
+**On an AMD node** (an EPYC 7713, which has AVX2 and FMA and no
+AVX-512; job 20392435, `flag_runs_amd/`, two runs of each engine):
+
+| Stage | `-O3` alone | `x86-64-v3` |
+| --- | --- | --- |
+| Electronic potential integrals | 37.4 | 32.5 |
+| Nuclear potential integrals | 2.5 | 2.45 |
+| Whole run (wall clock) | 72.2 | 67.3 |
+
+The engine of level `x86-64-v3`, built on the Intel node, runs there
+and gains there: 13% on the stage and 7% on the run, with the same
+energy as the plain engine on that node to every printed digit. The
+engine built with `-march=native` on the Intel node stops there at
+once: "Program received signal SIGILL: Illegal instruction". That is
+the hazard of `native` on a mixed cluster, seen and not only
+predicted.
+
+**The nodes of the cluster**, from `sinfo`: AMD nodes of 96, 128
+and 256 processors, and Intel nodes named Skylake, Ice Lake and
+Sapphire Rapids. The Skylake kind and one AMD kind (128 processors)
+have now run the engine of level `x86-64-v3`. The other kinds are of
+that level by their make and were not run on.
+
+**Where the gain is not.** The secular equation (23.7 s of the run)
+is in the LAPACK library of the system and is untouched by a flag of
+ours; that is a question of which library is linked. The potential
+stage is reads from the file (12.1).
+
+**What was done about the build.** The programmer ruled on
+2027-01-01 that the level is a setting of the build with
+`x86-64-v3` as its default. It is `IMAGO_MARCH` in the top-level
+`CMakeLists.txt`, described in ARCHITECTURE 4.3 and in `BUILD.md`.
+
+- One build for all nodes at that level takes the whole measured
+  gain and puts nothing in a user's way on this cluster. Separate
+  builds for each kind of node are not made: the only wider choice
+  measured was slower.
+- A machine older than the level (an engine built for it stops
+  there with "Illegal instruction") sets `-DIMAGO_MARCH=none`. The
+  machines of nanoHUB have not been looked at.
+- The setting acts for gfortran on x86-64, and needs gfortran 11 or
+  later for that name; for ifort the like flag is `-xCORE-AVX2` and
+  is not wired in.
+- The setting was tried by configuring in this work's directories:
+  the default adds `-march=x86-64-v3`, `none` adds nothing, and a
+  name the compiler does not know is reported and left out. The
+  fourth engine above was built through it (`IMAGO_MARCH=native`).
+  The installed programs are unchanged until they are rebuilt.
