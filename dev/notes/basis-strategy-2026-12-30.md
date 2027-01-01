@@ -1377,7 +1377,7 @@ failed".
 | quartz | 5.811, 2.187 | 5.858, 2.184 | 5.809, 2.191 | 5.866, 2.181 | no |
 | magnesium oxide | 4.711, 2.833 | 4.718, 2.829 | fails | fails | fails |
 | lithium hydride | 2.566, 4.847 | 2.568, 4.842 | fails | fails | fails |
-| potassium chloride | 4.708, 2.698 | 4.721, 2.696 | 4.721, 2.695 | fails | fails |
+| potassium chloride | 4.708, 2.698 | 4.721, 2.696 | 4.721, 2.695 | no | no |
 | water molecule | 7.609 | 7.115 | 7.088 | 7.097 | 7.039 |
 
 The total energy, in mHa per cell from the current list (for
