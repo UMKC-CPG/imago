@@ -41,9 +41,14 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   serial engine built from the source of commit c77f59f with the
   files of this work laid over it
   (`jobs/claude/charged_cell/runs_charge_option/`,
-  `accept_charge_option_2.log`). Still to do: a build from the
-  present source, the MPI engine, and the install, at which every
-  kept deck needs the tag
+  `accept_charge_option_2.log`). Repeated 2026-12-31 with a serial
+  and an MPI engine (two processes) built from commit 6856d36: the
+  21 reference decks and the 9 charged decks give the total
+  energies of the earlier runs to all eight printed decimals on
+  both engines, and the edited deck and the deck without the tag
+  stop on both (`accept_head_serial.log`, `accept_head_mpi.log`,
+  `runs_head/`, `runs_head_mpi/` in that directory). Still to do:
+  the install, at which every kept deck needs the tag
   (`jobs/claude/charged_cell/net_charge_tag.py add <deck>`).
 - [ ] Q4. DESIGN and PSEUDOCODE for the warning on an odd number
   of electrons without spin polarization, and a spin-polarized

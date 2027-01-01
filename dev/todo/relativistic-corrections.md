@@ -1176,6 +1176,19 @@ Open questions that are not increments:
   nickel oxide 41 times in 50 iterations, counted over both
   spins). Also seen: two successive iterations with exactly
   the same residual would give 0/0 for the first share.
+  SECOND MEASUREMENT, 2027-01-01
+  (`jobs/claude/charged_cell/runs_iron_350/`; bcc iron, one
+  atom, smearing 0.1 eV, starting spin split 0.25, engine of
+  commit `99cc6af`): the method with its history is SLOWER
+  than plain mixing. Iterations to the limit of 0.0001 for
+  codes 150, 151, 350: depth two with relaxation 0.2 (the
+  deck's values), 96, 85, 89; depth zero with relaxation 0.4,
+  27, 31, 28. For code 350 alone: depth one, 63; depth zero
+  with 0.2, 62; depth two with relaxation 0.1 or 0.4, 85 or
+  86, so at depth two the relaxation factor hardly matters;
+  depth zero with 0.6 or more does not converge. The
+  programmer expects these runs to converge much faster
+  (2027-01-01).
 - [ ] R56. Spin-polarized nickel oxide does not converge. The
   reference run `14c_nio_151_split`
   (`jobs/claude/scf_reference/runs/`) goes all 50 iterations,

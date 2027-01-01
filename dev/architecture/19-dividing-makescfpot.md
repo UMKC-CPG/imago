@@ -501,6 +501,28 @@ set on 2026-12-27 when that code was retired, DESIGN 38; the set
 is 22 runs.) So a run under MPI is compared with the
 run under MPI, never with the serial one.
 
+**The iron runs from 2027-01-01.** Runs `10`, `11` and `13` are
+made with a thermal smearing of 0.1 eV, a starting spin split of
+0.25 and a limit of 100 iterations (ruled 2027-01-01). As issued
+above (no smearing, split 0.01, limit 50) every state at every
+k-point is full or empty, the moment moves in steps, and the runs
+hop among occupations; `13` had ended, at iteration 32, in a state
+of moment 0.08 that lies 0.015 Hartree above the magnetic one.
+With the engine of commit `99cc6af`
+(`jobs/claude/charged_cell/reference_iron/`, `serial/` and `mpi/`;
+`iron_350_variants.sh` beside it issues them):
+
+| Run | Code | Iterations | Total energy (Hartree) | Moment |
+| --- | --- | --- | --- | --- |
+| `10` | 150 | 96 | -22.25948048 | 2.178 |
+| `11` | 151 | 85 | -22.27323631 | 2.258 |
+| `13` | 350 | 89 | -22.29975842 | 2.184 |
+
+Under MPI the three end after 100, 76 and 81 iterations with
+energies that agree with these to 5e-6 Hartree, so the rule above
+holds: MPI is compared with MPI. The number of iterations is the
+mixing's doing and not the system's (TODO R54).
+
 **What the set does not reach.**
 
 - *The +U block of the output* (part 10). No run with +U terms
