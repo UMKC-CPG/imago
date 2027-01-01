@@ -1024,11 +1024,9 @@ stage is reads from the file (12.1).
   fourth engine above was built through it (`IMAGO_MARCH=native`).
   The installed programs are unchanged until they are rebuilt.
 
-### 12.7 The Kernel Measurements (item 7), 2027-01-01: INTERIM
+### 12.7 The Kernel Measurements (item 7), 2027-01-01
 
-Written as the session was ending. The first three results are
-complete; the division of the time around the routine (the last
-heading) was still running. All in
+All in
 `jobs/claude/lattice_sum_factorization/`: `kernel_runs.sh`,
 `kernel_more.sh`, `add_kernel_counters.py`, `kernel_bench/`.
 
@@ -1114,11 +1112,35 @@ it slower than the present routine, which agrees with his old test,
 and nothing more is recorded of it. The third measurement of item 7
 is closed by this.
 
-**Not finished when this was written.** The division of the 87%:
-runs of the counting engine with the loop over images left out
-(`IMAGO_KERNEL_SKIP=2`) and with the tests of the loop over sites
-made twice (`IMAGO_KERNEL_DRY=1`), in `kernel_runs2/`. Read
-`kernel_more.log` for them.
+**The division of the time around the routine** (finished after
+the interim text above; `kernel_runs2/`). Two more runs of the
+counting engine: one with the whole loop over images left out
+(`IMAGO_KERNEL_SKIP=2`), and one with the tests of the loop over
+potential sites made a second time to no effect
+(`IMAGO_KERNEL_DRY=1`), so that the added time is the cost of those
+tests. The counts of pairs and of sites kept are the same in all
+runs. Seconds of the "compute" part and shares of it:
+
+| Part | quartz, 72 atoms | rutile, 6 atoms |
+| --- | --- | --- |
+| Whole (this set of runs) | 41.8 | 2.19 |
+| Tests of the loop over sites | 26.5 (63%) | 0.26 (12%) |
+| Loop over images, less the routine | 2.3 (5%) | 0.63 (29%) |
+| The routine `electron3CIntg` | 5.9 (14%) | 0.56 (25%) |
+| Outside `electronicPE` | 7.2 (17%) | 0.74 (34%) |
+
+The routine's time is taken from the first pair of runs, and the
+last row is what remains: the loops over atoms, images of the
+second atom and pairs of exponents, and the products with the basis
+functions. The second pass over the sites may not cost exactly what
+the first does, so the shares are good to a few points, not to the
+digit. One test of a site costs about 35 ns, most of it in
+`findLatticeVector`.
+
+So in the 72-atom cell nearly two thirds of the stage is spent
+finding out that a potential site is out of reach, and in a small
+cell that part is minor and the time is spread among the image
+loop, the routine and the loops outside.
 
 **What it points to** (not designed, and for the programmer to
 rule on): the loop over potential sites is run for every pair of
