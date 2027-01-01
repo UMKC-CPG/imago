@@ -85,6 +85,7 @@ module O_Darwin
 
    ! Import necessary modules.
    use O_Kinds
+   use O_MathSubs, only: threeHalvesPower
 
    ! Make sure that no funny variables are defined.
    implicit none
@@ -147,7 +148,7 @@ subroutine darwinNuclearPart (numTerms, alphas, nucCharge, darwinNuc)
    ! The factor (aMax/pi)^(3/2) gives the Gaussian unit volume, which is the
    !   one property of the delta function that the stand-in keeps exactly.
    darwinNuc(numTerms) = pauliPrefactor * 4.0_double * pi * nucCharge &
-         & * (alphas(numTerms) / pi)**1.5_double
+         & * threeHalvesPower(alphas(numTerms) / pi)
 
 end subroutine darwinNuclearPart
 
@@ -350,7 +351,8 @@ subroutine darwinExchCorrPart (numTerms, alphas, exchCorrCoeffs, &
    laplacianOfFit(:,1) = 0.0_double
    do rowTerm = 1, numTerms
       do colTerm = 1, numTerms
-         pairOverlap = (pi / (alphas(rowTerm) + alphas(colTerm)))**1.5_double
+         pairOverlap = threeHalvesPower(pi &
+               & / (alphas(rowTerm) + alphas(colTerm)))
          overlap(rowTerm,colTerm) = pairOverlap
          laplacianOfFit(rowTerm,1) = laplacianOfFit(rowTerm,1) &
                & - 6.0_double * alphas(rowTerm) * alphas(colTerm) &
@@ -398,7 +400,7 @@ subroutine darwinExchCorrPart (numTerms, alphas, exchCorrCoeffs, &
       fromFit = 0.0_double
       fromProjection = 0.0_double
       do colTerm = 1, numTerms
-         pairOverlap = (pi / (alphas(colTerm) + testAlpha))**1.5_double
+         pairOverlap = threeHalvesPower(pi / (alphas(colTerm) + testAlpha))
          fromFit = fromFit - 6.0_double * alphas(colTerm) * testAlpha &
                & / (alphas(colTerm) + testAlpha) * pairOverlap &
                & * exchCorrCoeffs(colTerm)

@@ -130,6 +130,7 @@ subroutine initPotStructures
    ! Use necessary modules.
    use O_Kinds
    use O_Constants, only: pi
+   use O_MathSubs, only: threeHalvesPower
    use O_ElementData, only: initElementData, numUJElectrons
    use O_AtomicSites, only: numAtomSites, atomSites
    use O_AtomicTypes, only: atomTypes
@@ -147,7 +148,7 @@ subroutine initPotStructures
    real (kind=double) :: pi32  ! pi^(3/2)
 
    ! Initialize variables
-   pi32            = pi ** 1.5_double
+   pi32            = pi * sqrt(pi)
    potDim          = 0
    call initElementData
 
@@ -176,7 +177,7 @@ subroutine initPotStructures
 
          intgConsts(j + potTypes(i)%cumulAlphaSum) = &
                & real(potTypes(i)%multiplicity,double) * &
-               & pi32 / (potTypes(i)%alphas(j))**(3.0_double/2.0_double)
+               & pi32 / threeHalvesPower(potTypes(i)%alphas(j))
       enddo
    enddo
 

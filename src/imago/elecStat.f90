@@ -232,7 +232,7 @@ subroutine neutralAndNuclearQPot
    x2Pi        = 2.0_double * pi
    sqrtPi      = sqrt(pi)
    piXX3       = pi**3
-   piXX32      = pi**1.5
+   piXX32      = pi * sqrt(pi)
    x2InvSqrtPi = 2.0_double / sqrtPi 
 
    ! Initialize all the matrices that will be filled in a cumulative or partial
@@ -438,8 +438,9 @@ subroutine neutralAndNuclearQPot
                !   The equation is (pi/(alpha1 + alpha2)**1.5 for each alpha
                !   in the list of alphas for the current types.
                potOverlapCoeff(:currentNumAlphas(1),k) = &
-                     & (pi/(currentAlphas(:currentNumAlphas(1),1) + &
-                     & currentAlphas(k,2)))**1.5
+                     & threeHalvesPower(pi / &
+                     & (currentAlphas(:currentNumAlphas(1),1) + &
+                     & currentAlphas(k,2)))
             enddo
 
             ! Compute here the square root of the above reducedPotAlpha matrix.
@@ -821,7 +822,7 @@ subroutine residualQ
 
    ! Initialize the pi factor and logElecThreshSqrt
    piXX3             = pi**3
-   piXX32            = pi**1.5
+   piXX32            = pi * sqrt(pi)
    sqrtPi            = sqrt(Pi)
    x2InvSqrtPi       = 2.0_double / sqrtPi
    logElecThreshSqrt = sqrt(logElecThresh)
@@ -1392,7 +1393,7 @@ subroutine fittedChargeForce (firstSite, lastSite, chargeTotal, &
          & realCellVolume, findLatticeVector
    use O_PotTypes, only: potTypes, maxNumPotAlphas, minPotAlpha
    use O_PotSites, only: numPotSites, potSites
-   use O_MathSubs, only: error_fn
+   use O_MathSubs, only: error_fn, threeHalvesPower
    use O_MPI, only: stopMPI
 
    ! Make certain that no implicit variables are accidently declared.
@@ -1549,7 +1550,7 @@ subroutine fittedChargeForce (firstSite, lastSite, chargeTotal, &
 
    ! Initialize the factors made from pi and from the cut-off.
    piXX3             = pi**3
-   piXX32            = pi**1.5
+   piXX32            = pi * sqrt(pi)
    x2InvSqrtPi       = 2.0_double / sqrt(pi)
    logElecThreshSqrt = sqrt(logElecThresh)
 
@@ -1628,8 +1629,9 @@ subroutine fittedChargeForce (firstSite, lastSite, chargeTotal, &
 
                ! The factor of the overlap.
                potOverlapCoeff(:currentNumAlphas(1),b) = &
-                     & (pi/(currentAlphas(:currentNumAlphas(1),1) + &
-                     & currentAlphas(b,2)))**1.5
+                     & threeHalvesPower(pi / &
+                     & (currentAlphas(:currentNumAlphas(1),1) + &
+                     & currentAlphas(b,2)))
             enddo
             reducedPotAlphaSqrt(:currentNumAlphas(1),:currentNumAlphas(2)) = &
                   & sqrt(reducedPotAlpha(:currentNumAlphas(1),&

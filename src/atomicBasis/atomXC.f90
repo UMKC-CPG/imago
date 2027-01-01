@@ -307,6 +307,7 @@ subroutine voskoWilkNusair (totalRho, spinDiffRho, exchCorrEnergy, potUp, &
 
    ! Import the constants and the shared exchange.
    use O_Constants, only: pi, smallThresh
+   use O_MathSubs, only: cubeRoot
    use O_XCFunctionals, only: exchangeUnpol
 
    ! Make sure that no funny variables are defined.
@@ -343,8 +344,7 @@ subroutine voskoWilkNusair (totalRho, spinDiffRho, exchCorrEnergy, potUp, &
    endif
 
    call exchangeUnpol (totalRho, exchEnergy, exchPot)
-   densityParam = (3.0_double / (4.0_double * pi * totalRho)) &
-         & **(1.0_double / 3.0_double)
+   densityParam = cubeRoot(3.0_double / (4.0_double * pi * totalRho))
    rootParam    = sqrt(densityParam)
 
    ! The pieces of the formula.

@@ -41,15 +41,18 @@ subroutine computeAngNorm
    ! P = (2048/9 * alpha^5 / pi)^0.25 * sqrt(3/4pi)
    ! D = (32768/225 * alpha^8 / pi)^0.25 * sqrt(15/4pi)
    ! F = (524288/11025 * alpha^9 / pi)^0.25 * sqrt(105/4pi)
+   ! Each fourth root is taken as the square root of a square root. Written
+   !   as the power 0.25 it would be a call to the general power routine of
+   !   the math library, which is several times slower and says less.
    do i = 1, maxNumBasisGaussians
       angNorm1(1,i) = (2.0_double * &
-            & (8.0_double * basisAlphas(i)**3 / pi)**0.25_double)
+            & sqrt(sqrt(8.0_double * basisAlphas(i)**3 / pi)))
       angNorm1(2,i) = (sqrt(8.0_double/3.0_double) * &
-            & (32.0_double * basisAlphas(i)**5 / pi)**0.25_double)
+            & sqrt(sqrt(32.0_double * basisAlphas(i)**5 / pi)))
       angNorm1(3,i) = (8.0_double * basisAlphas(i) / sqrt(15.0_double) * &
-            & (8.0_double * basisAlphas(i)**3 / pi)**0.25_double)
+            & sqrt(sqrt(8.0_double * basisAlphas(i)**3 / pi)))
       angNorm1(4,i) = (16.0_double * basisAlphas(i)**2 / sqrt(105.0_double)*&
-            & (8.0_double * basisAlphas(i) / pi)**0.25_double)
+            & sqrt(sqrt(8.0_double * basisAlphas(i) / pi)))
 
       angNorm2(1,i) = angNorm1(1,i) * sqrt(1.0_double / pi / 4.0_double)
       angNorm2(2,i) = angNorm1(2,i) * sqrt(3.0_double / pi / 4.0_double)

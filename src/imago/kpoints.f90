@@ -1628,6 +1628,7 @@ subroutine selectAxialCounts(axisClass)
    !   integers allow.  Sets the module array numAxialKPoints.
 
    use O_Kinds
+   use O_MathSubs, only: cubeRoot
    use O_Lattice, only: recipCellVolume, recipMag
 
    implicit none
@@ -1659,9 +1660,8 @@ subroutine selectAxialCounts(axisClass)
    ! Continuous isotropic counts: at a common spacing h the count
    !   along axis i is |b_i| / h, and the product meets the density
    !   (h chosen so product(|b_i|/h) = recipCellVolume*density).
-   uniformSpacing = (product(recipMag(:)) &
-         & / (recipCellVolume * minKPointDensity)) &
-         & ** (1.0_double / 3.0_double)
+   uniformSpacing = cubeRoot(product(recipMag(:)) &
+         & / (recipCellVolume * minKPointDensity))
    contCount(:) = recipMag(:) / uniformSpacing
 
    ! Force one shared real count per class.  Coupled axes already

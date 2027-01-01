@@ -184,6 +184,7 @@ subroutine exchCorrTE
    ! Use necessary modules.
    use O_Kinds
    use O_Constants
+   use O_MathSubs, only: cubeRoot
 
    ! Import necessary data modules.
    use ExecutionData
@@ -200,8 +201,10 @@ subroutine exchCorrTE
 
    ! Define local variables.
    integer :: i
-   real (kind=double) :: oneThird
    real (kind=double) :: fourThirds
+   real (kind=double) :: cubeRootOfTwo ! 2^(1/3)
+   real (kind=double) :: rootUp     ! Cube root of 1 + z.
+   real (kind=double) :: rootDown   ! Cube root of 1 - z.
    real (kind=double) :: two43m2    ! 2^(4/3) - 2
    real (kind=double) :: alpha0
    real (kind=double) :: xAlpha
@@ -239,14 +242,17 @@ subroutine exchCorrTE
    real (kind=double) :: exp1 ! The 1 prevents overlap with 'exp' namespace.
 
    ! Initialize constants for exchange and correlation evaluation.
-   oneThird   = 1.0_double / 3.0_double
-   fourThirds = 4.0_double * oneThird
-   two43m2    = 2.0_double**fourThirds - 2.0_double
-   alpha0     = (4.0_double / (9.0_double * pi))**oneThird
+   !   Cube roots are taken with cubeRoot and never written as a power
+   !   with the exponent one third (O_MathSubs explains why); the power
+   !   4/3 of a number is the number times its cube root.
+   fourThirds    = 4.0_double / 3.0_double
+   cubeRootOfTwo = cubeRoot(2.0_double)
+   two43m2       = 2.0_double * cubeRootOfTwo - 2.0_double
+   alpha0        = cubeRoot(4.0_double / (9.0_double * pi))
    if (exchCorrCode == 0) then
       xAlpha  = 1.0_double ! For exchange only.  No correlation.
    else
-      xAlpha  = 2.0_double * oneThird
+      xAlpha  = 2.0_double / 3.0_double
    endif
 
    ! Initialize arrays for the exchange and correlations values.
@@ -274,7 +280,7 @@ subroutine exchCorrTE
       if (rhoSum <= 0.0_double) cycle
 
       ! Initialize certain parameters for exchange correlation evaluation.
-      rs = (3.0_double*radialPoints(i)**2.0_double/rhoSum)**oneThird
+      rs = cubeRoot(3.0_double*radialPoints(i)**2.0_double/rhoSum)
       z   = 0.0_double
       fz  = 0.0_double
       fzp = 0.0_double
@@ -282,10 +288,11 @@ subroutine exchCorrTE
       ! Initialize parameters for spin polarized exchange correlation.
       if (doSpinPol == 1) then
          z   = (rhoDn(i) - rhoUp(i)) / rhoSum
-         fz  = ((1.0_double+z)**fourThirds + (1.0_double-z)**fourThirds - &
+         rootUp   = cubeRoot(1.0_double + z)
+         rootDown = cubeRoot(1.0_double - z)
+         fz  = ((1.0_double+z)*rootUp + (1.0_double-z)*rootDown - &
                & 2.0_double) / two43m2
-         fzp = fourThirds*((1.0_double+z)**oneThird-(1.0_double-z)**oneThird)/&
-               & two43m2
+         fzp = fourThirds * (rootUp - rootDown) / two43m2
       endif
 
       ! Compute beginning values of the exchange potential and exchange energy.
@@ -303,8 +310,8 @@ subroutine exchCorrTE
       endif
 
       ! Finalize the exchange potential and exchange energy.
-      vxf = 2.0_double**oneThird * vxp
-      exf = 2.0_double**oneThird * exp1
+      vxf = cubeRootOfTwo * vxp
+      exf = cubeRootOfTwo * exp1
 
 
       ! Initialize the correlation potential and correlation energy parameters.

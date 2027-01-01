@@ -46,7 +46,7 @@ target_include_directories(radialIntegralTest PRIVATE
 #   with atomSCF and contract, the labelled-input reader with
 #   basisContract, and the module of exchange-correlation functionals
 #   (../xcFunctionals.f90) with the engine.
-add_executable(atomRSCF ../kinds.f90 ../constants.f90
+add_executable(atomRSCF ../kinds.f90 ../constants.f90 ../mathSubs.f90
    ../xcFunctionals.f90 ../readDataSerial.f90 ../radialGrid.f90
    atomicLabels.f90 atomicPhysics.f90 atomData.f90 atomXC.f90
    atomInput.f90 atomGrid.f90 atomRadialEq.f90 atomOrbital.f90
@@ -58,7 +58,7 @@ add_executable(atomRSCF ../kinds.f90 ../constants.f90
 #   Ceperley-Alder functional and the relativistic correction to exchange
 #   from ../xcFunctionals.f90, the module of functionals that the engine
 #   also compiles.
-add_executable(atomXCTest ../kinds.f90 ../constants.f90
+add_executable(atomXCTest ../kinds.f90 ../constants.f90 ../mathSubs.f90
    ../xcFunctionals.f90 atomXC.f90 atomXCTest.f90)
 
 # The programs compile shared source files, and gfortran

@@ -35,12 +35,15 @@ target_include_directories(boysKernelTest PRIVATE
 
 # The Darwin module test drives O_Darwin (../darwin.f90) with no engine
 #   around it. That module needs only the precision kinds, the physical
-#   constants and the LAPACK solver wrapper that lives in ../interfaces.F90.
-#   The LAPACK library itself is supplied by the project-wide linker flags,
-#   exactly as it is for the engine. The solver wrappers in that file end
-#   a failed solve through stopMPI, so ../mpi.F90 comes with it.
+#   constants, the shared mathematical helpers (../../mathSubs.f90, for the
+#   power 3/2) and the LAPACK solver wrapper that lives in
+#   ../interfaces.F90. The LAPACK library itself is supplied by the
+#   project-wide linker flags, exactly as it is for the engine. The solver
+#   wrappers in that file end a failed solve through stopMPI, so ../mpi.F90
+#   comes with it.
 add_executable(darwinTest ../../kinds.f90 ../../constants.f90
-   ../mpi.F90 ../interfaces.F90 ../darwin.f90 darwinTest.f90)
+   ../../mathSubs.f90 ../mpi.F90 ../interfaces.F90 ../darwin.f90
+   darwinTest.f90)
 
 # The overlap conditioning test drives the eigensolver wrappers of
 #   ../interfaces.F90 with a matrix whose condition number is known in
@@ -53,10 +56,11 @@ add_executable(overlapRcondTest ../../kinds.f90 ../mpi.F90
 # The functional test drives O_XCFunctionals (../../xcFunctionals.f90), the
 #   module of exchange-correlation functionals that the engine and atomRSCF
 #   both compile, with no engine around it. That module needs only the
-#   precision kinds and the physical constants
+#   precision kinds, the physical constants and the shared mathematical
+#   helpers (../../mathSubs.f90, for the cube root)
 #   (src/tests/test_xc_functionals.py judges the output).
 add_executable(xcFunctionalTest ../../kinds.f90 ../../constants.f90
-   ../../xcFunctionals.f90 xcFunctionalTest.f90)
+   ../../mathSubs.f90 ../../xcFunctionals.f90 xcFunctionalTest.f90)
 
 # The mixing test drives O_SCFMixing (../scfMixing.F90), the module that
 #   blends the potentials of successive iterations of the self-consistent

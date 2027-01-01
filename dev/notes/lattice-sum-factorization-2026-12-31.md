@@ -741,6 +741,12 @@ PSEUDOCODE section to state the form of the prefactor first.
 Step 1 is done: PSEUDOCODE 77, commit `c90b52b`, finding HOT-002 of
 `dev/campaigns/performance.md`.
 
+Steps 2 and 3 were done together on 2027-01-01, for the sake of
+what students read and not for speed (section 11.5): PSEUDOCODE 79.
+The cube root and the power 3/2 are functions of `O_MathSubs`, whose
+file moved to `src/mathSubs.f90`. The sites listed in 11.3 are at
+other line numbers since.
+
 ### 11.5 The Profile of the Functionals (step 2)
 
 **The answer: the functionals are 1% to 3% of a run, and their

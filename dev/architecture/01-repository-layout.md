@@ -42,6 +42,9 @@ src/
     kaleidoscope/      Parsl flight dispatcher, "kaleidoscope" (9.4)
   kinds.f90            Shared precision kinds
   constants.f90        Shared physical/mathematical constants
+  mathSubs.f90         Shared mathematical helpers: the cube root
+                       and the power 3/2 that every program uses,
+                       and the engine's special functions
   xcFunctionals.f90    Shared exchange-correlation functionals: one
                        coding for the engine and for atomRSCF (18)
 dev/

@@ -32,6 +32,7 @@ subroutine makeCoreRho
    ! Include the modules we need
    use O_Kinds
    use O_Constants, only: pi, lAngMomCount
+   use O_MathSubs, only: threeHalvesPower
    use O_AtomicTypes, only: atomTypes, maxNumAtomAlphas, maxNumCoreRadialFns
    use O_AtomicSites, only: coreDim
    use O_PotTypes, only: potTypes, maxNumPotAlphas
@@ -103,7 +104,7 @@ subroutine makeCoreRho
    real (kind=double) :: piXX32
 
    ! Initialize the pi factor
-   piXX32  = pi**1.5_double
+   piXX32  = pi * sqrt(pi)
 
    ! Notes on integration:
    ! Regular integration of spherical Gaussian functions (note that the
@@ -421,7 +422,8 @@ subroutine makeCoreRho
          ! Initialize the data structure for calculating the core charge
          !   atomic orbital basis overlap.  This is used to make (I).
          coreBasisOverlap(j,1) = 0.0_double
-         coreBasisOverlap(j,2) = piXX32 / currPotAlphas(j)**1.5_double
+         coreBasisOverlap(j,2) = piXX32 / &
+               & threeHalvesPower(currPotAlphas(j))
          coreIntegrals(j)      = coreBasisOverlap(j,2)
 
          ! Fill out a two dimensional matrix of coefficients that will be
@@ -490,8 +492,8 @@ subroutine makeCoreRho
          !   matrix.  Only the upper triangle is needed because the matrix is
          !   symmetric.
          do k = j, currNumPotAlphas
-            gaussSelfOverlap(j,k) = piXX32 / (currPotAlphas(j) + &
-                  & currPotAlphas(k))**1.5_double
+            gaussSelfOverlap(j,k) = piXX32 / threeHalvesPower( &
+                  & currPotAlphas(j) + currPotAlphas(k))
             gaussSelfOverlap(k,j) = gaussSelfOverlap(j,k)
          enddo
       enddo

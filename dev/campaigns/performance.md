@@ -1789,10 +1789,12 @@ work.
              every process
 - Status:    addressed 2026-12-31 (PSEUDOCODE 77). The vectorized
              routines of `gaussIntegrals.vec.f90`, which the engine
-             does not call, keep the power. Other real powers in
-             the sources are listed in
+             does not call, keep the power. The other real powers
+             in the sources, listed in
              `dev/notes/lattice-sum-factorization-2026-12-31.md`,
-             section 11, and are open
+             section 11, were replaced on 2027-01-01 (PSEUDOCODE
+             79): the functionals are 1.5 to 3.4 times faster, which
+             is under 2% of a run
 - Evidence:  three runs of each engine in alternation; every time
              is in PSEUDOCODE 77.8. Total energies agree to 2e-12
              Hartree or better on three decks

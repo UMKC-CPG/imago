@@ -18,8 +18,9 @@ coding of it.*
 holds nothing else.** It is `O_XCFunctionals`, in
 `src/xcFunctionals.f90`, at the top of `src/` beside the other
 modules that more than one program compiles (`kinds.f90`,
-`constants.f90`, `radialGrid.f90`). It uses `O_Kinds` and
-`O_Constants` and no other module, so a test program can link it
+`constants.f90`, `mathSubs.f90`, `radialGrid.f90`). It uses
+`O_Kinds`, `O_Constants` and the cube root of `O_MathSubs`, which
+itself uses only those two, so a test program can link it
 with no crystal, no files and no self-consistent cycle, which is the
 same reason `O_Darwin` is a module of its own (15.2).
 

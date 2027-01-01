@@ -16,10 +16,125 @@ module O_MathSubs
    ! Define module variables.
    integer(8), allocatable, dimension(:) :: preCompFactorial
 
+   ! The cube root function of the C math library, which cubeRoot (below)
+   !   wraps. Fortran has no cube root of its own. The C function is in the
+   !   library that every Fortran program is linked with already, and this
+   !   interface is the standard way to reach it: the name is given exactly,
+   !   the argument is passed by value as C expects, and the kind c_double
+   !   is the C type "double". It is declared pure (it changes nothing and
+   !   reads nothing but its argument) so that an elemental function may
+   !   call it. Programs call cubeRoot and not this.
+   interface
+      pure function cLibraryCubeRoot (x) bind (C, name="cbrt")
+         use, intrinsic :: iso_c_binding, only: c_double
+         implicit none
+         real (kind=c_double), value :: x
+         real (kind=c_double) :: cLibraryCubeRoot
+      end function cLibraryCubeRoot
+   end interface
+
    !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
    ! Begin list of module subroutines.!
    !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
    contains
+
+! ROOTS AND PRODUCTS IN PLACE OF POWERS WITH A REAL EXPONENT.
+!
+! The two functions that follow exist so that no line of this program has
+!   to write a root as a power with a real exponent, such as x**1.5 or
+!   x**(1.0_double/3.0_double).
+!
+! WHY NOT THE POWER. A power with a real exponent is compiled as a call to
+!   the general power routine of the math library. That routine must give
+!   the right answer for any base and any exponent, so it works through
+!   the logarithm and the exponential function, and it is several times
+!   slower than a square root, which the processor computes in a single
+!   instruction. When the exponent is known at the time the line is
+!   written, say which root or product is meant. Measured on the machine
+!   this was written on (gfortran 15, -O3), for one value:
+!
+!!   x**1.5                    63 ns      x * sqrt(x)        15 ns
+!!   x**0.5                    59 ns      sqrt(x)             9 ns
+!!   x**0.25                   59 ns      sqrt(sqrt(x))      15 ns
+!!   x**(1.0d0/3.0d0)          60 ns      cubeRoot(x)        37 ns
+!
+! WHAT TO WRITE.
+!
+!!   the power 3/2             x * sqrt(x),  or  threeHalvesPower(x)
+!!   the square root           sqrt(x)
+!!   the fourth root           sqrt(sqrt(x))
+!!   the cube root             cubeRoot(x)
+!!   the power 4/3             x * cubeRoot(x)
+!!   a whole-number power      x**2, x**3 (an INTEGER exponent)
+!
+!   A whole-number power must be written with an integer exponent. The
+!   compiler turns x**3 into two multiplications, but x**3.0_double is a
+!   call to the power routine again.
+!
+! WHERE THE POWER IS RIGHT. When the exponent is not known until the
+!   program runs (a number read from the input, for instance) the general
+!   power is the only way to write it. And in the declaration of a
+!   parameter the compiler itself works the power out, once, when the file
+!   is compiled; nothing is computed when the program runs.
+
+
+! The real cube root of a number.
+!
+!!   in:      x    any real number
+!!   result:       the number whose cube is x
+!
+! Elemental: it may be given one number or an array of any shape, and it
+!   returns the same shape.
+!
+! It differs from x**(1.0_double/3.0_double) in three ways. It is faster
+!   (see the table above). It is the TRUE cube root: one third cannot be
+!   held exactly in a binary number, so the power is a root of a very
+!   slightly different order, and the two results may differ in their last
+!   digits. And for a negative x it returns the negative real root, where
+!   the power returns not-a-number.
+elemental function cubeRoot (x)
+
+   ! Make sure that no funny variables are defined.
+   implicit none
+
+   ! Define the passed parameter and the result.
+   real (kind=double), intent (in) :: x
+   real (kind=double) :: cubeRoot
+
+   cubeRoot = cLibraryCubeRoot (x)
+
+end function cubeRoot
+
+
+! The power 3/2 of a number that is not negative: the number times its
+!   square root.
+!
+!!   in:      x    a real number, zero or greater
+!!   result:       x**(3/2)
+!
+! Elemental: it may be given one number or an array of any shape, and it
+!   returns the same shape.
+!
+! WHEN TO CALL IT and when to write x * sqrt(x) in the line itself. Call it
+!   where x is a long expression or a section of an array, so that the
+!   expression is written once; the overlap of two Gaussians,
+!   (pi / (alpha1 + alpha2))**(3/2), is the usual case. Write the product
+!   out where x is a single name, and in the innermost loops of the
+!   program (the generated Gaussian integrals do so): a call to a function
+!   in another file is a real call, which the compiler cannot remove.
+elemental function threeHalvesPower (x)
+
+   ! Make sure that no funny variables are defined.
+   implicit none
+
+   ! Define the passed parameter and the result.
+   real (kind=double), intent (in) :: x
+   real (kind=double) :: threeHalvesPower
+
+   threeHalvesPower = x * sqrt(x)
+
+end function threeHalvesPower
+
 
 ! This is a calculation of an integral over the error function.
 function error_fn(x)

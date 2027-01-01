@@ -94,7 +94,7 @@ program gaussfit
 
 
    ! Divide by the radial value ^ l_QN of the major component.
-   dataFn(:) = dataFn(:)/(radialValue(:)**real(lQN))
+   dataFn(:) = dataFn(:)/(radialValue(:)**lQN)
 
 
 
@@ -103,9 +103,22 @@ program gaussfit
 
 
    ! Compute the gaussian exponential terms (alphas).
-   expFactor=(maxTerm/minTerm)**((1.0_double/real(numTerms-1,double)))**1d0
+   !   The exponent i-1 is a whole number, so it is written as an integer
+   !   and the compiler multiplies.
+   !
+   !   A WARNING ABOUT THIS LINE. The fit below is sensitive to the last
+   !   digit of these starting exponents. Written with a real exponent,
+   !   expFactor**real(i-1,double), the line gives the same numbers to
+   !   rounding, and yet the fit then settles on a different set of
+   !   Gaussians (for silicon the final RMS values were 6.05e-3 with this
+   !   form and 5.15e-3 with the real one; which ends lower is an accident
+   !   of the element, and neither form is the more correct). So any
+   !   change to how these numbers are rounded changes every fitted
+   !   potential. That is a weakness of the fit, not a property of this
+   !   line.
+   expFactor=(maxTerm/minTerm)**(1.0_double/real(numTerms-1,double))
    do i = 1, numTerms
-      alphas(i) = minTerm*expFactor**((i-1))**1d0
+      alphas(i) = minTerm*expFactor**(i-1)
 !      write (44,*) "Exponential alpha ",i," = ",alphas(i)
    enddo
 

@@ -178,6 +178,13 @@ module O_XCFunctionals
    ! Import the precision variables.
    use O_Kinds
 
+   ! Import pi, for the constants declared below that are made from it,
+   !   and the cube root, which almost every functional takes of the
+   !   density (O_MathSubs explains why a cube root is not written as a
+   !   power).
+   use O_Constants, only: pi
+   use O_MathSubs, only: cubeRoot
+
    ! Make sure that there are not accidental variable declarations.
    implicit none
 
@@ -335,6 +342,42 @@ module O_XCFunctionals
    real (kind=double), parameter :: perdewWangBeta3    = 1.6382_double
    real (kind=double), parameter :: perdewWangBeta4    = 0.49294_double
 
+   ! NUMBERS THAT SEVERAL FUNCTIONALS SHARE. None depends on the density,
+   !   so each is fixed here once and not worked out again at every point
+   !   of the mesh.
+   !
+   ! The two fractions are formed by division so that they carry the full
+   !   precision of a double. (Written as a decimal, 0.33333333 has only
+   !   the digits that were typed.)
+   !
+   ! The cube roots of constants are written as powers, which the rest of
+   !   this module avoids. A parameter must be given by an expression that
+   !   the compiler can evaluate, and a call to cubeRoot is not one. There
+   !   is no cost: the compiler works each number out once, when this file
+   !   is compiled, and no power is computed when the program runs.
+   !
+   !!   cubeRootOfTwo             2^(1/3): the exchange of the fully
+   !!                             polarized gas is this times that of the
+   !!                             unpolarized gas.
+   !!   spinWeightNorm            2^(4/3) - 2: the divisor of the weight
+   !!                             f(zeta) between the two states.
+   !!   cubeRootOfThreeOverPi     (3/pi)^(1/3), of the exchange energy.
+   !!   densityParamFactor        (3/(4 pi))^(1/3): the density parameter
+   !!                             r_s is this over the cube root of rho.
+   !!   cubeRootOfNinePiOverFour  (9 pi/4)^(1/3): the Fermi wave number
+   !!                             times r_s, whatever the density.
+   real (kind=double), parameter :: oneThird   = 1.0_double / 3.0_double
+   real (kind=double), parameter :: fourThirds = 4.0_double / 3.0_double
+   real (kind=double), parameter :: cubeRootOfTwo = 2.0_double**oneThird
+   real (kind=double), parameter :: spinWeightNorm = &
+         & 2.0_double * cubeRootOfTwo - 2.0_double
+   real (kind=double), parameter :: cubeRootOfThreeOverPi = &
+         & (3.0_double / pi)**oneThird
+   real (kind=double), parameter :: densityParamFactor = &
+         & (3.0_double / (4.0_double * pi))**oneThird
+   real (kind=double), parameter :: cubeRootOfNinePiOverFour = &
+         & (9.0_double * pi / 4.0_double)**oneThird
+
    contains
 
 
@@ -392,7 +435,7 @@ module O_XCFunctionals
 !   the spin-down potential.
 !
 ! A calculation with no spin polarization passes spinDiffRho = 0. Then
-!   zeta, f and f' are all exactly zero (1 raised to any power is exactly
+!   zeta, f and f' are all exactly zero (the cube root of 1 is exactly
 !   1 in floating point arithmetic), the results are those of the
 !   unpolarized gas, and the two potentials are equal. No separate branch
 !   is needed for that case.
@@ -413,10 +456,10 @@ subroutine ceperleyAlder (totalRho, spinDiffRho, exchCorrEnergy, potUp, &
    real (kind=double), intent (out) :: potDown     ! Potential, spin down.
 
    ! Define the local variables.
-   real (kind=double) :: oneThird
-   real (kind=double) :: fourThirds
    real (kind=double) :: densityParam ! r_s.
    real (kind=double) :: spinFraction ! zeta.
+   real (kind=double) :: rootUp       ! Cube root of 1 + zeta.
+   real (kind=double) :: rootDown     ! Cube root of 1 - zeta.
    real (kind=double) :: exchUnpol    ! Exchange energy, unpolarized gas.
    real (kind=double) :: exchPotUnpol ! Exchange potential, unpolarized gas.
    real (kind=double) :: exchPol      ! Exchange energy, polarized gas.
@@ -428,7 +471,6 @@ subroutine ceperleyAlder (totalRho, spinDiffRho, exchCorrEnergy, potUp, &
    real (kind=double) :: energyPol    ! e_Pol.
    real (kind=double) :: potUnpol     ! v_Unpol.
    real (kind=double) :: potPol       ! v_Pol.
-   real (kind=double) :: weightNorm   ! 2^(4/3) - 2.
    real (kind=double) :: spinWeight   ! f(zeta).
    real (kind=double) :: spinWeightSlope ! f'(zeta).
    real (kind=double) :: potBoth      ! The part common to both potentials.
@@ -442,22 +484,18 @@ subroutine ceperleyAlder (totalRho, spinDiffRho, exchCorrEnergy, potUp, &
       return
    endif
 
-   ! The fractions are formed by division so that they carry the full
-   !   precision of a double. (Written as a decimal, 0.33333333 has only
-   !   the digits that were typed.)
-   oneThird   = 1.0_double / 3.0_double
-   fourThirds = 4.0_double / 3.0_double
 
    ! The density parameter r_s and the spin fraction zeta. The spin
-   !   fraction is confined to the range -1 to 1: one unit of rounding
-   !   beyond it would put a negative number under a fractional power.
-   densityParam = (3.0_double / (4.0_double * pi * totalRho))**oneThird
+   !   fraction is confined to the range -1 to 1, on which the weight
+   !   f(zeta) is defined: one unit of rounding beyond it would put a
+   !   negative number under a cube root below.
+   densityParam = densityParamFactor / cubeRoot(totalRho)
    spinFraction = spinDiffRho / totalRho
    spinFraction = max(-1.0_double, min(1.0_double, spinFraction))
 
    ! Exchange of the two states, as an energy for each electron.
    call exchangeUnpol (totalRho, exchUnpol, exchPotUnpol)
-   exchPol = 2.0_double**oneThird * exchUnpol
+   exchPol = cubeRootOfTwo * exchUnpol
 
    ! Correlation of the two states: the same formula with each state's
    !   own seven constants.
@@ -475,12 +513,14 @@ subroutine ceperleyAlder (totalRho, spinDiffRho, exchCorrEnergy, potUp, &
    potPol      = fourThirds * exchPol + corrPotPol
 
    ! The weight between the two states, f(zeta), and its slope.
-   weightNorm = 2.0_double**fourThirds - 2.0_double
-   spinWeight = ((1.0_double + spinFraction)**fourThirds &
-         & + (1.0_double - spinFraction)**fourThirds - 2.0_double) &
-         & / weightNorm
-   spinWeightSlope = fourThirds * ((1.0_double + spinFraction)**oneThird &
-         & - (1.0_double - spinFraction)**oneThird) / weightNorm
+   !   Both are made from the cube roots of 1 + zeta and 1 - zeta: the
+   !   power 4/3 of a number is the number times its cube root.
+   rootUp   = cubeRoot(1.0_double + spinFraction)
+   rootDown = cubeRoot(1.0_double - spinFraction)
+   spinWeight = ((1.0_double + spinFraction) * rootUp &
+         & + (1.0_double - spinFraction) * rootDown - 2.0_double) &
+         & / spinWeightNorm
+   spinWeightSlope = fourThirds * (rootUp - rootDown) / spinWeightNorm
 
    ! The energy for each electron, and the potential of each direction.
    exchCorrEnergy = energyUnpol + spinWeight * (energyPol - energyUnpol)
@@ -602,14 +642,8 @@ subroutine exchangeUnpol (totalRho, exchEnergy, exchPot)
    real (kind=double), intent (out) :: exchEnergy ! For each electron.
    real (kind=double), intent (out) :: exchPot    ! Exchange potential.
 
-   ! Define the local variables.
-   real (kind=double) :: oneThird
-
-   oneThird = 1.0_double / 3.0_double
-
-   exchEnergy = -0.75_double * (3.0_double / pi)**oneThird &
-         & * totalRho**oneThird
-   exchPot    = (4.0_double / 3.0_double) * exchEnergy
+   exchEnergy = -0.75_double * cubeRootOfThreeOverPi * cubeRoot(totalRho)
+   exchPot    = fourThirds * exchEnergy
 
 end subroutine exchangeUnpol
 
@@ -721,8 +755,7 @@ subroutine exchangeRelCorrection (totalRho, lightSpeed, addedEnergy, &
 
    ! The speed of the fastest electrons of the gas, in units of the speed
    !   of light, as it would be without relativity.
-   fermiSpeedRatio = (3.0_double * pi**2 * totalRho) &
-         & **(1.0_double / 3.0_double) / lightSpeed
+   fermiSpeedRatio = cubeRoot(3.0_double * pi**2 * totalRho) / lightSpeed
 
    if (fermiSpeedRatio < 1.0e-4_double) then
       energyFactor = 1.0_double &
@@ -801,8 +834,7 @@ subroutine wigner (totalRho, spinDiffRho, exchCorrEnergy, potUp, potDown)
    endif
 
    call exchangeUnpol (totalRho, exchEnergy, exchPot)
-   densityParam = (3.0_double / (4.0_double * pi * totalRho)) &
-         & **(1.0_double / 3.0_double)
+   densityParam = densityParamFactor / cubeRoot(totalRho)
 
    corrEnergy = -wignerStrength / (densityParam + wignerOffset)
    corrPot    = -wignerStrength &
@@ -862,8 +894,7 @@ subroutine hedinLundqvist (totalRho, spinDiffRho, exchCorrEnergy, potUp, &
    endif
 
    call exchangeUnpol (totalRho, exchEnergy, exchPot)
-   densityParam = (3.0_double / (4.0_double * pi * totalRho)) &
-         & **(1.0_double / 3.0_double)
+   densityParam = densityParamFactor / cubeRoot(totalRho)
 
    ! The correlation, with Hedin and Lundqvist's own two constants.
    call hedinLundqvistCorr (densityParam, hedinLundqvistStrength, &
@@ -1032,10 +1063,10 @@ subroutine vonBarthHedin (totalRho, spinDiffRho, exchCorrEnergy, potUp, &
    real (kind=double), intent (out) :: potDown     ! Potential, spin down.
 
    ! Define the local variables.
-   real (kind=double) :: oneThird
-   real (kind=double) :: fourThirds
    real (kind=double) :: densityParam  ! r_s.
    real (kind=double) :: spinFraction  ! zeta.
+   real (kind=double) :: rootUp        ! Cube root of 1 + zeta.
+   real (kind=double) :: rootDown      ! Cube root of 1 - zeta.
    real (kind=double) :: exchUnpol     ! Exchange energy, unpolarized gas.
    real (kind=double) :: exchPotUnpol  ! Exchange potential, unpolarized.
    real (kind=double) :: exchPol       ! Exchange energy, polarized gas.
@@ -1045,7 +1076,6 @@ subroutine vonBarthHedin (totalRho, spinDiffRho, exchCorrEnergy, potUp, &
    real (kind=double) :: corrPotUnpol  ! Correlation potential, unpolarized.
    real (kind=double) :: corrPol       ! Correlation energy, polarized.
    real (kind=double) :: corrPotPol    ! Correlation potential, polarized.
-   real (kind=double) :: weightNorm    ! 2^(4/3) - 2.
    real (kind=double) :: spinWeight    ! f(zeta).
    real (kind=double) :: halfCubeRoot  ! a = 2^(-1/3).
    real (kind=double) :: spinCoupling  ! gamma.
@@ -1062,45 +1092,45 @@ subroutine vonBarthHedin (totalRho, spinDiffRho, exchCorrEnergy, potUp, &
       return
    endif
 
-   ! The fractions are formed by division so that they carry the full
-   !   precision of a double. (Written as a decimal, 0.33333333 has only
-   !   the digits that were typed.)
-   oneThird   = 1.0_double / 3.0_double
-   fourThirds = 4.0_double / 3.0_double
 
    ! The density parameter r_s and the spin fraction zeta. The spin
-   !   fraction is confined to the range -1 to 1: one unit of rounding
-   !   beyond it would put a negative number under a fractional power.
-   densityParam = (3.0_double / (4.0_double * pi * totalRho))**oneThird
+   !   fraction is confined to the range -1 to 1, on which the weight
+   !   f(zeta) is defined: one unit of rounding beyond it would put a
+   !   negative number under a cube root below.
+   densityParam = densityParamFactor / cubeRoot(totalRho)
    spinFraction = spinDiffRho / totalRho
    spinFraction = max(-1.0_double, min(1.0_double, spinFraction))
 
    ! Exchange of the two states, as an energy for each electron.
    call exchangeUnpol (totalRho, exchUnpol, exchPotUnpol)
-   exchPol = 2.0_double**oneThird * exchUnpol
+   exchPol = cubeRootOfTwo * exchUnpol
 
    ! Correlation of the two states: the same formula with each state's
    !   own strength and radius. Those of the polarized gas follow from
    !   those of the unpolarized gas (equation 5.14 of the paper).
    strengthPol = hedinLundqvistStrength / 2.0_double
-   radiusPol   = 2.0_double**fourThirds * hedinLundqvistRadius
+   radiusPol   = 2.0_double * cubeRootOfTwo * hedinLundqvistRadius
    call hedinLundqvistCorr (densityParam, hedinLundqvistStrength, &
          & hedinLundqvistRadius, corrUnpol, corrPotUnpol)
    call hedinLundqvistCorr (densityParam, strengthPol, radiusPol, &
          & corrPol, corrPotPol)
 
    ! The weight between the two states, f(zeta).
-   weightNorm = 2.0_double**fourThirds - 2.0_double
-   spinWeight = ((1.0_double + spinFraction)**fourThirds &
-         & + (1.0_double - spinFraction)**fourThirds - 2.0_double) &
-         & / weightNorm
+   !   It is made from the cube roots of 1 + zeta and 1 - zeta, which the
+   !   potentials below use again: the power 4/3 of a number is the number
+   !   times its cube root.
+   rootUp   = cubeRoot(1.0_double + spinFraction)
+   rootDown = cubeRoot(1.0_double - spinFraction)
+   spinWeight = ((1.0_double + spinFraction) * rootUp &
+         & + (1.0_double - spinFraction) * rootDown - 2.0_double) &
+         & / spinWeightNorm
 
    ! The energy for each electron.
    exchCorrEnergy = exchUnpol + corrUnpol &
          & + spinWeight * (exchPol - exchUnpol + corrPol - corrUnpol)
 
    ! The three quantities of the potential: gamma, nu_c and tau_c.
-   halfCubeRoot  = 2.0_double**(-oneThird)
+   halfCubeRoot  = 1.0_double / cubeRootOfTwo
    spinCoupling  = fourThirds * halfCubeRoot / (1.0_double - halfCubeRoot)
    corrSpinShift = spinCoupling * (corrPol - corrUnpol)
    corrRemainder = corrPotPol - corrPotUnpol &
@@ -1110,9 +1140,9 @@ subroutine vonBarthHedin (totalRho, spinDiffRho, exchCorrEnergy, potUp, &
    !   the spin fraction inside the bracket.
    potBoth = exchPotUnpol + corrPotUnpol + corrRemainder * spinWeight
    potUp   = potBoth + (exchPotUnpol + corrSpinShift) &
-         & * ((1.0_double + spinFraction)**oneThird - 1.0_double)
+         & * (rootUp - 1.0_double)
    potDown = potBoth + (exchPotUnpol + corrSpinShift) &
-         & * ((1.0_double - spinFraction)**oneThird - 1.0_double)
+         & * (rootDown - 1.0_double)
 
 end subroutine vonBarthHedin
 
@@ -1290,8 +1320,6 @@ subroutine pbeExchange (totalRho, gradSqTotal, exchEnergy, exchPot, &
          ! respect to gradSqTotal.
 
    ! Define the local variables.
-   real (kind=double), parameter :: oneThird   = 1.0_double / 3.0_double
-   real (kind=double), parameter :: fourThirds = 4.0_double / 3.0_double
    real (kind=double) :: pbeMu         ! mu = beta pi^2 / 3.
    real (kind=double) :: fermiWave     ! k_F.
    real (kind=double) :: scaledGradSq  ! s^2.
@@ -1309,7 +1337,7 @@ subroutine pbeExchange (totalRho, gradSqTotal, exchEnergy, exchPot, &
    endif
 
    pbeMu     = pbeBeta * pi**2 / 3.0_double
-   fermiWave = (3.0_double * pi**2 * totalRho)**oneThird
+   fermiWave = cubeRoot(3.0_double * pi**2 * totalRho)
 
    ! The square of the gradient, made dimensionless with the Fermi wave
    !   number.
@@ -1437,7 +1465,6 @@ subroutine pbeCorrelation (totalRho, gradSqTotal, corrEnergy, corrPot, &
          ! respect to gradSqTotal.
 
    ! Define the local variables.
-   real (kind=double), parameter :: oneThird = 1.0_double / 3.0_double
    real (kind=double) :: pbeGamma       ! gamma = (1 - ln 2) / pi^2.
    real (kind=double) :: ratio          ! beta / gamma.
    real (kind=double) :: fermiWave      ! k_F.
@@ -1469,8 +1496,11 @@ subroutine pbeCorrelation (totalRho, gradSqTotal, corrEnergy, corrPot, &
    pbeGamma = (1.0_double - log(2.0_double)) / pi**2
    ratio    = pbeBeta / pbeGamma
 
-   fermiWave    = (3.0_double * pi**2 * totalRho)**oneThird
-   densityParam = (3.0_double / (4.0_double * pi * totalRho))**oneThird
+   ! The Fermi wave number and the density parameter. Their product is the
+   !   same number at every density, (9 pi / 4)^(1/3), so one cube root
+   !   gives both.
+   fermiWave    = cubeRoot(3.0_double * pi**2 * totalRho)
+   densityParam = cubeRootOfNinePiOverFour / fermiWave
    screenWave   = sqrt(4.0_double * fermiWave / pi)
 
    ! The square of the gradient, made dimensionless with the screening

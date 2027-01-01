@@ -112,6 +112,7 @@ section.
 | 76 | [The Force on the Atoms: Dealing the Loops among the Processes][76] | 42 |
 | 77 | [Square Roots in Place of Real Powers in the Integrals][77] | — |
 | 78 | [The Cut of Small Elements in the Stored Matrices][78] | 48 |
+| 79 | [Roots and Products in Place of Real Powers][79] | — |
 
 [1]: pseudocode/01-generate-tetrahedra.md
 [2]: pseudocode/02-lat-tdos.md
@@ -200,6 +201,7 @@ section.
 [76]: pseudocode/76-force-deal.md
 [77]: pseudocode/77-square-roots-in-the-integrals.md
 [78]: pseudocode/78-stored-matrix-cut.md
+[79]: pseudocode/79-roots-in-place-of-real-powers.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates
      the file. Numbers are never reused. -->

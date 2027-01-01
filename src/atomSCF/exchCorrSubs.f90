@@ -52,7 +52,7 @@ module ExchCorrSubs
       if (x > 500.0_double) then
          ecp = ((1.0_double/(6.0_double*x)-0.3_double)/x+0.75_double)/x
       else
-         ecp = aln+(x**3.0_double * aln - x*x) + x/2.0_double - &
+         ecp = aln+(x**3 * aln - x*x) + x/2.0_double - &
                & 1.0_double/3.0_double
       endif
       ecp = -0.045_double * ecp
@@ -87,7 +87,7 @@ module ExchCorrSubs
       if (x > 500.0_double) then
          ecp = ((1.0_double/(6.0_double*x)-0.3_double)/x+0.75_double)/x
       else
-         ecp = aln+(x**3.0_double * aln - x*x) + x/2.0_double - &
+         ecp = aln+(x**3 * aln - x*x) + x/2.0_double - &
                & 1.0_double/3.0_double
       endif
       ecp = -0.0666_double * ecp
@@ -101,7 +101,7 @@ module ExchCorrSubs
       if (x > 500.0_double) then
          ecf = ((1.0_double/(6.0_double*x)-0.3_double)/x+0.75_double)/x
       else
-         ecf = aln+(x**3.0_double * aln - x*x) + x/2.0_double - &
+         ecf = aln+(x**3 * aln - x*x) + x/2.0_double - &
                & 1.0_double/3.0_double
       endif
       ecf = -0.0406_double * ecf
@@ -136,7 +136,7 @@ module ExchCorrSubs
       if (x > 500.0_double) then
          ecp = ((1.0_double/(6.0_double*x)-0.3_double)/x+0.75_double)/x
       else
-         ecp = aln+(x**3.0_double * aln - x*x) + x/2.0_double - &
+         ecp = aln+(x**3 * aln - x*x) + x/2.0_double - &
                & 1.0_double/3.0_double
       endif
       ecp = -0.0504_double * ecp
@@ -150,7 +150,7 @@ module ExchCorrSubs
       if (x > 500.0_double) then
          ecf = ((1.0_double/(6.0_double*x)-0.3_double)/x+0.75_double)/x
       else
-         ecf = aln+(x**3.0_double * aln - x*x) + x/2.0_double - &
+         ecf = aln+(x**3 * aln - x*x) + x/2.0_double - &
                & 1.0_double/3.0_double
       endif
       ecf = -0.0254_double * ecf
@@ -241,7 +241,7 @@ module ExchCorrSubs
       if (x > 500.0_double) then
          ecp = ((1.0_double/(6.0_double*x)-0.3_double)/x+0.75_double)/x
       else
-         ecp = aln+(x**3.0_double * aln - x*x) + x/2.0_double - &
+         ecp = aln+(x**3 * aln - x*x) + x/2.0_double - &
                & 1.0_double/3.0_double
       endif
       ecp = -0.0504_double * ecp

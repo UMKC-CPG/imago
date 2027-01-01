@@ -839,7 +839,7 @@ subroutine orbitalInfo (currentOrb)
    llP1  = orbitalQNl(currentOrb) * lP1
 
    ! Compute a factor based on the fine structure constant.
-   fineStructFactor = 2.0_double * fineStructure * 10.0_double**(-3.0_double)
+   fineStructFactor = 2.0_double * fineStructure * 1.0e-3_double
 
    ! Compute the zeros and the extrema of this orbital.
 
