@@ -1061,11 +1061,59 @@ where there is none.
 - **The core-hole selection** (`populate.F90`) finds the excited
   orbital by a fixed table of (n, l); it concerns core orbitals
   and would not be touched by new names for added functions.
-- Not yet looked at: the bond-order and charge tools, the optical
-  decomposition tools, the user documentation, and stored results
-  in the databases that carry a level name.
+- **The counted names are written in two engine files, at five
+  places**: `dos.F90` (the partial density of states by type, by
+  atom, and by atom with the magnetic quantum number) and
+  `optcSpectra.F90` (the two ends of each pair in the decomposed
+  optical spectrum, as "Si_4p"). Both use the same expression.
+- **The bond-order and charge output does not use them.**
+  `bond.F90` writes the charge of an atom by angular momentum
+  alone (s, p, d, f), summed over every function of that l. That
+  is already the honest form, and it is the form a name without a
+  principal quantum number would extend.
+- **Script tools that handle orbital strings**: `makePDOS.py`
+  (filters on the column labels the engine wrote; it has no table
+  of names of its own), `makeBOND.py` and `bond_analysis.py` (the
+  letters), `basisQuality.py` and `org_radwavefn.py` (the atomic
+  programs' orbitals). `processPOPTC.py` passes the engine's names
+  through.
+- **Each kind of job has a default level in `imago.py`** (a table
+  of job, default level for the cycle, default level afterwards):
+  the density of states, the band structure and most others use
+  the full basis; the dipole the minimal; the optical, near-edge
+  and non-linear optical jobs the full basis for the cycle and the
+  extended afterwards. A set "aligned to a kind of calculation"
+  (12.1 A) exists already in this table, under the three names.
+- **Stored results are keyed by the level name.** The guidance
+  database and the manifest tools accept exactly "mb", "fb", "eb"
+  (`VALID_BASES` in `guidance_db.py` and `expand_manifest.py`),
+  and every stored entry records one. A renamed or redefined level
+  makes stored entries refer to something that no longer exists,
+  or silently to something different.
+- **Documentation**: the level names appear in 21 files of the
+  user documentation (`docs/`), five of them in the theory part of
+  the reference manual, and in about twenty files of `dev/`.
+- **The tables that define the levels** are read in one place,
+  `element_data.py` (and its test).
 
-A first reading: new names for added functions could begin as a
-change in one routine and one tool; groups and switches, and new
-names for the levels, reach the input format, the run script, the
-databases and the tests.
+### 12.4 What a redesign would entail, by part
+
+1. **Names of added functions in output.** Reaches two engine
+   files, one tool and the documentation. Stored results are not
+   affected.
+2. **What the functions of a level are.** Reaches the element
+   data, the `contract` inputs and the basis database. Stored
+   results are affected: the same name, a different basis.
+3. **Groups and switches.** Reaches the input format,
+   `makeinput.py`, `imago.py` and the element data. Stored results
+   are affected.
+4. **New names for the levels.** Reaches all of the above, the 59
+   source files, the databases and about 40 documents. Stored
+   results are affected.
+
+The first part can be done alone and commits to nothing else. The
+second is what sections 7 to 11 have been testing, and it is the
+one that changes results without changing any name: a calculation
+labelled "fb" before and after would not be the same calculation.
+Whatever is decided there needs a way to say which definition a
+stored result was made with.
