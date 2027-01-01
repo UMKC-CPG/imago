@@ -1285,7 +1285,7 @@ to 0.4 mHa with a list twice as dense).
 | Smallest | Largest | Terms | Missed | Energy | Gap | Diel. |
 | --- | --- | --- | --- | --- | --- | --- |
 | reference | | | | 0 | 0.773 | 15.80 |
-| 0.15 (current) | 1e6 | 16 | 4.6e-2 | 44.5 | 0.943 | 13.75 |
+| 0.15 (current) | 1e6 | 16 | 4.6e-2 | 44.5 | 0.965 | 13.75 |
 | 0.0526 | 1e6 | 17 | 4.5e-5 | 12.5 | 0.830 | 14.79 |
 | 0.0526 | 3.5e5 | 16 | 4.5e-5 | 12.5 | 0.830 | 14.79 |
 | 0.0184 | 1e6 | 18 | 7e-8 | 12.8 | 0.789 | 15.13 |
@@ -1302,7 +1302,7 @@ to 0.4 mHa with a list twice as dense).
   and agree to 0.01 mHa. So the list can be moved one step toward
   the wide end at no cost in terms: it loses the term at 1e6 and
   gains one at 0.0526. That removes 32 of the 44.5 mHa and brings
-  the gap from 0.943 to 0.830 eV.
+  the gap from 0.965 to 0.830 eV.
 - **At the current spacing the result depends on where the terms
   fall.** Rows five to seven are the 17-term list moved as a
   whole by a quarter, a half and three quarters of one step, with
@@ -1349,6 +1349,98 @@ cell from the list of 18 terms per element.
   the number of three-centre integrals is unchanged.
 - One step is not a half measure for quartz: the charge missed
   changes sign and the energy is 13 mHa off the other way.
+
+**Eight solids, every list moved by a common factor** (prefix
+`m_`; figures in `trial/free/moved.txt`; work scripts
+`m_series.sh` and `pot_set.py`). Both ends of every element's
+list are divided by 2, 4, 8 or 16 and the number of terms is
+kept. The current lists:
+
+| Element | Terms | Smallest | Largest | Ratio of neighbours |
+| --- | --- | --- | --- | --- |
+| H | 6 | 0.20 | 1e3 | 5.49 |
+| Li | 16 | 0.10 | 1e6 | 2.93 |
+| C | 16 | 0.20 | 1e6 | 2.80 |
+| O | 16 | 0.30 | 1e6 | 2.72 |
+| Mg, Si | 16 | 0.15 | 1e6 | 2.85 |
+| Cl | 20 | 0.25 | 1e6 | 2.23 |
+| K | 20 | 0.08 | 1e6 | 2.36 |
+
+Gap in eV and dielectric constant, full basis, cores in the
+valence; "fails" and "no" are the engine's stop "Fitting dposvx
+failed".
+
+| Solid | Current | ÷2 | ÷4 | ÷8 | ÷16 |
+| --- | --- | --- | --- | --- | --- |
+| silicon | 0.965, 13.75 | 1.068, 13.12 | 0.807, 15.02 | 0.789, 15.14 | no |
+| diamond | 4.787, 3.932 | 4.779, 3.934 | 4.737, 3.958 | fails | fails |
+| quartz | 5.811, 2.187 | 5.858, 2.184 | 5.809, 2.191 | 5.866, 2.181 | fails |
+| magnesium oxide | 4.711, 2.833 | 4.718, 2.829 | fails | fails | fails |
+| lithium hydride | 2.566, 4.847 | 2.568, 4.842 | fails | fails | fails |
+| potassium chloride | 4.708, 2.698 | 4.721, 2.696 | 4.721, 2.695 | fails | fails |
+| water molecule | 7.609 | 7.115 | 7.088 | 7.097 | 7.039 |
+
+The total energy, in mHa per cell from the current list (for
+potassium the metal, which has no gap):
+
+| Solid | ÷2 | ÷4 | ÷8 | ÷16 |
+| --- | --- | --- | --- | --- |
+| silicon | -11.0 | -14.8 | -31.0 | |
+| diamond | +1.5 | +3.4 | | |
+| quartz | +127.2 | +107.3 | +78.0 | |
+| magnesium oxide | +4.4 | | | |
+| lithium hydride | -0.06 | | | |
+| potassium chloride | +1.2 | -0.3 | | |
+| potassium | +1.3 | +0.5 | | |
+| water molecule | +3.5 | +1.6 | -4.8 | -10.1 |
+
+- **The solids fall into two kinds.** In magnesium oxide, lithium
+  hydride, potassium chloride and potassium the current lists are
+  already adequate: the gap moves by 0.01 eV and the dielectric
+  constant by 0.2%. In silicon and quartz they are not, and
+  silicon settles only at a factor of 8 (gap 0.789 eV and 15.14,
+  the values of the 18-term list). Diamond lies between. The
+  first kind are close-packed or ionic; the second are open
+  networks of covalent bonds, with charge far from every nucleus.
+- **There is a hard floor, and it depends on the solid.** Every
+  solid fails beyond some factor, in the solution of the fit's
+  linear equations. The widest functions on neighbouring atoms
+  become too nearly the same function for the solver. The floor
+  is met where the smallest exponent times the square of the
+  distance between nearest atoms falls below roughly 0.2 to 1:
+  silicon runs at 0.37 and fails at 0.19, diamond runs at 0.43
+  and fails at 0.21, while magnesium oxide already fails at 0.59
+  and potassium at 0.73. So the list that silicon needs in its
+  own crystal (smallest exponent 0.019) is one that would fail
+  for an element whose neighbours are half as far away. This is
+  the obstacle to one list per element for every solid.
+- **The energy wanders by 1 to 5 mHa where the gap does not
+  move** (magnesium oxide, potassium, potassium chloride,
+  diamond). That is the dependence on the placement of the terms
+  again, and dividing by 2 loses nothing but the tightest term's
+  reach, so it is not that.
+- **Water does not settle at all**, and hydrogen's list of six
+  terms with a ratio of 5.5 is the likely cause, as found before.
+- **Quartz is not settled at a factor of 8 in the gap** (5.81,
+  5.86, 5.81, 5.87), though its energy is within 1 mHa of the
+  18-term result there.
+
+**The same with the core kept apart**, the ordinary way of
+running (gap, dielectric constant):
+
+| Solid | Current | ÷2 | ÷4 | ÷8 |
+| --- | --- | --- | --- | --- |
+| silicon | 0.984, 13.66 | 1.092, 12.95 | 0.855, 14.64 | 0.849, 14.49 |
+| diamond | 4.786, 3.934 | 4.780, 3.935 | 4.737, 3.959 | fails |
+| magnesium oxide | 4.732, 2.819 | 4.716, 2.827 | fails | |
+| lithium hydride | 2.569, 4.843 | 2.571, 4.838 | fails | |
+| potassium chloride | 4.719, 2.693 | 4.747, 2.685 | 4.724, 2.694 | |
+
+The pattern and the floors are the same. Silicon improves by the
+same step between ÷2 and ÷4 but ends at 0.85 eV and 14.5, not at
+0.79 and 15.1: a further 0.06 eV and 4% belong to the separate
+treatment of the core and not to the reach of the list. That
+remainder is not explained.
 
 **What follows.** Two separate things are wrong with the current
 lists for these two solids. They do not reach wide enough, which
