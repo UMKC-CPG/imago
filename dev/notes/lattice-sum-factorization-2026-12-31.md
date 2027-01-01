@@ -1023,3 +1023,107 @@ stage is reads from the file (12.1).
   name the compiler does not know is reported and left out. The
   fourth engine above was built through it (`IMAGO_MARCH=native`).
   The installed programs are unchanged until they are rebuilt.
+
+### 12.7 The Kernel Measurements (item 7), 2027-01-01: INTERIM
+
+Written as the session was ending. The first three results are
+complete; the division of the time around the routine (the last
+heading) was still running. All in
+`jobs/claude/lattice_sum_factorization/`: `kernel_runs.sh`,
+`kernel_more.sh`, `add_kernel_counters.py`, `kernel_bench/`.
+
+**The answer so far: the routine for one integral is a small part
+of the electronic potential stage. In the 72-atom quartz cell it is
+13% of the stage; 87% is the loops around it. The work on the
+routine itself (items 9 to 12) is therefore aimed at the smaller
+part, and the loops are the target.**
+
+**How it was measured.** The engine of level `x86-64-v3` with
+counters in a copy of `integrals.F90`, run as it is and again with
+the call of `electron3CIntg` left out (the block it returns set to
+zero, all else the same). The counts of the two runs are equal in
+every structure, so the loops took the same path. Seconds in the
+"compute" part of the stage, one process:
+
+| Structure | With the call | Without | In the routine |
+| --- | --- | --- | --- |
+| silicon, 2 atoms | 0.410 | 0.286 | 30% |
+| quartz, 72 atoms | 44.1 | 38.3 | 13% |
+| rutile TiO2, 6 atoms | 2.19 | 1.63 | 25% |
+| CeO2, 3 atoms | 1.81 | 1.31 | 28% |
+
+One run of each, so the small cells are rough.
+
+**The counts (quartz, 72 atoms).** 21.0 million pairs of exponents
+reach `electronicPE`. For them the loop over potential sites makes
+757 million tests, each with a call of `findLatticeVector`, and
+keeps 61 million (8%). The loop over images then makes 169 million
+tests and 69.4 million calls of the routine: 1.1 calls for each site
+kept. So in a cell of this size nearly every test of a site is
+wasted, and there is about one image for each site, as section 4
+said. In silicon (2 atoms) it is 534 thousand site tests, 325
+thousand kept, 3.2 million image tests and 1.5 million calls: 4.7
+calls for each site kept.
+
+**The cases of `l1l2switch`**, as shares of the calls:
+
+| Case | silicon | quartz | rutile | CeO2 |
+| --- | --- | --- | --- | --- |
+| 34 (p, p) | 2% | 51% | 50% | 50% |
+| 36 and 66 (d with p) | 28% | 40% | 37% | 5% |
+| 68 (d, d) | 70% | 9% | 13% | 0.4% |
+| 40 and 130 (f with p) | | | | 29% |
+| 72 and 132 (f with d) | | | | 4% |
+| 136 (f, f) | | | | 11% |
+
+No case with an s shell alone occurs at all: every exponent of
+these bases is used by p functions at least. **This corrects section
+10.1**: silicon in the default basis carries d functions on its
+wide exponents, and its commonest case (d with d, 70%) is the
+eleventh test of the chain, not the first.
+
+**The time of one call** (`kernel_bench`, the same objects as the
+engine, third centre varied from call to call; nanoseconds, two
+runs where they differ):
+
+| Case | ns | Case | ns |
+| --- | --- | --- | --- |
+| s, s | 34 | d, d | 104 |
+| p, p | 43 to 58 | f with p | 82 to 98 |
+| d with s | 39 to 47 | f with d | 211 to 220 |
+| d with p | 64 to 95 | f, f | 436 to 443 |
+
+The opening lines of the routine alone take 33 ns: 15 ns for the
+sums, the three divisions and the centres; 2 ns for the square
+root form of the prefactor; 16 ns for the exponential. So for the
+commonest case (p, p) the opening lines are three quarters of the
+call and the recurrences one quarter; precomputing what depends on
+the pair of exponents (item 9) and batching the exponential (item
+10) act on those three quarters, but of a routine that is 13% to
+30% of the stage. (A value of the switch that matches no case runs
+the f, f code, which is the last `else`; it does not time the chain
+of tests, and the chain was not timed apart.) The calls counted in
+quartz times these figures give 4 to 5 s, against 5.9 s measured in
+the engine.
+
+**The old vector routines are set aside.** The programmer ruled on
+2027-01-01 that `gaussIntegrals.vec.f90` is not the way forward and
+is not to be analysed further; the file is likely to be removed. A
+timing of its overlap routine made that day before the ruling found
+it slower than the present routine, which agrees with his old test,
+and nothing more is recorded of it. The third measurement of item 7
+is closed by this.
+
+**Not finished when this was written.** The division of the 87%:
+runs of the counting engine with the loop over images left out
+(`IMAGO_KERNEL_SKIP=2`) and with the tests of the loop over sites
+made twice (`IMAGO_KERNEL_DRY=1`), in `kernel_runs2/`. Read
+`kernel_more.log` for them.
+
+**What it points to** (not designed, and for the programmer to
+rule on): the loop over potential sites is run for every pair of
+exponents though the sites within reach depend on the pair of atoms
+and the image; a list of the sites in reach, made once for the pair
+of atoms at its widest exponents, would replace 757 million tests
+by something near the 61 million kept. That belongs with item 13 of
+12.4 and comes before any work on the routine.
