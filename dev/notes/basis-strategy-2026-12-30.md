@@ -1566,6 +1566,71 @@ remove the cost of the wide terms in the three-centre integrals.
 Whether the energy and the forces remain well defined when
 combinations are left out has not been examined.
 
+**Lists built from the two criteria** (runs `m_*_rule*`, figures
+in `trial/free/rule.txt`). The smallest exponent is the current
+one; the largest is the first term of the series at or above 80
+times Z squared; the ratio between neighbours is 2.3. Energy in
+mHa per cell from the current list, with the settled value from
+the table of spacings beside it.
+
+| Solid | Terms now | Terms | Energy | Settled | Gap | Stage (s) |
+| --- | --- | --- | --- | --- | --- | --- |
+| magnesium oxide | 16, 16 | 15, 13 | -1.53 | -1.51 | 4.716 | 1.8 |
+| potassium chloride | 20, 20 | 17, 15 | -0.50 | -0.50 | 4.706 | 0.7 |
+| lithium hydride | 16, 6 | 12, 9 | +0.11 | -0.07 | 2.570 | 1.4 |
+| potassium | 20 | 17 | -0.14 | -0.7 | | 0.2 |
+| diamond | 16 | 13 | +1.46 | +2.7 | 4.786 | 2.3 |
+| silicon | 16 | 15 | -25.9 | | 0.848 | 0.7 |
+| quartz | 16, 16 | 15, 13 | +91.9 | | 5.899 | 5.0 |
+
+For the three ionic solids the list from the criteria reaches
+the settled value with fewer terms than today and no more time.
+With 40 times Z squared the results are the same to 0.1 mHa
+except lithium hydride (0.3). With a ratio of 2.0 diamond
+reaches its settled gap (4.748) with 15 terms.
+
+**The smallest exponent mapped in fine steps** (runs
+`m_*_scale*_r`, figures in `trial/free/map.txt`): the lists from
+the criteria, with the smallest exponent divided by the factor
+shown. Gap in eV, dielectric constant, iterations, and the time
+of the three-centre stage in seconds.
+
+| Factor | Silicon | Quartz | Diamond |
+| --- | --- | --- | --- |
+| 1 | 0.848, 14.70, 8, 0.7 | 5.899, 2.184, 12, 5.0 | 4.786, 3.933, 8, 2.3 |
+| 1.4 | 1.038, 13.29, 12, 0.9 | 5.863, 2.185, 17, 5.8 | 4.752, 3.950, 8, 3.0 |
+| 2 | 0.996, 13.64, 10, 1.1 | 5.810, 2.187, 16, 6.8 | 4.738, 3.958, 8, 4.2 |
+| 2.8 | 0.821, 14.87, 10, 1.5 | 5.808, 2.191, 16, 8.2 | 4.752, 3.948, 9, 5.9 |
+| 4 | 0.856, 14.54, 15, 2.2 | 5.817, 2.188, 17, 10.8 | 4.758, 3.945, 29, 9.2 |
+| 5.6 | 1.002, 13.41, 35, 3.3 | 5.809, 2.191, 22, 14.5 | fails |
+| 8 | fails | 5.827, 2.190, 32, 20.9 | |
+
+- **There is no smooth curve of accuracy against cost.**
+  Silicon's gap does not approach its settled value (0.789 eV)
+  in order: it is 0.82 to 0.86 at factors of 2.8 and 4, and then
+  1.00 at 5.6, where the calculation takes 35 iterations.
+- **The result degrades before the fit fails.** At the last
+  factor that runs, silicon and diamond take three times the
+  iterations and give a worse answer (diamond's energy is off by
+  57 mHa at a factor of 4). A fit that is nearly singular gives
+  a poor solution before it gives none.
+- **Closer terms bring the floor nearer.** With a ratio of 2.85
+  silicon ran at a factor of 8 and gave the settled values; with
+  2.3 it fails there. Closeness of the terms and reach toward
+  wide functions both make the fit's matrix worse conditioned,
+  and an evenly spaced list cannot have one without the other.
+- **Quartz settles in the gap by a factor of 2** (5.81 eV, at
+  1.4 times the stage time), and magnesium oxide is unchanged to
+  a factor of 2.8 (energy within 0.1 mHa up to 2, gap 4.715).
+- Water remains erratic (gap 7.1 to 7.9 eV over the same steps).
+
+So the conditioning of the fit, and not the reach or the number
+of terms as such, is what limits the list in silicon, diamond
+and quartz. Two of the three numbers have a criterion that holds
+across the solids tried. The third cannot be given one of the
+same kind while the fit stops, or degrades, on a matrix that is
+nearly singular.
+
 **What follows.** Two separate things are wrong with the current
 lists for these two solids. They do not reach wide enough, which
 moving the list cures with no more terms but at several times
