@@ -2109,6 +2109,18 @@ Ordered by severity (S1 first).
             in the same order, is:
             `osrecurintg.py -p -o -k -e -n -m -mv -d -dk -dncb
             -decb -ko`
+            THE COMMAND NOW HAS ONE MORE OPTION (2026-12-30). The
+            artifact gained a thirteenth subroutine,
+            `doverlap2CIntg`, the derivative of the overlap for
+            the force (PSEUDOCODE 73.9), which the option `-do`
+            writes. The invocation that reproduces the artifact
+            is from that date:
+            `osrecurintg.py -p -o -k -e -n -m -mv -d -dk -dncb
+            -decb -ko -do`
+            Without `-do` the generator still writes the twelve
+            earlier subroutines unchanged, byte for byte, and
+            the force code then fails to compile for want of the
+            thirteenth.
 - Analysis: with that explicit regeneration in hand, the whole
             135k-line artifact was compared against it at
             normalized statement level (continuations joined,
@@ -3684,9 +3696,11 @@ underflow really does reach exactly zero.
             net electrons times the average potential of the
             neutral sites (0.22 for each electron in silicon).
             No effect on a neutral cell.
-- Status:   open. Found 2026-12-30 in the charged-cell test
-            (`jobs/claude/charged_cell/`). Specified as DESIGN
-            46 and PSEUDOCODE 74; not coded.
+- Status:   coded 2026-12-30 as DESIGN 46 and PSEUDOCODE 74,
+            and its acceptance met (see Fix). Found the same day
+            in the charged-cell test
+            (`jobs/claude/charged_cell/`). Not installed; awaits
+            the programmer's acceptance.
 - Evidence: silicon, 8 and 64 atoms, one electron added or
             removed by editing `NUM_ELECTRONS`. The energy to
             add or remove the electron, less the mean of the
@@ -3706,12 +3720,102 @@ underflow really does reach exactly zero.
             sites, and the sum is consistent with neither the
             energy that includes the background nor the one
             that leaves it out.
-- Fix:      (planned) add half the net electrons times that
-            average potential, so that the reported energy pairs
-            with the levels as printed; print both numbers.
-            DESIGN 46.6 says what this leaves unrepaired: the
-            correction of the electron count, worth 0.02 to 0.03
-            for a difference between charge states in silicon.
+- Fix:      `sumElecStatEnergy` adds half the net electrons
+            times that average potential, so that the reported
+            energy pairs with the levels as printed, and prints
+            the net electrons, the average potential and the
+            term in every run. DESIGN 46.6 says what this leaves
+            unrepaired: the correction of the electron count,
+            worth 0.02 to 0.03 for a difference between charge
+            states in silicon.
+            ACCEPTANCE (PSEUDOCODE 74.4), serial engine
+            `jobs/claude/charged_cell/bin_net_charge`, script
+            and log `accept_net_charge.sh` / `.log` beside it,
+            runs in `runs_net_charge/`.
+            (1) 21 neutral reference runs: the three data files
+            byte for byte the same; net electrons at most
+            4.3e-14; main output the same apart from the new
+            lines and the last two of 17 printed digits of some
+            energies.
+            (2), (3) eight charged runs (silicon of 8 atoms with
+            an electron removed and added, He+ in four boxes,
+            the water cation in two): potential file the same,
+            iteration file the same in every column but the
+            energy, and new energy less old equal to the printed
+            term to all eight digits (+0.22495113 and
+            -0.22561922 in silicon).
+            (4) energy to remove or add an electron in silicon,
+            less the mean level: 0.01720 and -0.03154, where
+            they were 0.24215 and 0.19408.
+            (5) He+ after the 1/L term of a point charge is
+            taken out: coefficient of 1/V between +4.8 and +5.1,
+            where it was -1.2 to -1.5.
+            (6) Python suite: 2142 passed, 3 failed. The three
+            are in `test_atom_rscf.py` and fail because the
+            overlay holds an atomic solver built before the
+            von Barth-Hedin functional was added; they do not
+            exercise this change.
+            Not tested: the engine built for several processes.
+
+### BUG-041 -- the result of `gaussFit` depends on the last digit
+### of its starting exponents
+- File:     `src/gaussFit/gaussFit.f90` (the main program: the
+            line that sets the starting exponents `alphas(i)`,
+            and the search that follows it, headed "Begin to
+            find optimal coefficients")
+- Variant:  not the engine; the stand-alone program `gaussFit`
+- Category: NUM
+- Severity: S3 -- no crash and no wrong number in any one fit,
+            but the fitted potential of an element is not a
+            settled quantity: it changes with anything that
+            changes rounding (a compiler, a flag, the form of
+            one line)
+- Status:   open. Found 2027-01-01 by PSEUDOCODE 79.9, check 6.
+            Nothing is repaired; the line carries a warning.
+- Evidence: the potential of the silicon atom was fitted with
+            thirty Gaussians twice, from the same input, by two
+            builds that differ in one line. The starting
+            exponents are a geometric series, `minTerm *
+            expFactor**(i-1)`. Written with a real exponent the
+            power is one call to the math library; written with
+            an integer exponent the compiler multiplies. The two
+            give the same thirty numbers but for the last digit
+            of some. From there the search, which steps one
+            coefficient at a time and keeps a step that lowers
+            the RMS, ended on two different sets of Gaussians:
+            RMS 5.1466e-3 after about 780 passes with the real
+            exponent, and 6.0509e-3 after about 340 passes with
+            the integer one. The leading coefficients differ in
+            their first digit. Each build repeats its own
+            result exactly, so the program is deterministic;
+            it is the path of the search that is sensitive.
+            Neither result is the more correct: which form ends
+            lower is an accident of the element, and only
+            silicon was measured. The fit shipped in
+            `share/atomicBDB/si/` (2013) ends at 6.0514e-3 with
+            a third set of coefficients, though from that
+            year's atomic potential. Runs:
+            `jobs/claude/lattice_sum_factorization/atoms79/`
+            (`base79/fit`, `test79/fit`, and the trials that
+            put one line back at a time).
+- Consequence: since commit `6190da1` the line has the integer
+            exponent, by the programmer's ruling, so a fit made
+            after that commit differs from one made before it.
+            ARCHITECTURE 17.2 says what follows for a database
+            of fitted potentials: it is made whole with one
+            build. What is not known is how much a calculation
+            in the engine moves between two such fits of the
+            same element.
+- Fix:      not designed. Two questions come first. How far
+            apart are the fits of other elements, and do the
+            differences matter downstream (total energy, band
+            gap) or only in the coefficients? And should the
+            search end in the same place from nearby starts,
+            which would take a different search (several
+            starts with the best kept, or a least-squares solve
+            for the coefficients at each set of exponents)? It
+            belongs with the work on the potential functions
+            (`dev/notes/basis-strategy-2026-12-30.md`).
 
 <!-- Template -- copy for each new finding:
 
