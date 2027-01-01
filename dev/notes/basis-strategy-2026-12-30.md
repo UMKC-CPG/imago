@@ -1038,6 +1038,20 @@ today's size that is better than today's for the energy and for
 the spectrum. It has not been tried on hydrogen's p, on a near-
 edge spectrum, or on a metal.
 
+**The near-edge spectrum is on hold** (the programmer, 2027-01-01).
+The first run, the silicon K edge in the eight-atom cubic cell
+with the current basis, stopped at once: "ERROR in buildAtomPerm:
+No matching atom for site 5 under operation 2". The input set that
+`makeinput.py -xanes -atom 1` writes gives the target and its
+neighbours types of their own, which lowers the symmetry, while
+its k-point files still list the 48 point operations of the
+crystal. Seen on this one case and not traced further; the run is
+`jobs/claude/basis_reach/trial/xanes/x_si8_current/si1_1`. Another
+session is to bring near-edge calculations back into working
+order. Until then the basis work goes on with the optical spectrum
+and the other scores, and a near-edge comparison remains owed
+before any change to the basis is settled.
+
 **On cost.** A larger basis adds no primitive integrals, and that
 is the only step it spares. The size of the matrices enters the
 orthogonalization against the core, the assembly of every matrix,
