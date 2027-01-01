@@ -240,3 +240,17 @@
     have failed that Principle 17 asks for. The cost is accepted: a
     basis built for energy alone would reach a given total energy
     with fewer functions.
+19. **A clean break from what OLCAO left is allowed.** Imago is
+    still in transition from OLCAO. Much of OLCAO is carried in it,
+    and each inherited convention (a name, a file format, a default,
+    the meaning of a basis level) is open to re-evaluation. Where
+    one is found wanting, a clean break is allowed: the new form is
+    defined and documented, and it need not agree with how the old
+    one was read or used. Results made before a break are run again,
+    not translated, and a database built before it is rebuilt. Two
+    things are still owed. A new name is explained where a student
+    will meet it, since the explanation is what replaces the
+    familiarity that was given up. And a break is made by decision,
+    down the document chain like any other change: this principle
+    removes agreement with the past as a constraint on a design, and
+    is not a licence to change what nobody has asked to change.

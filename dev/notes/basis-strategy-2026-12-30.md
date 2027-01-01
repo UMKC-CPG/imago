@@ -1117,3 +1117,55 @@ one that changes results without changing any name: a calculation
 labelled "fb" before and after would not be the same calculation.
 Whatever is decided there needs a way to say which definition a
 stored result was made with.
+
+### 12.5 What the databases hold today
+
+Looked at 2027-01-01, in the installed `share/`.
+
+- **The guidance database** (`historicalGuidanceDB`, schema 1):
+  24 staged entries, all of crystals, all made with "fb". An entry
+  records the level name, the functional, the k-point integration
+  and the threshold, and what was measured (gap, k-point density
+  needed). It records neither the commit nor anything that
+  identifies the basis beyond the two letters.
+- **The initial potentials** (`atomicPDB/<element>/
+  s_gaussian_pot.toml`, schema 2): 112 stored potentials over the
+  103 elements, 8 of them for silicon. Each records its own list
+  of potential functions (number, smallest and largest exponent,
+  and the exponents) and, where it came from a calculation, the
+  commit, the structure, the site and the threshold. It does not
+  record the orbital basis it was converged with.
+- **The curation records** (`curation/`): the run log carries the
+  commit of the engine; the list of reference systems of basis
+  development (ARCHITECTURE 16.7) names 26 systems for H, C, N,
+  O, Si and Fe. The magnesium oxide, potassium, potassium
+  chloride, caesium chloride and lithium hydride cells used in
+  this note are not in it and were written by hand.
+
+So little is stored, and it is all replaceable by running again.
+A stored potential is tied to its potential list and says so; it
+would be unusable, and visibly so, after a change of that list.
+A guidance entry made with one definition of "fb" would be used
+silently with another. A field that names the definition of the
+basis, in both, is what would make a change safe to make.
+
+### 12.6 A clean break is allowed
+
+The programmer, 2027-01-01: this work is part of the transition
+from OLCAO to Imago, which is still at an early stage. Much of
+OLCAO is still present and is being re-evaluated, and a clean
+break may be made where one is needed. A new name has to be
+explained; it does not have to agree with how the old one was
+read. Students read the new definitions and adapt, and old
+calculations are run again before they are analysed.
+
+This is VISION Principle 19. For this section it removes one
+constraint: agreement with the old names and with stored results
+is not required of a new scheme. Every calculation made before
+the change can be run again, and the three databases of 12.5 (the
+guidance database, the initial potentials and the curation
+records) are to be wiped and rebuilt under the new scheme. They
+are not wiped yet: that is to be done later, and in a way that
+helps guide the rebuilding. A field in a stored result that names
+the definition of the basis is still worth having, so that what
+is rebuilt can tell itself from what came before.
