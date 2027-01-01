@@ -1863,6 +1863,88 @@ that closer list; time of the three-centre stage in seconds.
 - The gaps of the six ionic solids agree between B and the
   closer list to 0.005 eV.
 
+**Three checks of list B** (figures in `trial/free/checks.txt`).
+
+*The metals on a denser mesh of k points* (runs `*_k3000`: 12
+points along each axis where the runs above have 5). Energy in
+mHa per atom from list B with twice the number of steps; the
+third column is list B with 1.4 times the steps, the reference
+of the table above.
+
+| Metal | Current | B | B, 1.4 times |
+| --- | --- | --- | --- |
+| potassium | +0.77 | +1.37 | +0.10 |
+| aluminium | +1.38 | +1.89 | +0.45 |
+| lead | +1.13 | +1.08 | +0.01 |
+| molybdenum | +1.50 | +0.46 | -0.54 |
+| copper | -0.14 | -0.07 | +0.06 |
+| tungsten (from the 1.4 list) | +0.29 | +0.41 | 0 |
+
+The difference of 1 to 2 mHa found for potassium, aluminium and
+lead is the list and not the mesh: it is the same on the denser
+mesh. The reference with 1.4 times the steps is itself converged
+to 0.5 mHa or better. So the metals whose electrons are nearly
+free are not converged by list B, nor by the current list, while
+copper and the transition metals are. (Tungsten with twice the
+steps did not converge in 50 iterations, and molybdenum took 24:
+the closest lists meet the conditioning limit.)
+
+*Closer terms for the covalent solids*: the coefficient of the
+ratio lowered from 4.0.
+
+| Coefficient | Diamond | Germanium | Silicon |
+| --- | --- | --- | --- |
+| 4.0 (list B) | 4.787, -2.8 | 0.489, 40.8 | 0.852 |
+| 3.7 | 4.786, -1.7 | 0.463, 43.4 | 0.846 |
+| 3.4 | 4.789, -1.6 | 0.463, 43.0 | 0.888 |
+| 3.0 | 4.759, -0.3 | 0.517, 38.0 | 0.889 |
+| closer lists | 4.755 to 4.758 | 0.470 to 0.538, 36.7 to 42.1 | 0.839 to 0.870 |
+
+(Diamond: gap in eV, energy in mHa per cell from the closer
+reference. Germanium: gap, dielectric constant. Silicon: gap.)
+Diamond converges at a coefficient of 3.0, a ratio of 2.1, to
+0.3 mHa and 0.004 eV. Germanium and silicon do not converge at
+any spacing: germanium's gap stays between 0.46 and 0.54 eV and
+silicon's between 0.84 and 0.89 (its value with a list that
+reaches wide enough is 0.789). Theirs is the matter of reach
+that this section began with. All the same, every one of these
+lists puts germanium's gap within 0.08 eV of the others, where
+the current list gives 0.747.
+
+*List B with the core kept apart*, the ordinary way of running.
+Gap, dielectric constant, and the largest deviation of the
+levels up to 10 eV from the list with 1.4 times the steps:
+
+| Solid | Current | B | B, 1.4 times |
+| --- | --- | --- | --- |
+| magnesium oxide | 4.732, 2.819, 0.02 | 4.729, 2.821, 0.01 | 4.726, 2.821 |
+| sodium chloride | 4.617, 2.818 | 4.615, 2.822 | 4.609, 2.825 |
+| potassium chloride | 4.719, 2.693 | 4.718, 2.695 | 4.713, 2.697 |
+| strontium titanate | 1.652, 5.494, 0.02 | 1.675, 5.467, 0.02 | 1.674, 5.471 |
+| germanium | 0.696, 27.1, 0.46 | 0.511, 36.6, 0.09 | 0.485, 38.1 |
+| copper | levels 0.01 | levels 0.01 | |
+| silver | levels 0.09 | levels 0.02 | |
+| iron | levels 0.01 | levels 0.01 | |
+
+List B behaves the same with the core kept apart. The current
+list's germanium is far from the others here too: a dielectric
+constant of 27 against 37 to 38, and levels off by up to 0.46 eV.
+
+**Where the three numbers of a list stand.**
+
+- *Largest exponent*: 80 times Z squared. Holds for every element
+  tried, hydrogen to gold.
+- *Ratio*: 4.0 times Z to the power -0.2 (at most 3) is enough
+  where the charge stays near the nuclei: the ionic solids and
+  the transition and noble metals. Where much of the charge lies
+  between the atoms (diamond, and the metals with nearly free
+  electrons) a closer spacing is needed, about 3.0 times Z to
+  the power -0.2 for diamond. A list cannot know which kind of
+  solid it will meet, so a single rule for all has to take the
+  closer value, and its cost has not yet been measured.
+- *Smallest exponent*: no criterion. Silicon, germanium, quartz
+  and water depend on it.
+
 **What follows.** Two separate things are wrong with the current
 lists for these two solids. They do not reach wide enough, which
 moving the list cures with no more terms but at several times
