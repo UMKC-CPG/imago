@@ -960,6 +960,79 @@ reference for each cell, in thousandths of a Hartree.
   It would make a spectrum computed in the full basis worse than
   it is today, which has to be weighed.
 
+**One function for both roles: a scan of size** (2027-01-01;
+`trial/free/scan.txt`). The question was whether a single added
+function, of a size between the shipped and the compact, can
+serve the ground state and the empty states together, so that the
+full basis need be no larger than today. Silicon's d, with s and p
+as shipped, in the full basis; its mean radius is varied by the
+wall. The last column is quartz, above the run with silicon free.
+
+| Mean radius | Energy | Gap | Valence | Levels 0-5 | 5-10 | Diel. | Quartz |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| reference | 0 | 0.773 | | | | 15.80 | |
+| 3.63 (shipped) | 12.8 | 0.789 | 0.270 | 0.21 | 0.33 | 15.13 | 208 |
+| 3.3 | 8.1 | 0.779 | 0.141 | 0.11 | 0.53 | 15.69 | 148 |
+| 3.0 | 6.7 | 0.770 | 0.081 | 0.06 | 0.84 | 15.88 | 117 |
+| 2.7 | 6.0 | 0.800 | 0.052 | 0.15 | 1.26 | 15.76 | 98 |
+| 2.4 | 4.7 | 0.836 | 0.029 | 0.36 | 1.85 | 15.28 | 71 |
+| 2.1 | 3.3 | 0.908 | 0.020 | 0.75 | 2.53 | 14.15 | |
+| 1.8 | 5.2 | 1.021 | 0.025 | 1.09 | 4.74 | 12.37 | 45 |
+
+- **For silicon's d there is a size that is better than the
+  shipped one at nearly everything.** At a mean radius of 3.0 to
+  3.3 the energy error is halved, the occupied bands are two to
+  three times closer, the gap and the empty levels of the first
+  5 eV are closer than with the shipped function, and the
+  dielectric constant is within 1% where the shipped one is 4%
+  low. The price is in the levels from 5 to 10 eV (0.5 to 0.8 eV
+  against 0.33). The shipped size is not the best even for the
+  spectrum.
+- **The energy and the spectrum do part company below about 2.7**:
+  the energy keeps improving to 2.1 while the gap and the levels
+  worsen steadily.
+- **Quartz wants the d more compact than the crystal does.** At
+  3.0 it recovers a little over half of what the most compact d
+  recovers. One size cannot be best for silicon in both; an
+  intermediate one is much better than the shipped in both.
+
+Oxygen's s and p in magnesium oxide, magnesium as shipped, full
+basis:
+
+| Oxygen's s and p | Energy | Gap | Valence | Levels 5-10 | 10-20 | Diel. |
+| --- | --- | --- | --- | --- | --- | --- |
+| reference | 0 | 4.614 | | | | 3.11 |
+| shipped | 4.62 | 4.712 | 0.052 | 0.29 | 2.82 | 2.83 |
+| split 1 | 4.43 | 4.673 | 0.024 | 0.19 | 3.04 | 2.81 |
+| split 2 | 4.35 | 4.593 | 0.019 | 0.18 | 2.44 | 2.84 |
+| split 3 | 4.95 | 4.567 | 0.038 | 0.35 | 2.38 | 2.79 |
+| wall at 6 | 4.81 | 4.562 | 0.138 | 0.21 | 2.06 | 2.80 |
+| wall at 4 | 5.00 | 4.795 | 0.025 | 0.57 | 3.03 | 2.79 |
+| wall at 3 | 4.48 | 4.707 | 0.017 | 0.26 | 2.88 | 2.80 |
+| wall at 2.5 | 4.55 | 4.650 | 0.018 | 0.36 | 2.55 | 2.78 |
+
+- **For oxygen there is no conflict.** The split that served the
+  energy in water and quartz is at least as good as the shipped
+  functions on every measure here, the gap included (an error of
+  -0.02 eV against +0.10). The effect on the energy of magnesium
+  oxide is small either way.
+- **So the harm to the levels of magnesium oxide reported above
+  (3.80 eV between 5 and 10 eV) came from magnesium's compact d,
+  not from oxygen's split.** With silicon's d, that is two cases
+  in which the function that is sensitive for the empty states is
+  the one of a new angular momentum. The walled functions for
+  oxygen's s and p do not vary smoothly with the wall and are no
+  better than the split.
+
+Taken together: the split of an occupied orbital may simply
+replace the shipped function of the same angular momentum, and a
+function of a new angular momentum should be moderately more
+compact than the shipped one, not as compact as the energy alone
+would make it. On these two solids that is a full basis of
+today's size that is better than today's for the energy and for
+the spectrum. It has not been tried on hydrogen's p, on a near-
+edge spectrum, or on a metal.
+
 **On cost.** A larger basis adds no primitive integrals, and that
 is the only step it spares. The size of the matrices enters the
 orthogonalization against the core, the assembly of every matrix,
