@@ -1442,9 +1442,134 @@ same step between ÷2 and ÷4 but ends at 0.85 eV and 14.5, not at
 treatment of the core and not to the reach of the list. That
 remainder is not explained.
 
+**The cost of a wider list: a correction.** The statements above
+that moving a list costs nothing "in terms", and that the time
+rises only through the number of iterations, are wrong as
+statements of cost. The number of terms is unchanged, but a wide
+term reaches more neighbours and so enters far more three-centre
+integrals than a tight one. The engine's own timing of that stage
+("Electronic Potential Integrals"), in seconds:
+
+| Solid | Current | ÷2 | ÷4 | ÷8 |
+| --- | --- | --- | --- | --- |
+| silicon | 0.7 | 1.1 | 2.1 | 4.7 |
+| diamond | 2.6 | 4.2 | 8.5 | |
+| quartz | 5.6 | 6.9 | 10.4 | 20.1 |
+| magnesium oxide | 1.9 | 2.8 | | |
+| potassium chloride | 0.8 | 1.1 | 1.8 | |
+| potassium | 0.2 | 0.3 | 0.4 | |
+
+The stage takes three to seven times as long at the widest list
+that runs, and it is the stage that dominates a large
+calculation. Removing tight terms gives almost nothing back:
+silicon's stage takes 0.7 s with 16 terms and 0.6 s with the four
+tightest removed. So the cost of a list is carried by its few
+widest terms, and the accuracy found above for silicon and quartz
+is bought at that price. These are cells of two to nine atoms on
+one processor; how the ratio carries to a large cell has not been
+measured.
+
+**How many tight terms are needed** (runs `m_*_drop*`, figures in
+`trial/free/terms.txt`). The tightest terms are removed one at a
+time and the others are not moved; cores in the valence, so the
+core's charge is part of what is fitted. Change of the total
+energy in mHa per cell from the current list; the gap and the
+dielectric constant do not change in the third decimal until the
+last column.
+
+| Solid | 1 | 2 | 3 | 4 | 5 | 6 |
+| --- | --- | --- | --- | --- | --- | --- |
+| silicon | 0.00 | 0.00 | 0.02 | -0.09 | 0.71 | -5.23 |
+| diamond | 0.00 | 0.00 | 0.00 | 0.01 | 0.01 | 0.10 |
+| quartz | 0.00 | 0.01 | 0.10 | -0.17 | 2.26 | -12.7 |
+| magnesium oxide | 0.00 | 0.00 | 0.00 | 0.03 | -0.05 | 0.41 |
+| potassium chloride | 0.00 | 0.00 | 0.00 | 0.04 | -0.15 | 0.57 |
+| potassium | 0.00 | 0.00 | 0.00 | 0.03 | -0.14 | 0.44 |
+
+- Four terms can go from every list of 16 or 20 terms for at
+  most 0.2 mHa per cell. The largest exponent is then 1.5e4 to
+  4e4 where it is 1e6 today.
+- Read against the nuclear charge Z, every list is unharmed (to
+  0.2 mHa) with its largest exponent at 80 times Z squared or
+  more, and the loss reaches about half a mHa somewhere between
+  15 and 40 times Z squared (silicon at 27, chlorine at 28 with
+  potassium at 16, magnesium at 13 with oxygen at 39; carbon is
+  still unharmed at 56). A largest exponent set as a multiple of
+  Z squared is therefore a candidate criterion for the tight end;
+  the multiple between 30 and 80 has not been resolved. It rests
+  on six elements, none heavier than potassium.
+- Hydrogen is different: its list has six terms, and removing
+  one costs 0.2 mHa in lithium hydride and 0.6 in water.
+- Nothing is gained in time (see the correction above).
+
+**How close the terms must be** (runs `m_*_dense*`). Both ends of
+every list are kept and the number of steps between them is
+multiplied, so a list of 16 terms becomes one of 19, 22, 25 or
+31. Total energy in mHa per cell from the current list, then the
+gap in eV:
+
+| Solid | ×1.2 | ×1.4 | ×1.6 | ×2.0 |
+| --- | --- | --- | --- | --- |
+| magnesium oxide | -1.51, 4.716 | -1.52, 4.715 | -1.50, 4.715 | -1.49, 4.72 |
+| lithium hydride | -0.07, 2.567 | -0.07, 2.569 | -0.07, 2.569 | -0.07, 2.569 |
+| potassium chloride | -0.50, 4.712 | -0.50, 4.712 | -0.51, 4.713 | -0.66, 4.712 |
+| potassium | +0.25 | -0.58 | -0.70 | -0.78 |
+| diamond | +1.24, 4.789 | +2.58, 4.757 | +3.02, 4.743 | +2.71, 4.758 |
+| silicon | -18.6, 0.855 | -34.8, 0.852 | -38.7, 0.945 | -34.1, 0.838 |
+| quartz | +76.4, 5.892 | +114.3, 5.929 | +131.5, 5.904 | +100.2, 5.840 |
+
+- **Where the reach is sufficient, a fifth more terms is
+  enough.** Magnesium oxide, lithium hydride and potassium
+  chloride stop changing at the first step, to 0.02 mHa. That is
+  a ratio between neighbouring exponents of about 2.3 to 2.4
+  where it is 2.7 to 2.9 today (potassium chloride, at 2.2 to 2.4
+  today, stops at about 2.0). The current lists of these three
+  are 0.1 to 1.5 mHa from the settled value.
+- **Diamond and potassium need more**, a ratio near 2.0, and then
+  hold to about 0.3 mHa and 0.015 eV. Diamond's settled gap, 4.74
+  to 4.76 eV, is the one found by moving its list by 4: diamond
+  lacked closeness of terms more than reach.
+- **Silicon and quartz do not settle however close the terms**,
+  with the smallest exponent where it is today. Theirs is a
+  matter of reach, as found above. Water does not settle either.
+- With fewer terms than today (×0.8, ×0.6) every solid fails
+  badly.
+- The time of the three-centre stage rises in proportion to the
+  number of terms: magnesium oxide 1.9, 2.3, 2.6, 2.9 and 3.5
+  seconds.
+
+**The fitting step, as read** (`scfChargeFit.F90`, and the solver
+in `interfaces.F90`, module `O_LAPACKDPOSVX`; read, not changed).
+The fit solves one set of linear equations whose matrix is the
+overlap of the potential functions, each summed over the lattice
+and over the atoms of its type. Its dimension is the number of
+potential types times the terms of each, so it is small and the
+solution takes no appreciable time. The solver is the LAPACK
+routine for a symmetric positive-definite matrix (a Cholesky
+factorization, with scaling of rows and columns). It stops when
+the factorization meets a pivot that is not positive, and the
+position it reports in the failures above is low (2, 3, 6), that
+is, among the widest terms. A wide Gaussian summed over a lattice
+tends to a constant, so two wide terms become the same function
+and the matrix loses rank in double precision. The integrals
+themselves are summed to a cutoff of 1e-16, so the fault is the
+conditioning and not a truncated sum. The same matrix is solved
+in the same way for the electrostatic potential
+(`scfElecStatPot.F90`), for the exchange and correlation
+potential (`scfExchCorrPot.F90`, `exchCorr.f90`) and for the core
+charge (`coreCharge.f90`). A fit that tolerates the loss of rank
+(for instance by diagonalizing the matrix and leaving out the
+combinations whose eigenvalue is below a threshold) would
+therefore be a change at five places of one kind, on a small
+matrix, and would add no cost to an iteration. It would not
+remove the cost of the wide terms in the three-centre integrals.
+Whether the energy and the forces remain well defined when
+combinations are left out has not been examined.
+
 **What follows.** Two separate things are wrong with the current
 lists for these two solids. They do not reach wide enough, which
-moving the list cures at no cost in terms. And the spacing is
+moving the list cures with no more terms but at several times
+the cost in three-centre integrals. And the spacing is
 coarse enough that the placement of the terms matters, which is
 presumably part of what the long series of lattice fits behind
 the current lists was settling. Not yet known: whether moving
