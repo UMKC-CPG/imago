@@ -430,6 +430,7 @@ src/                  Source code
                       install time)
   kinds.f90           Shared: precision kinds
   constants.f90       Shared: physical/mathematical constants
+  mathSubs.f90        Shared: mathematical helper routines
   elementData.f90     Shared: periodic table data
   readData.f90        Shared: input file parsing
   writeData.f90       Shared: output file writing
