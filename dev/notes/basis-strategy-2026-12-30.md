@@ -36,6 +36,11 @@ commit `825c3a2`.
   fit of the charge fails to hold before it is constrained to the
   right total. It measures the total only, not the shape.
 - **r99** of an orbital is the radius that holds 99% of it.
+- **"Shipped"**, wherever this note uses it, means the basis and
+  potential databases as they are installed today (`atomicBDB`,
+  `atomicPDB`), before any change this note discusses: the current
+  database. It never means a proposed one. From section 13 on the
+  word used is "current".
 
 ## 2. The Strategy
 
