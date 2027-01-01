@@ -1261,3 +1261,103 @@ are not wiped yet: that is to be done later, and in a way that
 helps guide the rebuilding. A field in a stored result that names
 the definition of the basis is still worth having, so that what
 is rebuilt can tell itself from what came before.
+
+## 13. The Potential List: Where Its Terms Sit
+
+Runs of 2027-01-01, in `trial/free/` with the prefix `l_`; the
+figures are in `trial/free/potlist.txt`. "Current" means the
+database as installed today. All runs keep every core orbital in
+the valence, use the current full basis, and differ only in the
+list of potential functions.
+
+**What the engine accepts.** A list is read as three numbers: the
+smallest exponent, the largest, and the number of terms
+(`potTypes.f90`, `makePotAlphas`), and is always an evenly spaced
+series in the logarithm. A single term at a chosen exponent
+cannot be given without a change to the source, so the scan
+varied the three numbers. The work script is `pot_set.py`.
+
+**Silicon, two atoms.** The energy is mHa per cell above the
+free-function reference; 12.8 of it is the error of the orbital
+basis, found with a list that has settled (18 terms, and the same
+to 0.4 mHa with a list twice as dense).
+
+| Smallest | Largest | Terms | Missed | Energy | Gap | Diel. |
+| --- | --- | --- | --- | --- | --- | --- |
+| reference | | | | 0 | 0.773 | 15.80 |
+| 0.15 (current) | 1e6 | 16 | 4.6e-2 | 44.5 | 0.943 | 13.75 |
+| 0.0526 | 1e6 | 17 | 4.5e-5 | 12.5 | 0.830 | 14.79 |
+| 0.0526 | 3.5e5 | 16 | 4.5e-5 | 12.5 | 0.830 | 14.79 |
+| 0.0184 | 1e6 | 18 | 7e-8 | 12.8 | 0.789 | 15.13 |
+| 0.0684 | 1.3e6 | 17 | 5.7e-4 | 28.0 | 1.028 | 13.36 |
+| 0.0888 | 1.7e6 | 17 | 3.3e-3 | 34.5 | 1.059 | 13.23 |
+| 0.1154 | 2.2e6 | 17 | 6.8e-3 | 17.0 | 0.822 | 14.91 |
+| 0.05 | 1e6 | 16 | 2.2e-5 | 69.8 | 0.841 | 14.68 |
+| 0.05 | 1e6 | 14 | 1.1e-3 | 9.2 | 1.408 | 11.16 |
+| 0.05 | 1e6 | 12 | 1.9e-3 | 499.7 | 1.417 | 11.08 |
+| 0.05 | 1e5 | 10 | 3.2e-3 | 45.8 | 0.861 | 14.54 |
+
+- **The largest term of silicon's list does nothing.** Rows two
+  and three are the same list with and without the term at 1e6,
+  and agree to 0.01 mHa. So the list can be moved one step toward
+  the wide end at no cost in terms: it loses the term at 1e6 and
+  gains one at 0.0526. That removes 32 of the 44.5 mHa and brings
+  the gap from 0.943 to 0.830 eV.
+- **At the current spacing the result depends on where the terms
+  fall.** Rows five to seven are the 17-term list moved as a
+  whole by a quarter, a half and three quarters of one step, with
+  the spacing unchanged (a ratio of 2.85 between neighbours). The
+  energy moves by up to 22 mHa per cell, the gap by 0.23 eV and
+  the dielectric constant by 10%. The current placement is near
+  the best of these.
+- **The charge missed does not show it.** The row with 2.2e-5 of
+  an electron missed has the worst energy but one, and the list
+  of 14 terms has the best energy and the worst gap. The total
+  charge is the only thing that figure measures (section 1), and
+  the energy is not a bound when the charge is fitted, so neither
+  of them scores a list. The gap and the dielectric constant
+  against the reference do.
+- **Fewer terms at this reach fail**, and not in order: 14 and 12
+  terms put the gap at 1.41 eV, while 10 terms happen to do
+  better.
+
+The one list with half the spacing that was run agrees with the
+settled one to 0.2 mHa, which points at the spacing; a list of
+half the spacing has not been moved about in the same way. Which
+part of the list is responsible has not been found, and the
+engine cannot space one part of a list more closely than another.
+
+**Quartz, nine atoms.** Each element's list keeps 16 terms and is
+moved toward the wide end by whole steps. The energy is mHa per
+cell from the list of 18 terms per element.
+
+| Lists | Terms | Missed | Energy | Iterations | Time (s) |
+| --- | --- | --- | --- | --- | --- |
+| current | 16, 16 | 0.109 | -77.0 | 11 | 16 |
+| silicon one step | 16, 16 | -0.016 | +12.5 | 17 | 22 |
+| both one step | 16, 16 | -0.017 | +13.6 | 18 | 24 |
+| both two steps | 16, 16 | 4.6e-6 | -0.1 | 25 | 43 |
+| both two steps wider | 18, 18 | 4.6e-6 | 0 | 26 | 48 |
+
+- **Quartz needs two steps, and gets them without more terms.**
+  With both lists moved two steps the result agrees with the list
+  of 18 terms to 0.1 mHa. The two largest terms of each list were
+  carrying nothing.
+- **The time rises all the same**, from 16 to 43 seconds, because
+  the calculation takes 25 iterations where it took 11. That is
+  the slow convergence with wide terms seen in the earlier runs;
+  the number of three-centre integrals is unchanged.
+- One step is not a half measure for quartz: the charge missed
+  changes sign and the energy is 13 mHa off the other way.
+
+**What follows.** Two separate things are wrong with the current
+lists for these two solids. They do not reach wide enough, which
+moving the list cures at no cost in terms. And the spacing is
+coarse enough that the placement of the terms matters, which is
+presumably part of what the long series of lattice fits behind
+the current lists was settling. Not yet known: whether moving
+the list holds in the dense solids where enlarging it failed
+(magnesium oxide, lithium hydride), what it does with the core
+kept apart, whether the slower convergence can be cured, and how
+much of the force error that the paused force work is waiting on
+either change removes.
