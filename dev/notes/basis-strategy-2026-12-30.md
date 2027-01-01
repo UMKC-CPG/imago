@@ -960,6 +960,112 @@ reference for each cell, in thousandths of a Hartree.
   It would make a spectrum computed in the full basis worse than
   it is today, which has to be weighed.
 
+**On cost.** A larger basis adds no primitive integrals, and that
+is the only step it spares. The size of the matrices enters the
+orthogonalization against the core, the assembly of every matrix,
+the diagonalization at every k-point of every iteration, the
+charge, and every sum over states afterwards. The runs above are
+on cells of two atoms, where fixed costs hide this (silicon's full
+and extended bases both take 15 s). A change of basis is to be
+reported with its matrix dimension before and after and a time
+measured on a cell large enough to show it; a larger basis may be
+worth its cost in one kind of calculation and not in another.
+
 Not done: quartz; a near-edge spectrum, which needs the core kept
 and the reference script extended; a denser k-point mesh; the
 partial density of states.
+
+## 12. A Scheme for Choosing and Naming Basis Functions
+
+Opened 2027-01-01. Under discussion; nothing here is decided, and
+the programmer's sense is that a redesign would reach far and is
+to be approached with caution.
+
+### 12.1 What the programmer asks of a scheme
+
+- **A. Standard sets.** A basic set of bases, each aligned to
+  kinds of calculation: efficient, of "reasonable but forgivable
+  accuracy", and general purpose for every kind of material.
+- **B. Names that say what a function is.** A student should not
+  meet "4p" for what is one Gaussian stretching the 3p. Occupied
+  orbitals keep their names from chemistry; other functions get
+  different, systematic, descriptive names that tools such as
+  `makePDOS` can use.
+- **C. Switches.** A user who knows what a series of calculations
+  needs (polarization functions, say) can turn that on or off.
+- **The names of the levels are themselves in question.**
+  "Minimal" says something: the least that holds every real
+  electron. "Full" and "extended" say nothing by themselves, as
+  "super" would not; they mean only "more than the one before".
+  Names that state a purpose (split, diffuse, polarization) are
+  preferred. "High", for a higher angular momentum, is not liked.
+- **The reach above 10 eV matters.** A method of local orbitals
+  can describe empty states further up than most plane-wave
+  methods, and non-linear optical properties are hoped for; both
+  need functions that serve those states.
+
+### 12.2 One design that would answer A, B and C (an idea)
+
+A basis is described as named groups of functions for each
+element, and a level is a stated selection of groups.
+
+| Group | What it holds | For silicon |
+| --- | --- | --- |
+| atomic | the atom's own orbitals | 1s to 3p |
+| split | the outer part of a valence orbital | of 3s, of 3p |
+| polarization | a compact function of the next l | a compact d |
+| diffuse | the wide functions shipped today | "4s", "4p", "3d" |
+| (unnamed) | a still higher angular momentum | an f |
+
+Standard sets (A) are fixed, documented selections; a name (B)
+comes from the group; a switch (C) turns a group on or off. The
+question of three levels or four becomes a question of which
+selections are offered.
+
+Names: an occupied orbital keeps its chemistry name (3p). So does
+an empty orbital of the valence shell that is a bound state of the
+atom (magnesium's 3p), to be confirmed element by element. Every
+other function is named by its angular momentum and its group,
+with no principal quantum number ("p split", "d polarization", "p
+diffuse"), because that number is what claims an atomic state
+where there is none.
+
+### 12.3 What the code does today (a first survey, not complete)
+
+- **The names in a partial density of states are not stored; they
+  are counted.** `dos.F90` writes the column labels of each atom
+  type as (number of core functions of that l) + (position among
+  the valence functions) + l, then the letter. Silicon's second
+  added p is "5p" because it is the third p after one in the core,
+  not because anything says so. The principal quantum numbers in
+  the engine's input are read and carried but do not make these
+  labels. So the misleading names have one source in the engine,
+  and `makePDOS.py` filters on the strings that source writes.
+- **The three levels are an integer from 1 to 3** on the engine's
+  command line (`basisCode_SCF`, `basisCode_PSCF` in
+  `commandLine.f90`), a level number on each function and three
+  cumulative counts in the input (`NUM_CORE_RADIAL_FNS`,
+  `NUM_VALE_RADIAL_FNS`, `NUM_STATES_TO_USE`), read in `input.f90`
+  and `atomicTypes.f90`; and a tag in the names of the HDF5 files
+  and of every output file (`gs_scf-fb.hdf5`, `gs_optc-eb...`).
+- **The level names run through the scripts**: 59 source files
+  use them, `imago.py` most (its options `-scf`, `-pscf` and the
+  default level of each kind of job), then `structure_control.py`,
+  `makeinput.py`, `makeBDB.py`, `element_data.py`, the guidance
+  and curation tools (which record the level of a stored result),
+  and about fifteen test files.
+- **The definition of each level is data**: the tables
+  `MB_BEYOND_CORE`, `FB_BEYOND_MB` and `EB_BEYOND_FB` of
+  `elements.dat`, one row for each element, and the three
+  `NUM_VALE_ORBITALS_` lines of each element's `contract` input.
+- **The core-hole selection** (`populate.F90`) finds the excited
+  orbital by a fixed table of (n, l); it concerns core orbitals
+  and would not be touched by new names for added functions.
+- Not yet looked at: the bond-order and charge tools, the optical
+  decomposition tools, the user documentation, and stored results
+  in the databases that carry a level name.
+
+A first reading: new names for added functions could begin as a
+change in one routine and one tool; groups and switches, and new
+names for the levels, reach the input format, the run script, the
+databases and the tests.
