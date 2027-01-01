@@ -1898,7 +1898,7 @@ ratio lowered from 4.0.
 | 3.7 | 4.786, -1.7 | 0.463, 43.4 | 0.846 |
 | 3.4 | 4.789, -1.6 | 0.463, 43.0 | 0.888 |
 | 3.0 | 4.759, -0.3 | 0.517, 38.0 | 0.889 |
-| closer lists | 4.755 to 4.758 | 0.470 to 0.538, 36.7 to 42.1 | 0.839 to 0.870 |
+| closer lists | 4.755 to 4.758 | 0.470 to 0.538, 36.7 to 42.1 | 0.84 to 0.87 |
 
 (Diamond: gap in eV, energy in mHa per cell from the closer
 reference. Germanium: gap, dielectric constant. Silicon: gap.)
