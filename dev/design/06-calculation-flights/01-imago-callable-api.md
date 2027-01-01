@@ -298,6 +298,30 @@ both return an `ImagoResult`.
   D12/C64 (the ASE-free factory), so this contract does
   not yet commit to it -- see 6.1.6.
 
+**One request runs more than one engine call: the near-edge
+spectrum.**  For every job but one, `run_prepared` is one
+pass through the private core (6.1.4) and so one engine
+call.  A near-edge request (`pacs`) is four passes through
+the core, in the order DESIGN 49.4 gives, and a caller must
+know what the one `ImagoResult` it receives then describes:
+
+- It is the result of the last pass that ran: the fourth
+  when all went well, or the first that did not end as
+  `CONVERGED` or `SKIPPED`, after which no later pass is
+  started.  `status` and `message` are that pass's.
+- On success `scf_iterations` and `total_energy` carry no
+  value, because the fourth pass runs no self-consistent
+  cycle.  The two cycles' totals are in the iteration files
+  of the run directory, and their difference is the edge
+  energy written into `imago.dat` (DESIGN 49.6).
+- `runtime_seconds` is the time of that one pass, not of
+  the request.
+- A time limit in `settings` applies to each pass
+  separately, so the request as a whole may take up to four
+  times as long.
+- Each pass takes and releases the lock of the run
+  directory for itself (6.1.5).
+
 The **CLI wrapper** is the third, outermost layer and
 the only one that touches `sys.argv` or exits the
 process.  Today's `main()` (and the argv-bound

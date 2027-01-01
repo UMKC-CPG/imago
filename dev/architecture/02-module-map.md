@@ -221,7 +221,16 @@ Modules directly affected by the current development:
   the other file-level operations, while each section exports
   its object NAMES as public parameters beside the code that
   creates them, so a by-name reopen cannot drift from the
-  creation spelling.
+  creation spelling. The PSCF family departs from the mirror
+  in one respect: beside the handles of the file of the state
+  a call computes, its file owner and its eigenvector and
+  eigenvalue sections each hold a second set, prefixed
+  `groundPACS`, for the ground state's post-SCF file, which a
+  near-edge transition call opens read only to take its
+  initial states from (DESIGN 49, PSEUDOCODE 80.5). No other
+  job opens the second set, and the ownership rule is the
+  same for both: the file is opened and closed in
+  `O_PSCFHDF5` alone.
 - **O_HDF5Utils** (`hdf5Utils.f90`, new): the small shared
   layer beneath both file owners, holding only operations
   about HDF5 files in general -- the lock-retry open (the

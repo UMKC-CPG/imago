@@ -3817,6 +3817,112 @@ underflow really does reach exactly zero.
             belongs with the work on the potential functions
             (`dev/notes/basis-strategy-2026-12-30.md`).
 
+### BUG-042 -- a near-edge directory carries point operations
+### that its own typing does not have, and the engine stops
+- File:     `src/scripts/makeinput.py` (`assign_xanes_types`,
+            which gives the target atom and each atom within
+            the near-edge radius a type of its own, and
+            `_make_kp`, which writes the operations of the
+            space group into every k-point file);
+            `src/imago/atomicSites.f90` (`buildAtomPerm`, where
+            the run stops)
+- Variant:  [COMPLEX]; the Gamma engine reduces nothing
+- Category: LOGIC
+- Severity: S2 -- every near-edge directory of a crystal with
+            any symmetry stops before its first iteration. The
+            stop is deliberate and its message is correct;
+            nothing wrong is computed.
+- Status:   open. Found 2027-01-01. The form of the repair is
+            the programmer's decision and is not made.
+- Evidence: the eight-atom silicon cell, `makeinput.py -xccode
+            100 -kpd 200 -nofingerprint -xanes -atom 1`, then
+            `imago.py -pacs 1s` in `si1_1`: "ERROR in
+            buildAtomPerm: No matching atom for site 5 under
+            operation 2". Operation 2 carries site 5 onto the
+            place of atom 6, which the near-edge typing has
+            made a different type. The typing of that directory
+            is closed under 1 of the 48 operations written into
+            its k-point files (the ground-state typing of the
+            same cell: 48 of 48); the 72-atom quartz cell,
+            1 of 6. The same holds for a directory made with
+            `-target ... -operand types -relate diff`, by
+            count; the engine was not run on one. The failed
+            run is `jobs/claude/basis_reach/trial/xanes/
+            x_si8_current/si1_1`; the counts are from
+            `jobs/claude/xanes/`.
+- Consequence: DESIGN 2.3 rejects a typing finer than the
+            orbits of the operations on purpose, so the engine
+            is doing what it was designed to do. What is wrong
+            is that the writer of the k-point file takes the
+            operations from the space group of the structure
+            and not from the structure as typed.
+- Measured: what the other route would cost, with the
+            unoccupied p-projected density of states of the
+            target atom as a stand-in for the spectrum (it is
+            not the spectrum). Reducing the mesh by the perfect
+            crystal's operations against the full mesh: 2 to 3
+            per cent in silicon (4 against 64 k-points), 18 per
+            cent in nine-atom quartz (18 against 100), 22 per
+            cent in 72-atom quartz (2 against 8). The error did
+            not shrink with the size of the cell. To be
+            repeated on the spectrum itself once BUG-043 is
+            repaired.
+- Fix:      not designed. Proposed: the engine keeps only the
+            operations that the typed cell has, and gains the
+            reduction by time reversal that it lacks; the
+            reduction by the perfect crystal's operations
+            remains as a switch that is labelled as an
+            approximation. Until it is decided, a near-edge run
+            uses k-point files cut to the identity (DESIGN
+            49.7).
+
+### BUG-043 -- the near-edge transition stage reads a matrix
+### that is not allocated, and the ground state never enters
+- File:     `src/imago/optc.F90` (`computeTransitions`: the
+            two calls of `readDataSCF` and `readDataPSCF` with
+            matrix code 3 under the comment "3 = PACS MME", and
+            the commented-out block below them);
+            `src/scripts/imago.py` (`update_pacs`, defined and
+            called from nowhere; `_run_core`, which makes one
+            engine call for the job `pacs`)
+- Variant:  [BOTH]
+- Category: BOUNDS (the crash); LOGIC (the method)
+- Severity: S1 -- no near-edge spectrum can be computed at all.
+            Present in the first commit of Imago (`7b2aba8`).
+- Status:   open. Found 2027-01-01. Repair designed (DESIGN 49)
+            and specified (PSEUDOCODE 80); not coded. Task O17.
+- Evidence: with BUG-042 set aside by k-point files cut to the
+            identity, `imago.py -pacs 1s` on the eight-atom
+            silicon cell converges the core-hole state in 14
+            iterations, writes its post-SCF wave functions, and
+            ends in a segmentation fault at the first k-point
+            of the transition stage: `computeTransitions` ->
+            `readDataPSCF` -> `readMatrix`
+            (`jobs/claude/xanes/si8_identity/si1_1`). Matrix
+            codes 3 to 5 are the k-point overlap matrices of
+            the polarization calculation, read into an array
+            that only `mtop.F90` allocates. The momentum matrix
+            that the near-edge transition routines use is the
+            ordinary one, code 2.
+- Consequence: three further things are wrong behind the crash,
+            and changing the code to 2 would uncover them, not
+            repair them. The driver computes the core-hole
+            state only, so the ground state in the near-edge
+            directory does not exist. The engine reads one set
+            of wave functions, so the initial state would be
+            the core orbital of the core-hole state. And the
+            edge energy in `PACS_INPUT_DATA` stays at -1,
+            because `update_pacs` is never called.
+- Fix:      DESIGN 49: one request runs four engine calls
+            (both cycles, then both post-SCF passes);
+            `update_pacs` is called between them and corrected;
+            the transition stage reads matrix code 2 and
+            overwrites the columns and the energies of the
+            initial states from the ground state's post-SCF
+            file, through a second set of handles in the
+            post-SCF HDF5 modules. The near-edge job inside the
+            SCF call (`-scfpacs`, job 105) is refused.
+
 <!-- Template -- copy for each new finding:
 
 ### BUG-001 -- <short title>

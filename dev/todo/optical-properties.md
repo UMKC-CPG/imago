@@ -1545,3 +1545,28 @@ is not carried only in conversation.
   reading when a conversion fails.  The second is more work
   and helps every future case, including hand-edited files.
 
+- [ ] O17. Code the near-edge spectrum by the two-state method
+  (BUG-043).  The specification is PSEUDOCODE 80, which
+  implements DESIGN 49; both were checked with `/refine` on
+  2027-01-01 and nothing is coded.  Done when the ten
+  acceptance items of PSEUDOCODE 80.7 pass in
+  `jobs/claude/xanes/`.  The runs need k-point files cut to
+  the identity until BUG-042 is decided (DESIGN 49.7).  Two
+  measurements follow from it and are reported with it: the
+  effect of the choice of initial state (80.7 item 3), and
+  the full mesh against the mesh reduced by the perfect
+  crystal's operations on the spectrum itself, which BUG-042
+  has so far only on a stand-in.
+
+- [ ] O18. Compare the k-points themselves when a near-edge
+  transition call opens the ground state's post-SCF file.
+  The check of PSEUDOCODE 80.5 compares the three counts of
+  the mesh and the number of k-points, and cannot see a
+  changed shift or a changed list (DESIGN 49.5, "What the
+  check of the k-points does not see").  It needs the
+  k-points stored in the post-SCF file; whether they are
+  already there has not been looked at.  Not needed for O17:
+  the case arises only when the k-point file is changed
+  between two requests in one directory whose scratch is
+  kept.
+
