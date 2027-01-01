@@ -16,43 +16,63 @@ module O_Orthogonalization
    ! Begin list of module data.!
    !!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 
-   ! THE CUT OF SMALL ELEMENTS IN THE STORED MATRICES (DESIGN 48).
+   ! THE ROUNDING OF THE STORED MATRICES (DESIGN 48).
    !
-   ! When makeValeVale and makeValeValeGamma copy a finished matrix into
-   !   the packed list that is written to the HDF5 file, every element whose
-   !   magnitude is below this value is stored as exactly zero (for a
-   !   complex matrix the real and the imaginary part are tested one by one).
+   ! When makeValeVale and makeValeValeGamma have copied a finished matrix
+   !   into the packed list that is written to the HDF5 file, every element
+   !   of the list is rounded to the nearest multiple of storedElementStep
+   !   (for a complex matrix the real and the imaginary part separately). An
+   !   element below half a step becomes exactly zero; an element of
+   !   magnitude 1 or more is not changed at all.
    !
-   ! WHAT IT IS FOR. Compression of the file, and nothing else. Many
-   !   elements are zero by the symmetry of the structure, or are between
-   !   functions too far apart to overlap, and the computation leaves
-   !   rounding noise of about 1e-17 in their place: a different meaningless
-   !   number in each. Noise does not compress, and a run of exact zeros
-   !   compresses to almost nothing. Roughly half of the elements of a
-   !   typical matrix are of this kind. The method does not need the cut and
-   !   nothing that reads the matrices relies on an element being zero.
+   ! WHAT IT IS FOR. Compression of the file, and nothing else. It works in
+   !   two ways. (1) Many elements are zero by the symmetry of the structure,
+   !   or are between functions too far apart to overlap, and the
+   !   computation leaves rounding noise of about 1e-17 in their place: a
+   !   different meaningless number in each. Noise does not compress, and a
+   !   run of exact zeros compresses to almost nothing. Roughly half of the
+   !   elements of a typical matrix are of this kind. (2) Most of the other
+   !   elements are small, and the computer keeps sixteen significant digits
+   !   of a number whatever its size, so an element of 1e-6 is held with
+   !   digits down to 1e-22. Those digits carry nothing: the element is
+   !   uncertain at about 1e-16 already, and it is only ever added into
+   !   matrices whose elements are of ordinary size. Rounded away, they
+   !   become zeros that compress. The method does not need the rounding and
+   !   nothing that reads the matrices relies on it.
    !
-   ! WHY THE VALUE MUST BE THIS SMALL. A stored matrix is used multiplied by
+   ! WHY THE STEP IS A POWER OF TWO. A real number is held in binary. A
+   !   multiple of 2**(-53) has zeros in every binary digit below that
+   !   place, and those zeros are what the compression removes. A multiple
+   !   of the decimal number 1e-16 has no such zeros and would compress no
+   !   better than the element it replaced. For the same reason the two
+   !   multiplications that do the rounding are exact.
+   !
+   ! WHY THE STEP MUST BE THIS SMALL. A stored matrix is used multiplied by
    !   a coefficient: the matrix of one Gaussian of the fitted potential is
    !   multiplied by that Gaussian's coefficient when the Hamiltonian is
-   !   assembled. The error that the cut can put into an element of the
-   !   Hamiltonian is therefore the cut TIMES the coefficients, and some of
-   !   those are very large. The sharpest Gaussians of the potential have
-   !   small integrals (a narrow function fills almost no volume) and, in a
-   !   scalar relativistic calculation, carry the Darwin correction with
-   !   large coefficients. With the cut at 1e-10 most of the matrix of such
-   !   a Gaussian was stored as zeros although its elements were far above
-   !   the noise; the total energy of scalar relativistic gold was wrong by
-   !   48 hartree, while calculations that are not relativistic showed
-   !   nothing in eight decimals. At 1e-16 every result agrees with a run
-   !   that makes no cut, and the file grows by only 3 to 9 percent, because
-   !   nearly all of the elements below 1e-10 are noise below 1e-16.
+   !   assembled. The error that the rounding can put into an element of the
+   !   Hamiltonian is therefore half the step TIMES the coefficients, and
+   !   some of those are very large. The sharpest Gaussians of the potential
+   !   have small integrals (a narrow function fills almost no volume) and,
+   !   in a scalar relativistic calculation, carry the Darwin correction
+   !   with large coefficients. An earlier form of this step stored every
+   !   element below 1e-10 as zero. That emptied most of the matrix of such
+   !   a Gaussian although its elements were far above the noise; the total
+   !   energy of scalar relativistic gold was wrong by 48 hartree, while
+   !   calculations that are not relativistic showed nothing in eight
+   !   decimals. With the step below, every result agrees with a run that
+   !   stores the elements as computed.
    !
-   ! Do not raise this value to make a file smaller without repeating the
-   !   measurement recorded in DESIGN 48.3. The value equals the default of
-   !   the input's cutoff for negligible products of Gaussians, but it is a
-   !   fixed number of its own and is not read from the input.
-   real (kind=double), parameter :: storedElementCut = 1.0e-16_double
+   ! Do not make the step coarser to make a file smaller without repeating
+   !   the measurement recorded in DESIGN 48.3. The step is close to the
+   !   default of the input's cutoff for negligible products of Gaussians
+   !   (1e-16), but it is a fixed number of its own and is not read from the
+   !   input.
+   !
+   !! storedElementStep   The step: 2**(-53), about 1.11e-16.
+   !! stepsPerUnit        Its reciprocal, 2**53, exact.
+   real (kind=double), parameter :: storedElementStep = 2.0_double**(-53)
+   real (kind=double), parameter :: stepsPerUnit = 2.0_double**53
 
    !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
    ! Begin list of module subroutines.!
@@ -201,19 +221,16 @@ subroutine makeValeVale (valeDim,coreDim,packedValeDim,valeCore,coreVale,&
             ! Pack it.
             packedValeVale(1,currentIndex) =  real(valeVale(j,i),double)
             packedValeVale(2,currentIndex) = aimag(valeVale(j,i))
-
-            ! Store a part that is only rounding noise as exactly zero, so
-            !   that the file compresses (see storedElementCut at the head
-            !   of the module). The real and the imaginary part are tested
-            !   separately; valeVale itself keeps its computed value.
-            if (abs(packedValeVale(1,currentIndex)) < storedElementCut) then
-               packedValeVale(1,currentIndex) = 0.0_double
-            endif
-            if (abs(packedValeVale(2,currentIndex)) < storedElementCut) then
-               packedValeVale(2,currentIndex) = 0.0_double
-            endif
          enddo
       enddo
+
+      ! Round every real and every imaginary part of the packed list to the
+      !   nearest multiple of storedElementStep, so that the file compresses
+      !   (see the head of the module). anint returns a real number, so a
+      !   large element does not pass through an integer. valeVale itself
+      !   keeps its computed values.
+      packedValeVale(:,1:currentIndex) = storedElementStep * &
+            & anint(packedValeVale(:,1:currentIndex) * stepsPerUnit)
    endif
 end subroutine makeValeVale
 
@@ -451,15 +468,16 @@ subroutine makeValeValeGamma (valeDim,coreDim,packedValeDim,valeCoreGamma,&
 
             ! Pack it.
             packedValeVale(1,currentIndex) = valeValeGamma(j,i)
-
-            ! Store an element that is only rounding noise as exactly zero,
-            !   so that the file compresses (see storedElementCut at the
-            !   head of the module). valeValeGamma keeps its computed value.
-            if (abs(packedValeVale(1,currentIndex)) < storedElementCut) then
-               packedValeVale(1,currentIndex) = 0.0_double
-            endif
          enddo
       enddo
+
+      ! Round every element of the packed list to the nearest multiple of
+      !   storedElementStep, so that the file compresses (see the head of
+      !   the module). anint returns a real number, so a large element does
+      !   not pass through an integer. valeValeGamma itself keeps its
+      !   computed values.
+      packedValeVale(:,1:currentIndex) = storedElementStep * &
+            & anint(packedValeVale(:,1:currentIndex) * stepsPerUnit)
    endif
 end subroutine makeValeValeGamma
 

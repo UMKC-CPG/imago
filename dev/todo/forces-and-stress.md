@@ -522,6 +522,22 @@ Nothing is coded until the governing PSEUDOCODE section exists.
   becomes 1e-16, stated in DESIGN 48 and PSEUDOCODE 78
   (`intgOrtho.F90`). The checks and their results are in
   PSEUDOCODE 78.3 and 78.4.
+  A FURTHER QUESTION, MEASURED 2026-12-31 (the programmer's):
+  round EVERY stored element to a multiple of one step in place
+  of the cut. The step must be a power of two (2**-53, about
+  1.1e-16) for the trailing bits to become zeros. Scratch
+  engine `bin_round`, runs `cutrun_round/`, against
+  `cutrun_coded/`: total energy unchanged in eight decimals in
+  every converged run but gold (5e-8 hartree, the size by which
+  gold with the cut at 1e-16 differs from gold with no cut);
+  same iteration counts. Whole stored file smaller by 9 to 12
+  percent (KNbO3, one quartz run), 2 to 4 percent (silicon,
+  the other quartz run), 1 percent (gold), nothing (water,
+  helium); the matrices alone by 19 to 28 percent
+  (`quantize_size.py`). ADOPTED by the programmer's ruling of
+  2026-12-31 (file size is a challenge): DESIGN 48.2 and
+  PSEUDOCODE 78.2 state the rounding, coded in `intgOrtho.F90`,
+  checks and results in PSEUDOCODE 78.3 and 78.5.
 - [ ] F33. A system with no core function is stored with no cut
   at all: `orthoOL`, `ortho`, `ortho3Terms` and `orthoHamPSCF`
   pack the matrix in a loop of their own when `coreDim == 0`
