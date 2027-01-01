@@ -76,9 +76,28 @@ Dirac solve in Gaussians can be written, tested and used to make
 trial bases before a relativistic atom program exists.
 
 **The new programs are new code, not edits to the old.** `atomSCF`,
-`gaussFit` and `contract` stay where they are and are not changed, so
-the basis in use today can always be made again exactly. The new
-programs are free to take a clearer structure than the old ones have.
+`gaussFit` and `contract` stay where they are and keep their
+structure and their methods, so the basis in use today can still be
+made by the route that made it. The new programs are free to take a
+clearer structure than the old ones have.
+
+**The old programs are not frozen line by line, and their results
+are not held fixed to the last digit** (amended 2027-01-01 by the
+programmer's ruling). Their source is read by students as the rest
+of the package is, so it may be tidied to the standard of the rest.
+PSEUDOCODE 79 did so: it wrote their roots as roots in place of
+powers with a real exponent. What that did to each program is
+measured in PSEUDOCODE 79.9:
+
+- `contract` writes the same files as before.
+- `atomSCF` agrees with its earlier results to rounding.
+- `gaussFit` does NOT reproduce its earlier fits. Its search is
+  sensitive to the last digit of its starting exponents, and one
+  line now rounds them differently. A potential fitted with a build
+  after commit `6190da1` is a different fit of the same data from
+  one made before it, neither being the more correct. A database of
+  fitted potentials is therefore made whole with one build, and is
+  not patched element by element across that commit.
 
 **One directory, because the two programs must agree.** The atom
 program and the solve must use the same model of the nucleus, the
