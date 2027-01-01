@@ -820,3 +820,98 @@ by these clocks.
   against time, and each process holds its own sites), and nothing
   is proposed here beyond naming it.
 - The part of the stage outside the loop is not yet measured.
+
+## 12. Speed Actions Not Yet Taken
+
+Written 2027-01-01, after PSEUDOCODE 77 and 79 were coded. Every
+item is something this note found or proposed and that has not been
+done. They are ordered within each group by expected gain against
+effort, as judged that day; the judgments are estimates where the
+item says so.
+
+### 12.1 Measured Already, Not Acted On
+
+1. **Keep the exchange-correlation mesh in memory between
+   iterations.** Three quarters of the loop over the potential
+   sites in the `Make SCF Potential` stage is reading mesh arrays
+   from the HDF5 file, in every iteration, though they do not
+   change: 0.25 s of 0.34 s for Wigner and 1.96 s of 2.50 s for PBE
+   on 72 atoms (section 11.5). It trades memory for time, and each
+   process holds its own sites, so it is a question for
+   ARCHITECTURE first. This is not an integral, but it is the
+   largest known waste that this work found.
+2. **Divide the rest of that stage.** About 0.27 s in each
+   iteration (2.0 s for PBE) lies outside the loop that was timed.
+
+### 12.2 The Lattice Sums (sections 2 to 8)
+
+None of these has a DESIGN section. All four serve sweeps of small
+cells and do little for large ones.
+
+3. **Lafon's separation for rectangular cells.** The sum over N^3
+   images becomes 3N. The electronic potential stage gains 10 to 75
+   times for cells of about five atoms, and nothing for cells of
+   243 atoms or more (section 4).
+4. **The partial cases by right angles** among the re-based lattice
+   vectors: two right angles give N + N^2, one gives about N^2 to
+   2 N^2 (the primitive cells of fcc and bcc). Re-basing is needed,
+   rotation is not (sections 6 and 7).
+5. **The nested sum for general cells,** with the recurrence along
+   a row that reduces the number of exponentials (section 5).
+6. **A local choice between the present routine and the separated
+   one,** by the number of images for each pair of exponents and
+   each site, with the break-even number found from test runs
+   (section 8).
+
+### 12.3 The Routine for One Integral (section 10)
+
+7. **The measurements that were put off:** a count of the values of
+   `l1l2switch` in real runs; a division of the time inside the
+   electronic potential stage among the exponential, the prefactor,
+   the recurrences and the loops around them; and the old
+   vectorized overlap routine timed again. Items 9 to 12 should not
+   be chosen without these.
+8. **Compiler flags.** The release build is `-O3` alone.
+   `-march=native` would permit AVX-512 on the present machine, and
+   the header of the vector math library is installed. It costs one
+   build and one pair of runs to find out, and needs a decision
+   about the machines a binary must run on. The cheapest item here.
+9. **Work out once what depends only on the pair of exponents.**
+   After section 77 the prefactor still takes a square root and a
+   division for every integral, and the same pair of exponents
+   recurs for every image and every site. A table for each pair
+   would take both out of the loop over images.
+10. **Exponentials in batches.** The exponential of the Gaussian
+    product (19 ns) is now the largest single call in an integral.
+    Gathering the arguments over the loop of images and calling a
+    vector exponential is the one place where vectorization looks
+    promising, unlike vectorizing the recurrences element by element
+    (section 10.2).
+11. **Explicit terms in place of references to earlier elements**
+    for low angular momentum. The recurrences were found lean
+    already (sections 10.4 and 10.5), so little is expected; not
+    measured.
+12. **A routine for each value of `l1l2switch`** in place of the
+    chain of tests. The order of the chain is already the best for
+    s and p (section 10.1), so the gain is expected to be small
+    unless the count of item 7 shows d and f leading somewhere.
+
+### 12.4 How the Work Is Shared and Where It Is Cut Off
+
+13. **Deal pairs among the processes by their cost.** Task F31
+    measured 2.6 times on four processes for the pair walks of the
+    force; the same applies to the integral stages.
+14. **Looser or graded cut-offs.** The thresholds are 1e-16
+    throughout. A looser one for the far images of diffuse pairs
+    would reduce the number of images directly. It changes results,
+    so it needs a study of convergence first.
+
+### 12.5 Where to Begin
+
+Item 8, because it costs so little. Then item 7, because it decides
+among items 9 to 12. Items 3 to 6 are the large gain for sweeps of
+small cells, and are a design project of their own.
+
+The build tree and the engine with clocks that items 7 and 8 could
+reuse are in `jobs/claude/lattice_sum_factorization/` for as long as
+that directory is kept.
