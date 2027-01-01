@@ -1149,3 +1149,69 @@ and the image; a list of the sites in reach, made once for the pair
 of atoms at its widest exponents, would replace 757 million tests
 by something near the 61 million kept. That belongs with item 13 of
 12.4 and comes before any work on the routine.
+
+### 12.8 How a List of the Sites in Reach Would Scale
+
+An analysis, 2027-01-01, in answer to the programmer's question.
+Nothing here is measured beyond 72 atoms; the figures for larger
+cells are estimates from the counts of 12.7.
+
+**The answer: the list helps more as the cell grows, but in its
+simple form it is still quadratic in the number of atoms. Sorting
+the sites into boxes in space is the second step that makes the
+stage linear.**
+
+**What scales how today.**
+
+- The useful work is linear in the number of atoms. Each atom has a
+  bounded number of neighbours within reach, and each such pair
+  reaches a bounded number of potential sites.
+- The tests of sites are quadratic. For every pair of atoms in
+  reach, every pair of exponents and every term of the potential,
+  the loop walks all the sites of the cell. The runs show it: the
+  tests are 12% of the stage at 6 atoms and 63% at 72. At a few
+  hundred atoms they would be nearly all of it.
+
+**Step 1: a list for each pair of atoms.** The sites in reach are
+found once for a pair of atoms (and the image of the second), at
+its widest exponents, and every pair of exponents and every term
+walks that list.
+
+- The tests fall by the number of pairs of exponents times the
+  number of terms, which is in the thousands. For 72 atoms the 757
+  million tests become well under a million made while building the
+  lists, and a cheap comparison of distance for each site listed.
+- The list can hold the lattice vector found when it was built, so
+  that `findLatticeVector` is not called again inside the loops.
+- Building the lists is still quadratic: each pair of atoms looks at
+  every site once. By estimate this stays minor up to a few thousand
+  atoms, is about a sixth of the stage at ten thousand, and leads
+  towards a hundred thousand.
+- Memory does not grow with the cell. A list is made for one pair of
+  atoms, used and discarded.
+- It fits the present deal among processes: each process makes lists
+  for its own pairs of atoms only.
+
+**Step 2: boxes in space.** The sites are sorted once into boxes
+about as wide as the longest reach. A pair of atoms then looks only
+in the boxes near it, so the cost of its list does not depend on
+the size of the cell, and the stage is linear. This is the usual
+method of molecular dynamics programs. It matters only past a few
+thousand atoms.
+
+**Two cautions.**
+
+- The outer loop over pairs of atoms is quadratic as well: every
+  pair is tested for reach. It is one cheap test for each pair and
+  is small today, but the same boxes would cure it, and the other
+  integral stages share that loop.
+- For very large cells the secular equation takes over in any case,
+  since it grows as the cube of the size of the basis. The integral
+  stages matter most from tens of atoms to a few thousand, and in
+  that range step 1 alone gives nearly all the gain.
+
+**Suggested shape.** Design step 1 so that the loops which use the
+list do not know how it was made; step 2 can then replace the making
+of it and touch nothing else. This would begin at DESIGN, with an
+inventory of what `electronicPE` and its caller receive and return
+(the nuclear potential stage has the same loop in `nuclearPE`).
