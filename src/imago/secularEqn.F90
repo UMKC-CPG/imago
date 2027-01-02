@@ -2058,6 +2058,162 @@ subroutine readDataPSCF(h,i,numStates,matrixCode,slab)
 end subroutine readDataPSCF
 
 
+! Replace the energies of the initial states of a near-edge (PACS) spectrum
+!   by those of the ground state (DESIGN 49.5).
+!
+! The physics. A near-edge spectrum is made of transitions from a core
+!   orbital, occupied in the ground state, to empty states of the crystal
+!   with a hole in that orbital. On entry energyEigenValues holds the
+!   energies of the core-hole state for every state, because that is the
+!   state this call of the program computed. The initial states (numbers
+!   firstInitStatePACS to lastInitStatePACS, which are the core orbital of
+!   the target atom at every k-point) belong to the ground state, so their
+!   energies are read from the ground state's post-SCF file and put in
+!   place here. For an edge with several initial states (the three 2p
+!   states) this gives the spacing between them that the ground state has.
+!
+! The shift. energyEigenValues has already had energyShift (the highest
+!   occupied energy of the core-hole state) taken from it, and the same
+!   amount is taken from the ground state's energies so that the array
+!   stays on one scale. Its value does not reach the spectrum: the onset is
+!   set by the difference of the two total energies, and every transition
+!   is moved rigidly to it (see getEnergyStatistics and computeTransitions
+!   in O_OptcTransitions).
+!
+! Must be called after shiftEnergyEigenValues and openGroundPACSHDF5_PSCF,
+!   and before getEnergyStatistics, which reads the array.
+subroutine readGroundPACSInitEnergies (numStates,energyShift)
+
+   ! Use necessary modules.
+   use HDF5
+   use O_Input, only: firstInitStatePACS, lastInitStatePACS
+   use O_KPoints, only: numKPoints
+   use O_Potential, only: spin
+   use O_PSCFEigValHDF5, only: groundPACSEigValPSCF_did, states
+
+   ! Make sure that no funny variables are defined.
+   implicit none
+
+   ! Define passed parameters.
+   integer, intent(in) :: numStates
+   real (kind=double), intent(in) :: energyShift
+
+   ! Define local variables.
+   integer :: h ! Spin variable.
+   integer :: i ! KPoint variable.
+   integer :: hdferr
+   real (kind=double), allocatable, dimension (:) :: groundEnergies
+
+   ! The input must name the initial states of this edge. With no line for
+   !   the edge in PACS_INPUT_DATA both numbers are zero.
+   if ((firstInitStatePACS < 1) .or. &
+         & (lastInitStatePACS < firstInitStatePACS) .or. &
+         & (lastInitStatePACS > numStates)) then
+      write (20,*) 'PACS_INPUT_DATA names no initial states for this edge.'
+      write (20,*) 'First and last initial state: ',firstInitStatePACS,&
+            & lastInitStatePACS
+      call flush (20)
+      stop 'readGroundPACSInitEnergies: no initial states for this edge'
+   endif
+
+   allocate (groundEnergies(numStates))
+
+   do h = 1, spin
+      do i = 1, numKPoints
+
+         ! Read every energy of the ground state at this k-point and spin.
+         call h5dread_f (groundPACSEigValPSCF_did(i,h),H5T_NATIVE_DOUBLE,&
+               & groundEnergies(:numStates),states,hdferr)
+         if (hdferr /= 0) stop 'Failed to read ground state EVals PACS'
+
+         ! Keep those of the initial states, on the scale of the array.
+         energyEigenValues(firstInitStatePACS:lastInitStatePACS,i,h) = &
+               & groundEnergies(firstInitStatePACS:lastInitStatePACS) - &
+               & energyShift
+      enddo
+   enddo
+
+   deallocate (groundEnergies)
+
+end subroutine readGroundPACSInitEnergies
+
+
+! Replace the wave functions of the initial states of a near-edge (PACS)
+!   spectrum by those of the ground state, for spin h and k-point i (DESIGN
+!   49.5).
+!
+! The transition routines take both states of a pair from the columns of one
+!   matrix of coefficients: valeVale(:,:,slab) (Gamma build: valeValeGamma).
+!   readDataPSCF has just filled every column from the file of the state
+!   this call computed, the core-hole state, which is right for the final
+!   (empty) states. This routine reads the matrix of the same k-point and
+!   spin from the ground state's post-SCF file and copies the columns of the
+!   initial states, firstInitStatePACS to lastInitStatePACS, over the ones
+!   that are there. The matrix then holds exactly the two sets of wave
+!   functions that the method asks for, and no transition routine needs to
+!   know that they came from two files.
+!
+! The column numbers mean the same thing in both files because both states
+!   were computed in one directory: the same atoms, types and basis, so the
+!   target atom's core orbital is the same state number in each.
+!
+! Nothing is done about the phase of the copied columns, or about how a
+!   degenerate set (the three 2p states) is mixed. The spectrum sums the
+!   squared matrix element over all the initial states of the edge, and that
+!   sum does not change with either.
+subroutine readGroundPACSInitStates (h,i,numStates,slab)
+
+   ! Use necessary modules.
+   use O_AtomicSites, only: valeDim
+   use O_Input, only: firstInitStatePACS, lastInitStatePACS
+   use O_PSCFEigVecHDF5, only: valeStatesPSCF, groundPACSEigVecPSCF_did
+#ifndef GAMMA
+   use O_MatrixSubs, only: readPartialWaveFns
+#else
+   use O_MatrixSubs, only: readPartialWaveFnsGamma
+#endif
+
+   ! Make sure that no funny variables are defined.
+   implicit none
+
+   ! Define passed parameters.
+   integer, intent(in) :: h ! Spin variable.
+   integer, intent(in) :: i ! KPoint variable.
+   integer, intent(in) :: numStates
+   integer, intent(in) :: slab ! The slab that readDataPSCF filled.
+
+   ! Define local variables. The datasets can only be read whole, so a work
+   !   array of the full size receives each part before the columns wanted
+   !   are copied out of it.
+   real (kind=double), allocatable, dimension (:,:) :: tempRealValeVale
+#ifndef GAMMA
+   real (kind=double), allocatable, dimension (:,:) :: tempImagValeVale
+#endif
+
+   allocate (tempRealValeVale (valeDim,numStates))
+#ifndef GAMMA
+   allocate (tempImagValeVale (valeDim,numStates))
+
+   ! valeStatesPSCF holds the dimensions (valeDim,numStates) of the first
+   !   file's datasets; the ground state's were checked to be the same when
+   !   the file was opened.
+   call readPartialWaveFns (groundPACSEigVecPSCF_did(:,i,h),&
+         & valeVale(:,:numStates,slab),&
+         & tempRealValeVale(:,:),tempImagValeVale(:,:),valeStatesPSCF,&
+         & firstInitStatePACS,lastInitStatePACS,valeDim,numStates)
+
+   deallocate (tempImagValeVale)
+#else
+   call readPartialWaveFnsGamma (groundPACSEigVecPSCF_did(1,i,h),&
+         & valeValeGamma(:,:numStates,slab),tempRealValeVale(:,:),&
+         & valeStatesPSCF,firstInitStatePACS,lastInitStatePACS,valeDim,&
+         & numStates)
+#endif
+   deallocate (tempRealValeVale)
+
+end subroutine readGroundPACSInitStates
+
+
 subroutine cleanUpSecularEqn
 
    ! Make sure that no funny variables are defined.

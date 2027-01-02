@@ -1472,13 +1472,16 @@ subroutine optc(inSCF,doOPTC)
    use O_Populate,        only: occupiedEnergy, populateStates, &
          & computeElectronPopulation_LAT
    use O_Lattice,         only: initializeLattice, initializeFindVec
-   use O_Input,           only: detailCodePOPTC
+   use O_Input,           only: detailCodePOPTC, numStates
    use O_OptcTransitions, only: transCounter, energyDiff, transitionProb, &
          & transitionProbPOPTC, getEnergyStatistics, computeTransitions, &
          & transProbBanded, transProbPOPTCBanded, pairIsWanted, &
          & cleanUpPOPTCIndex, transitionMoment, pairOccupancy, &
          & transMomentBanded, bandedOccupancy, transMomentPOPTCBanded
-   use O_SecularEquation, only: shiftEnergyEigenValues
+   use O_SecularEquation, only: shiftEnergyEigenValues, &
+         & readGroundPACSInitEnergies
+   use O_PSCFHDF5,        only: openGroundPACSHDF5_PSCF, &
+         & closeGroundPACSHDF5_PSCF
 
 
    ! Make sure that no funny variables are defined.
@@ -1509,14 +1512,24 @@ subroutine optc(inSCF,doOPTC)
    !   energy for metals).
    call populateStates
 
-!   if (doOPTC == 2) then ! Doing PACS calculation and we need to modify
-!      ! the energy eigen values and their position. Now that the occupied
-!      ! energy is known we can append the unoccupied excited states.
-!      call appendExcitedEValsBand(lastInitStatePACS+1,numStates)
-!   endif
-
    ! Shift the energy eigen values according to the highest occupied state.
    call shiftEnergyEigenValues(occupiedEnergy)
+
+   ! A near-edge (PACS) spectrum is made of transitions from a core orbital
+   !   that is occupied in the ground state to the empty states of the
+   !   crystal with a hole in that orbital (DESIGN 49). This call of the
+   !   program computed the core-hole state, so everything it holds so far
+   !   belongs to that state. The ground state's post-SCF file, stored by an
+   !   earlier call in the same directory, is opened here (read only, and
+   !   checked), and the energies of the initial states are replaced by the
+   !   ground state's. It is done at this point because the energies must
+   !   already be shifted, and because getEnergyStatistics below reads
+   !   them. The wave functions of the initial states are replaced later,
+   !   one k-point at a time, inside computeTransitions.
+   if (doOPTC == 2) then
+      call openGroundPACSHDF5_PSCF(numStates)
+      call readGroundPACSInitEnergies(numStates,occupiedEnergy)
+   endif
 
    ! When the tetrahedron integration method is active, precompute the
    !   occupation weights it uses in place of the Gaussian-broadened
@@ -1546,6 +1559,13 @@ subroutine optc(inSCF,doOPTC)
    if (doOPTC /= 3) then  ! Not doing a Sigma(E) calculation.
       call computeOptcSpectra(doOPTC) ! Distinguishes optc from poptc.
       call printOptcSpectra(doOPTC)
+   endif
+
+   ! The ground state's post-SCF file of a near-edge calculation is not
+   !   needed past this point. It is closed here, before the main program
+   !   closes the HDF5 library along with this call's own post-SCF file.
+   if (doOPTC == 2) then
+      call closeGroundPACSHDF5_PSCF
    endif
 
    ! Deallocate unused matrices.

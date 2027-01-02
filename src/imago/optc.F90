@@ -12,6 +12,12 @@ module O_OptcTransitions
    ! Define module data.
    real (kind=double) :: orbitalDiff ! Energy difference between highest
          !   occupied state and lowest unoccupied state. (Normal energy onset.)
+   real (kind=double) :: energyShiftPACS ! What is added to the orbital
+         !   energy difference of every transition of a near-edge (PACS)
+         !   spectrum to place it in the finished spectrum: the difference
+         !   of the two total energies (the edge energy) less orbitalDiff.
+         !   One number for the whole calculation, both spins included. It
+         !   is zero for every other kind of optical calculation.
    real (kind=double) :: energyCutoff ! The energy cut off value determined
          !   from the input data and the type of calculation.  This represents
          !   the highest energy level above 0 included in the calc.
@@ -528,15 +534,29 @@ subroutine getEnergyStatistics(doOPTC)
    !   one for the originating state and one for the final state.
 
 
-   do h = 1, spin
+   ! Pacs calculations need to have the resultant spectra shifted according
+   !   to the difference in orbital energies from the ground and excited
+   !   states.  To find the amount of the shift we initialize the search
+   !   number. It is initialized once, before the loop over the spins, so
+   !   that the smallest difference found is the smallest of the whole
+   !   calculation: the edge energy is one number for the whole crystal,
+   !   and the lowest transition of either spin is placed at it, so there
+   !   is one shift for both spins (DESIGN 49.10). Until the shift has
+   !   been found it is zero, as it remains for every other kind of
+   !   calculation.
+   energyShiftPACS = 0.0_double
+   if (doOPTC == 2) then  ! Doing PACS calculation.
+      orbitalDiff = bigThresh
+   endif
 
-      ! Pacs calculations need to have the resultant spectra shifted according
-      !   to the difference in orbital energies from the ground and excited
-      !   states.  To find the amount of the shift we initialize the search
-      !   number.
-      if (doOPTC == 2) then  ! Doing PACS calculation.
-         orbitalDiff = bigThresh
-      endif
+   ! The work is done in two passes over the spins and the kpoints. This
+   !   first pass finds, at every kpoint, which states are initial and
+   !   which are final, the band gaps, and (for PACS) the smallest orbital
+   !   energy difference. The second pass, further down, counts the
+   !   transitions. They are apart because the count of a PACS calculation
+   !   needs the shift of the whole calculation, which is known only when
+   !   every kpoint has been visited.
+   do h = 1, spin
 
       do i = 1, numKPoints
          do j = 2, numStates
@@ -760,19 +780,61 @@ subroutine getEnergyStatistics(doOPTC)
             stop "Check optical properties command line parameter: doOPTC"
          endif
 
+         if (doOPTC == 2) then ! Doing PACS calculation.
+            ! Determine the orbital energy difference for this kpoint and
+            !   compare it to the smallest difference yet obtained: the
+            !   lowest final state less the highest initial state.
+            orbitalDiff = min(orbitalDiff,&
+                  & energyEigenValues(firstUnoccupiedState(i,h),i,h) - &
+                  & energyEigenValues(lastOccupiedState(i,h),i,h))
+         endif
+      enddo ! (i kpoints, first pass)
+
+      ! Determine the indirect band gap.
+      indirectGap(h) = indirectGapEnergies(h,1) - indirectGapEnergies(h,2)
+      if (indirectGap(h) < 0.0_double) then
+         indirectGap(h) = 0.0_double
+      endif
+
+      ! Write the indirect band gap and determine+write the direct band gap.
+      if (spin == 1) then
+         write (20,*) "Indirect Band Gap(eV) = ",indirectGap(h)*hartree
+         write (20,*) "Direct Band Gap(eV)   = ",minval(directGap(:,h))*hartree
+         call flush (20)
+      elseif (h == 1) then
+         write (20,*) "(Up) Indirect Band Gap(eV) = ",indirectGap(h)*hartree
+         write (20,*) "(Up) Direct Band Gap(eV)   = ",minval(directGap(:,h))* &
+               & hartree
+         call flush (20)
+      else ! spin == 2 and h == 2
+         write (20,*) "(Dn) Indirect Band Gap(eV) = ",indirectGap(h)*hartree
+         write (20,*) "(Dn) Direct Band Gap(eV)   = ",minval(directGap(:,h))* &
+               & hartree
+         call flush (20)
+      endif
+   enddo ! (h spin, first pass)
+
+   ! The shift of a PACS spectrum is now known for the whole calculation.
+   !   Every transition of the spectrum is moved by this one amount, so that
+   !   the lowest of them sits at the difference of the two total energies
+   !   (the edge energy) in place of the smallest orbital energy difference.
+   !   The count below, and the routines that later store the transitions,
+   !   test each transition against the energy window AFTER adding it
+   !   (pastEnergyWindow), because the window is stated on the energy scale
+   !   of the finished spectrum.
+   if (doOPTC == 2) then
+      energyShiftPACS = totalEnergyDiffPACS - orbitalDiff
+   endif
+
+   ! Second pass: count the transitions of each kpoint and spin.
+   do h = 1, spin
+      do i = 1, numKPoints
+
          ! Store the state variables for temporary use as loop indices.
          firstInit = firstOccupiedState(i,h)
          lastInit  = lastOccupiedState(i,h)
          firstFin  = firstUnoccupiedState(i,h)
          lastFin   = lastUnoccupiedState(i,h)
-
-         if (doOPTC == 2) then ! Doing PACS calculation.
-            ! Determine the orbital energy difference for this kpoint and
-            !   compare it to the smallest difference yet obtained.
-            orbitalDiff = min(orbitalDiff,&
-                  & energyEigenValues(firstFin,i,h) - &
-                  & energyEigenValues(lastInit,i,h))
-         endif
 
          ! Loop over all the possible transitions for this kpoint to determine
          !   the number of accepted transitions for this kpoint.  We will also
@@ -811,8 +873,10 @@ subroutine getEnergyStatistics(doOPTC)
                !   transition energy that the input file requested computation
                !   for. If it fails, then we go to the next initial state
                !   because all the remaining final states for this energy will
-               !   be greater.
-               if (currentEnergyDiff > maxTransEnergy) then
+               !   be greater. The test is made by the one function that the
+               !   routines storing the transitions also call, so that this
+               !   count and what they store agree on every transition.
+               if (pastEnergyWindow(currentEnergyDiff)) then
                   exit
                endif
 
@@ -825,29 +889,6 @@ subroutine getEnergyStatistics(doOPTC)
             enddo ! (k First to Last Fin)
          enddo ! (j First to Last Init)
       enddo ! (i kpoints)
-
-      ! Determine the indirect band gap.
-      indirectGap(h) = indirectGapEnergies(h,1) - indirectGapEnergies(h,2)
-      if (indirectGap(h) < 0.0_double) then
-         indirectGap(h) = 0.0_double
-      endif
-
-      ! Write the indirect band gap and determine+write the direct band gap.
-      if (spin == 1) then
-         write (20,*) "Indirect Band Gap(eV) = ",indirectGap(h)*hartree
-         write (20,*) "Direct Band Gap(eV)   = ",minval(directGap(:,h))*hartree
-         call flush (20)
-      elseif (h == 1) then
-         write (20,*) "(Up) Indirect Band Gap(eV) = ",indirectGap(h)*hartree
-         write (20,*) "(Up) Direct Band Gap(eV)   = ",minval(directGap(:,h))* &
-               & hartree
-         call flush (20)
-      else ! spin == 2 and h == 2
-         write (20,*) "(Dn) Indirect Band Gap(eV) = ",indirectGap(h)*hartree
-         write (20,*) "(Dn) Direct Band Gap(eV)   = ",minval(directGap(:,h))* &
-               & hartree
-         call flush (20)
-      endif
 
       ! Determine the maximum number of transition pairs of all the kpoints and
       !   for both spins.
@@ -885,6 +926,48 @@ subroutine getEnergyStatistics(doOPTC)
 end subroutine getEnergyStatistics
 
 
+! Say whether a transition lies above the top of the range of energy that
+!   the input asked for, so that it can be left out of the calculation.
+!
+! The argument is the plain difference of the two orbital energies of the
+!   transition, final less initial. The limit, maxTransEnergy, is stated on
+!   the energy scale of the finished spectrum. For an ordinary optical
+!   calculation the two scales are the same. For a near-edge (PACS)
+!   spectrum they are not: every transition is moved by energyShiftPACS so
+!   that the lowest one sits at the difference of the two total energies
+!   (DESIGN 49.1), and the move is tens of electron volts. The transition
+!   is therefore tested where it will be in the finished spectrum, not
+!   where its orbital energies put it. (Testing the unmoved energy keeps
+!   transitions that will land above the range when the move is upward,
+!   and drops transitions that belong in it when the move is downward.)
+!
+! There is one such function because the test is made in three places that
+!   must agree on every transition: getEnergyStatistics counts the
+!   transitions of each kpoint and sizes the arrays from the count, and
+!   computePairs and computePOPTCPairs later fill those arrays. A count
+!   that accepted fewer transitions than the fill would have the fill
+!   write past the end of an array.
+!
+! The callers leave their loop over final states at the first transition
+!   for which this is true. That is right because the final states are in
+!   order of energy and the move is the same for all of them.
+function pastEnergyWindow (energyDiffOfPair)
+
+   ! Make sure that there are no accidental variable declarations.
+   implicit none
+
+   ! Define the passed parameter and the result.
+   real (kind=double), intent(in) :: energyDiffOfPair ! Final less initial.
+   logical :: pastEnergyWindow
+
+   ! energyShiftPACS is zero unless a near-edge spectrum is being computed,
+   !   and adding zero leaves the comparison exactly as it is for the other
+   !   kinds of optical calculation.
+   pastEnergyWindow = (energyDiffOfPair + energyShiftPACS > maxTransEnergy)
+
+end function pastEnergyWindow
+
+
 
 subroutine computeTransitions(inSCF,doOPTC)
 
@@ -899,10 +982,10 @@ subroutine computeTransitions(inSCF,doOPTC)
    use O_Input,         only: numStates, totalEnergyDiffPACS, detailCodePOPTC
 #ifndef GAMMA
    use O_SecularEquation, only: valeVale, valeValeMM, readDataSCF, &
-         & readDataPSCF
+         & readDataPSCF, readGroundPACSInitStates
 #else
    use O_SecularEquation, only: valeValeGamma, valeValeMMGamma, readDataSCF, &
-         & readDataPSCF
+         & readDataPSCF, readGroundPACSInitStates
 #endif
 
    ! Make sure that there are no accidental variable declarations.
@@ -914,7 +997,6 @@ subroutine computeTransitions(inSCF,doOPTC)
 
    ! Define local variables.
    integer :: h,i ! Loop index variables
-   real (kind=double) :: energyShift
 !   real (kind=double), allocatable, dimension (:,:) :: tempRealValeVale
 !#ifndef GAMMA
 !   real (kind=double), allocatable, dimension (:,:) :: tempImagValeVale
@@ -1035,98 +1117,36 @@ subroutine computeTransitions(inSCF,doOPTC)
          !   (slab = 1): this routine processes the spins one at a time,
          !   holds a single slab, and every use below reads slab 1
          !   (DESIGN 2.8, PSEUDOCODE 33).
+         !   Matrix code 2 asks for the momentum matrix as well, and it is
+         !   the matrix of every kind of optical calculation, the near-edge
+         !   (PACS) one included: its transition routines use valeValeMM
+         !   like the others. (Codes 3 to 5 are the k-point overlap
+         !   matrices of the polarization calculation, which only
+         !   O_MTOP allocates.)
          if (inSCF == 1) then
             ! Read necessary data from SCF (setup,main) data structures.
-            if (doOPTC /= 2) then ! Not doing a PACS calculation
-               call readDataSCF(h,i,numStates,2,slab=1) ! 2 = regular MME
-            else
-               call readDataSCF(h,i,numStates,3,slab=1) ! 3 = PACS MME
-            endif
+            call readDataSCF(h,i,numStates,2,slab=1)
          else
             ! Read necessary data from post SCF data structures.
-            if (doOPTC /= 2) then ! Not doing a PACS calculation
-               call readDataPSCF(h,i,numStates,2,slab=1) ! 2 = regular MME
-            else
-               call readDataPSCF(h,i,numStates,3,slab=1) ! 3 = PACS MME
-            endif
+            call readDataPSCF(h,i,numStates,2,slab=1)
          endif
 
-
-!         ! Allocate temporary reading matrices.
-!#ifndef GAMMA
-!         allocate (tempRealValeVale(valeDim,numStates))
-!         allocate (tempImagValeVale(valeDim,numStates))
-!#else
-!         allocate (tempRealValeVale(valeDim,numStates))
-!#endif
-!
-!         if (doOPTC /= 2) then  ! Not doing a PACS calculation.
-!
-!            ! Read the datasets for this kpoint.
-!#ifndef GAMMA
-!            call readMatrix(eigenVectorsBand_did(:,i,h),valeVale(:,:,1,1),&
-!                  & tempRealValeVale(:,:),tempImagValeVale(:,:),&
-!                  & valeStatesBand,valeDim,numStates)
-!#else
-!            call readMatrixGamma(eigenVectorsBand_did(1,i,h),&
-!                  & valeValeGamma(:,:,1),valeStatesBand,valeDim,numStates)
-!#endif
-!         else
-!
-!#ifndef GAMMA
-!            ! Read the data for the ground state for this kpoint.
-!            call readPartialWaveFns(eigenVectorsBand_did(:,i,h),&
-!                  & valeVale(:,:,1,1),tempRealValeVale(:,:),&
-!                  & tempImagValeVale(:,:),valeStatesBand,&
-!                  & firstOccupiedState(i,h),lastOccupiedState(i,h),&
-!                  & valeDim,numStates)
-!
-!            ! Read the data for the excited state for this kpoint.
-!            call readPartialWaveFns(eigenVectorsBand2_did(:,i,h),&
-!                  & valeVale(:,:,1,1),tempRealValeVale(:,:),&
-!                  & tempImagValeVale(:,:),valeStatesBand,&
-!                  & lastOccupiedState(i,h)+1,lastUnoccupiedState(i,h),&
-!                  & valeDim,numStates)
-!#else
-!            ! Read the data for the ground state for this kpoint.
-!            call readPartialWaveFnsGamma(eigenVectorsBand_did(1,i,h),&
-!                  & valeValeGamma(:,:,1),tempRealValeVale(:,:),valeStatesBand,&
-!                  & firstOccupiedState(i,h),lastOccupiedState(i,h),&
-!                  & valeDim,numStates)
-!
-!            ! Read the data for the excited state for this kpoint.
-!            call readPartialWaveFnsGamma(eigenVectorsBand2_did(1,i,h),&
-!                  & valeValeGamma(:,:,1),tempRealValeVale(:,:),valeStatesBand,&
-!                  & lastOccupiedState(i,h)+1,lastUnoccupiedState(i,h),&
-!                  & valeDim,numStates)
-!#endif
-!         endif
-!
-!
-!         ! Read the orthogonalization coefficients after allocating space to
-!         !   hold them (and the temp reading matrix).
-!#ifndef GAMMA
-!         deallocate (tempRealValeVale)
-!         deallocate (tempImagValeVale)
-!         allocate   (tempRealValeVale (coreDim,valeDim))
-!         allocate   (tempImagValeVale (coreDim,valeDim))
-!         allocate   (coreValeOL (coreDim,valeDim,1))
-!         if (coreDim /= 0) then
-!            call readMatrix(coreValeBand_did(:,i),coreValeOL(:,:,1),&
-!                  & tempRealValeVale(:,:),tempImagValeVale(:,:),&
-!                  & coreValeBand,coreDim,valeDim)
-!         endif
-!         deallocate (tempRealValeVale)
-!         deallocate (tempImagValeVale)
-!#else
-!         deallocate (tempRealValeVale)
-!         allocate   (coreValeOLGamma  (coreDim,valeDim))
-!         if (coreDim /= 0) then
-!            call readMatrixGamma(coreValeBand_did(1,i),coreValeOLGamma(:,:),&
-!                  & coreValeBand,coreDim,valeDim)
-!         endif
-!#endif
-
+         ! A near-edge (PACS) spectrum takes its initial states from the
+         !   ground state and its final states from the core-hole state
+         !   (DESIGN 49). The read above filled every column of slab 1
+         !   from the core-hole state, which this call computed. The
+         !   columns of the initial states are now overwritten with those
+         !   of the ground state, read from its own post-SCF file. Every
+         !   transition routine below takes both states of a pair from
+         !   slab 1, so this one step gives them the right pair without
+         !   any of them changing. It has to be done here, inside the
+         !   loop, because the read above replaces the whole slab at each
+         !   k-point. (A near-edge calculation is always post-SCF: the
+         !   job inside the SCF call is refused when the command line is
+         !   read.)
+         if (doOPTC == 2) then
+            call readGroundPACSInitStates(h,i,numStates,1)
+         endif
 
          ! Perform the computations in serial or all together.
          if (serialXYZ == 0) then
@@ -1247,9 +1267,11 @@ subroutine computeTransitions(inSCF,doOPTC)
       !   energy values.  The amount of the shift is equal to the difference
       !   between (the total energy difference between the ground and excited
       !   states) and (the calculated LUMO,core difference).
+      !   The amount was found by getEnergyStatistics, once for the whole
+      !   calculation, and is the amount its count of the transitions
+      !   already allowed for.
       if (doOPTC == 2) then  ! Doing PACS calculation.
-         energyShift = totalEnergyDiffPACS - orbitalDiff
-         energyDiff(:,:,h) = energyDiff(:,:,h) + energyShift
+         energyDiff(:,:,h) = energyDiff(:,:,h) + energyShiftPACS
       endif
    enddo ! (h spin)
 
@@ -1641,7 +1663,9 @@ subroutine computePairs (currentKPoint,xyzComponents,spinDirection,doOPTC)
          !   transition energy that the input file requested computation
          !   for.  If it fails, then we go to the next initial state because
          !   all the remaining final states for this energy will be greater.
-         if (currentEnergyDiff > maxTransEnergy) exit
+         !   The same function made this test when getEnergyStatistics
+         !   counted the transitions and sized the arrays filled here.
+         if (pastEnergyWindow(currentEnergyDiff)) exit
 
          ! Increment the number of transition pairs counted so far.
          transPairCount = transPairCount + 1
@@ -2910,7 +2934,9 @@ subroutine computePOPTCPairs(currentKPoint,xyzComponents,spinDirection,doOPTC)
          !   transition energy that the input file requested computation
          !   for.  If it fails, then we go to the next initial state because
          !   all the remaining final states for this energy will be greater.
-         if (currentEnergyDiff > maxTransEnergy) exit
+         !   The same function made this test when getEnergyStatistics
+         !   counted the transitions and sized the arrays filled here.
+         if (pastEnergyWindow(currentEnergyDiff)) exit
 
          ! Increment the number of transition pairs counted so far.
          transPairCount = transPairCount + 1

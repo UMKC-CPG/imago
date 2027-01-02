@@ -1557,6 +1557,15 @@ is not carried only in conversation.
   the full mesh against the mesh reduced by the perfect
   crystal's operations on the spectrum itself, which BUG-042
   has so far only on a stand-in.
+  Status 2027-01-01: coded, and nine of the ten items pass
+  (the record is the "Verified" part of BUG-043).  Item 9 has
+  passed only on the silicon crystal, whose 2p states are
+  degenerate.  On quartz with a silicon target the cycle of
+  the core-hole state does not converge
+  (`jobs/claude/xanes/nx_qsi/si1_2`), which is a question of
+  the cycle and not of this work; the item waits on it or on
+  another cell whose core states of one shell are split.  The
+  mesh comparison on the spectrum is not yet made.
 
 - [ ] O18. Compare the k-points themselves when a near-edge
   transition call opens the ground state's post-SCF file.

@@ -37,6 +37,15 @@ module O_PSCFEigValHDF5
    !   are completed, then it is assumed that the eigenvalues are also
    !   complete.
 
+   ! A second set of handles, for the ground state's post-SCF file in a
+   !   near-edge (PACS) calculation, which takes the energies of its initial
+   !   states from that file (DESIGN 49.5). It is opened read only by that
+   !   job and by no other; an ordinary ground-state run reaches its own
+   !   file through the first set above. See the longer note beside the
+   !   matching handles in O_PSCFEigVecHDF5.
+   integer(hid_t) :: groundPACSEigValPSCF_gid
+   integer(hid_t), allocatable, dimension (:,:) :: groundPACSEigValPSCF_did
+
    !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
    ! Begin list of module subroutines.!
    !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
@@ -113,30 +122,19 @@ subroutine accessPSCFEigValHDF5 (pscf_fid, numStates)
    integer, intent(in) :: numStates
 
    ! Define local variables.
-   integer :: i,j
    integer :: hdferr
-   character*30 :: currentName
+   logical :: allOpened ! True when the group and every dataset were opened.
 
    ! Initialize data structure dimensions.
    states(1) = numStates
 
-   ! Open the eigenValues group in the scf_fid.
-   call h5gopen_f (pscf_fid,"eigenValues",eigenValuesPSCF_gid,hdferr)
-   if (hdferr /= 0) stop 'Failed to open eigenValues group PSCF'
-
-   ! Allocate space to hold the IDs for the datasets in the eigenvalues group.
-   allocate (eigenValuesPSCF_did(numKPoints,spin))
-
-   ! Open the datasets for the eigen vectors.
-   do i = 1, spin
-      do j = 1, numKPoints
-         write (currentName,fmt="(i7.7,i7.7)") j,i
-         currentName = trim (currentName)
-         call h5dopen_f(eigenValuesPSCF_gid,currentName,&
-               & eigenValuesPSCF_did(j,i),hdferr)
-         if (hdferr /= 0) stop 'Failed to open eigenValues dataset PSCF'
-      enddo
-   enddo
+   ! Open the eigenValues group in the pscf_fid, allocate space to hold the
+   !   IDs of its datasets, and open every one of them. The routine that does
+   !   so is shared with the second set of handles (see the module data) so
+   !   that the names of the group and of the datasets are spelled once.
+   call openEigValDatasets (pscf_fid,eigenValuesPSCF_gid,&
+         & eigenValuesPSCF_did,allOpened)
+   if (.not. allOpened) stop 'Failed to open eigenValues datasets PSCF'
 
    ! Checkpointing attributes are only used for the eigen vectors.
 
@@ -191,5 +189,139 @@ subroutine closePSCFEigValHDF5
    if (hdferr /= 0) stop 'Failed to close eigen values gid PSCF'
 
 end subroutine closePSCFEigValHDF5
+
+
+! Open the group "eigenValues" under the given k-point group of a post-SCF
+!   file, and open every eigenvalue dataset in it: one for each k-point and
+!   spin.
+!
+! This is the one routine that spells the name of the group and the names of
+!   the datasets for a file that already exists. It serves both sets of
+!   handles of this module: the set of the file that this call of the program
+!   computes (accessPSCFEigValHDF5), and the set of the ground state's file
+!   that a near-edge calculation reads the energies of its initial states
+!   from (accessGroundPACSEigValHDF5). The caller passes the variables of the
+!   set it wants filled.
+!
+! The routine does not stop when something is missing. It asks the file
+!   whether each object exists before opening it and reports the outcome in
+!   allOpened, and each caller says what that means for its own file.
+subroutine openEigValDatasets (parent_gid,eigVal_gid,eigVal_did,allOpened)
+
+   ! Import any necessary definition modules.
+   use HDF5
+
+   ! Import necessary object modules.
+   use O_KPoints, only: numKPoints
+   use O_Potential, only: spin
+
+   ! Make sure that there are not accidental variable declarations.
+   implicit none
+
+   ! Define the passed parameters.
+   integer(hid_t), intent(in) :: parent_gid ! The k-point group of the file.
+   integer(hid_t), intent(out) :: eigVal_gid ! The "eigenValues" group.
+   integer(hid_t), allocatable, dimension (:,:), intent(out) :: eigVal_did
+         ! Dataset IDs. (Index1=1..kpoints; Index2=1..spin)
+   logical, intent(out) :: allOpened ! False if any object was not found.
+
+   ! Define local variables.
+   integer :: i,j
+   integer :: hdferr
+   logical :: objectExists
+   character*30 :: currentName
+
+   ! Assume failure until every object has been opened.
+   allOpened = .false.
+
+   ! Open the eigenValues group.
+   call h5lexists_f (parent_gid,"eigenValues",objectExists,hdferr)
+   if ((hdferr /= 0) .or. (.not. objectExists)) return
+   call h5gopen_f (parent_gid,"eigenValues",eigVal_gid,hdferr)
+   if (hdferr /= 0) return
+
+   ! Allocate space to hold the IDs for the datasets in the eigenvalues group.
+   allocate (eigVal_did(numKPoints,spin))
+
+   ! Open the datasets for the eigenvalues. The name is the k-point number
+   !   and then the spin, each as seven digits.
+   do i = 1, spin
+      do j = 1, numKPoints
+         write (currentName,fmt="(i7.7,i7.7)") j,i
+         currentName = trim (currentName)
+         call h5lexists_f (eigVal_gid,currentName,objectExists,hdferr)
+         if ((hdferr /= 0) .or. (.not. objectExists)) return
+         call h5dopen_f (eigVal_gid,currentName,eigVal_did(j,i),hdferr)
+         if (hdferr /= 0) return
+      enddo
+   enddo
+
+   ! Everything was found and opened.
+   allOpened = .true.
+
+end subroutine openEigValDatasets
+
+
+! Open the eigenvalue datasets of the ground state's post-SCF file for a
+!   near-edge (PACS) calculation, through the second set of handles of this
+!   module. A dataset must exist for every k-point and spin of this run, or
+!   the run stops and says so. Nothing is created or written: the file was
+!   opened read only.
+subroutine accessGroundPACSEigValHDF5 (parent_gid,fileName)
+
+   ! Import any necessary definition modules.
+   use HDF5
+
+   ! Make sure that there are not accidental variable declarations.
+   implicit none
+
+   ! Define the passed parameters.
+   integer(hid_t), intent(in) :: parent_gid ! K-point group, ground file.
+   character(len=*), intent(in) :: fileName ! For the message only.
+
+   ! Define local variables.
+   logical :: allOpened
+
+   ! Open the group and every dataset.
+   call openEigValDatasets (parent_gid,groundPACSEigValPSCF_gid,&
+         & groundPACSEigValPSCF_did,allOpened)
+   if (.not. allOpened) then
+      write (20,*) trim(fileName),' holds no wave functions for the'
+      write (20,*) 'post-SCF k-points of this run.'
+      call flush (20)
+      stop 'accessGroundPACSEigValHDF5: ground state k-points not found'
+   endif
+
+end subroutine accessGroundPACSEigValHDF5
+
+
+! Close the eigenvalue datasets and the group of the ground state's post-SCF
+!   file that accessGroundPACSEigValHDF5 opened.
+subroutine closeGroundPACSEigValHDF5
+
+   ! Import any necessary definition modules.
+   use HDF5
+
+   ! Make sure that no variables are implicitly declared.
+   implicit none
+
+   ! Declare local loop variables and error control.
+   integer :: i,j
+   integer :: hdferr
+
+   ! Close every dataset, whatever the number of k-points and spins.
+   do i = 1, size(groundPACSEigValPSCF_did,2)
+      do j = 1, size(groundPACSEigValPSCF_did,1)
+         call h5dclose_f (groundPACSEigValPSCF_did(j,i),hdferr)
+         if (hdferr /= 0) stop 'Failed to close groundPACSEigValPSCF_did'
+      enddo
+   enddo
+   deallocate (groundPACSEigValPSCF_did)
+
+   ! Close the eigenvalues group.
+   call h5gclose_f (groundPACSEigValPSCF_gid,hdferr)
+   if (hdferr /= 0) stop 'Failed to close groundPACSEigValPSCF_gid'
+
+end subroutine closeGroundPACSEigValHDF5
 
 end module O_PSCFEigValHDF5

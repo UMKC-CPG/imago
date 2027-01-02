@@ -41,6 +41,7 @@
 ######################################################################
 
 import argparse as ap
+import copy
 import math
 import os
 import re
@@ -202,6 +203,21 @@ class FileNames:
 #   force calculation, which _run_core refuses because the engine
 #   cannot yet compute forces.
 FORCE_JOB_KIND = 9
+
+# The near-edge spectrum (XANES/ELNES; the job flag -pacs). It is the
+#   one request that takes more than one call of the engine: see
+#   run_near_edge. The job of the same kind inside the SCF call
+#   (-scfpacs) is refused by _run_core, because a single call holds
+#   only one of the two electronic states that the spectrum needs.
+NEAR_EDGE_JOB_ID = 205
+NEAR_EDGE_SCF_JOB_ID = 105
+
+# Job number and job name of a post-SCF pass with no property: the
+#   engine computes and stores the wave functions at the post-SCF
+#   k-points and makes nothing from them. It has no command line flag
+#   of its own; run_near_edge issues it to store the ground state's
+#   wave functions.
+WAVE_FUNCTION_JOB = (200, "pscf")
 
 # Each entry: (jobID, jobName, default_scf_basis, default_pscf_basis)
 # A value of None means "do not override if already set".
@@ -612,8 +628,20 @@ PROPERTY DESCRIPTIONS:
   and imaginary epsilon1. Also a total eps1, eps2, and ELF file.
 
 -pacs / -scfpacs:
-  Photo-absorption cross section. EDGE is REQUIRED. Default
-  basis: -pacs uses SCF FB, post-SCF EB; -scfpacs uses EB.
+  Photo-absorption cross section (the near-edge spectrum,
+  XANES/ELNES). EDGE is REQUIRED and names the core orbital that
+  is excited (1s, 2p, ...). Default basis: SCF FB, post-SCF EB.
+  Run it in the near-edge directory that makeinput.py -xanes
+  made for the target atom. One request runs four calculations:
+  the self-consistent cycle of the ground state, the cycle of
+  the state with a core hole, the wave functions of the ground
+  state, and the wave functions of the core-hole state together
+  with the transitions between the two. A cycle that has already
+  converged in the directory is not repeated. The energy of the
+  edge is the difference of the two total energies and is
+  written into imago.dat; a value already given there is kept.
+  -scfpacs is not available: one SCF call holds only one of the
+  two states that the spectrum needs.
 
 -nlop / -scfnlop:
   Nonlinear optical properties. Default basis: -nlop uses SCF FB,
@@ -774,8 +802,10 @@ Defaults are given in ./imagorc.py or $IMAGO_RC/imagorc.py.
         jobs.add_argument(
             '-scfpacs', dest='scfpacs', type=str,
             default=None, metavar='EDGE',
-            help='SCF + PACS. EDGE is required. '
-                 'Default SCF basis: EB.'
+            help='Not available; use -pacs. The near-edge '
+                 'spectrum needs the ground state and the '
+                 'core-hole state, and one SCF call has only '
+                 'one of them. Default: not requested.'
         )
         jobs.add_argument(
             '-scfnlop', dest='scfnlop', nargs='?',
@@ -843,7 +873,10 @@ Defaults are given in ./imagorc.py or $IMAGO_RC/imagorc.py.
         jobs.add_argument(
             '-pacs', dest='pacs', type=str,
             default=None, metavar='EDGE',
-            help='Post-SCF PACS. EDGE is required. '
+            help='Near-edge spectrum (PACS) of the core edge '
+                 'EDGE, which is required (1s, 2p, ...). Runs '
+                 'the ground state and the core-hole state, '
+                 'then the transitions between them. '
                  'Default SCF: FB, post-SCF: EB.'
         )
         jobs.add_argument(
@@ -2739,6 +2772,34 @@ def update_pacs(fin_scf_edge, update_scf_basis, fn,
     "UNKNOWN" (-1) values in the PACS_INPUT_DATA section of
     imago.dat with the computed total energy difference.
 
+    The physics. The absorption edge begins at the energy it
+    costs to take the crystal from its ground state to the state
+    with a hole in the core orbital, which is the difference of
+    the two total energies. Both must come from the same
+    directory: the target atom's core orbitals are kept in the
+    valence basis there, so the two totals stand on one footing
+    and their difference means something.
+
+    Where the totals come from. Each is the total-energy column
+    of the last line of the state's iteration file
+    (gs_iter-<basis>.dat and <edge>_iter-<basis>.dat), and that
+    line must carry the engine's verdict that the cycle
+    converged. An unconverged total would place the edge at an
+    energy that means nothing, so it is refused.
+
+    A value in imago.dat other than -1 is left alone: it is how a
+    user places the edge at an energy of their own choosing. The
+    runtime log says which of the two happened.
+
+    The orbital line is written from values this function has
+    converted and checked (integers for the quantum numbers and
+    the state numbers, a formatted number for the energy); no
+    field of the old line is passed through as text.
+
+    Every path is formed from proj_home, and the working
+    directory is not changed. A fault raises ImagoError, so that
+    a program calling this module as a library receives it.
+
     Args:
         fin_scf_edge: The final state edge string (e.g. "1s").
         update_scf_basis: The SCF basis string (e.g. "fb").
@@ -2746,103 +2807,124 @@ def update_pacs(fin_scf_edge, update_scf_basis, fn,
         proj_home: Project home directory.
         runtime_fh: Open RUNTIME file handle.
     """
-    edge_ = f"{fin_scf_edge}_"
     basis = f"-{update_scf_basis}"
-    dat = fn.dat
-    out = fn.out
-    scf = fn.scf
-    imago_name = fn.imago
 
-    orig_dir = os.getcwd()
-    os.chdir(proj_home)
+    # The two total energies (hartree), each from a converged cycle.
+    ground_energy = converged_total(os.path.join(
+        proj_home, f"gs_{fn.iteration}{basis}{fn.dat}"))
+    core_hole_energy = converged_total(os.path.join(
+        proj_home,
+        f"{fin_scf_edge}_{fn.iteration}{basis}{fn.dat}"))
 
-    # Read the initial state SCF output to find total energy.
-    init_scf_path = f"gs_{scf}{basis}{out}"
-    if not os.path.exists(init_scf_path):
-        sys.exit(
-            f"Cannot open {init_scf_path} for reading."
-        )
+    # Compute the total energy difference (TEDiff), in eV.
+    te_diff = abs(core_hole_energy - ground_energy) * HARTREE_EV
 
-    init_energy = None
-    with open(init_scf_path, 'r') as f:
-        for line in f:
-            if "TOTAL ENERGY" in line:
-                parts = line.split()
-                init_energy = float(parts[-1])
+    if fin_scf_edge not in EDGE_MAP:
+        raise ImagoError(f"unknown edge: {fin_scf_edge}")
+    qn_n, qn_l = EDGE_MAP[fin_scf_edge]
 
-    # Read the final state SCF output to find total energy.
-    fin_scf_path = f"{edge_}{scf}{basis}{out}"
-    if not os.path.exists(fin_scf_path):
-        sys.exit(
-            f"Cannot open {fin_scf_path} for reading."
-        )
-
-    fin_energy = None
-    with open(fin_scf_path, 'r') as f:
-        for line in f:
-            if "TOTAL ENERGY" in line:
-                parts = line.split()
-                fin_energy = float(parts[-1])
-
-    # Compute the total energy difference (TEDiff).
-    te_diff = abs(fin_energy - init_energy) * HARTREE_EV
-
-    # Read the imago.dat file, replace UNKNOWN values, and
-    #   write to a temp file.
-    imago_dat = f"{imago_name}{dat}"
+    # Read the imago.dat file.
+    imago_name = f"{fn.imago}{fn.dat}"
+    imago_dat = os.path.join(proj_home, imago_name)
     if not os.path.exists(imago_dat):
-        sys.exit(
-            f"Cannot open {imago_dat} for reading."
+        raise ImagoError(f"Cannot open {imago_dat} for reading.")
+    with open(imago_dat, 'r') as f_in:
+        lines = f_in.readlines()
+
+    # Find the PACS block and the line of this edge in it.
+    ## PACS_INPUT_DATA
+    ## <excited atom number>
+    ## <energy step> <broadening factor>
+    ## <slack before the onset> <energy window>
+    ## <number of core orbitals>
+    ## <QN_n> <QN_l> <Init1> <Init2> <TEDiff>   one per orbital
+    label_row = None
+    for row, line in enumerate(lines):
+        if "PACS_INPUT_DATA" in line:
+            label_row = row
+            break
+
+    found = False
+    try:
+        if label_row is not None:
+            num_core_orbitals = int(lines[label_row + 4].split()[0])
+            first_row = label_row + 5
+            for row in range(first_row,
+                             first_row + num_core_orbitals):
+                values = lines[row].split()
+                if (int(values[0]) != qn_n
+                        or int(values[1]) != qn_l):
+                    continue
+                found = True
+
+                # A value given by hand is kept.
+                if float(values[4]) != -1:
+                    runtime_fh.write(
+                        f"Edge energy of {fin_scf_edge} kept as "
+                        f"given in {imago_name}: "
+                        f"{float(values[4])!r} eV\n"
+                    )
+                    return
+
+                lines[row] = (
+                    f"{qn_n} {qn_l} "
+                    f"{int(values[2])} {int(values[3])} "
+                    f"{te_diff:.6f} "
+                    "! QN_n QN_l Init1 Init2 TEDiff\n"
+                )
+    except (IndexError, ValueError) as error:
+        raise ImagoError(
+            f"{imago_dat}: the PACS_INPUT_DATA block could not "
+            f"be read ({error})."
+        )
+    if not found:
+        raise ImagoError(
+            f"{imago_dat} has no PACS_INPUT_DATA line for the "
+            f"edge {fin_scf_edge}."
         )
 
-    unknown_found = False
-    with open(imago_dat, 'r') as f_in, \
-            open("pacs_temp", 'w') as f_out:
-        for line in f_in:
-            if "PACS_INPUT_DATA" in line:
-                f_out.write(line)
-                # Write next 4 lines as-is.
-                for _ in range(4):
-                    next_line = next(f_in)
-                    f_out.write(next_line)
-                # The 4th line has the number of core
-                #   orbitals.
-                parts = next_line.split()
-                num_core_orbitals = int(parts[0])
+    # Write the new version beside the old and move it into place.
+    pacs_temp = os.path.join(proj_home, "pacs_temp")
+    with open(pacs_temp, 'w') as f_out:
+        f_out.writelines(lines)
+    safe_move(pacs_temp, imago_dat, runtime_fh)
+    runtime_fh.write(
+        f"{imago_name} Updated. Edge energy of {fin_scf_edge}: "
+        f"{te_diff:.6f} eV\n"
+    )
 
-                for _ in range(num_core_orbitals):
-                    orb_line = next(f_in)
-                    values = orb_line.split()
-                    if (float(values[4]) == -1
-                            and int(values[0])
-                            == EDGE_MAP.get(
-                                fin_scf_edge, (0, 0)
-                            )[0]
-                            and int(values[1])
-                            == EDGE_MAP.get(
-                                fin_scf_edge, (0, 0)
-                            )[1]):
-                        f_out.write(
-                            f"{values[0]} {values[1]} "
-                            f"{values[2]} {values[3]} "
-                            f"{te_diff} {values[5]}"
-                            f"  # QN_n QN_l Init1 Init2"
-                            f" TEDiff\n"
-                        )
-                        unknown_found = True
-                    else:
-                        f_out.write(orb_line)
-            else:
-                f_out.write(line)
 
-    # Update the version of the pacs input file.
-    safe_move("pacs_temp", imago_dat, runtime_fh)
+def converged_total(iteration_path):
+    """Return the total energy (hartree) of a converged
+    self-consistent cycle, read from its iteration file.
 
-    # Only print a notice if we changed anything.
-    if unknown_found:
-        runtime_fh.write(f"{imago_dat} Updated.\n")
+    The engine writes one line to the iteration file for each
+    iteration of a cycle. Column 5 is the total energy and column
+    14 is the engine's own verdict on convergence (1 when the
+    cycle met its threshold). Only the last line is read: it is
+    the state the cycle ended in.
 
-    os.chdir(orig_dir)
+    Raises ImagoError when the file is missing, or when its last
+    line is not a converged iteration. The second case includes a
+    file that holds only its heading, and a cycle that stopped at
+    its iteration limit."""
+    if not os.path.exists(iteration_path):
+        raise ImagoError(
+            f"Cannot open {iteration_path} for reading."
+        )
+    row = _last_data_row(iteration_path)
+    try:
+        converged = (row is not None and len(row) >= 14
+                     and int(float(row[13])) == 1)
+        total_energy = float(row[4]) if converged else None
+    except ValueError:
+        converged = False
+    if not converged:
+        raise ImagoError(
+            f"{iteration_path}: the self-consistent cycle is not "
+            "converged; the edge energy cannot be computed."
+        )
+    return total_energy
 
 
 # ------------------------------------------------------------------ #
@@ -3193,6 +3275,18 @@ def _run_core(run_dir, settings):
             "forces. No calculation was started."
         )
 
+    # The near-edge job inside the SCF call is refused in the same
+    #   way. A near-edge spectrum takes its initial states from the
+    #   ground state and its final states from the state with a core
+    #   hole; one call that runs one self-consistent cycle has only
+    #   one of the two, so it has nothing correct to compute.
+    if settings.job_id == NEAR_EDGE_SCF_JOB_ID:
+        raise ImagoError(
+            "-scfpacs is not available: the near-edge spectrum "
+            "needs the ground state and the core-hole state, "
+            "which -pacs computes. No calculation was started."
+        )
+
     # Work from the run directory so init_directories treats it
     #   as the project home; the original cwd is restored in the
     #   finally below, no matter how the run ends.
@@ -3355,7 +3449,185 @@ def run_prepared(run_dir, settings=None):
         raise ImagoError(
             f"run directory does not exist: {run_dir}"
         )
+
+    # Every job is one call of the engine, but for the near-edge
+    #   spectrum, which is four.
+    if settings.job_id == NEAR_EDGE_JOB_ID:
+        return run_near_edge(run_dir, settings)
     return _run_core(run_dir, settings)
+
+
+def step_settings(settings, edge, job, scf, pscf):
+    """Return the settings of one step of a near-edge request: a
+    copy of the user's settings in which the electronic state
+    (edge), the job and the two bases are replaced.
+
+    Everything else (the time limit, the verboseness, valgrind,
+    the serial flag) is carried over unchanged, so each step runs
+    under the conditions the user asked for.
+
+    Args:
+        settings: The user's ScriptSettings, left untouched.
+        edge: "gs" for the ground state, or the core edge
+            ("1s", "2p", ...) for the state with a core hole.
+        job: (job number, job name).
+        scf: The SCF basis ("mb", "fb", "eb"), or "no" for a
+            step that runs no self-consistent cycle.
+        pscf: The post-SCF basis, or "no" for a step that makes
+            no post-SCF pass.
+    """
+    step = copy.copy(settings)
+    step.edge = edge
+    step.qn_n, step.qn_l = EDGE_MAP[edge]
+    step.job_id, step.job_name = job
+    step.basis_scf = scf
+    step.basis_code_scf = BASIS_CODE_MAP.get(scf, 0)
+    step.basis_pscf = pscf
+    step.basis_code_pscf = BASIS_CODE_MAP.get(pscf, 0)
+    return step
+
+
+def cycle_is_done(run_dir, step):
+    """Return True when the self-consistent cycle that `step`
+    would run has already converged in run_dir.
+
+    Two files say so together: the converged potential of that
+    state and basis (<edge>_scfV-<basis>.dat), and the iteration
+    file (<edge>_iter-<basis>.dat) whose last line carries the
+    engine's verdict of convergence in column 14. A cycle that
+    stopped at its iteration limit leaves both files and a
+    verdict of 0, and is run again (it continues from the
+    potential it left)."""
+    fn = FileNames()
+    tag = f"{step.edge}_"
+    basis = f"-{step.basis_scf}"
+    potential = os.path.join(
+        run_dir, f"{tag}{fn.init_pot}{basis}{fn.dat}")
+    iteration = os.path.join(
+        run_dir, f"{tag}{fn.iteration}{basis}{fn.dat}")
+    if not (os.path.exists(potential)
+            and os.path.exists(iteration)):
+        return False
+    row = _last_data_row(iteration)
+    try:
+        return (row is not None and len(row) >= 14
+                and int(float(row[13])) == 1)
+    except ValueError:
+        return False
+
+
+def run_near_edge(run_dir, settings):
+    """Compute a near-edge (XANES/ELNES) spectrum: one request,
+    four calls of the engine.
+
+    The physics. The spectrum is made of transitions of one
+    electron from a core orbital of the target atom to the empty
+    states of the crystal. The initial state of each transition
+    is the core orbital as it is in the GROUND state. The final
+    states are the empty states of the crystal WITH A HOLE in
+    that core orbital, because the hole is there while the
+    electron is being excited and it pulls the empty states on
+    and near the target atom down and inward. So two electronic
+    states of the same cell are needed, and the edge begins at
+    the difference of their total energies.
+
+    Both states are computed here, in the near-edge directory
+    that makeinput made for the target atom. In that directory
+    the target atom's core orbitals are kept in the valence
+    basis, so the two calculations have the same basis and
+    their total energies stand on one footing.
+
+    The steps, each one call of the engine:
+
+    ## 1  ground state   self-consistent cycle     SCF basis
+    ## 2  core hole      self-consistent cycle     SCF basis
+    ##    (update_pacs writes the edge energy into imago.dat)
+    ## 3  ground state   wave functions            post-SCF basis
+    ## 4  core hole      wave functions, momentum  post-SCF basis
+    ##                   matrix and transitions
+
+    Why four calls. The engine reads the edge energy from
+    imago.dat when a call starts, and the number does not exist
+    until both cycles have finished; so the transitions cannot
+    be in the same call as a cycle. The post-SCF passes are
+    apart from the cycles as for every post-SCF job: the cycle
+    runs in the smaller basis, and the empty states well above
+    the edge need the larger one.
+
+    What is not repeated. Step 1 or 2 is skipped when its cycle
+    has already converged in this directory (cycle_is_done).
+    Steps 3 and 4 are always started; the engine itself skips a
+    k-point whose wave functions are already stored. A second
+    edge of the same atom therefore reuses the ground state.
+
+    What the caller receives. The result of the last step that
+    ran: step 4 when all went well, or the first step that did
+    not end as converged (or skipped), after which nothing
+    further is started. Each step takes the lock of the run
+    directory for itself, and a time limit in the settings
+    applies to each step separately.
+
+    Args:
+        run_dir: The near-edge directory (an absolute path).
+        settings: The user's ScriptSettings: the near-edge job
+            with a core edge such as "1s".
+
+    Returns:
+        ImagoResult of the last step that ran.
+    """
+    if settings.edge == "gs":
+        raise ImagoError(
+            "-pacs needs a core edge (1s, 2p, ...), not gs."
+        )
+    scf_basis = settings.basis_scf
+    pscf_basis = settings.basis_pscf
+    if scf_basis == "no" or pscf_basis == "no":
+        raise ImagoError(
+            "-pacs needs both an SCF basis and a post-SCF basis."
+        )
+
+    # One settings object for each of the four steps.
+    steps = [
+        step_settings(settings, "gs", (0, "scf"),
+                      scf_basis, "no"),
+        step_settings(settings, settings.edge, (0, "scf"),
+                      scf_basis, "no"),
+        step_settings(settings, "gs", WAVE_FUNCTION_JOB,
+                      "no", pscf_basis),
+        step_settings(settings, settings.edge,
+                      (NEAR_EDGE_JOB_ID, settings.job_name),
+                      "no", pscf_basis),
+    ]
+
+    result = None
+    for number, step in enumerate(steps, start=1):
+
+        # A cycle that has already converged here is not run again.
+        if number <= 2 and cycle_is_done(run_dir, step):
+            continue
+
+        # Both cycles are now done, whether in this request or an
+        #   earlier one, so the edge energy can be written. It
+        #   must be in imago.dat before step 4 starts, and it is
+        #   written before step 3 so that a fault in it (a cycle
+        #   not converged, no line for this edge) is reported
+        #   before any post-SCF time is spent. No runtime log is
+        #   open between two calls of the engine, so one is
+        #   opened here for the message.
+        if number == 3:
+            fn = FileNames()
+            runtime_fh = init_io(run_dir, fn)
+            try:
+                update_pacs(settings.edge, scf_basis, fn,
+                            run_dir, runtime_fh)
+            finally:
+                runtime_fh.close()
+
+        result = _run_core(run_dir, step)
+        if result.status not in (RunStatus.CONVERGED,
+                                 RunStatus.SKIPPED):
+            return result
+    return result
 
 
 def run_structure(structure, options, run_dir, settings=None):

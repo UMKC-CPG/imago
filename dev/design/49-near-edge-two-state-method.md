@@ -4,9 +4,8 @@
 stood on that day and from the failed and bypassed runs in
 `jobs/claude/xanes/`; revised the same day on where the second
 set of file handles lives and on `update_pacs` (49.6, 49.8).
-Nothing of it is coded. PSEUDOCODE 80
-implements it. It is to be checked with `/refine` before any
-code is written.**
+49.1 to 49.9 are coded (PSEUDOCODE 80.1 to 80.7); 49.10 was
+added afterwards and is coded too (PSEUDOCODE 80.8).**
 
 This section defines how Imago computes an X-ray absorption
 near-edge spectrum (XANES; the same calculation gives the
@@ -355,3 +354,105 @@ wrote the value or kept one it found.
   should.
 - An ordinary optical run gives the same files as before,
   number for number.
+
+### 49.10 The Energy Window Is Applied to the Moved Energies
+
+**Status: written 2027-01-01, after the rest of this section was
+coded, for BUG-044. Coded the same day (PSEUDOCODE 80.8).**
+
+**What the window is.** The input asks for the spectrum over a
+range of photon energy. It begins at `edgeEnergy` rounded down
+to a multiple of the slack (5 eV by default), and it is as wide
+as the window (50 eV by default). A transition above the top of
+that range is not wanted, and the transition stage leaves it
+out so as not to compute it.
+
+**What was wrong.** 49.1 gives the energy of a transition in
+the finished spectrum as
+
+```
+E_f - E_i + (edgeEnergy - orbitalDiff)
+```
+
+where `orbitalDiff` is the smallest `E_f - E_i` there is. The
+second term is one number, the same for every transition: it
+moves the whole set rigidly so that the lowest transition sits
+at `edgeEnergy`. Call it the move. The transition stage decided
+which transitions to leave out by comparing the plain
+`E_f - E_i` with the top of the window, and added the move
+afterwards. The comparison was therefore made on one energy
+scale against a limit stated on another, and was wrong by the
+size of the move.
+
+- When the move is upward, transitions above the window, by as
+  much as the move, are kept. They lie outside the range that
+  is printed, so nothing wrong is shown; the work on them is
+  wasted. Every run of this method so far is of this kind (the
+  move is +87 eV at the silicon 1s edge).
+- When the move is downward, transitions that belong in the top
+  of the window are left out, and the spectrum ends early
+  without a word. When the move is downward by more than the
+  window, nothing is left at all. That case was met once, in a
+  control run whose initial state was the core-hole state's own
+  orbital (BUG-044).
+
+**The rule.** A transition is left out when its energy in the
+finished spectrum, `E_f - E_i` plus the move, is above the top
+of the window. One function makes that test, and every place
+that counts or stores transitions calls it, because the count
+sizes the arrays that the later pass fills and the two must
+agree on every transition.
+
+**What has to be known first.** The move depends on
+`orbitalDiff`, a minimum over all the k-points, and the test is
+needed at the first k-point. So the transition stage makes two
+passes where it made one. The first finds, at every k-point,
+which states are initial and which are final, and from them
+`orbitalDiff`. The second counts the transitions. Nothing is
+read for either: the energies of all the states at all the
+k-points are in memory before the stage begins.
+
+**One move for both spins.** In a spin-polarized calculation
+`orbitalDiff` was found anew for each spin and held in one
+variable, so that by the time the transitions were moved the
+variable held the second spin's value and both spins were moved
+by it. That was an accident of the order of two loops. It is
+defined here: `orbitalDiff` is the smallest `E_f - E_i` over
+all the k-points and both spins, and there is one move. The
+reason is that `edgeEnergy` is one number for the whole
+crystal, the cost of the lowest excitation there is; the lowest
+transition of either spin is placed at it, and the other spin
+keeps its distance from it, which is the exchange splitting
+that the calculation found. A calculation without spin
+polarization is unchanged by this.
+
+**What changes in a spectrum.** Where the move is upward, the
+transitions between the top of the window and the move above it
+are no longer computed. Each printed point is a sum of
+broadened lines, and the points within a few widths of the top
+of the window used to receive the tails of those lines. They no
+longer do, so the last electron volt or so of the printed range
+is a little lower than before. An ordinary optical spectrum has
+always ended in this way at its own upper limit. The rest of
+the spectrum is the same, number for number.
+
+**What this does not cover.** The tetrahedron path has its own
+form of the test (`selectBandedPairs`). A core-hole calculation
+cannot reach it (49.7), and for every other kind of optical
+calculation the move is zero, so it is left as it is. The
+sigma(E) calculation has no move and is not touched.
+
+**What shows it is right.**
+
+- Ordinary optical spectra are the same files as before, byte
+  for byte: for them the move is zero and the two passes do
+  what the one did.
+- A near-edge spectrum whose states run out below the top of
+  the window (silicon, both edges) is the same file as before.
+- A near-edge spectrum with transitions above the window
+  (oxygen in quartz) is the same except near the top of the
+  range, and the number of transitions computed falls.
+- The control run that gave nothing (the ground state's file
+  replaced by the core-hole state's, window 50 eV) gives a
+  spectrum, and it is the one that the same control gave with
+  the window widened by hand, over the range they share.

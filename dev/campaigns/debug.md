@@ -3889,8 +3889,10 @@ underflow really does reach exactly zero.
 - Category: BOUNDS (the crash); LOGIC (the method)
 - Severity: S1 -- no near-edge spectrum can be computed at all.
             Present in the first commit of Imago (`7b2aba8`).
-- Status:   open. Found 2027-01-01. Repair designed (DESIGN 49)
-            and specified (PSEUDOCODE 80); not coded. Task O17.
+- Status:   repaired in the working tree 2027-01-01 (PSEUDOCODE
+            80), not yet committed. Nine of the ten acceptance
+            items of PSEUDOCODE 80.7 pass; item 9 passes on a
+            substitute cell only (see Verified). Task O17.
 - Evidence: with BUG-042 set aside by k-point files cut to the
             identity, `imago.py -pacs 1s` on the eight-atom
             silicon cell converges the core-hole state in 14
@@ -3922,6 +3924,116 @@ underflow really does reach exactly zero.
             file, through a second set of handles in the
             post-SCF HDF5 modules. The near-edge job inside the
             SCF call (`-scfpacs`, job 105) is refused.
+- Verified: in `jobs/claude/xanes/`, with the engine built from
+            the committed source plus the files of this repair
+            (`build.sh` there), on inputs cut to the identity.
+            `nx_si8/si1_1` (eight-atom silicon, 1s): four engine
+            calls, return code 0, edge energy 1853.417579 eV equal
+            to the difference of the two totals, spectrum from
+            1850 eV. The request repeated: two engine calls, the
+            spectrum byte for byte. `nx_qo/o1_4` (nine-atom
+            quartz, oxygen 1s): 540.804294 eV. `nx_si8G/si1_1`:
+            the same through the Gamma engine. `nx_si8_hand`: a
+            value of 1839.0 given by hand is kept. `nx_si8_nogs`
+            and `nx_si8_mesh`: the engine stops with its message
+            when the ground state's file is absent or holds
+            another mesh. `cmp_base` against `cmp_new`: `-dos` and
+            `-optc` on the ordinary cell and `-dos 1s` in the
+            near-edge directory give the same plot files before
+            and after, byte for byte. The ground state's file is
+            really read: with it replaced by a copy of the
+            core-hole state's file the spectrum changes
+            (`nx_si8_swap`, `nx_si8_swap2p`). The size of that
+            change, which is the effect of the choice of initial
+            state, is 0.9 per cent of the intensity and 0.3 per
+            cent of the shape at the silicon 1s edge, and 6 per
+            cent and 1.7 per cent at the 2p edge.
+            Item 9 (an edge with several initial states, after
+            another edge) was specified on quartz with a silicon
+            target and could not be run there: the cycle of the
+            core-hole state, 1s or 2p, settles into an
+            oscillation of the convergence measure between
+            0.00045 and 0.00028 against a threshold of 0.0001,
+            with the total energy steady to 1e-6 hartree, and 100
+            iterations do not end it (`nx_qsi/si1_2`). The driver
+            stops the request there, as it should. The item was
+            run instead on the silicon crystal (`-pacs 2p` after
+            `-pacs 1s` in `nx_si8/si1_1`): three engine calls,
+            edge energy 101.881260 eV, the 1s line and the 1s
+            spectrum untouched. Its three 2p states are
+            degenerate, so the spacing of the initial energies is
+            not tested by it.
+
+### BUG-044 -- the energy window of a near-edge spectrum is
+### tested on energies that have not yet been moved to the edge
+- File:     `src/imago/optc.F90` (`getEnergyStatistics`, the
+            test `currentEnergyDiff > maxTransEnergy` in the
+            count of transitions, and the same test in
+            `computePairs`; the move to the edge is made later,
+            in `computeTransitions`)
+- Variant:  [BOTH]
+- Category: LOGIC
+- Severity: S3 -- no effect on a spectrum computed by the method
+            of DESIGN 49 in the cases run so far; transitions
+            inside the requested window would be dropped in a
+            case where the move is downward.
+- Status:   repaired in the working tree 2027-01-01 (DESIGN
+            49.10, PSEUDOCODE 80.8), not yet committed. Found
+            the same day while explaining a control run of
+            BUG-043; older than that repair.
+- Evidence: `maxTransEnergy` is the onset (the edge energy
+            rounded down to the slack) plus the window, on the
+            scale of the finished spectrum. The transitions are
+            accepted or dropped by comparing it with the plain
+            difference of the two orbital energies, and only
+            afterwards is every accepted transition moved by
+            (edge energy - smallest orbital difference). At the
+            silicon 1s edge the orbital difference is 1766 eV
+            and the edge energy 1853 eV, so the move is +87 eV
+            and the test lets through everything up to 87 eV
+            past the window: harmless. In the control where the
+            initial state was the core-hole state's own 1s
+            orbital (1945 eV below zero, against 1772 eV for the
+            ground state's) the smallest orbital difference was
+            1939 eV, above the 1900 eV limit, and every
+            transition was dropped: the spectrum was zero
+            throughout (`jobs/claude/xanes/nx_si8_swap`, the file
+            `1s_pacs-eb.plot.swap_window50`). With the window
+            set to 250 eV the same control gave a full spectrum.
+- Related:  the smallest orbital difference was found anew for
+            each spin and kept in one variable, so in a
+            spin-polarized run both spins were moved by the
+            second spin's value. Seen by reading; no
+            spin-polarized near-edge run exists.
+- Fix:      `getEnergyStatistics` makes two passes: the first
+            finds the states of every k-point and the smallest
+            orbital difference over all k-points and both
+            spins, the second counts. One function,
+            `pastEnergyWindow`, tests a transition after adding
+            the move, and the count and the two routines that
+            store the transitions all call it. There is one
+            move for both spins.
+- Verified: in `jobs/claude/xanes/`, against the files of the
+            same runs made before the change (`before_win/`).
+            Ordinary optics and density of states on the
+            silicon cell: the same plot files byte for byte
+            (`cmp_win2/ord` against `cmp_new/ord`; a first
+            attempt, `cmp_win`, issued a different sequence of
+            requests and is not a comparison). Silicon 1s and
+            2p, and silicon 1s through the Gamma engine, where
+            the states end inside the window: the same files
+            byte for byte. Oxygen 1s in quartz, which has
+            transitions above the window: 81 of 5000 points
+            differ, all in the last 0.8 eV below the top of the
+            range (from 589.18 eV), none higher than before,
+            the largest by 2 per cent of the peak; these are
+            the missing tails of the lines that are no longer
+            computed (DESIGN 49.10). The control that gave
+            nothing gives, with the 50 eV window, the spectrum
+            that the 250 eV window gave, with no point
+            different. Not verified: the one move for both
+            spins, and the fall in the number of transitions,
+            which the engine does not print.
 
 <!-- Template -- copy for each new finding:
 

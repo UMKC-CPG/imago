@@ -666,3 +666,178 @@ item 9 the quartz cell with a silicon target.
    and a missing file; `update_pacs` on an unknown value, a
    given value, an edge with no line, and an unconverged
    iteration file.
+
+### 80.8 The Energy Window on the Moved Energies (DESIGN 49.10)
+
+**Status: written 2027-01-01 for BUG-044, after 80.1 to 80.7
+were coded. Coded the same day; the five acceptance items
+below pass, with the one exception stated in the record of
+BUG-044 (the count of transitions is not printed, so its fall
+in item 3 is inferred from the spectrum and not read).**
+
+All of it is in `O_OptcTransitions` (`src/imago/optc.F90`).
+
+**Seam inventory.** Read from the working tree on 2027-01-01
+(commit `2ad5b75` with the changes of 80.6).
+
+| Quantity | Where it comes from | Who sets it | When |
+| --- | --- | --- | --- |
+| `energyEigenValues (numStates, numKPoints, spin)` | `O_SecularEquation`; for a near-edge run the initial states already hold the ground state's energies (80.5) | `subroutine optc` | before `getEnergyStatistics` |
+| `electronPopulation` | `O_Populate` | `populateStates` | before `getEnergyStatistics` |
+| `maxTransEnergy`, `energyMin`, `energyCutoff` | module data; for a near-edge run `energyMin` is the edge energy rounded down to the slack and `maxTransEnergy = energyMin + energyWindowPACS` | top of `getEnergyStatistics` | before its loops |
+| `firstOccupiedState`, `lastOccupiedState`, `firstUnoccupiedState`, `lastUnoccupiedState (numKPoints, spin)` | module data | `getEnergyStatistics`, for each spin `h` and k-point `i`: a search over the states, then an assignment that depends on the kind of calculation | in the one loop over `h` and `i` |
+| `orbitalDiff` | module data, one number; set to `bigThresh` at the top of each spin, then `min (orbitalDiff, E(firstFin) - E(lastInit))` at each k-point | `getEnergyStatistics` | same loop, after the assignment |
+| `transCounter (numKPoints, spin)` | module data | `getEnergyStatistics`: the count of pairs `(j, k)` that pass the tests; the count may lower `lastUnoccupiedState (i, h)` | same loop, last |
+| `maxPairs` | largest `transCounter`; sizes `energyDiff`, `transitionProb` and the work arrays of the storing routines | end of `getEnergyStatistics` | — |
+| the stored pairs | `computePairs` and `computePOPTCPairs`: the same double loop and the same tests as the count, storing `E_f - E_i` unmoved in `energyDiff` | called from `computeTransitions` | once for each spin and k-point |
+| the move | `energyShift = totalEnergyDiffPACS - orbitalDiff`, added to `energyDiff (:, :, h)` | `computeTransitions` | at the end of each spin `h` |
+| the energy scale of the printed spectrum | `energyMin` to `maxTransEnergy` | `O_OptcSpectra` | after `computeTransitions` |
+
+What follows from it.
+
+- **The test is written three times for the paths a near-edge
+  run can take**: in the count (`getEnergyStatistics`) and in
+  the two storing routines. Each compares `E_f - E_i` with
+  `maxTransEnergy` and leaves the loop over final states when
+  it is exceeded, which is right because the final states are
+  in order of energy. The count sizes what the other two fill,
+  so all three are changed together, to one function.
+- **The count is in the same loop that finds `orbitalDiff`.**
+  The loop is cut in two at the point where the count begins.
+  Nothing in the first part uses a result of the count at an
+  earlier k-point, and the count changes only the
+  `lastUnoccupiedState` of its own k-point, so for a
+  calculation with no move the two passes give what the one
+  gave.
+- **`orbitalDiff` as coded is the second spin's value by the
+  time the move is made.** It is set to `bigThresh` once,
+  before the first pass, and so becomes the minimum over both
+  spins (DESIGN 49.10).
+- **The move is needed in two routines** (the test, the move
+  itself). It is computed once and kept in the module.
+- **A fourth and a fifth form of the test** are in
+  `selectBandedPairs` with the two banded routines, and in
+  `computeSigmaE`. Neither can be reached with a move other
+  than zero, and they are not changed (DESIGN 49.10).
+
+**Module data.**
+
+```
+real :: energyShiftPACS
+    # The move: what is added to E_f - E_i of every transition
+    #   of a near-edge spectrum to place it in the finished
+    #   spectrum.  Zero for every other kind of calculation.
+```
+
+**The test, in one place.**
+
+```
+logical function pastEnergyWindow (energyDiffOfPair):
+    # True when the transition lies above the top of the
+    #   requested range of the finished spectrum.
+    return (energyDiffOfPair + energyShiftPACS > maxTransEnergy)
+```
+
+For a calculation with no move this adds zero, and the
+comparison is the one made before.
+
+**`getEnergyStatistics`.**
+
+```
+    ... the existing opening: the limits for each kind of
+        calculation, the allocations, the initial values ...
+
+    energyShiftPACS = 0
+    if doOPTC == 2:
+        orbitalDiff = bigThresh          # once, not once a spin
+
+    # First pass: the states, the gaps and orbitalDiff.
+    for h = 1 .. spin:
+        for i = 1 .. numKPoints:
+            ... existing, unchanged: the search over the states
+                for the last occupied and first unoccupied; the
+                ranges of a sigma(E) calculation; the
+                assignment of the four state numbers by kind of
+                calculation ...
+            if doOPTC == 2:
+                orbitalDiff = min (orbitalDiff,
+                    energyEigenValues (firstUnoccupiedState(i,h), i, h)
+                  - energyEigenValues (lastOccupiedState(i,h), i, h))
+        ... existing, unchanged: the indirect gap of spin h and
+            the printing of the two gaps ...
+
+    # The move is now known for the whole calculation.
+    if doOPTC == 2:
+        energyShiftPACS = totalEnergyDiffPACS - orbitalDiff
+
+    # Second pass: the count.
+    for h = 1 .. spin:
+        for i = 1 .. numKPoints:
+            transCounter (i, h) = 0
+            firstInit, lastInit, firstFin, lastFin =
+                the four state numbers of (i, h)
+            for j = firstInit .. lastInit:
+                for k = firstFin .. lastFin:
+                    if j >= k: cycle
+                    if energyEigenValues (k, i, h) > energyCutoff:
+                        lastUnoccupiedState (i, h) = k - 1
+                        exit
+                    currentEnergyDiff = energyEigenValues (k, i, h)
+                                      - energyEigenValues (j, i, h)
+                    if pastEnergyWindow (currentEnergyDiff): exit
+                    transCounter (i, h) += 1
+        maxPairs = max (maxPairs, maxval (transCounter (:, h)))
+
+    ... the existing allocations from maxPairs ...
+```
+
+The statement that sets `orbitalDiff` to `bigThresh` inside the
+loop over spins is removed. The lines written to unit 20 come
+out in the order they did: the count writes nothing.
+
+**`computePairs` and `computePOPTCPairs`.** In each, the one
+line
+
+```
+    if (currentEnergyDiff > maxTransEnergy) exit
+```
+
+becomes
+
+```
+    if (pastEnergyWindow (currentEnergyDiff)) exit
+```
+
+**`computeTransitions`.** The move at the end of each spin uses
+the module's number, and its local variable `energyShift` goes:
+
+```
+    if doOPTC == 2:
+        energyDiff (:, :, h) = energyDiff (:, :, h) + energyShiftPACS
+```
+
+**Acceptance.** Run in `jobs/claude/xanes/`, against the files
+of the runs of 80.7 made before this change.
+
+1. **Ordinary optics unchanged.** `imago.py -optc` on the
+   ordinary silicon cell gives the plot files of
+   `cmp_new/ord`, byte for byte.
+2. **A near-edge spectrum whose states end inside the window
+   is unchanged.** Step 4 alone, repeated in copies of
+   `nx_si8/si1_1` for the 1s and the 2p edge, gives the same
+   two plot files, byte for byte.
+3. **A near-edge spectrum with transitions above the window.**
+   The same for `nx_qo/o1_4`: the file agrees with the earlier
+   one to the printed digits up to a few electron volts below
+   the top of the range, is nowhere higher, and the largest
+   `transCounter` is smaller. Where the first difference lies
+   is recorded.
+4. **The control that gave nothing.** In a copy of
+   `nx_si8_swap/si1_1` with the window back at 50 eV, step 4
+   gives a spectrum that is not zero, and it agrees with the
+   one the 250 eV window gave (`1s_pacs-eb.plot` there) over
+   the 50 eV they share, but for the last electron volts.
+5. **The Gamma engine.** Item 2 on `nx_si8G/si1_1`.
+
+No spin-polarized near-edge run exists to test the one move
+for both spins; that part rests on reading.

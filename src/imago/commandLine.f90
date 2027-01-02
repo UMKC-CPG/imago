@@ -289,8 +289,16 @@ subroutine readJobID
       doOPTC_SCF = 1
       write (20,*) "Doing SCF Valence Band Optical Properties"
    elseif (jobID == 105) then
-      doOPTC_SCF = 2
-      write (20,*) "Doing SCF Photo-Absorption Cross Section"  ! XANES/ELNES
+      ! A near-edge (XANES/ELNES) spectrum takes its initial states from
+      !   the ground state and its final states from the core-hole state
+      !   (DESIGN 49). One call that runs a single self-consistent cycle
+      !   and then forms the transitions has only one of the two states,
+      !   so this job has nothing correct to compute and is refused.
+      write (20,*) 'The near-edge spectrum inside the SCF call (job 105)'
+      write (20,*) 'is not available. It needs the ground state and the'
+      write (20,*) 'core-hole state; run imago.py -pacs <edge>.'
+      call flush (20)
+      stop 'readJobID: job 105 is not available'
    elseif (jobID == 106) then
       ! The doOPTC codes are the ones declared above and acted on inside
       !   the optc module: 3 selects sigma(E) and 4 selects the non-linear
@@ -313,6 +321,15 @@ subroutine readJobID
    elseif (jobID == 111) then
       doMTOP_SCF = 1
       write (20,*) "Doing SCF Modern Polarization"
+   elseif (jobID == 200) then
+      ! A post-SCF pass with no property: the integrals and the wave
+      !   functions at the post-SCF k-points are computed and stored, and
+      !   nothing is made from them. No flag is set, because doPSCF alone
+      !   (set from the post-SCF basis code) runs intgPSCF and bandPSCF.
+      !   The near-edge calculation uses this pass to store the ground
+      !   state's wave functions, which a later call reads its initial
+      !   states from (DESIGN 49.4, step 3).
+      write (20,*) "Doing PSCF Wave Functions Only"
    elseif (jobID == 201) then
       doDOS_PSCF = 1
       write (20,*) "Doing PSCF Density of States"
