@@ -1945,6 +1945,69 @@ constant of 27 against 37 to 38, and levels off by up to 0.46 eV.
 - *Smallest exponent*: no criterion. Silicon, germanium, quartz
   and water depend on it.
 
+**Three rules for the ratio side by side** (figures in
+`trial/free/rule30.txt`; the work script `tab.sh` makes the
+table). The coefficient of Z to the power -0.2 is 4.0 (list B),
+3.4 or 3.0. Energy in mHa per cell from list B with twice the
+number of steps, then the time of the three-centre stage in
+seconds. Cores in the valence, the rough mesh of k points.
+
+| Solid | Current | 4.0 | 3.4 | 3.0 |
+| --- | --- | --- | --- | --- |
+| magnesium oxide | +1.49, 1.9 | -0.20, 1.7 | 0.00, 2.0 | +0.06, 2.3 |
+| lithium hydride | -0.90, 1.4 | -0.90, 1.2 | -0.86, 1.2 | -0.80, 1.4 |
+| sodium chloride | -2.04, 1.0 | +0.02, 0.8 | +0.01, 1.1 | +0.03, 1.3 |
+| potassium chloride | +0.76, 0.8 | +0.38, 0.7 | +0.24, 0.9 | +0.23, 1.1 |
+| calcium oxide | -0.05, 1.8 | +0.33, 1.5 | +0.02, 1.8 | -0.29, 2.1 |
+| barium oxide | -1.23, 2.1 | +0.82, 1.7 | +0.81, 2.2 | +0.26, 3.0 |
+| strontium titanate | -1.64, 4.5 | -0.61, 3.9 | +0.46, 4.9 | +0.73, 5.9 |
+| potassium | +0.78, 0.2 | +1.37, 0.2 | +0.32, 0.2 | +0.04, 0.3 |
+| aluminium | +1.73, 0.7 | +2.08, 0.7 | +0.83, 0.8 | +0.35, 0.9 |
+| iron | -2.63, 2.2 | +0.37, 1.9 | +0.10, 2.3 | +0.06, 2.8 |
+| copper | -0.12, 2.5 | -0.05, 1.9 | +0.07, 2.3 | +0.06, 2.9 |
+| molybdenum | +1.54, 2.0 | +0.47, 1.8 | -0.56, 2.3 | -0.64, 3.2 |
+| silver | +1.14, 2.1 | +0.16, 1.9 | +0.07, 2.6 | 0.00, 3.5 |
+| gold | -0.22, 6.8 | -0.17, 5.3 | -0.10, 7.6 | fails |
+| lead | +1.11, 3.4 | +1.06, 2.6 | -0.05, 3.8 | fails |
+| tungsten (see below) | +0.30, 6.7 | +0.43, 5.1 | +0.01, 7.2 | fails |
+| germanium | -1.62, 1.4 | -1.17, 1.3 | -0.02, 1.7 | 0.00, 2.1 |
+| diamond | -2.83, 2.6 | -2.81, 2.0 | -1.62, 2.3 | -0.26, 2.5 |
+
+(Tungsten's reference did not converge in 50 iterations, so its
+row is measured from list B with 1.4 times the steps.)
+
+| | Current | 4.0 | 3.4 | 3.0 |
+| --- | --- | --- | --- | --- |
+| largest error, mHa per cell | 2.8 | 2.8 | 1.6 | fails in three |
+| solids beyond 1 mHa | 11 | 5 | 1 | |
+| solids beyond 0.5 mHa | 14 | 8 | 5 | |
+| stage time, mean against current | 1 | 0.85 | 1.07 | 1.3 |
+
+- **The coefficient 3.0 is not usable as a general rule.** It
+  makes the lists of the heavy elements so close (a ratio of
+  1.25 for gold) that the fit fails for gold, lead and tungsten,
+  and it costs about 30% more than the current lists.
+- **The coefficient 3.4 is within 1 mHa per cell in every solid
+  but diamond (1.6), at about the cost of the current lists**
+  (7% more on average; less for copper and diamond, up to 24%
+  more for silver and germanium). The current lists are beyond
+  1 mHa in eleven of the eighteen.
+- **The coefficient 4.0 (list B) costs 15% less than the current
+  lists** and is beyond 1 mHa in five: potassium, aluminium,
+  lead, germanium and diamond.
+- **The reference is not beyond doubt for the heavier solids.**
+  With twice the steps, strontium titanate takes 38 iterations
+  and gold 27, and the gaps of calcium oxide and barium oxide
+  differ from those of every other list by 0.02 eV. Differences
+  under about 0.5 mHa in those rows should not be read closely.
+- Lithium hydride's 0.9 mHa is the same for every list but the
+  reference, whose hydrogen has a ratio of 1.7 where the rules
+  cap it at 3. Hydrogen's list is still a separate question.
+- Silicon and quartz were run and are not converged by any of
+  these (silicon 5 to 30 mHa, quartz 4 to 90), as before.
+- The gap of germanium is 0.747 eV with the current list and
+  0.46 to 0.52 with every other.
+
 **What follows.** Two separate things are wrong with the current
 lists for these two solids. They do not reach wide enough, which
 moving the list cures with no more terms but at several times
