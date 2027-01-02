@@ -114,6 +114,8 @@ section.
 | 78 | [The Cut of Small Elements in the Stored Matrices][78] | 48 |
 | 79 | [Roots and Products in Place of Real Powers][79] | — |
 | 81 | [The List of Potential Sites in Reach: Electronic Stage][81] | 50 |
+| 82 | [The List of Potential Sites in Reach: Nuclear Stage][82] | 50 |
+| 83 | [The List of Potential Sites in Reach: gaussOverlapHamPSCF][83] | 50 |
 
 [1]: pseudocode/01-generate-tetrahedra.md
 [2]: pseudocode/02-lat-tdos.md
@@ -204,6 +206,8 @@ section.
 [78]: pseudocode/78-stored-matrix-cut.md
 [79]: pseudocode/79-roots-in-place-of-real-powers.md
 [81]: pseudocode/81-potential-site-list.md
+[82]: pseudocode/82-site-list-nuclear-stage.md
+[83]: pseudocode/83-site-list-pscf-hamiltonian.md
 
 <!-- Add a row AND its link line here in the SAME edit that creates
      the file. Numbers are never reused. -->

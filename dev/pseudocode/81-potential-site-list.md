@@ -164,6 +164,10 @@ subroutine makePotSiteList (listCentre, listRadiusSqrd,
                + nearestVector + cellDimsReal(:,n)
 ```
 
+**One more argument, `firstEntry`**, was added for the stages that
+keep a list for each potential type: PSEUDOCODE 82.3. The
+electronic stage passes 1.
+
 **The order of the list** (added 2027-01-01 after check 4 of
 81.10, by the programmer's ruling on 81.11). The routine has one
 more argument, `listedSepSqrd(:)`, allocatable and enlarged

@@ -1953,11 +1953,12 @@ subroutine gaussOverlapNP(packedVVDims,did,aid)
    ! Import necessary modules.
    use O_Kinds
    use O_TimeStamps
-   use O_Constants, only: dim3
+   use O_Constants, only: dim3, smallThresh
 #ifndef GAMMA
    use O_KPoints, only: numKPoints ! Gamma build: no k-point slabs.
 #endif
-   use O_GaussianRelations, only: alphaDist
+   use O_GaussianRelations, only: alphaDist, alphaNucDist
+   use O_PotTypes, only: potTypes, numPotTypes
    use O_AtomicSites, only: valeDim, coreDim, numAtomSites
    use O_AtomicTypes, only: maxNumAtomAlphas, maxNumStates
    use O_Lattice, only: numCellsReal, cellSizesReal, cellDimsReal, &
@@ -2051,6 +2052,30 @@ subroutine gaussOverlapNP(packedVVDims,did,aid)
    real (kind=double) :: maxLatticeRadius ! Maximum radius beyond which no
          ! lattice points will be considered for integration.
 
+   ! The lists of the nuclei in reach of a pair of atoms, one list for
+   !   each potential type (DESIGN 50.6, PSEUDOCODE 82). They are made once
+   !   for each image of atom 2 by makeTypeSiteLists (which explains the
+   !   three tables whose names begin "reach"), and are read by nuclearPE
+   !   for every pair of alphas.
+   real (kind=double), allocatable, dimension (:,:) :: listedSites ! The
+         ! position of every entry of every list, the lists end to end.
+   real (kind=double), allocatable, dimension (:) :: listedSepSqrd ! For
+         ! each entry, a lower bound of its squared distance from
+         ! listCentre, by which a reader knows where to stop.
+   real (kind=double), allocatable, dimension (:) :: typeMaxReach ! For
+         ! each potential type, the square of the widest reach of its
+         ! nuclei for the pair of atoms in hand.
+   integer, allocatable, dimension (:) :: reachFirstSite
+   integer, allocatable, dimension (:) :: reachFirstEntry
+   integer, allocatable, dimension (:) :: reachLastEntry
+   integer :: numTypesInReach ! The number of types that have a list.
+   real (kind=double) :: pairFactor ! One minus the squared separation of
+         ! the two atoms over the largest at which their most diffuse
+         ! Gaussians still overlap: the part of the reach that depends on
+         ! the pair of atoms and not on the nucleus.
+   real (kind=double), dimension (dim3) :: listCentre ! The point midway
+         ! between atom 1 and the image of atom 2.
+
    ! Record the beginning of this phase of the setup calculation.
    call timeStampStart (10)
 
@@ -2077,6 +2102,17 @@ subroutine gaussOverlapNP(packedVVDims,did,aid)
       endif
       return
    endif
+
+   ! Allocate the lists of nuclei in reach. The two arrays of entries are
+   !   made longer by makePotSiteList if a pair of atoms ever needs more,
+   !   so 1024 is a starting size and not a limit. The tables have one
+   !   element for each potential type, which is the most they can need.
+   allocate (listedSites     (dim3,1024))
+   allocate (listedSepSqrd   (1024))
+   allocate (typeMaxReach    (numPotTypes))
+   allocate (reachFirstSite  (numPotTypes))
+   allocate (reachFirstEntry (numPotTypes))
+   allocate (reachLastEntry  (numPotTypes))
 
    ! Allocate space for locally defined allocatable arrays
    allocate (currentBasisFns     (maxNumAtomAlphas,maxNumStates,2))
@@ -2205,6 +2241,42 @@ subroutine gaussOverlapNP(packedVVDims,did,aid)
             !   above determined negligability limit for this atom pair.
             if (shiftedAtomSiteSep > currentNegligLimit) cycle
 
+            ! Make the lists of the nuclei in reach of this pair of atoms,
+            !   one list for each potential type (PSEUDOCODE 82.5).
+            !
+            ! A nucleus matters to a pair of Gaussians only if it lies
+            !   within a certain distance of the centre of their overlap,
+            !   and that distance is largest for the most diffuse Gaussian
+            !   of each atom, which is the first. So the reach at alpha
+            !   indices (1,1) bounds the reach of every pair of alphas of
+            !   the two atoms. It is the product of two factors: pairFactor,
+            !   which falls from one to zero as the two atoms move apart,
+            !   and a tabulated distance (alphaNucDist) that depends on the
+            !   element of the nucleus through the exponent of its model
+            !   charge.
+            pairFactor = 1.0_double - shiftedAtomSiteSep / &
+                  & alphaDist(1,1,currentElements(1),currentElements(2))
+            do m = 1, numPotTypes
+
+               ! A type with (nearly) no nuclear charge contributes nothing
+               !   and is left out of the lists altogether.
+               if (potTypes(m)%nucCharge < smallThresh) then
+                  typeMaxReach(m) = 0.0_double
+               else
+                  typeMaxReach(m) = pairFactor * alphaNucDist(1,1,&
+                        & potTypes(m)%elementID,currentElements(1),&
+                        & currentElements(2))
+               endif
+            enddo
+
+            ! The lists are made about the point midway between the two
+            !   atoms. nuclearPE reads them for every pair of alphas.
+            listCentre(:) = 0.5_double * (currentPosition(:,1) + &
+                  & shiftedAtomPos(:))
+            call makeTypeSiteLists (listCentre,&
+                  & 0.5_double*sqrt(shiftedAtomSiteSep),typeMaxReach,&
+                  & numTypesInReach,reachFirstSite,reachFirstEntry,&
+                  & reachLastEntry,listedSites,listedSepSqrd)
 
             ! Initialize a matrix to hold the product of the overlap integrals
             ! times the atom2 basis functions.
@@ -2301,7 +2373,9 @@ subroutine gaussOverlapNP(packedVVDims,did,aid)
                   call nuclearPE (contrib,alphaIndex,currentElements,&
                         & currentlmAlphaIndex,shiftedAtomSiteSep,&
                         & currentPosition,shiftedAtomPos,oneAlphaPair,&
-                        & currentAlphas)
+                        & currentAlphas,numTypesInReach,reachFirstSite,&
+                        & reachFirstEntry,reachLastEntry,listedSites,&
+                        & listedSepSqrd,listCentre)
 
                   ! Collect the results of the overlap of the current alpha
                   !   times the basis functions of atom 2.
@@ -2405,6 +2479,14 @@ subroutine gaussOverlapNP(packedVVDims,did,aid)
 #else
    call reducePairStage (10, coreValeGamma, loopSeconds)
 #endif
+
+   ! The lists of nuclei in reach are no longer needed.
+   deallocate (listedSites)
+   deallocate (listedSepSqrd)
+   deallocate (typeMaxReach)
+   deallocate (reachFirstSite)
+   deallocate (reachFirstEntry)
+   deallocate (reachLastEntry)
 
    ! Perform orthogonalization and save the results to disk.  The 3 is an
    !   operation code signifying that a non-overlap orthogonalization should be
@@ -2733,7 +2815,7 @@ subroutine gaussOverlapEP(packedVVDims,packedBuffer)
                !   sites of one potential type, which are stored one after
                !   another starting at currPotNumber.
                call makePotSiteList (listCentre,listRadius*listRadius,&
-                     & currPotNumber,currMultiplicity,numListedSites,&
+                     & currPotNumber,currMultiplicity,1,numListedSites,&
                      & listedSites,listedSepSqrd)
             endif
 
@@ -3311,7 +3393,7 @@ end function checkElecPotInteraction
 !   sites (sorting them into boxes in space, for very large cells) would
 !   replace the body of this routine and keep its arguments.
 subroutine makePotSiteList (listCentre,listRadiusSqrd,firstSite,numSites,&
-      & numListedSites,listedSites,listedSepSqrd)
+      & firstEntry,numListedSites,listedSites,listedSepSqrd)
 
    ! Use necessary modules
    use O_Kinds
@@ -3334,6 +3416,11 @@ subroutine makePotSiteList (listCentre,listRadiusSqrd,firstSite,numSites,&
    integer, intent (in) :: numSites ! How many sites to look at, counting
          ! on from firstSite. (The sites of one potential type are stored
          ! one after another.)
+   integer, intent (in) :: firstEntry ! The place in listedSites and
+         ! listedSepSqrd where the first entry goes. It is 1 for a caller
+         ! that keeps one list. A caller that keeps a list for each
+         ! potential type, one after another in the same arrays, passes
+         ! the place just after the lists already made.
    integer, intent (out) :: numListedSites ! The number of entries made.
    real (kind=double), allocatable, dimension (:,:), intent (inout) :: &
          & listedSites ! The position of each image found. It arrives
@@ -3347,6 +3434,7 @@ subroutine makePotSiteList (listCentre,listRadiusSqrd,firstSite,numSites,&
    ! Define local variables.
    integer :: site ! Loop index over potential sites.
    integer :: n    ! Loop index over the table of lattice vectors.
+   integer :: lastEntry ! The place of the entry made most recently.
    real (kind=double) :: imageSepSqrd ! The squared distance of one image
          ! from the centre of the sphere.
    real (kind=double), allocatable, dimension (:) :: longerSepSqrd ! Used
@@ -3364,6 +3452,7 @@ subroutine makePotSiteList (listCentre,listRadiusSqrd,firstSite,numSites,&
          ! only to make listedSites longer.
 
    numListedSites = 0
+   lastEntry = firstEntry - 1
 
    do site = firstSite, firstSite + numSites - 1
 
@@ -3403,31 +3492,33 @@ subroutine makePotSiteList (listCentre,listRadiusSqrd,firstSite,numSites,&
          imageSepSqrd = sum((nearestSep(:) - cellDimsReal(:,n))**2)
          if (imageSepSqrd > listRadiusSqrd) cycle
 
-         ! Make the list twice as long if it is full, keeping what it
-         !   holds.
-         if (numListedSites == size(listedSites,2)) then
+         ! Make the arrays twice as long if they are full, keeping all
+         !   that they hold (the lists made before this one included).
+         if (lastEntry == size(listedSites,2)) then
             allocate (longerList(dim3,2*size(listedSites,2)))
-            longerList(:,:numListedSites) = listedSites(:,:numListedSites)
+            longerList(:,:lastEntry) = listedSites(:,:lastEntry)
             call move_alloc (longerList,listedSites)
             allocate (longerSepSqrd(2*size(listedSepSqrd)))
-            longerSepSqrd(:numListedSites) = listedSepSqrd(:numListedSites)
+            longerSepSqrd(:lastEntry) = listedSepSqrd(:lastEntry)
             call move_alloc (longerSepSqrd,listedSepSqrd)
          endif
 
          ! Record where this image is, and how far from the centre.
          numListedSites = numListedSites + 1
-         listedSites(:,numListedSites) = sitePosition(:) + &
+         lastEntry = lastEntry + 1
+         listedSites(:,lastEntry) = sitePosition(:) + &
                & nearestVector(:) + cellDimsReal(:,n)
-         listedSepSqrd(numListedSites) = imageSepSqrd
+         listedSepSqrd(lastEntry) = imageSepSqrd
       enddo
    enddo
 
    ! Put the entries near the centre before those far from it. A list of
-   !   one entry (or none) is in order already.
+   !   one entry (or none) is in order already. Only the entries made by
+   !   this call are rearranged.
    if (numListedSites > 1) then
       call orderPotSiteList (numListedSites,listRadiusSqrd,&
-            & listedSites(:,:numListedSites),&
-            & listedSepSqrd(:numListedSites))
+            & listedSites(:,firstEntry:lastEntry),&
+            & listedSepSqrd(firstEntry:lastEntry))
    endif
 
 end subroutine makePotSiteList
@@ -3539,17 +3630,116 @@ subroutine orderPotSiteList (numListedSites,listRadiusSqrd,listedSites,&
 end subroutine orderPotSiteList
 
 
-subroutine nuclearPE(contrib,alphaIndex,currentElements,currentlmAlphaIndex,&
-      & shiftedAtomSiteSep,currentPosition,shiftedAtomPos,oneAlphaPair,&
-      & currentAlphas)
+! Make, for one pair of atoms, a list of the potential sites in reach for
+!   EACH potential type, and a short table of the types that have any
+!   (DESIGN 50.6, PSEUDOCODE 82.4).
+!
+! WHY A LIST FOR EACH TYPE. The nuclear potential of a site, and each
+!   Gaussian of its fitted electronic potential, has a reach that depends
+!   on the site's potential type (its element and its exponents). A reader
+!   of a list can stop early only if the list is in order of distance and
+!   there is ONE reach to compare against (see makePotSiteList). Sites of
+!   one type share their reach, and stand one after another in potSites,
+!   so each type gets a list of its own, made with the radius of its own
+!   widest reach.
+!
+! HOW THEY ARE STORED. The lists stand end to end in listedSites and
+!   listedSepSqrd. A type with no site in reach is simply absent from the
+!   table, so that the caller's work for a pair of exponents grows with the
+!   number of types NEAR the two atoms, not with the number of types in
+!   the cell. For the r-th type that is present:
+!
+!!   reachFirstSite(r)    index in potSites of the first site of the type;
+!!                        its type, element, nuclear charge and exponents
+!!                        are found from it (initializePotSite)
+!!   reachFirstEntry(r)   the first entry of the type's list
+!!   reachLastEntry(r)    the last entry of the type's list
+subroutine makeTypeSiteLists (listCentre,halfAtomSep,typeMaxReach,&
+      & numTypesInReach,reachFirstSite,reachFirstEntry,reachLastEntry,&
+      & listedSites,listedSepSqrd)
 
    ! Use necessary modules
    use O_Kinds
-   use O_Constants, only: dim3, smallThresh
-   use O_PotSites, only: numPotSites
+   use O_Constants, only: dim3
+   use O_PotSites, only: potSites, numPotSites
+   use O_PotTypes, only: potTypes
+
+   ! Make sure no funny variables are used.
+   implicit none
+
+   ! Define passed dummy variables.
+   real (kind=double), dimension (dim3), intent (in) :: listCentre ! The
+         ! point midway between the two atoms.
+   real (kind=double), intent (in) :: halfAtomSep ! Half the distance
+         ! between the two atoms (a distance, NOT a squared distance).
+   real (kind=double), dimension (:), intent (in) :: typeMaxReach ! For
+         ! each potential type, the SQUARE of the largest distance from
+         ! the centre of any overlap of Gaussians of the two atoms at
+         ! which a site of the type still matters. Zero or less means
+         ! the type is to be left out.
+   integer, intent (out) :: numTypesInReach ! How many types have at
+         ! least one entry.
+   integer, dimension (:), intent (out) :: reachFirstSite  ! See above.
+   integer, dimension (:), intent (out) :: reachFirstEntry ! See above.
+   integer, dimension (:), intent (out) :: reachLastEntry  ! See above.
+   real (kind=double), allocatable, dimension (:,:), intent (inout) :: &
+         & listedSites ! The position of every entry of every list.
+   real (kind=double), allocatable, dimension (:), intent (inout) :: &
+         & listedSepSqrd ! The number makePotSiteList stores beside each
+         ! entry, by which a reader knows where to stop.
+
+   ! Define local variables.
+   integer :: site ! Loop index over potential sites.
+   integer :: potType ! The potential type of the current site.
+   integer :: numEntries ! Entries in all the lists made so far.
+   integer :: numTypeEntries ! Entries in the list of the current type.
+   real (kind=double) :: listRadius ! The radius of the sphere, about
+         ! listCentre, that holds every site of the type that matters.
+
+   numTypesInReach = 0
+   numEntries = 0
+
+   do site = 1, numPotSites
+
+      ! The sites of one type stand one after another, and only the first
+      !   is marked. One list is made for the whole type when its first
+      !   site is met.
+      if (potSites(site)%firstPotType == 0) cycle
+      potType = potSites(site)%potTypeAssn
+
+      if (typeMaxReach(potType) <= 0.0_double) cycle
+
+      ! The centre of an overlap lies on the line between the two atoms,
+      !   so it is never more than half their separation from listCentre.
+      !   A site within the type's reach of ANY such centre is therefore
+      !   within (reach + half the separation) of listCentre.
+      listRadius = sqrt(typeMaxReach(potType)) + halfAtomSep
+
+      call makePotSiteList (listCentre,listRadius*listRadius,site,&
+            & potTypes(potType)%multiplicity,numEntries+1,numTypeEntries,&
+            & listedSites,listedSepSqrd)
+
+      if (numTypeEntries == 0) cycle
+
+      numTypesInReach = numTypesInReach + 1
+      reachFirstSite(numTypesInReach)  = site
+      reachFirstEntry(numTypesInReach) = numEntries + 1
+      reachLastEntry(numTypesInReach)  = numEntries + numTypeEntries
+      numEntries = numEntries + numTypeEntries
+   enddo
+
+end subroutine makeTypeSiteLists
+
+
+subroutine nuclearPE(contrib,alphaIndex,currentElements,currentlmAlphaIndex,&
+      & shiftedAtomSiteSep,currentPosition,shiftedAtomPos,oneAlphaPair,&
+      & currentAlphas,numTypesInReach,reachFirstSite,reachFirstEntry,&
+      & reachLastEntry,listedSites,listedSepSqrd,listCentre)
+
+   ! Use necessary modules
+   use O_Kinds
+   use O_Constants, only: dim3
    use O_GaussianRelations, only: alphaDist, alphaCenter, alphaNucDist
-   use O_Lattice, only: numCellsReal, cellSizesReal, cellDimsReal, &
-         & findLatticeVector
    use O_Basis, only: initializePotSite
    use O_GaussianIntegrals, only: nuclear3CIntg
 
@@ -3566,9 +3756,25 @@ subroutine nuclearPE(contrib,alphaIndex,currentElements,currentlmAlphaIndex,&
    real (kind=double), dimension (dim3),   intent (in)  :: shiftedAtomPos
    real (kind=double), dimension (16,16),  intent (out) :: oneAlphaPair
    real (kind=double), dimension (:,:),    intent (in)  :: currentAlphas
+   ! The lists of the nuclei in reach of the two atoms, one list for each
+   !   potential type, made by makeTypeSiteLists in gaussOverlapNP. That
+   !   routine explains the three tables whose names begin "reach".
+   integer,                                intent (in)  :: numTypesInReach
+   integer, dimension (:),                 intent (in)  :: reachFirstSite
+   integer, dimension (:),                 intent (in)  :: reachFirstEntry
+   integer, dimension (:),                 intent (in)  :: reachLastEntry
+   real (kind=double), dimension (:,:),    intent (in)  :: listedSites
+         ! The position of every entry of every list.
+   real (kind=double), dimension (:),      intent (in)  :: listedSepSqrd
+         ! For each entry, a number that is never more than its squared
+         ! distance from listCentre and that never falls from one entry
+         ! to the next within a list (see orderPotSiteList).
+   real (kind=double), dimension (dim3),   intent (in)  :: listCentre
+         ! The point the lists were made about: midway between the atoms.
 
    ! Declare local varibales.
-   integer :: m,n
+   integer :: typeInReach ! Loop index over the types that have a list.
+   integer :: entry ! Loop index over the entries of one list.
    integer :: potType ! The type number of the potential at the current site.
    integer :: potElement ! The element ID number of the potential sites.
    real (kind=double) :: zFactor  ! Charge on the current nucleus.
@@ -3577,26 +3783,21 @@ subroutine nuclearPE(contrib,alphaIndex,currentElements,currentlmAlphaIndex,&
          ! can be pre-calculated since part of it will not change with the
          ! actual distance, but only with the choice of alphas (which are known
          ! at input time.)
-   real (kind=double), dimension (dim3) :: shiftedPotPos ! The position of
-         ! the nuclear pot shifted to each relevant lattice point.
+   real (kind=double) :: pairFactor ! The part of threeAlphaDist that does
+         ! not depend on the nucleus: one minus the squared separation of
+         ! the atoms over the largest at which this alpha pair overlaps.
+   real (kind=double) :: centreOffset ! The distance (not squared) from
+         ! the centre of this alpha pair's overlap to the centre of the
+         ! lists.
+   real (kind=double) :: walkLimitSqrd ! The squared distance from the
+         ! centre of the lists beyond which no nucleus of the current type
+         ! can be in reach of this alpha pair.
    real (kind=double), dimension (dim3) :: overlapCenter ! The position of the
          ! center of the overlap between two alphas.  This is used to help get
          ! the distance to the third center (nuclear potential).
-   real (kind=double), dimension (dim3) :: centerOriginVect ! The seperation
-         ! vector between the center of the two alpha overlaps, and the origin
-         ! to be used for the nuclear potential site.
    real (kind=double), dimension (dim3) :: potPosition ! Original cell
-         ! position of the current potential site.
-   real (kind=double), dimension (dim3) :: latticeVector2 ! Vector to lattice
-         ! point closest to the difference between the unit cell positions for
-         ! the center of the alpha1 alpha2 overlap and alpha3 origin.
-   real (kind=double) :: centerOriginSep ! The sum of squares of the above
-         ! vector.
-   real (kind=double) :: shiftedCenterOriginSep ! The above value shifted
-         ! according to the current lattice point loop.
-   real (kind=double) :: maxLatticeRadius2 ! Maximum radius beyond which no
-         ! lattice points will be considered for integration.  This is used
-         ! for the nuclear alpha triple.
+         ! position of the first site of the current type. (Returned by
+         ! initializePotSite; the positions used are those of the list.)
    real (kind=double), dimension (16,16) :: nucPotAlphaOverlap
 
    integer :: l1l2Switch
@@ -3618,74 +3819,66 @@ subroutine nuclearPE(contrib,alphaIndex,currentElements,currentlmAlphaIndex,&
    !   causes a contribution.
    contrib=.false.
 
-   ! Initiate a loop over each potential site.
-   do m = 1, numPotSites
+   ! Calculate the opcode to do the correct set of integrals for the current
+   !   alpha pair. It says which shells (s, p, d, f) each of the two alphas
+   !   is used by, so it is the same for every nucleus.
+   l1l2Switch = ishft(1,&
+     &(powerOfTwo(currentlmAlphaIndex(alphaIndex(1),1))))&
+     &+ ishft(16,&
+     &(powerOfTwo(currentlmAlphaIndex(alphaIndex(2),2))))
 
-      ! Initialize the current nuclear potential
-      call initializePotSite (m, potType, potElement, zFactor, nucAlpha, &
-            & potPosition)
+   ! Two numbers that are the same for every nucleus: the part of the reach
+   !   that depends only on this alpha pair, and how far the centre of this
+   !   pair's overlap lies from the centre the lists were made about.
+   pairFactor = 1 - shiftedAtomSiteSep / &
+         & alphaDist(alphaIndex(1),alphaIndex(2),&
+         & currentElements(1),currentElements(2))
+   centreOffset = sqrt(sum((overlapCenter(:) - listCentre(:))**2))
 
-      ! If the zFactor is sufficiently small we consider the effect of the
-      !   overlap to be negligable and we cycle to the next one.
-      if (zFactor < smallThresh) cycle
+   ! Go through the potential types that have a nucleus in reach of the two
+   !   atoms. A type with none has no list and costs nothing here; and a
+   !   type with (nearly) no nuclear charge was never given a list.
+   do typeInReach = 1, numTypesInReach
+
+      ! Get the charge, the exponent and the element that all the nuclei
+      !   of this type share, from the first site of the type.
+      call initializePotSite (reachFirstSite(typeInReach), potType, &
+            & potElement, zFactor, nucAlpha, potPosition)
 
       ! Determine the maximum distance beyond which the overlap of the three
       !   gaussians is considered negligable.
-      threeAlphaDist = (1 - shiftedAtomSiteSep / &
-            & alphaDist(alphaIndex(1),alphaIndex(2),&
-            & currentElements(1),currentElements(2))) * &
+      threeAlphaDist = pairFactor * &
             & alphaNucDist(alphaIndex(1),alphaIndex(2), &
             & potElement,currentElements(1),currentElements(2))
 
-      ! Locate the origin for the potential lattice sum.
-      call findLatticeVector((overlapCenter(:)-potPosition(:)),latticeVector2)
+      ! Nothing is in reach when the reach is negative.
+      if (threeAlphaDist < 0.0_double) cycle
 
-      ! Find the seperation vector and distance between the minimum overlap
-      !   center, and the origin.
-      centerOriginVect(:) = overlapCenter(:) - potPosition(:) - latticeVector2
-      centerOriginSep = sum(centerOriginVect(:)**2)
+      ! Where to stop reading this type's list. The list is in order of
+      !   distance from ITS centre, and the reach is measured from the
+      !   centre of this alpha pair's overlap, centreOffset away. By the
+      !   triangle inequality a nucleus farther than (reach + centreOffset)
+      !   from the centre of the list is out of reach, and so are all the
+      !   entries after it. (electronicPE explains this at more length.)
+      walkLimitSqrd = (sqrt(threeAlphaDist) + centreOffset)**2
 
-      ! Check if the largest potential is negligable or not.
-      if (centerOriginSep > threeAlphaDist) cycle
+      do entry = reachFirstEntry(typeInReach), reachLastEntry(typeInReach)
 
-      ! At this point it must be the case that at least one contribution will
-      !   be calculated.
-      contrib = .true.
+         ! Stop at the first entry beyond the reach of this alpha pair.
+         if (listedSepSqrd(entry) > walkLimitSqrd) exit
 
-      ! First, find the cut-off radius for the potential lattice summation by
-      !   the triangle inequality.
-      maxLatticeRadius2 = centerOriginSep +  threeAlphaDist + &
-            & 2.0_double * sqrt (centerOriginSep*threeAlphaDist)
+         ! Check if this image of a nucleus is negligable for the current
+         !   alpha pair.
+         if (sum((overlapCenter(:) - listedSites(:,entry))**2) > &
+               & threeAlphaDist) cycle
 
-      ! Begin a loop over lattice points for the nuclear pot.
-      do n = 1, numCellsReal
-
-         ! Check if this lattice point extends beyond the range of negligability
-         if (cellSizesReal(n) > maxLatticeRadius2) exit
-
-         ! Get the overlap center shifted by the lattice point.
-         shiftedCenterOriginSep = sum((centerOriginVect(:) - &
-               & cellDimsReal(:,n))**2)
-
-         ! Check if the shifted seperation between the center and the origin
-         !   extends beyond the negligability limit.  If so, cycle to next cell.
-         if (shiftedCenterOriginSep > threeAlphaDist) cycle
-
-         ! Get the seperation shifted by the lattice point.
-         shiftedPotPos(:) = potPosition(:) + latticeVector2(:) + &
-               & cellDimsReal(:,n)
-
-         ! Calculate the opcode to do the correct set of integrals
-         ! for the current alpha pair
-         l1l2Switch = ishft(1,&
-           &(powerOfTwo(currentlmAlphaIndex(alphaIndex(1),1))))&
-           &+ ishft(16,&
-           &(powerOfTwo(currentlmAlphaIndex(alphaIndex(2),2))))
+         ! At this point a contribution will be calculated.
+         contrib = .true.
 
          call nuclear3CIntg (currentAlphas(alphaIndex(1),1),&
                & currentAlphas(alphaIndex(2),2),&
                & nucAlpha,currentPosition(:,1),&
-               & shiftedAtomPos(:), shiftedPotPos(:),&
+               & shiftedAtomPos(:), listedSites(:,entry),&
                & l1l2Switch, oneAlphaPair)
 
          ! Accumulate the results returned for this alpha set.
@@ -3696,8 +3889,8 @@ subroutine nuclearPE(contrib,alphaIndex,currentElements,currentlmAlphaIndex,&
                & oneAlphaPair(:currentlmAlphaIndex (alphaIndex(1),1),&
                & :currentlmAlphaIndex (alphaIndex(2),2)) * zFactor
 
-      enddo ! (n numCells)
-   enddo ! (m numPots)
+      enddo ! (entry of this type's list)
+   enddo ! (typeInReach)
 
    ! Store the accumulated result in the matrix that is used in the common
    !   subroutine for SCF integrals.  Only the block within the lm coverage
@@ -3890,7 +4083,7 @@ subroutine gaussOverlapHamPSCF(did,aid)
    use O_AtomicTypes, only: maxNumAtomAlphas, maxNumStates
    use O_Lattice, only: numCellsReal, cellSizesReal, cellDimsReal, &
          & findLatticeVector, logBasisFnThresh
-   use O_PotTypes, only: potTypes
+   use O_PotTypes, only: potTypes, numPotTypes
    use O_PotSites, only: potSites, numPotSites
    use O_GaussianIntegrals, only: kinetic2CIntg, nuclear3CIntg, &
          & electron3CIntg, massVel2CIntg
@@ -3906,7 +4099,7 @@ subroutine gaussOverlapHamPSCF(did,aid)
    integer(hid_t), intent(in) :: aid
 
    ! Define local variables for logging and loop control
-   integer :: i,j,k,l,m,n,o,p,q ! Loop index variables
+   integer :: i,j,k,l,m,n,q ! Loop index variables
    integer :: hdf5Status
    integer :: hdferr
    integer(hsize_t), dimension (1) :: attribIntDims ! Attribute dataspace dim
@@ -3958,23 +4151,11 @@ subroutine gaussOverlapHamPSCF(did,aid)
    real (kind=double), dimension (dim3) :: latticeVector ! Vector to lattice
          ! point closest to the difference between the unit cell positions for
          ! atom 1 and atom 2.
-   real (kind=double), dimension (dim3) :: latticeVector2 ! Vector to lattice
-         ! point closest to the difference between the unit cell positions for
-         ! the center of the alpha1 alpha2 overlap and alpha3 origin.
    real (kind=double), dimension (dim3) :: shiftedAtomPos ! The position of
          ! atom 2 shifted to each relevant lattice point.
-   real (kind=double), dimension (dim3) :: shiftedPotPos ! The position of
-         ! the nuclear pot shifted to each relevant lattice point.
    real (kind=double), dimension (dim3) :: overlapCenter ! The position of the
          ! center of the overlap between two alphas.  This is used to help get
          ! the distance to the third center (nuclear potential).
-   real (kind=double), dimension (dim3) :: centerOriginVect ! The seperation
-         ! vector between the center of the two alpha overlaps, and the origin
-         ! to be used for the nuclear potential site.
-   real (kind=double) :: centerOriginSep ! The sum of squares of the above
-         ! vector.
-   real (kind=double) :: shiftedCenterOriginSep ! The above value shifted
-         ! according to the current lattice point loop.
    real (kind=double) :: atomSiteSepSqrd ! The square of the minimum distance
          ! seperating atom 1 and atom 2 according to their unit cell positions
          ! shifted by the lattice point closest to their difference.
@@ -3984,15 +4165,54 @@ subroutine gaussOverlapHamPSCF(did,aid)
          ! alpha pairs are considered to have no overlap.
    real (kind=double) :: maxLatticeRadius ! Maximum radius beyond which no
          ! lattice points will be considered for integration.
-   real (kind=double) :: maxLatticeRadius2 ! Maximum radius beyond which no
-         ! lattice points will be considered for integration.  This is used
-         ! for the nuclear alpha triple.
 
-   ! Potential specific variables that change with each potential site 
+   ! The lists of the potential sites in reach of a pair of atoms, one
+   !   list for each potential type (DESIGN 50.11, PSEUDOCODE 83). They are
+   !   made once for each image of atom 2 by makeTypeSiteLists (which
+   !   explains the three tables whose names begin "reach"), and are read
+   !   for every pair of alphas by every Gaussian of the type's potential
+   !   and by its nucleus.
+   real (kind=double), allocatable, dimension (:,:) :: listedSites ! The
+         ! position of every entry of every list, the lists end to end.
+   real (kind=double), allocatable, dimension (:) :: listedSepSqrd ! For
+         ! each entry, a lower bound of its squared distance from
+         ! listCentre, by which a reader knows where to stop.
+   real (kind=double), allocatable, dimension (:) :: typeMaxReach ! For
+         ! each potential type, the square of the widest reach of its
+         ! sites for the pair of atoms in hand.
+   integer, allocatable, dimension (:) :: reachFirstSite
+   integer, allocatable, dimension (:) :: reachFirstEntry
+   integer, allocatable, dimension (:) :: reachLastEntry
+   integer :: numTypesInReach ! The number of types that have a list.
+   integer :: typeInReach ! Loop index over those types.
+   integer :: entry ! Loop index over the entries of one list.
+   real (kind=double), dimension (dim3) :: listCentre ! The point midway
+         ! between atom 1 and the image of atom 2.
+   real (kind=double) :: pairFactor ! One minus the squared separation of
+         ! the two atoms over the largest at which a pair of their
+         ! Gaussians still overlaps: the part of the reach that does not
+         ! depend on the potential.
+   real (kind=double) :: centreOffset ! The distance (not squared) from
+         ! the centre of an alpha pair's overlap to listCentre.
+   real (kind=double) :: walkLimitSqrd ! The squared distance from
+         ! listCentre beyond which no site can be in reach of the alpha
+         ! pair and the potential Gaussian in hand.
+
+   ! Two tables with one element for each potential type, filled once
+   !   before the loops over atoms.
+   real (kind=double), allocatable, dimension (:) :: typeWidestAlpha ! The
+         ! smallest exponent the type brings, among the Gaussians of its
+         ! potential and its nuclear charge. The smallest exponent is the
+         ! most diffuse Gaussian and so reaches farthest.
+   integer, allocatable, dimension (:) :: typeCoeffBase ! The number of
+         ! potential coefficients that come before the type's first one in
+         ! potCoeffs. The coefficients of the whole system are stored in one
+         ! run: those of the first type, then those of the second, ....
+
+   ! Potential specific variables that change with each potential site
    !   or potential lattice point iteration.
    integer :: currentPotType
    integer :: currentNumPotAlphas
-   integer :: potCoeffIndex
    real (kind=double), dimension (2) :: currentPotCoeff
    real (kind=double) :: currentPotAlpha
 
@@ -4046,6 +4266,45 @@ subroutine gaussOverlapHamPSCF(did,aid)
    allocate (currentPairHamGamma (maxNumStates,maxNumStates,spin))
 #endif
 
+
+   ! Allocate the lists of potential sites in reach. The two arrays of
+   !   entries are made longer by makePotSiteList if a pair of atoms ever
+   !   needs more, so 1024 is a starting size and not a limit. The tables
+   !   have one element for each potential type.
+   allocate (listedSites     (dim3,1024))
+   allocate (listedSepSqrd   (1024))
+   allocate (typeMaxReach    (numPotTypes))
+   allocate (reachFirstSite  (numPotTypes))
+   allocate (reachFirstEntry (numPotTypes))
+   allocate (reachLastEntry  (numPotTypes))
+   allocate (typeWidestAlpha (numPotTypes))
+   allocate (typeCoeffBase   (numPotTypes))
+
+   ! Find the most diffuse Gaussian of each potential type. Its reach
+   !   bounds the reach of every Gaussian of the type, so it sets the size
+   !   of the type's list. The nuclear charge is a (very tight) Gaussian
+   !   too, and counts only where there is a charge to speak of.
+   do m = 1, numPotTypes
+      typeWidestAlpha(m) = huge(1.0_double)
+      if (potTypes(m)%numAlphas > 0) then
+         typeWidestAlpha(m) = minval(potTypes(m)%alphas(&
+               & :potTypes(m)%numAlphas))
+      endif
+      if (potTypes(m)%nucCharge >= smallThresh) then
+         typeWidestAlpha(m) = min(typeWidestAlpha(m),potTypes(m)%nucAlpha)
+      endif
+   enddo
+
+   ! Find where the potential coefficients of each type begin. The types
+   !   are taken in the order of their first sites, each bringing one
+   !   coefficient for each Gaussian of its potential. (n counts the
+   !   coefficients passed so far.)
+   n = 0
+   do m = 1, numPotSites
+      if (potSites(m)%firstPotType == 0) cycle
+      typeCoeffBase(potSites(m)%potTypeAssn) = n
+      n = n + potTypes(potSites(m)%potTypeAssn)%numAlphas
+   enddo
 
    ! Initialize key matrices
    pairXBasisFn12Ham(:,:,:) = 0.0_double
@@ -4149,6 +4408,35 @@ subroutine gaussOverlapHamPSCF(did,aid)
             if (shiftedAtomSiteSep > currentNegligLimit) cycle
 
 
+            ! Make the lists of the potential sites in reach of this pair
+            !   of atoms, one list for each potential type (PSEUDOCODE 83.4).
+            !
+            ! A site matters to a pair of orbital Gaussians only within a
+            !   certain distance of the centre of their overlap. That reach
+            !   is largest for the most diffuse Gaussian of each atom (the
+            !   first) together with the most diffuse Gaussian the type
+            !   brings, so this one number bounds the reach of every
+            !   combination the loops below will meet. It is the very
+            !   expression used below for threeAlphaDist, so the two agree
+            !   exactly for the widest combination.
+            pairFactor = 1 - shiftedAtomSiteSep / &
+                  & alphaDist(1,1,currentElements(1),currentElements(2))
+            do m = 1, numPotTypes
+               typeMaxReach(m) = logBasisFnThresh * pairFactor * &
+                     & (currentAlphas(1,1) + currentAlphas(1,2) + &
+                     &  typeWidestAlpha(m)) / &
+                     & (currentAlphas(1,1) + currentAlphas(1,2)) / &
+                     &  typeWidestAlpha(m)
+            enddo
+
+            ! The lists are made about the point midway between the atoms.
+            listCentre(:) = 0.5_double * (currentPosition(:,1) + &
+                  & shiftedAtomPos(:))
+            call makeTypeSiteLists (listCentre,&
+                  & 0.5_double*sqrt(shiftedAtomSiteSep),typeMaxReach,&
+                  & numTypesInReach,reachFirstSite,reachFirstEntry,&
+                  & reachLastEntry,listedSites,listedSepSqrd)
+
             ! Initialize the matrices to hold the product of the integrals
             !    times the atom2 wave functions.
             pairXBasisFn2Ham(:,:currentNumAlphas(1),&
@@ -4250,25 +4538,39 @@ subroutine gaussOverlapHamPSCF(did,aid)
                         & :currentlmAlphaIndex(alphaIndex(2),2),:spin) = &
                         & 0.0_double
 
-                  ! Initialize a counter to track which potential
-                  !    coefficient we are currently calculating on.
-                  potCoeffIndex = 0
+                  ! Calculate the opcode to do the correct set of integrals
+                  !   for the current alpha pair. It says which shells
+                  !   (s, p, d, f) each of the two alphas is used by, so it
+                  !   is the same for every potential site.
+                  l1l2Switch = ishft(1,(powerOfTwo(&
+                        & currentlmAlphaIndex(alphaIndex(1),1)))) + &
+                        & ishft(16,(powerOfTwo(&
+                        & currentlmAlphaIndex(alphaIndex(2),2))))
 
-                  ! Initiate a loop over each potential site for the nuclear
-                  !   potentials.
-                  do m = 1, numPotSites
+                  ! Two numbers that are the same for every potential
+                  !   site: the part of the reach that depends only on
+                  !   this alpha pair, and how far the centre of this
+                  !   pair's overlap lies from the centre the lists were
+                  !   made about.
+                  pairFactor = 1 - shiftedAtomSiteSep / &
+                        & alphaDist(alphaIndex(1),alphaIndex(2),&
+                        & currentElements(1),currentElements(2))
+                  centreOffset = sqrt(sum((overlapCenter(:) - &
+                        & listCentre(:))**2))
 
-                     ! Skip equivalent types now.  They will be accounted
-                     !   for later but we want to do some setup stuff only
-                     !   once for all atoms of the same type.
-                     if (potSites(m)%firstPotType == 0) cycle
+                  ! Go through the potential types that have a site in
+                  !   reach of the two atoms. A type with none has no list
+                  !   and is not visited at all.
+                  do typeInReach = 1, numTypesInReach
 
-                     ! Initialize the current potential site. The nucAlpha
-                     !   and potPosition are a bit kludgy here because this
-                     !   subroutine is used for multiple different purposes
-                     !   and those variables get "correctly" used later.
-                     call initializePotSite (m, currentPotType, potElement,&
-                           & zFactor, nucAlpha, potPosition)
+                     ! Get what all the sites of this type share (the type
+                     !   number, the element, the nuclear charge and its
+                     !   exponent) from the first site of the type. The
+                     !   position returned is not used: the positions come
+                     !   from the list.
+                     call initializePotSite (reachFirstSite(typeInReach),&
+                           & currentPotType, potElement, zFactor, nucAlpha,&
+                           & potPosition)
 
                      ! Initialize the parameters for this potential site
                      !   related to the type of this site.
@@ -4283,14 +4585,12 @@ subroutine gaussOverlapHamPSCF(did,aid)
 
                            ! Apply the case for the atomic potential.
 
-                           ! Increment the index value that indicates which
-                           !   potential coefficient to use of all
-                           !   coefficients in the system.
-                           potCoeffIndex = potCoeffIndex + 1
-
-                           ! Store the current potential coefficient.
-                           currentPotCoeff(:spin) = &
-                                 & potCoeffs(potCoeffIndex,:spin)
+                           ! Store the current potential coefficient. The
+                           !   coefficients of this type begin just after
+                           !   typeCoeffBase of them, one for each Gaussian
+                           !   of the type's potential.
+                           currentPotCoeff(:spin) = potCoeffs(&
+                                 & typeCoeffBase(currentPotType)+n,:spin)
 
                            ! Store the current potential alpha. 
                            currentPotAlpha = &
@@ -4313,10 +4613,7 @@ subroutine gaussOverlapHamPSCF(did,aid)
                         ! Determine the maximum distance beyond which the
                         !   overlap of the three gaussians is considered
                         !   negligable.
-                        threeAlphaDist = logBasisFnThresh * (1 - &
-                                 & shiftedAtomSiteSep / &
-                                 & alphaDist(alphaIndex(1),alphaIndex(2),&
-                                 & currentElements(1),currentElements(2))) * &
+                        threeAlphaDist = logBasisFnThresh * pairFactor * &
                                  & (currentAlphas(alphaIndex(1),1) + &
                                  &  currentAlphas(alphaIndex(2),2) + &
                                  &  currentPotAlpha) / &
@@ -4330,126 +4627,88 @@ subroutine gaussOverlapHamPSCF(did,aid)
 !                              & potElement,currentElements(1),&
 !                              & currentElements(2))
 
-                        ! Loop over the remaining potential sites that are
-                        !   equivalent.
-                        do o = 0, potTypes(currentPotType)%multiplicity-1
+                        ! Nothing is in reach when the reach is negative.
+                        if (threeAlphaDist < 0.0_double) cycle
 
-                           ! Initialize the parameters for this potential
-                           !   site related to its position.
-                           potPosition(:) = potSites(m+o)%cartPos(:)
+                        ! Where to stop reading this type's list. The list
+                        !   is in order of distance from ITS centre, and the
+                        !   reach is measured from the centre of this alpha
+                        !   pair's overlap, centreOffset away. By the
+                        !   triangle inequality a site farther than (reach
+                        !   + centreOffset) from the centre of the list is
+                        !   out of reach, and so are all the entries after
+                        !   it. A tight Gaussian of the potential, and the
+                        !   nucleus above all, therefore reads only the
+                        !   first few entries. (electronicPE explains this
+                        !   at more length.)
+                        walkLimitSqrd = (sqrt(threeAlphaDist) + &
+                              & centreOffset)**2
 
-                           ! Locate the origin for the potential lattice sum.
-                           call findLatticeVector((overlapCenter(:) - &
-                                 & potPosition(:)), latticeVector2)
+                        ! Read the list of this type: every entry is one
+                        !   periodic image of one site of the type, already
+                        !   placed in space.
+                        do entry = reachFirstEntry(typeInReach), &
+                              & reachLastEntry(typeInReach)
 
-                           ! Find the seperation vector and distance between
-                           !   the minimum overlap center, and the origin.
-                           centerOriginVect(:) = overlapCenter(:) - &
-                                 & potPosition(:) - latticeVector2(:)
-                           centerOriginSep = sum(centerOriginVect(:)**2)
+                           ! Stop at the first entry beyond the reach.
+                           if (listedSepSqrd(entry) > walkLimitSqrd) exit
 
-                           ! Check if largest potential is negligable or not.
-                           if (centerOriginSep > threeAlphaDist) cycle
+                           ! Check if this image of a site is negligable
+                           !   for the current alphas.
+                           if (sum((overlapCenter(:) - &
+                                 & listedSites(:,entry))**2) > &
+                                 & threeAlphaDist) cycle
 
-                           ! At this point it must be the case that at least
-                           !   one contribution will be calculated.
+                           if (n <= currentNumPotAlphas) then
 
-                           ! First, find the cut-off radius for the potential
-                           !   lattice summation by the triangle inequality.
-                           maxLatticeRadius2 = centerOriginSep + &
-                              & threeAlphaDist + 2.0_double * &
-                              & sqrt (centerOriginSep * threeAlphaDist)
+                              call electron3CIntg (&
+                                 & currentAlphas(alphaIndex(1),1),&
+                                 & currentAlphas(alphaIndex(2),2),&
+                                 & currentPotAlpha, currentPosition(:,1),&
+                                 & shiftedAtomPos(:), listedSites(:,entry),&
+                                 & l1l2Switch, oneAlphaSet)
 
-
-                           ! Begin loop over lattice points for the site pot.
-                           do p = 1, numCellsReal
-
-                              ! Check if this lattice point extends beyond
-                              !   the range of negligability
-                              if (cellSizesReal(p) > maxLatticeRadius2) exit
-
-                              ! Get overlap center shifted by lattice point.
-                              shiftedCenterOriginSep = &
-                                    & sum((centerOriginVect(:) - &
-                                    & cellDimsReal(:,p))**2)
-
-                              ! Check if shifted seperation between the
-                              !   center and the origin extends past the
-                              !   negligability limit.  If so, cycle to the
-                              !   next cell.
-                              if (shiftedCenterOriginSep > &
-                                    & threeAlphaDist) cycle
-
-                              ! Get seperation shifted by the lattice point.
-                              shiftedPotPos(:) = potPosition(:) + &
-                                    & latticeVector2(:) + cellDimsReal(:,p)
-
-                              if (n <= currentNumPotAlphas) then
-                                 ! Calculate the opcode to do the correct
-                                 !   set of integrals for the current alpha
-                                 !   pair.
-                                 l1l2Switch = ishft(1,(powerOfTwo(&
-                                      & currentlmAlphaIndex(&
-                                      & alphaIndex(1),1))))+ ishft(16,&
-                                      & (powerOfTwo(currentlmAlphaIndex(&
-                                      & alphaIndex(2),2))))
-
-                                 call electron3CIntg (&
-                                    & currentAlphas(alphaIndex(1),1),&
-                                    & currentAlphas(alphaIndex(2),2),&
-                                    & currentPotAlpha, currentPosition(:,1),&
-                                    & shiftedAtomPos(:), shiftedPotPos(:),&
-                                    & l1l2Switch, oneAlphaSet)
-
-                                 ! Accumulate results returned for alpha set.
-                                 do q = 1, spin
-                                 potAtomOverlap(:currentlmAlphaIndex &
-                                    & (alphaIndex(1),1),:currentlmAlphaIndex&
-                                    & (alphaIndex(2),2),q) = &
-                                    & potAtomOverlap(:currentlmAlphaIndex &
-                                    & (alphaIndex(1),1),:currentlmAlphaIndex&
-                                    & (alphaIndex(2),2),q) + &
-                                    & oneAlphaSet(:currentlmAlphaIndex &
-                                    & (alphaIndex(1),1),:currentlmAlphaIndex&
-                                    & (alphaIndex(2),2)) * &
-                                    & currentPotCoeff(q)
-                                 enddo
-                              else
-                                ! Calculate the opcode to do the correct set
-                                ! of integrals for the current alpha pair
-                                l1l2Switch = ishft(1,&
-                                  &(powerOfTwo(currentlmAlphaIndex(&
-                                  &   alphaIndex(1),1)))) + ishft(16,&
-                                  &(powerOfTwo(currentlmAlphaIndex(&
-                                  &   alphaIndex(2),2))))
+                              ! Accumulate results returned for alpha set.
+                              do q = 1, spin
+                              potAtomOverlap(:currentlmAlphaIndex &
+                                 & (alphaIndex(1),1),:currentlmAlphaIndex&
+                                 & (alphaIndex(2),2),q) = &
+                                 & potAtomOverlap(:currentlmAlphaIndex &
+                                 & (alphaIndex(1),1),:currentlmAlphaIndex&
+                                 & (alphaIndex(2),2),q) + &
+                                 & oneAlphaSet(:currentlmAlphaIndex &
+                                 & (alphaIndex(1),1),:currentlmAlphaIndex&
+                                 & (alphaIndex(2),2)) * &
+                                 & currentPotCoeff(q)
+                              enddo
+                           else
                                 
-                                call nuclear3CIntg (&
-                                   & currentAlphas(alphaIndex(1),1),&
-                                   & currentAlphas(alphaIndex(2),2),&
-                                   & currentPotAlpha,currentPosition(:,1),&
-                                   & shiftedAtomPos(:),shiftedPotPos(:),&
-                                   & l1l2Switch,oneAlphaSet)
+                              call nuclear3CIntg (&
+                                 & currentAlphas(alphaIndex(1),1),&
+                                 & currentAlphas(alphaIndex(2),2),&
+                                 & currentPotAlpha,currentPosition(:,1),&
+                                 & shiftedAtomPos(:),listedSites(:,entry),&
+                                 & l1l2Switch,oneAlphaSet)
 
-                                 ! Accumulate results returned for alpha set.
-                                 do q = 1, spin
-                                    potAtomOverlap(:currentlmAlphaIndex &
-                                       & (alphaIndex(1),1),&
-                                       & :currentlmAlphaIndex &
-                                       & (alphaIndex(2),2),q) = &
-                                       & potAtomOverlap(:currentlmAlphaIndex&
-                                       & (alphaIndex(1),1),&
-                                       & :currentlmAlphaIndex &
-                                       & (alphaIndex(2),2),q) - &
-                                       & oneAlphaSet(:currentlmAlphaIndex &
-                                       & (alphaIndex(1),1),&
-                                       & :currentlmAlphaIndex &
-                                       & (alphaIndex(2),2)) * zFactor
-                                 enddo
-                              endif
-                           enddo ! (p numCells)
-                        enddo ! (o multiplicity)
+                              ! Accumulate results returned for alpha set.
+                              do q = 1, spin
+                                 potAtomOverlap(:currentlmAlphaIndex &
+                                    & (alphaIndex(1),1),&
+                                    & :currentlmAlphaIndex &
+                                    & (alphaIndex(2),2),q) = &
+                                    & potAtomOverlap(:currentlmAlphaIndex&
+                                    & (alphaIndex(1),1),&
+                                    & :currentlmAlphaIndex &
+                                    & (alphaIndex(2),2),q) - &
+                                    & oneAlphaSet(:currentlmAlphaIndex &
+                                    & (alphaIndex(1),1),&
+                                    & :currentlmAlphaIndex &
+                                    & (alphaIndex(2),2)) * zFactor
+                              enddo
+                           endif
+                        enddo ! (entry of this type's list)
                      enddo ! (n numCurrentPotAlphas+1)
-                  enddo ! (m numPots (inequivalent))
+                  enddo ! (typeInReach)
 
 
                   ! Calculate the opcode to do the correct set of integrals
@@ -4623,6 +4882,14 @@ subroutine gaussOverlapHamPSCF(did,aid)
    deallocate (currentlmIndex)
    deallocate (pairXBasisFn2Ham)
    deallocate (pairXBasisFn12Ham)
+   deallocate (listedSites)
+   deallocate (listedSepSqrd)
+   deallocate (typeMaxReach)
+   deallocate (reachFirstSite)
+   deallocate (reachFirstEntry)
+   deallocate (reachLastEntry)
+   deallocate (typeWidestAlpha)
+   deallocate (typeCoeffBase)
 #ifndef GAMMA
    deallocate (currentPairHam)
 #else

@@ -4035,6 +4035,62 @@ underflow really does reach exactly zero.
             spins, and the fall in the number of transitions,
             which the engine does not print.
 
+### BUG-045 -- a run whose processes are on two nodes stops or
+### gives a wrong energy with exit status zero; and a density of
+### states job under `mpirun` does not pass its overlap stage
+- File:     not located. Nothing in the engine was read for this
+            entry; it records two observations.
+- Variant:  [GAMMA] observed; [COMPLEX] not tried
+- Category: PARALLEL
+- Severity: S1 for the first observation -- a finished run with a
+            wrong total energy and nothing to say so. S2 for the
+            second.
+- Status:   open. Found 2027-01-01 while checking PSEUDOCODE 82;
+            it is not caused by that work, since engines built
+            before it behave the same.
+- Evidence: all in `jobs/claude/lattice_sum_factorization/`, on the
+            72-atom quartz cell, one k-point, "mpirun -np 4"
+            given through `IMAGO_EXE`, batch jobs on the general
+            partition asking for four tasks (`-n 4`) and no node
+            count.
+
+            (1) Where the scheduler put the four tasks on ONE node
+            the total energy is -868.212176299 Hartree every time:
+            seven jobs on nodes c034, c042, c025 and c015, among
+            them eight runs in turn in one job (`race82/oldpy_*`,
+            `race82/newpy_*`). Where it spread them over TWO nodes
+            (jobs 20411413, 20411470, 20411488, 20411567, 20411568;
+            node lists beginning c041 or c002) the runs either
+            stopped at the first secular equation with "Failed to
+            read packed matrix into a temp matrix" (HDF5: a stored
+            chunk could not be decompressed) or ran to the end
+            with exit status zero and a wrong energy, a different
+            one each time: -2703.8, -926.3 and -925.9 Hartree in
+            `race82/oldloops_2` to `_4`, -25347.9 in
+            `race82/list_4`. Of twelve such runs in
+            `race82/list_*` and `race82/oldloops_*`, nine stopped
+            and three finished wrong. The engine of
+            `race82/oldloops_*` was built from the sources as they
+            stood before the site lists (the base engine of
+            PSEUDOCODE 81.10); the
+            inputs of a failing and a passing run are equal file
+            for file. That the two nodes are the cause is inferred
+            from this agreement of outcome with node list in
+            every job; no run was made that forces one node or
+            two (`-N 1`, `-N 2`), and that is the first thing to
+            try.
+
+            (2) `imago.py -dos` under "mpirun -np 2" and "-np 4"
+            (jobs 20411102, 20411101, each on the one node c002):
+            the engine's output ends at the heading of the
+            overlap integrals and nothing more was written in
+            twenty minutes, when the jobs were cancelled. The
+            same jobs on one process take 100 s. The
+            self-consistent cycle alone runs under `mpirun`.
+            Whether a post-SCF job is meant to run on several
+            processes at all was not looked up.
+- Fix:      none yet.
+
 <!-- Template -- copy for each new finding:
 
 ### BUG-001 -- <short title>

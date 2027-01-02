@@ -9,7 +9,10 @@ The measurement asked for the order of the list that 50.7 had
 left open: the list is kept nearest first, by shells (PSEUDOCODE
 81.4). The 72-atom cell is 2.1 times faster in this stage, not the
 3 times that 50.7 estimated, and cells of 2 to 6 atoms are 3% to
-8% slower (PSEUDOCODE 81.13).**
+8% slower (PSEUDOCODE 81.13). The nuclear stage (50.6 as amended,
+PSEUDOCODE 82) and `gaussOverlapHamPSCF` (50.11, PSEUDOCODE 83)
+are coded and checked too: 2.9 and 3.6 times faster on the 72-atom
+cell. The forces remain.**
 
 *Serves VISION Goal 7 (a large problem must be within reach) by
 removing work that grows as the square of the number of atoms
@@ -312,6 +315,32 @@ its time divides was not measured. It is included so that the
 two routines stay alike; 50.10 asks whether it should be done
 in the same piece of work.
 
+**Amended 2027-01-01, on taking the stage up: one list for each
+potential type, in place of one list whose entries carry their
+element.** The measurements of the electronic stage (PSEUDOCODE
+81.12, 81.13) showed that the list pays only if a pair of
+exponents can stop reading it early, and stopping early needs the
+entries in order of distance with ONE reach to compare against. A
+single list of all the sites mixes elements whose reaches differ,
+so a reader could stop only at the largest of them. So:
+
+- The sites of one potential type share their element, their
+  nuclear charge factor and their nuclear exponent, and stand one
+  after another in `potSites`. A list is made for each type whose
+  charge factor is not below `smallThresh`, with the radius of
+  that type's own reach, by the routine of the electronic stage.
+- The lists of the types stand end to end in one pair of arrays,
+  with a short table that names, for each type that has at least
+  one entry, its first site and where its entries begin and end.
+  A type with no site in reach has no row in the table, so a pair
+  of exponents does no work for it at all: the work for a pair of
+  exponents grows with the types near the two atoms, not with the
+  types of the cell. (In a model where every atom is a type of
+  its own that difference is the whole gain.)
+- No entry carries anything but its position. The charge factor,
+  the exponent and the element are read once for a type, from its
+  first site.
+
 ### 50.7 Cost, and How It Grows
 
 **Making the lists.** One test of a site for each site of the
@@ -441,3 +470,61 @@ To be carried into the PSEUDOCODE section as its checks.
    own seam inventory before it is specified, and they follow
    the electronic stage in the order: nuclear stage,
    `gaussOverlapHamPSCF`, forces.
+4. **The loss in small cells.** The electronic stage as coded is
+   2.1 times faster for a 72-atom cell and 3% to 8% slower for
+   cells of 2 to 6 atoms (PSEUDOCODE 81.13). RULED: accepted.
+5. **The nuclear stage and `gaussOverlapHamPSCF` now.** RULED, on
+   the commit of the electronic stage: do the same work on both,
+   though they cost less. They are 50.6 as amended, 50.11, and
+   PSEUDOCODE 82 and 83.
+
+### 50.11 The Hamiltonian After the Cycle: `gaussOverlapHamPSCF`
+
+After the self-consistent cycle the Hamiltonian is built again on
+another set of k-points, from the converged coefficients of the
+potential. `gaussOverlapHamPSCF` does that in one pass: for a pair
+of exponents of a pair of atoms it adds the kinetic energy, then
+every Gaussian of the potential of every type, each times its
+coefficient, and the nuclear term of every type. So where the
+cycle has one stage for each term of the potential, this routine
+holds all the terms inside the loop over pairs of exponents:
+
+```
+pair of atoms, image of atom 2
+   pair of exponents
+      potential type
+         Gaussian of that type's potential, then its nucleus
+            site of the type          <- tested every time
+               image of the site
+```
+
+The test of a site is therefore made once for each Gaussian of
+the potential, for each pair of exponents: more often than
+anywhere in the cycle.
+
+The lists of 50.6 (as amended) serve unchanged: one list for each
+potential type, made once for a pair of atoms and an image, with
+the radius of the widest reach of that type. The widest reach is
+that of the smallest exponent among the type's Gaussians and,
+where the charge factor is not below `smallThresh`, its nuclear
+exponent. Every Gaussian of the type then reads the type's list
+and stops at the first entry beyond its own reach; a tight
+Gaussian, and the nucleus above all, reads very few.
+
+Two things are particular to this routine.
+
+- **The coefficients are counted, not looked up.** The routine
+  walks the coefficients of the potential with a counter that it
+  advances for each Gaussian of each type in turn. Once types out
+  of reach are passed over, the counter can no longer be advanced
+  in step, so the place of each type's first coefficient is
+  worked out once, before the loops.
+- **The reach is computed from the exponents**, not read from the
+  tables `alphaPotDist` and `alphaNucDist`. That is kept, and the
+  radius of a list is computed by the same expression, so that
+  the widest pair of exponents and its list agree to the last
+  bit.
+
+The sum is unchanged for the reasons of 50.4. The kinetic energy
+and mass velocity terms do not touch the sites and are not
+changed.

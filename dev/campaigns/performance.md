@@ -1821,9 +1821,19 @@ work.
 - Status:    addressed 2027-01-01 for the electronic stage (DESIGN
              50, PSEUDOCODE 81). The sites in
              reach are listed once for a pair of atoms, nearest
-             first, and each pair of exponents reads the list. The
-             nuclear stage, `gaussOverlapHamPSCF` and the forces
-             have the same loop and are to follow
+             first, and each pair of exponents reads the list.
+             Addressed the same day for the nuclear stage
+             (PSEUDOCODE 82) and for `gaussOverlapHamPSCF`
+             (PSEUDOCODE 83), with one list for each potential
+             type: on the 72-atom cell the pair loop of the
+             nuclear stage went from 2.67 s to 0.92 s, and the
+             stage "Hamiltonian Integrals" of a post-SCF job from
+             34.7 s to 9.5 s, which took the whole density of
+             states job from 101.7 s to 74.4 s. In cells of 2 to 6
+             atoms the nuclear stage is about a tenth slower (a
+             hundredth of a second) and the Hamiltonian stage 9%
+             to 15% faster. The forces have the same loop and are
+             to follow
 - Evidence:  the stage of the 72-atom cell went from 41.5 s to
              20.1 s on one process (means of three), 15.4 s to
              8.2 s on two, 7.4 s to 3.8 s on four; the whole run
