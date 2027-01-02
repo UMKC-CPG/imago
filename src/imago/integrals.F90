@@ -2445,6 +2445,7 @@ subroutine gaussOverlapEP(packedVVDims,packedBuffer)
    use O_GaussianRelations, only: alphaDist
    use O_Lattice, only: numCellsReal, cellSizesReal, cellDimsReal, &
          & findLatticeVector
+   use O_GaussianRelations, only: alphaPotDist
    use O_AtomicSites, only: valeDim, coreDim, numAtomSites
    use O_AtomicTypes, only: maxNumAtomAlphas, maxNumStates
    use O_Basis, only: initializeAtomSite
@@ -2529,6 +2530,34 @@ subroutine gaussOverlapEP(packedVVDims,packedBuffer)
    real (kind=double) :: maxLatticeRadius ! Maximum radius beyond which no
          ! lattice points will be considered for integration.
 
+   ! The list of potential sites in reach of the current pair of atoms
+   !   (DESIGN 50, PSEUDOCODE 81). The question "which potential sites are
+   !   close enough to matter?" has almost the same answer for every pair
+   !   of exponents (alphas) of two atoms: a tighter pair only reaches
+   !   fewer of them. So the question is asked ONCE for the pair of atoms,
+   !   at its most diffuse exponents, and the answer is kept here as a
+   !   list of points in space. Each pair of exponents then walks the list
+   !   (in electronicPE) in place of testing every site of the cell. In a
+   !   cell of 72 atoms those tests were 63% of this stage, and 92% of
+   !   them found the site out of reach.
+   real (kind=double), allocatable, dimension (:,:) :: listedSites ! The
+         ! Cartesian position of each image of a potential site that may be
+         ! in reach. Index 1 is x,y,z; index 2 counts the entries. A site in
+         ! reach through two of its periodic images is listed twice.
+   integer :: numListedSites ! The number of entries of listedSites in use.
+   real (kind=double), allocatable, dimension (:) :: listedSepSqrd ! For
+         ! each entry, a lower bound of its squared distance from
+         ! listCentre. It never falls along the list, so that a pair of
+         ! exponents can stop reading at the first entry beyond its reach.
+   real (kind=double) :: maxReach ! The square of the largest distance from
+         ! the centre of the overlap of two orbital Gaussians at which a
+         ! potential site still matters, over all pairs of exponents of the
+         ! two atoms. It is the reach of the most diffuse pair.
+   real (kind=double) :: listRadius ! The radius (not squared) of the sphere
+         ! about listCentre that holds every point in reach.
+   real (kind=double), dimension (dim3) :: listCentre ! The point midway
+         ! between atom 1 and the shifted atom 2.
+
    ! Allocate space for locally defined allocatable arrays
    allocate (currentBasisFns     (maxNumAtomAlphas,maxNumStates,2))
    allocate (currentAlphas       (maxNumAtomAlphas,2))
@@ -2543,6 +2572,12 @@ subroutine gaussOverlapEP(packedVVDims,packedBuffer)
    allocate (coreValeGamma       (coreDim,valeDim))
    allocate (currentPairGamma    (maxNumStates,maxNumStates))
 #endif
+
+   ! The list starts with room for 1024 entries. makePotSiteList enlarges
+   !   it if a pair of atoms ever needs more, so this number is a starting
+   !   size and not a limit.
+   allocate (listedSites         (dim3,1024))
+   allocate (listedSepSqrd       (1024))
 
 
    ! Initialize key matrices
@@ -2657,6 +2692,65 @@ subroutine gaussOverlapEP(packedVVDims,packedBuffer)
             !   above determined negligability limit for this atom pair.
             if (shiftedAtomSiteSep > currentNegligLimit) cycle
 
+            ! Make the list of potential sites in reach of this pair of
+            !   atoms (PSEUDOCODE 81.3 and 81.5).
+            !
+            ! The reach. For one pair of exponents electronicPE computes a
+            !   squared distance, threeAlphaDist, beyond which a potential
+            !   site gives a negligible integral. It is largest for the
+            !   smallest exponents, and the first exponent of an atom is
+            !   always its smallest. So the value for the pair (1,1) is the
+            !   reach of every pair of exponents of these two atoms.
+            !
+            !! maxReach = (1 - separation^2 / alphaDist(1,1))
+            !!            * alphaPotDist(1,1,potential alpha)
+            maxReach = (1.0_double - shiftedAtomSiteSep / &
+                  & alphaDist(1,1,currentElements(1),currentElements(2))) * &
+                  & alphaPotDist(1,1,currAlphaNumber,currentElements(1),&
+                  & currentElements(2),currPotElement)
+
+            if (maxReach <= 0.0_double) then
+
+               ! Not even the most diffuse pair of exponents reaches anything.
+               numListedSites = 0
+            else
+
+               ! The sphere. The centre of the overlap of two orbital
+               !   Gaussians lies on the straight line between the two atoms,
+               !   nearer to the atom with the larger exponent. A point in
+               !   reach of any such centre is therefore within the reach
+               !   plus half the length of that line of the midpoint of the
+               !   line. The sphere holds a little more than is needed (the
+               !   true region is a rod with rounded ends); an entry that is
+               !   not needed costs one comparison in electronicPE and no
+               !   integral.
+               listCentre(:) = 0.5_double * (currentPosition(:,1) + &
+                     & shiftedAtomPos(:))
+               listRadius = sqrt(maxReach) + 0.5_double * &
+                     & sqrt(shiftedAtomSiteSep)
+
+               ! The sites of the current term are the currMultiplicity
+               !   sites of one potential type, which are stored one after
+               !   another starting at currPotNumber.
+               call makePotSiteList (listCentre,listRadius*listRadius,&
+                     & currPotNumber,currMultiplicity,numListedSites,&
+                     & listedSites,listedSepSqrd)
+            endif
+
+            ! If no site is in reach then no pair of exponents can contribute
+            !   for this atom pair and cell. Say so to the later (tighter)
+            !   terms of this potential type, exactly as the statement at the
+            !   foot of this loop does when the alpha loops find nothing, and
+            !   go to the next cell. (That statement is not reached by a
+            !   cycle, so the bit is cleared here. matrixIndex and cellIndex
+            !   were set by checkElecPotInteraction above.) What is skipped
+            !   would have added only zeros to currentPair.
+            if (numListedSites == 0) then
+               anyElecPotInteraction(i,j,matrixIndex) = &
+                     & ibclr(anyElecPotInteraction(i,j,matrixIndex),cellIndex)
+               cycle
+            endif
+
 
             ! Initialize a matrix to hold the product of the overlap integrals
             ! times the atom2 basis functions.
@@ -2753,7 +2847,8 @@ subroutine gaussOverlapEP(packedVVDims,packedBuffer)
                   call electronicPE (contrib,alphaIndex,currentElements,&
                         & currentlmAlphaIndex,shiftedAtomSiteSep,&
                         & currentPosition,shiftedAtomPos,oneAlphaPair,&
-                        & currentAlphas)
+                        & currentAlphas,numListedSites,listedSites,&
+                        & listCentre,listedSepSqrd)
 
                   ! Collect the results of the overlap of the current alpha
                   !   times the basis functions of atom 2.
@@ -2851,6 +2946,8 @@ subroutine gaussOverlapEP(packedVVDims,packedBuffer)
    deallocate (currentlmIndex)
    deallocate (pairXBasisFn2)
    deallocate (pairXBasisFn12)
+   deallocate (listedSites)
+   deallocate (listedSepSqrd)
 #ifndef GAMMA
    deallocate (currentPair)
 #else
@@ -3170,6 +3267,278 @@ function checkElecPotInteraction (i,j,k)
 end function checkElecPotInteraction
 
 
+! Make the list of the potential sites that lie inside a sphere, counting
+!   every periodic image of a site as a site of its own (DESIGN 50.3,
+!   PSEUDOCODE 81.4).
+!
+! WHY A LIST. The electronic potential integrals are three-centre
+!   integrals: two orbital Gaussians on two atoms and one Gaussian of the
+!   fitted potential on a potential site. The product of the two orbital
+!   Gaussians is itself a Gaussian somewhere on the line between the two
+!   atoms, and only potential sites near that line give an integral that
+!   is not negligible. Which sites those are depends on the two atoms,
+!   and hardly at all on which of their exponents are paired. So the
+!   caller asks once for a pair of atoms, and every pair of exponents
+!   then reads the answer from the list.
+!
+! HOW THE SITES ARE FOUND. The crystal is periodic, so each site of the
+!   cell stands for an infinite lattice of images. For each site:
+!
+!!   1. Find the image nearest to the centre of the sphere. If even that
+!!      one is outside the sphere, the site has no image inside it.
+!!   2. Otherwise walk the table of lattice vectors, which is kept in
+!!      order of length, and add every image that is inside the sphere.
+!!      The walk can stop at a known length: an image displaced from the
+!!      nearest one by a vector of length c is at least c - d from the
+!!      centre (d being the distance of the nearest image), so no vector
+!!      longer than d + r can give an image within r.
+!
+!   All distances here are SQUARED distances unless a square root is
+!   written, as everywhere in this module.
+!
+! THE ORDER OF THE LIST. The entries are returned with those near the
+!   centre of the sphere before those far from it (see orderPotSiteList,
+!   which follows this routine). The sphere is sized for the most diffuse
+!   pair of exponents of the two atoms, and a tight pair reaches only the
+!   entries near the centre. With the list in order, such a pair reads
+!   the first few entries and stops at the first one that is too far,
+!   knowing that all the rest are farther still. Without the order every
+!   pair would have to read the whole list to find its few, and in a
+!   small cell (where one site has many images inside the sphere) that
+!   made this stage slower than testing the sites directly.
+!
+! This is the one place where a list is made. A faster way of finding the
+!   sites (sorting them into boxes in space, for very large cells) would
+!   replace the body of this routine and keep its arguments.
+subroutine makePotSiteList (listCentre,listRadiusSqrd,firstSite,numSites,&
+      & numListedSites,listedSites,listedSepSqrd)
+
+   ! Use necessary modules
+   use O_Kinds
+   use O_Constants, only: dim3
+   use O_PotSites, only: potSites
+   use O_Lattice, only: numCellsReal, cellSizesReal, cellDimsReal, &
+         & findLatticeVector
+   use O_MPI, only: stopMPI
+
+   ! Make sure no funny variables are used.
+   implicit none
+
+   ! Define passed dummy variables.
+   real (kind=double), dimension (dim3), intent (in) :: listCentre ! The
+         ! centre of the sphere.
+   real (kind=double), intent (in) :: listRadiusSqrd ! The square of the
+         ! radius of the sphere.
+   integer, intent (in) :: firstSite ! Index in potSites of the first site
+         ! to look at.
+   integer, intent (in) :: numSites ! How many sites to look at, counting
+         ! on from firstSite. (The sites of one potential type are stored
+         ! one after another.)
+   integer, intent (out) :: numListedSites ! The number of entries made.
+   real (kind=double), allocatable, dimension (:,:), intent (inout) :: &
+         & listedSites ! The position of each image found. It arrives
+         ! allocated and is made longer here if it is too short.
+   real (kind=double), allocatable, dimension (:), intent (inout) :: &
+         & listedSepSqrd ! For each entry, a lower bound of its squared
+         ! distance from listCentre that never falls from one entry to
+         ! the next (orderPotSiteList says exactly what). It is made
+         ! longer together with listedSites.
+
+   ! Define local variables.
+   integer :: site ! Loop index over potential sites.
+   integer :: n    ! Loop index over the table of lattice vectors.
+   real (kind=double) :: imageSepSqrd ! The squared distance of one image
+         ! from the centre of the sphere.
+   real (kind=double), allocatable, dimension (:) :: longerSepSqrd ! Used
+         ! only to make listedSepSqrd longer.
+   real (kind=double), dimension (dim3) :: sitePosition ! The position of
+         ! the current site in the original cell.
+   real (kind=double), dimension (dim3) :: nearestVector ! The lattice
+         ! vector that brings the site nearest to the centre of the sphere.
+   real (kind=double), dimension (dim3) :: nearestSep ! The vector from
+         ! that nearest image to the centre of the sphere.
+   real (kind=double) :: nearestSepSqrd ! The square of its length.
+   real (kind=double) :: maxVectorSqrd ! The square of the longest lattice
+         ! vector that can still give an image inside the sphere.
+   real (kind=double), allocatable, dimension (:,:) :: longerList ! Used
+         ! only to make listedSites longer.
+
+   numListedSites = 0
+
+   do site = firstSite, firstSite + numSites - 1
+
+      sitePosition(:) = potSites(site)%cartPos(:)
+
+      ! Step 1: the image of this site nearest to the centre.
+      call findLatticeVector ((listCentre(:) - sitePosition(:)),&
+            & nearestVector)
+      nearestSep(:) = listCentre(:) - sitePosition(:) - nearestVector(:)
+      nearestSepSqrd = sum(nearestSep(:)**2)
+
+      ! If the nearest image is outside the sphere then every image is.
+      if (nearestSepSqrd > listRadiusSqrd) cycle
+
+      ! Step 2: how far out the table must be walked. This is the square
+      !   of (d + r) written out, so that only one square root is taken.
+      maxVectorSqrd = nearestSepSqrd + listRadiusSqrd + 2.0_double * &
+            & sqrt(nearestSepSqrd * listRadiusSqrd)
+
+      ! The table of lattice vectors is finite. If the sphere asks for a
+      !   vector longer than any the table holds, images would be left
+      !   out without a word, so stop and say so.
+      if (maxVectorSqrd > cellSizesReal(numCellsReal)) then
+         write (20,*) 'More lattice points needed for the potential site list'
+         write (20,*) 'maxVectorSqrd requested=',maxVectorSqrd
+         write (20,*) 'max available=',cellSizesReal(numCellsReal)
+         call stopMPI ('Potential site list exceeds the lattice table.')
+      endif
+
+      do n = 1, numCellsReal
+
+         ! The table is in order of length, so once a vector is too long
+         !   all the rest are too.
+         if (cellSizesReal(n) > maxVectorSqrd) exit
+
+         ! Is this image inside the sphere?
+         imageSepSqrd = sum((nearestSep(:) - cellDimsReal(:,n))**2)
+         if (imageSepSqrd > listRadiusSqrd) cycle
+
+         ! Make the list twice as long if it is full, keeping what it
+         !   holds.
+         if (numListedSites == size(listedSites,2)) then
+            allocate (longerList(dim3,2*size(listedSites,2)))
+            longerList(:,:numListedSites) = listedSites(:,:numListedSites)
+            call move_alloc (longerList,listedSites)
+            allocate (longerSepSqrd(2*size(listedSepSqrd)))
+            longerSepSqrd(:numListedSites) = listedSepSqrd(:numListedSites)
+            call move_alloc (longerSepSqrd,listedSepSqrd)
+         endif
+
+         ! Record where this image is, and how far from the centre.
+         numListedSites = numListedSites + 1
+         listedSites(:,numListedSites) = sitePosition(:) + &
+               & nearestVector(:) + cellDimsReal(:,n)
+         listedSepSqrd(numListedSites) = imageSepSqrd
+      enddo
+   enddo
+
+   ! Put the entries near the centre before those far from it. A list of
+   !   one entry (or none) is in order already.
+   if (numListedSites > 1) then
+      call orderPotSiteList (numListedSites,listRadiusSqrd,&
+            & listedSites(:,:numListedSites),&
+            & listedSepSqrd(:numListedSites))
+   endif
+
+end subroutine makePotSiteList
+
+
+! Put a list of potential sites in order of distance from the centre of
+!   its sphere, nearest first, as far as the reader of the list needs
+!   (PSEUDOCODE 81.4).
+!
+! WHAT THE READER NEEDS. electronicPE reads the list from the start and
+!   stops at the first entry that is too far away for its pair of
+!   exponents. For that to be safe, every entry after the stopping point
+!   must also be too far. It does NOT need the entries in exact order.
+!
+! HOW IT IS DONE. The sphere is cut into shells, like the layers of an
+!   onion, and the entries are arranged shell by shell from the inside
+!   out. Within one shell they stay in whatever order they were found.
+!
+!!   Pass 1: work out which shell each entry is in, and count the
+!!           entries of each shell.
+!!   Then:   from the counts, the place in the list where each shell
+!!           starts (shell 1 at place 1, shell 2 right after it, ...).
+!!   Pass 2: copy each entry to the next free place of its shell.
+!
+!   This is a "counting sort". It never compares one entry with another,
+!   so its cost is two passes over the list however long the list is. A
+!   full sort was tried first and cost more than it saved: the list is
+!   made anew for every pair of atoms, hundreds of thousands of times in
+!   a run.
+!
+! THE SHELLS have equal width in SQUARED distance, because squared
+!   distances are what is stored and no square root is then needed. In
+!   distance itself the inner shells are therefore thicker than the outer
+!   ones, and each shell holds more entries than the one inside it only
+!   in proportion to its radius.
+!
+! WHAT COMES BACK IN listedSepSqrd. Not the squared distance of each
+!   entry, but the squared INNER radius of its shell. That number is
+!   never more than the entry's true squared distance, and it never falls
+!   from one entry to the next; those two facts are all the stopping
+!   test of electronicPE relies on.
+subroutine orderPotSiteList (numListedSites,listRadiusSqrd,listedSites,&
+      & listedSepSqrd)
+
+   ! Use necessary modules
+   use O_Kinds
+   use O_Constants, only: dim3
+
+   ! Make sure no funny variables are used.
+   implicit none
+
+   ! Define passed dummy variables.
+   integer, intent (in) :: numListedSites ! The number of entries.
+   real (kind=double), intent (in) :: listRadiusSqrd ! The square of the
+         ! radius of the sphere. No entry is farther out than this.
+   real (kind=double), dimension (dim3,numListedSites), intent (inout) :: &
+         & listedSites ! The position of each entry; rearranged here.
+   real (kind=double), dimension (numListedSites), intent (inout) :: &
+         & listedSepSqrd ! In: the squared distance of each entry from the
+         ! centre. Out: the squared inner radius of each entry's shell,
+         ! in the new arrangement.
+
+   ! Define local variables.
+   integer, parameter :: numShells = 64 ! The number of shells. More
+         ! shells let a reader stop a little sooner but cost more to
+         ! count; the lists here average one to two hundred entries.
+   integer :: entry ! Loop index over the entries.
+   integer :: shell ! Loop index over the shells.
+   integer :: place ! Where an entry goes in the new arrangement.
+   real (kind=double) :: shellWidth ! The width of a shell in squared
+         ! distance.
+   integer, dimension (numShells) :: shellCount ! Entries in each shell.
+   integer, dimension (numShells) :: nextPlace ! The next free place in
+         ! the list for an entry of each shell.
+   ! These two are as long as the list; they are made on entry to the
+   !   routine and gone on leaving it.
+   integer, dimension (numListedSites) :: shellOf ! The shell of each
+         ! entry.
+   real (kind=double), dimension (dim3,numListedSites) :: unorderedSites
+         ! The positions as they arrived.
+
+   shellWidth = listRadiusSqrd / real(numShells,double)
+
+   ! Pass 1: the shell of each entry, and the count for each shell. The
+   !   min keeps an entry lying exactly on the sphere in the last shell.
+   shellCount(:) = 0
+   do entry = 1, numListedSites
+      shellOf(entry) = min(numShells,&
+            & 1 + int(listedSepSqrd(entry) / shellWidth))
+      shellCount(shellOf(entry)) = shellCount(shellOf(entry)) + 1
+   enddo
+
+   ! Where each shell starts in the new arrangement.
+   nextPlace(1) = 1
+   do shell = 2, numShells
+      nextPlace(shell) = nextPlace(shell-1) + shellCount(shell-1)
+   enddo
+
+   ! Pass 2: put each entry in the next free place of its shell.
+   unorderedSites(:,:) = listedSites(:,:)
+   do entry = 1, numListedSites
+      shell = shellOf(entry)
+      place = nextPlace(shell)
+      nextPlace(shell) = place + 1
+      listedSites(:,place) = unorderedSites(:,entry)
+      listedSepSqrd(place) = real(shell-1,double) * shellWidth
+   enddo
+
+end subroutine orderPotSiteList
+
+
 subroutine nuclearPE(contrib,alphaIndex,currentElements,currentlmAlphaIndex,&
       & shiftedAtomSiteSep,currentPosition,shiftedAtomPos,oneAlphaPair,&
       & currentAlphas)
@@ -3344,15 +3713,12 @@ end subroutine nuclearPE
 
 subroutine electronicPE(contrib,alphaIndex,currentElements,currentlmAlphaIndex,&
       & shiftedAtomSiteSep,currentPosition,shiftedAtomPos,oneAlphaPair,&
-      & currentAlphas)
+      & currentAlphas,numListedSites,listedSites,listCentre,listedSepSqrd)
 
    ! Use necessary modules
    use O_Kinds
    use O_Constants, only: dim3
-   use O_PotSites, only: potSites
    use O_GaussianRelations, only: alphaDist, alphaCenter, alphaPotDist
-   use O_Lattice, only: numCellsReal, cellSizesReal, cellDimsReal, &
-         & findLatticeVector
    use O_GaussianIntegrals, only: electron3CIntg
 
    ! Make sure no funny variables are used.
@@ -3368,36 +3734,39 @@ subroutine electronicPE(contrib,alphaIndex,currentElements,currentlmAlphaIndex,&
    real (kind=double), dimension (dim3),   intent (in)  :: shiftedAtomPos
    real (kind=double), dimension (16,16),  intent (out) :: oneAlphaPair
    real (kind=double), dimension (:,:),    intent (in)  :: currentAlphas
+   integer,                                intent (in)  :: numListedSites
+         ! The number of entries of listedSites to walk.
+   real (kind=double), dimension (:,:),    intent (in)  :: listedSites
+         ! The position of every image of a potential site of the current
+         ! term that can be in reach of ANY pair of alphas of the two
+         ! atoms. It is made by makePotSiteList, once for the pair of
+         ! atoms, in gaussOverlapEP.
+   real (kind=double), dimension (dim3),   intent (in)  :: listCentre
+         ! The point the list was made about: midway between the atoms.
+   real (kind=double), dimension (:),      intent (in)  :: listedSepSqrd
+         ! For each entry, a number that is never more than its squared
+         ! distance from listCentre and that never falls from one entry
+         ! to the next (the inner radius of the entry's shell: see
+         ! orderPotSiteList).
    ! Define variables for gauss integrals
    integer :: l1l2Switch
    integer, dimension(16) :: powerOfTwo = (/0,1,1,1,2,2,2,2,2,3,3,3,3,3,3,3/)
 
    ! Declare local varibales.
-   integer :: m,n
+   integer :: entry ! Loop index over the entries of the site list.
+   real (kind=double) :: centreOffset ! The distance (not squared) from
+         ! the centre of this alpha pair's overlap to the centre of the
+         ! site list.
+   real (kind=double) :: walkLimitSqrd ! The squared distance from the
+         ! centre of the site list beyond which no entry can be in reach of
+         ! this alpha pair.
    real (kind=double) :: threeAlphaDist ! A value like the alphaDist that
          ! can be pre-calculated since part of it will not change with the
          ! actual distance, but only with the choice of alphas (which are known
          ! at input time.)
-   real (kind=double), dimension (dim3) :: shiftedPotPos ! The position of
-         ! the nuclear pot shifted to each relevant lattice point.
    real (kind=double), dimension (dim3) :: overlapCenter ! The position of the
          ! center of the overlap between two alphas.  This is used to help get
          ! the distance to the third center (nuclear potential).
-   real (kind=double), dimension (dim3) :: centerOriginVect ! The seperation
-         ! vector between the center of the two alpha overlaps, and the origin
-         ! to be used for the nuclear potential site.
-   real (kind=double), dimension (dim3) :: potPosition ! Original cell
-         ! position of the current potential site.
-   real (kind=double), dimension (dim3) :: latticeVector2 ! Vector to lattice
-         ! point closest to the difference between the unit cell positions for
-         ! the center of the alpha1 alpha2 overlap and alpha3 origin.
-   real (kind=double) :: centerOriginSep ! The sum of squares of the above
-         ! vector.
-   real (kind=double) :: shiftedCenterOriginSep ! The above value shifted
-         ! according to the current lattice point loop.
-   real (kind=double) :: maxLatticeRadius2 ! Maximum radius beyond which no
-         ! lattice points will be considered for integration.  This is used
-         ! for the nuclear alpha triple.
    real (kind=double), dimension (16,16) :: elecPotAlphaOverlap
 
    ! At this point a sufficient overlap has been found for the current alpha
@@ -3426,73 +3795,75 @@ subroutine electronicPE(contrib,alphaIndex,currentElements,currentlmAlphaIndex,&
    !   causes a contribution.
    contrib=.false.
 
-   ! Initiate a loop over each equivalent potential site.
-   do m = 0, currMultiplicity - 1
+   ! Calculate the opcode to do the correct set of integrals for the current
+   !   alpha pair. It says which shells (s, p, d, f) each of the two alphas
+   !   is used by, and so depends on the pair of alphas alone: it is the
+   !   same for every potential site, and is computed once here.
+   l1l2Switch = ishft(1,&
+         &(powerOfTwo(currentlmAlphaIndex(alphaIndex(1),1))))&
+         &+ ishft(16,&
+         &(powerOfTwo(currentlmAlphaIndex(alphaIndex(2),2))))
 
-      ! Get the position of the current potential site.
-      potPosition(:) = potSites(currPotNumber+m)%cartPos(:)
+   ! Walk the list of potential sites in reach of this pair of atoms. Each
+   !   entry is one periodic image of one site of the current potential
+   !   term, already placed in space. The list was made for the most
+   !   diffuse pair of alphas of the two atoms, so it may hold entries that
+   !   the present (tighter) pair does not reach; the test below passes
+   !   only those within threeAlphaDist of the centre of this pair's
+   !   overlap. No lattice vector is searched for here, and no site of the
+   !   cell outside the list is looked at.
+   !
+   ! Where to stop reading. The list is in order of distance from ITS
+   !   centre (the midpoint of the two atoms), but the reach of this alpha
+   !   pair is measured from the centre of ITS overlap, which lies
+   !   elsewhere on the line between the atoms. By the triangle inequality
+   !   an entry at distance d from the centre of the list is at least
+   !   d - centreOffset from the centre of the overlap. So once
+   !
+   !!      d > reach + centreOffset
+   !
+   !   the entry is out of reach, and every later entry with it. The test
+   !   is made on squares. What is stored for an entry is a lower bound of
+   !   its d squared, so the test can only stop later than the exact
+   !   distance would, never sooner.
+   !   (A negative threeAlphaDist means nothing at all is in reach; the
+   !   limit is then set so that the walk ends at once.)
+   if (threeAlphaDist < 0.0_double) then
+      walkLimitSqrd = -1.0_double
+   else
+      centreOffset = sqrt(sum((overlapCenter(:) - listCentre(:))**2))
+      walkLimitSqrd = (sqrt(threeAlphaDist) + centreOffset)**2
+   endif
 
-      ! Locate the origin for the potential lattice sum.
-      call findLatticeVector((overlapCenter(:)-potPosition(:)),latticeVector2)
+   do entry = 1, numListedSites
 
-      ! Find the seperation vector and distance between the minimum overlap
-      !   center, and the origin.
-      centerOriginVect(:) = overlapCenter(:)-potPosition(:)-latticeVector2(:)
-      centerOriginSep = sum(centerOriginVect(:)**2)
+      ! Stop at the first entry that is beyond the reach of this alpha
+      !   pair; all the entries after it are farther away.
+      if (listedSepSqrd(entry) > walkLimitSqrd) exit
 
-      ! Check if the current pot is negligable or not in even the closest case.
-      if (centerOriginSep > threeAlphaDist) cycle
+      ! Check if this image of a potential site is negligable for the
+      !   current alpha pair.
+      if (sum((overlapCenter(:) - listedSites(:,entry))**2) > &
+            & threeAlphaDist) cycle
 
-      ! At this point it must be the case that at least one contribution will
-      !   be calculated.
+      ! At this point a contribution will be calculated.
       contrib=.true.
       elecPotInteraction=1
 
-      ! First, find the cut-off radius for the potential lattice
-      !   summation by the triangle inequality.
-      maxLatticeRadius2 = centerOriginSep + threeAlphaDist + &
-            & 2.0_double * sqrt (centerOriginSep*threeAlphaDist)
+      call electron3CIntg (currentAlphas(alphaIndex(1),1),&
+            & currentAlphas(alphaIndex(2),2),currPotAlpha,&
+            & currentPosition(:,1), shiftedAtomPos(:), &
+            & listedSites(:,entry), l1l2Switch, oneAlphaPair)
 
-      ! Begin a loop over lattice points for the atom pot.
-      do n = 1, numCellsReal
+      ! Accumulate the results returned for this alpha set.
+      elecPotAlphaOverlap(:currentlmAlphaIndex(alphaIndex(1),1), &
+            & :currentlmAlphaIndex (alphaIndex(2),2)) = &
+            & elecPotAlphaOverlap(:currentlmAlphaIndex(alphaIndex(1),1), &
+            & :currentlmAlphaIndex(alphaIndex(2),2)) + &
+            & oneAlphaPair(:currentlmAlphaIndex(alphaIndex(1),1), &
+            & :currentlmAlphaIndex(alphaIndex(2),2))
 
-         ! Check if this lattice point extends beyond the negligability range.
-         if (cellSizesReal(n) > maxLatticeRadius2) exit
-
-         ! Get the overlap center shifted by the lattice point.
-         shiftedCenterOriginSep = sum((centerOriginVect(:) - &
-               & cellDimsReal(:,n))**2)
-
-         ! Check if the shifted seperation between center and origin extends
-         !   beyond the negligability limit.  If so, cycle to the next cell.
-         if (shiftedCenterOriginSep > threeAlphaDist) cycle
-
-         ! Get the seperation shifted by the lattice point.
-         shiftedPotPos(:) = potPosition(:) + latticeVector2(:) + &
-               & cellDimsReal(:,n)
-
-         ! Calculate the opcode to do the correct set of integrals
-         ! for the current alpha pair
-         l1l2Switch = ishft(1,&
-               &(powerOfTwo(currentlmAlphaIndex(alphaIndex(1),1))))&
-               &+ ishft(16,&                     
-               &(powerOfTwo(currentlmAlphaIndex(alphaIndex(2),2))))
-
-         call electron3CIntg (currentAlphas(alphaIndex(1),1),&
-               & currentAlphas(alphaIndex(2),2),currPotAlpha,&
-               & currentPosition(:,1), shiftedAtomPos(:), &
-               & shiftedPotPos(:), l1l2Switch, oneAlphaPair)
-
-         ! Accumulate the results returned for this alpha set.
-         elecPotAlphaOverlap(:currentlmAlphaIndex(alphaIndex(1),1), &
-               & :currentlmAlphaIndex (alphaIndex(2),2)) = &
-               & elecPotAlphaOverlap(:currentlmAlphaIndex(alphaIndex(1),1), &
-               & :currentlmAlphaIndex(alphaIndex(2),2)) + &
-               & oneAlphaPair(:currentlmAlphaIndex(alphaIndex(1),1), &
-               & :currentlmAlphaIndex(alphaIndex(2),2))
-
-      enddo ! (n numCells)
-   enddo ! (m multiplicity)
+   enddo ! (entry of the site list)
 
    ! Store the accumulated result in the matrix that is used in the common
    !   subroutine for SCF integrals.  Only the block within the lm coverage

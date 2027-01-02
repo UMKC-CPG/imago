@@ -1799,6 +1799,43 @@ work.
              is in PSEUDOCODE 77.8. Total energies agree to 2e-12
              Hartree or better on three decks
 
+### HOT-003 -- every potential site tested for every pair of exponents
+- Site:      `src/imago/integrals.F90`, `electronicPE` (called from
+             `gaussOverlapEP`)
+- Variant:   [BOTH]
+- Deck:      `skl/silica` repeated 2 x 2 x 2 (72 atoms), gamma
+             point, full basis; and silicon, rutile TiO2 and CeO2
+             on 4 x 4 x 4 meshes; engines at processor level
+             x86-64-v3 built from commit `7729e8f` with and without
+             the change, in `jobs/claude/lattice_sum_factorization/`
+- Cost:      for each pair of exponents of each pair of atoms, the
+             loop asked every site of the potential type whether it
+             was in reach: 757 million tests in the 72-atom cell, of
+             which 8% passed. They were 63% of the stage (26.5 s of
+             41.8 s), more than the integrals themselves (14%)
+- Scaling:   with the square of the number of atoms for a fixed
+             kind of material, since the sites tested grow with the
+             cell while the sites in reach do not
+- Parallel:  not a parallel matter; the saving is per pair of
+             atoms on every process
+- Status:    addressed 2027-01-01 for the electronic stage (DESIGN
+             50, PSEUDOCODE 81). The sites in
+             reach are listed once for a pair of atoms, nearest
+             first, and each pair of exponents reads the list. The
+             nuclear stage, `gaussOverlapHamPSCF` and the forces
+             have the same loop and are to follow
+- Evidence:  the stage of the 72-atom cell went from 41.5 s to
+             20.1 s on one process (means of three), 15.4 s to
+             8.2 s on two, 7.4 s to 3.8 s on four; the whole run
+             from 86.0 s to 64.6 s. THE THREE SMALL CELLS ARE 3% TO
+             8% SLOWER in this stage (silicon 0.387 s to 0.399 s,
+             rutile 2.124 to 2.301, CeO2 1.727 to 1.798): with so
+             few sites in a cell there was little to save, and the
+             list has a cost. The same integrals are computed, call
+             for call; energies agree to 3e-11 Hartree. Two earlier
+             forms of the list were slower, and are measured in
+             PSEUDOCODE 81.10 and 81.12
+
 Entry schema, deliberately different from the bug ledger's --
 these rank by cost and by how well the site will parallelize:
 

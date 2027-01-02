@@ -3,8 +3,13 @@
 **Status: written 2027-01-01 from measurements of the code as it
 stood (`dev/notes/lattice-sum-factorization-2026-12-31.md`,
 sections 12.7 and 12.8). The programmer ruled on its three open
-points the same day (50.10). No PSEUDOCODE section yet, and
-nothing coded.**
+points the same day (50.10). PSEUDOCODE 81 specifies the
+electronic stage, which is coded and checked.
+The measurement asked for the order of the list that 50.7 had
+left open: the list is kept nearest first, by shells (PSEUDOCODE
+81.4). The 72-atom cell is 2.1 times faster in this stage, not the
+3 times that 50.7 estimated, and cells of 2 to 6 atoms are 3% to
+8% slower (PSEUDOCODE 81.13).**
 
 *Serves VISION Goal 7 (a large problem must be within reach) by
 removing work that grows as the square of the number of atoms
@@ -375,6 +380,26 @@ lists for the terms it owns; nothing is communicated.
   very large cells (50.7) and is deliberately left as a second
   step behind one interface, so that the first step can be
   checked against the present code on its own.
+
+**Noted for later exploration** (the programmer, 2027-01-01). The
+first rejection above is of one way of doing it, not of the
+idea. A list made at the first term of a potential type could
+tell the later terms of that type more than the one bit of
+`anyElecPotInteraction` does: not only whether a pair of atoms
+and an image has any site in reach, but which sites, so that a
+later term would begin from a list already made and only narrow
+it. The two obstacles to be got round are the ones named there:
+the memory of holding the lists of every pair of atoms and image
+at once, and that a process does not own every term of a type.
+Ways that might be looked at: keeping only a count or a short
+summary for each pair and image in place of the list; dealing
+whole potential types to a process in place of single terms; or
+making the pair of atoms the outer loop and the terms of a type
+the inner one, which is a change to the deal of DESIGN 9.5 and
+to how the terms are written to the file. None of these is
+designed or costed. It is to be taken up only after this design
+is coded and its own gain is measured, since that gain decides
+how much is left to win.
 
 ### 50.9 What Must Be Shown Before It Is Accepted
 
